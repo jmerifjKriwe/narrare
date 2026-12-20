@@ -78,7 +78,6 @@ from app.kernel.testing.e2e_guard import (
 )
 from app.kernel.testing.e2e_guard import scan_run_groups as _guard_scan_run_groups
 from scripts import e2e_run as entry
-from scripts.affected import default_base as _default_base_ref
 from scripts.e2e_map import (
     DEFAULT_MAP_PATH,
     WRONG_SOURCE_REASON,
@@ -149,6 +148,18 @@ class LocalUsageError(Exception):
 
 class LocalCollectionError(Exception):
     """The exact-collection child failed; carries its own excerpt."""
+
+
+class LocalPendingCleanupError(LocalCollectionError):
+    """The candidate collector could not be confirmed dead.
+
+    The named runner must never overlap its live group: the supervisor
+    answers 4 and the guarded continuation finishes the kill.
+    """
+
+    def __init__(self, pgid: int, message: str) -> None:
+        super().__init__(message)
+        self.pgid = pgid
 
 
 @dataclass(frozen=True)
@@ -415,7 +426,7 @@ class _Planner:
     changes: Callable[[str], Sequence[FileChange]]
     # the allowlist may carry None-suite entries so probe-shaped nodes stay
     # schedulable in the fakes; production resolvers answer real suites only
-    owed_suites: Callable[[], Collection[str | None] | None]
+    owed_suites: Callable[[float], Collection[str | None] | None]
     collect: Callable[[Sequence[str], float], set[str]]
 
 
@@ -430,7 +441,7 @@ def _suite_of(node_or_path: str) -> str | None:
     return None
 
 
-def _owed_suites() -> set[str | None] | None:
+def _owed_suites(deadline: float) -> set[str | None] | None:
     """The suites the resolver owes for the current change, or None.
 
     None means the resolver could not answer; the candidates are then
@@ -438,9 +449,25 @@ def _owed_suites() -> set[str | None] | None:
     turn into an unfiltered candidate set. Suite-less nodes never survive:
     production answers carry real suites, so a node the resolver cannot
     attribute to an owed suite is not a candidate.
+
+    The resolver subprocess is bounded by the optional-planning deadline:
+    a stalled resolver is killed at the timeout (subprocess.run does that)
+    and the run falls back to the named proofs instead of holding the guard.
     """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        print("e2e-local: affected resolver skipped: no budget left", file=sys.stderr)
+        return None
+
+    def bounded(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
+            cmd,
+            timeout=max(1.0, remaining),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
     try:
-        paths = entry.resolve_affected("affected")
+        paths = entry.resolve_affected("affected", runner=bounded)
     except (entry.AffectedError, OSError, subprocess.TimeoutExpired) as exc:
         # the expected failure family: a fallback, named proofs only, and
         # the reason printed. Anything else is a defect and surfaces.
@@ -488,6 +515,25 @@ def _collect_candidates(
             command=build_candidate_collect_command(files),
         )
         if collected is None:
+            # the halt may have run out of time (a TERM-resistant collector):
+            # confirm its death inside the budget, or fail closed instead of
+            # letting the named runner start over the live group
+            cleaned = cleanup_owned(
+                run_id,
+                _pgid,
+                grace=grace,
+                until=hard,
+                monotonic=bounds.monotonic,
+                sleep=bounds.sleep,
+                signal_group=bounds.signal_group,
+                group_alive=bounds.group_alive,
+                environ=spec.env,
+                forget=bounds.forget,
+                read_members=bounds.read_members,
+                scan_run_groups=bounds.scan,
+            )
+            if not cleaned:
+                raise LocalPendingCleanupError(_pgid, "candidate collector cleanup is pending")
             raise LocalCollectionError("candidate collection ran out of budget")
         return collected
 
@@ -509,6 +555,29 @@ def _candidate_ids_valid(ids: Collection[str], files: Collection[str]) -> bool:
     return True
 
 
+def _discover_base_ref(git: Callable[..., list[str] | None]) -> str | None:
+    """The remote default branch, mirroring scripts.affected.default_base.
+
+    ``git`` is one bounded query (None when git cannot answer); the order is
+    the resolver's: a remote HEAD, then narrare/main, then origin/main.
+    """
+    for remote in git("remote") or []:
+        head = git("symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD")
+        if head:
+            candidate = head[0].removeprefix("refs/remotes/")
+            if git("rev-parse", "--verify", "--quiet", f"refs/remotes/{candidate}"):
+                return candidate
+    for candidate in ("narrare/main", "origin/main"):
+        if git("rev-parse", "--verify", "--quiet", f"refs/remotes/{candidate}"):
+            return candidate
+    return None
+
+
+def _calendar_now() -> datetime:
+    """The planner's calendar clock (tests freeze it; the TTL applies to it)."""
+    return datetime.now(UTC)
+
+
 def _real_planner(
     spec: SupervisionSpec,
     child_env: Mapping[str, str],
@@ -521,30 +590,39 @@ def _real_planner(
 ) -> _Planner:
     """The production seams: git for the basis, the resolver for the allowlist."""
 
-    def _merge_base() -> str:
+    def _bounded_git(*args: str) -> list[str] | None:
+        """One git query bounded by the optional-planning deadline."""
+        remaining = test_deadline - bounds.monotonic()
+        if remaining <= 0:
+            return None
         try:
-            # the same remote default-branch discovery the resolver uses, so
-            # a plain origin/main clone finds its base like narrare/main does
-            base_ref = _default_base_ref()
-            if not base_ref:
-                return ""
             proc = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
-                [GIT, "merge-base", "HEAD", base_ref],
+                [GIT, *args],
                 cwd=ROOT,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 text=True,
-                timeout=30,
+                timeout=max(1.0, min(30.0, remaining)),
             )
         except OSError, subprocess.TimeoutExpired:
+            return None
+        return proc.stdout.splitlines() if proc.returncode == 0 else None
+
+    def _merge_base() -> str:
+        # the same remote default-branch discovery as affected.default_base,
+        # bounded: a stalled git query falls back to named-only instead of
+        # holding the guard past the deadline
+        base_ref = _discover_base_ref(_bounded_git)
+        if not base_ref:
             return ""
-        return proc.stdout.strip() if proc.returncode == 0 else ""
+        answered = _bounded_git("merge-base", "HEAD", base_ref)
+        return answered[0].strip() if answered else ""
 
     def _changes(basis: str) -> Sequence[FileChange]:
         return e2e_map_changed_files(basis)
 
     return _Planner(
-        now=lambda: datetime.now(UTC),
+        now=_calendar_now,
         merge_base=_merge_base,
         changes=_changes,
         owed_suites=_owed_suites,
@@ -606,13 +684,15 @@ def _plan_optional(
         required=recorded_named,
         exact_lines=exact_lines,
     )
-    owed = planner.owed_suites()
+    owed = planner.owed_suites(allowance_deadline)
     if owed is None:
         return [], "resolver unavailable; running the named proofs only", named_reserve
     ranked = [node for node in ranked if _suite_of(node) in owed]
     files = sorted({node.partition("::")[0] for node in ranked})
     try:
         collected = planner.collect(files, allowance_deadline)
+    except LocalPendingCleanupError:
+        raise  # the supervisor must keep the guard and finish the kill
     except LocalCollectionError as exc:
         return [], f"candidate collection failed: {exc}", named_reserve
     if not _candidate_ids_valid(collected, files):
@@ -643,6 +723,21 @@ def _plan_optional(
     if not chosen:
         return [], "no candidate fits the budget left by the named proofs", named_reserve
     return chosen, None, named_reserve
+
+
+def _launch_plan(
+    optional: Sequence[str], *, now: float, deadline: float, named_reserve: float
+) -> tuple[list[str], str | None]:
+    """What survives to the launch: candidates only while the reserve holds.
+
+    The reserve protects the NAMED proofs from optional work. Once the
+    deadline minus the reserve is spent, the optional plan is dropped with
+    a reason - the named proofs themselves are governed by the real
+    deadline alone, checked by the caller.
+    """
+    if optional and now > deadline - named_reserve + _LAUNCH_SLACK_S:
+        return [], "candidate plan dropped: the named reserve was needed"
+    return list(optional), None
 
 
 def _named_child_ids(named: Sequence[str], collected: set[str]) -> list[str]:
@@ -1564,23 +1659,39 @@ def _supervised_in_guard(
                 optional, map_reason, named_reserve = _plan_optional(
                     exact, bounds, spec.env, test_deadline, seams
                 )
+            except LocalPendingCleanupError as exc:
+                # the candidate collector may still be alive: answer 4, keep
+                # the guard, finish the kill - never launch the proofs over it
+                _write_plan(spec.workspace, [], str(exc))
+                print(f"e2e-local: map candidates unavailable ({exc})", file=sys.stderr)
+                reply = Reply(_pending_result(spec.nodes), False, detail=str(exc))
+                _write_reply(spec.workspace, reply)
+                _finish_cleanup(
+                    run_id,
+                    exc.pgid,
+                    bounds=bounds,
+                    grace=grace,
+                    environ=spec.env,
+                    read_members=bounds.read_members,
+                )
+                return reply
             except Exception as exc:
                 optional, map_reason = [], f"planner failed: {type(exc).__name__}: {exc}"
             _write_plan(spec.workspace, optional, map_reason)
             if map_reason:
                 print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
-            if optional and bounds.monotonic() > test_deadline - named_reserve + _LAUNCH_SLACK_S:
-                # candidates were planned and the deadline minus the named
-                # proofs' reserve was hit between planning and the launch
-                # (the slack covers the poll granularity; collection is
-                # already bounded by the allowance): dropping the optional
-                # work is not enough here - no proof runs on reserved time
-                return _prelaunch_reply(
-                    Reply(_pending_result(spec.nodes), True, "budget expired before the run")
-                )
-            if not optional and bounds.monotonic() >= test_deadline:
-                # no candidates: only the REAL deadline may refuse, never
-                # the map's estimates - the map must not starve the proofs
+            optional, drop_reason = _launch_plan(
+                optional,
+                now=bounds.monotonic(),
+                deadline=test_deadline,
+                named_reserve=named_reserve,
+            )
+            if drop_reason:
+                _write_plan(spec.workspace, optional, drop_reason)
+                print(f"e2e-local: map candidates unavailable ({drop_reason})", file=sys.stderr)
+            if bounds.monotonic() >= test_deadline:
+                # only the REAL deadline refuses - never the map's estimates,
+                # which could otherwise starve the required proofs
                 return _prelaunch_reply(
                     Reply(_pending_result(spec.nodes), True, "budget expired before the run")
                 )
@@ -1875,7 +1986,10 @@ def _print_result(result: LocalResult, named: Sequence[str], *, note: str = "") 
     if result.exit_code == 0:
         print("e2e-local: named proofs passed (local subset, not the lane's full proof)")
     elif result.exit_code == 1:
-        print("e2e-local: a named proof failed")
+        if result.optional_failed and not result.failed:
+            print("e2e-local: an optional candidate failed")
+        else:
+            print("e2e-local: a named proof failed")
     elif result.exit_code == 2:
         print("e2e-local: invalid selection or runner error")
     elif result.exit_code == 3:

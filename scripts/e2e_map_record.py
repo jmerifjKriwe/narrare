@@ -438,6 +438,14 @@ def build_map(
     if not inventory:
         return None, "no collected inventory in the recording"
 
+    overlap_events = _read_events(record_dir / "overlap.jsonl")
+    if overlap_events:
+        # the wrapper saw two different active request nodes: coverage's
+        # process-global tracer cannot attribute them apart
+        return None, (
+            "incomplete recording, overlapping requests from different nodes cannot be attributed"
+        )
+
     phases = _phase_events(record_dir)
     api_file_hits, api_line_hits = _api_evidence(record_dir, root, tracked, inventory)
 

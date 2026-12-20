@@ -563,6 +563,7 @@ def test_import_cli_pins_the_repository_and_reads_run_metadata(
     fake = _FakeGh(run, json.dumps(_raw_artifact()))
     destination = tmp_path / "cache" / "e2e-map.json"
     monkeypatch.setattr(e2e_map, "DEFAULT_MAP_PATH", destination)
+    monkeypatch.setattr(e2e_map, "_utc_now", lambda: NOW)  # no TTL time bomb
     code = e2e_map.main(
         ["import", "--run-id", "4242", "--path", str(destination)],
         gh_runner=fake,  # type: ignore[arg-type]
@@ -1830,11 +1831,41 @@ def test_builder_keeps_overlapping_nodes_lines_disjoint(tmp_path: Path) -> None:
 # --- HeyDeer round 3: LIFO draining of out-of-order request finishes ----------
 
 
-class _ToyModule(Protocol):
-    """The tiny toy module's callable entry."""
+def _run_wrapper_script(tmp_path: Path, body: str) -> subprocess.CompletedProcess[str]:
+    """Run one real-coverage wrapper scenario in a fresh interpreter.
 
-    def a_lines(self) -> int: ...
-    def b_lines(self) -> int: ...
+    coverage.py's collector stack is process-global: a real Coverage handle
+    started inside the coverage-measured pytest process leaves the session's
+    own tracing in an order-dependent state (measured: totals swinging
+    54-96% across seeds of identical code). A subprocess isolates the
+    scenario completely, so the suite's own measurement is never disturbed.
+    """
+    preamble = [
+        "import asyncio",
+        "import importlib",
+        "import sys",
+        "import types",
+        "import warnings",
+        "from pathlib import Path",
+        "from coverage import Coverage, CoverageData",
+        "from coverage.exceptions import CoverageWarning",
+        "base = Path(sys.argv[1])",
+        'toy = base / "toy"',
+        "toy.mkdir(exist_ok=True)",
+        '(toy / "toy_a.py").write_text("def a_lines():\\n    x = 1\\n    return x + 1\\n")',
+        '(toy / "toy_b.py").write_text("def b_lines():\\n    y = 2\\n    return y + 2\\n")',
+        "sys.path.insert(0, str(toy))",
+    ]
+    script = tmp_path / "scenario.py"
+    script.write_text("\n".join(preamble) + "\n" + body, encoding="utf-8")
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        [sys.executable, str(script), str(tmp_path)],
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+    )
 
 
 def test_lifo_registry_saves_out_of_order_finishers_with_real_coverage(
@@ -1845,163 +1876,109 @@ def test_lifo_registry_saves_out_of_order_finishers_with_real_coverage(
     coverage's collector stack asserts stop() on a collector that is not
     the top: with per-request handles, a request finishing out of start
     order used to crash the collector and lose its data. The registry
-    defers the stop and drains strictly in reverse start order.
+    defers the stop and drains strictly in reverse start order. Runs in a
+    subprocess: real handles inside the measured session poison its own
+    tracing (see _run_wrapper_script).
     """
-
-    from coverage import Coverage, CoverageData
-
-    from scripts import e2e_map_record_wrapper
-
-    toy = tmp_path / "toy"
-    toy.mkdir()
-    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
-    (toy / "toy_b.py").write_text("def b_lines():\n    y = 2\n    return y + 2\n", encoding="utf-8")
-
-    def new_handle(name: str) -> Coverage:
-        return Coverage(
-            source=[str(toy)], config_file=False, data_file=str(tmp_path / f".cov.{name}")
-        )
-
-    collectors = e2e_map_record_wrapper._RequestCollectors(new_handle)  # pyright: ignore[reportPrivateUsage,reportAttributeAccessIssue]
-    sys.path.insert(0, str(toy))
-    try:
-        import importlib
-
-        handle_a = collectors.start("node-A")
-        toy_a = cast("_ToyModule", importlib.import_module("toy_a"))
-        toy_a.a_lines()
-        handle_b = collectors.start("node-B")
-        toy_b = cast("_ToyModule", importlib.import_module("toy_b"))
-        toy_b.b_lines()
-        collectors.finish(handle_a)  # out of start order: deferred
-        collectors.finish(handle_b)  # drains B, then A
-    finally:
-        sys.path.remove(str(toy))
-        for mod in ("toy_a", "toy_b"):
-            sys.modules.pop(mod, None)
-
-    data_a = CoverageData(basename=str(tmp_path / ".cov.node-A"))
-    data_a.read()
-    data_b = CoverageData(basename=str(tmp_path / ".cov.node-B"))
-    data_b.read()
-    a_file = str(toy / "toy_a.py")
-    b_file = str(toy / "toy_b.py")
-    # attribution is context-based: each handle's executed lines belong to
-    # exactly its own node, never to the other one
-    a_contexts = data_a.contexts_by_lineno(a_file)
-    assert {1, 2, 3} <= set(a_contexts)
-    assert all(cs == ["node-A"] for cs in a_contexts.values())
-    b_contexts = data_b.contexts_by_lineno(b_file)
-    assert {1, 2, 3} <= set(b_contexts)
-    assert all(cs == ["node-B"] for cs in b_contexts.values())
-    other_a = data_a.contexts_by_lineno(b_file)
-    assert all("node-B" not in cs for cs in other_a.values())
-    other_b = data_b.contexts_by_lineno(a_file)
-    assert all("node-A" not in cs for cs in other_b.values())
+    body = chr(10).join(
+        [
+            "from scripts import e2e_map_record_wrapper",
+            "def new_handle(name):",
+            "    return Coverage(source=[str(toy)], config_file=False,",
+            '                     data_file=str(base / f".cov.{name}"))',
+            "collectors = e2e_map_record_wrapper._RequestCollectors(new_handle)",
+            'handle_a = collectors.start("node-A")',
+            'importlib.import_module("toy_a").a_lines()',
+            'handle_b = collectors.start("node-B")',
+            'importlib.import_module("toy_b").b_lines()',
+            "collectors.finish(handle_a)  # out of start order: deferred",
+            "collectors.finish(handle_b)  # drains B, then A",
+            'data_a = CoverageData(basename=str(base / ".cov.node-A"))',
+            "data_a.read()",
+            'data_b = CoverageData(basename=str(base / ".cov.node-B"))',
+            "data_b.read()",
+            'a_file, b_file = str(toy / "toy_a.py"), str(toy / "toy_b.py")',
+            "a_contexts = data_a.contexts_by_lineno(a_file)",
+            "assert {1, 2, 3} <= set(a_contexts), a_contexts",
+            'assert all(cs == ["node-A"] for cs in a_contexts.values())',
+            "b_contexts = data_b.contexts_by_lineno(b_file)",
+            "assert {1, 2, 3} <= set(b_contexts), b_contexts",
+            'assert all(cs == ["node-B"] for cs in b_contexts.values())',
+            'assert all("node-B" not in cs for cs in data_a.contexts_by_lineno(b_file).values())',
+            'assert all("node-A" not in cs for cs in data_b.contexts_by_lineno(a_file).values())',
+            'print("LIFO-OK")',
+        ]
+    )
+    proc = _run_wrapper_script(tmp_path, body)
+    assert proc.returncode == 0, proc.stderr
+    assert "LIFO-OK" in proc.stdout
 
 
 def test_lifespan_shutdown_drains_a_pending_request_with_real_coverage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A request still in flight at shutdown: drained first, data saved.
 
     The lifespan handle started first, so LIFO requires it to stop last:
     the old order stopped it while the request collector was on top, which
     asserts inside the finally and skips both save() and drain_all(), losing
-    the pending request's data.
+    the pending request's data. Runs in a subprocess (see
+    _run_wrapper_script).
     """
-    import asyncio
-    import importlib
-    import types
-    import warnings
-
-    from coverage import Coverage as _RealCoverage
-    from coverage import CoverageData
-    from coverage.exceptions import CoverageWarning
-
-    toy = tmp_path / "toy"
-    toy.mkdir()
-    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
-    (toy / "toy_b.py").write_text("def b_lines():\n    y = 2\n    return y + 2\n", encoding="utf-8")
-    monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
-
-    def factory(*_args: object, **kwargs: object) -> object:
-        # a REAL Coverage (real collector stack) scoped to the toy module
-        return _RealCoverage(
-            source=[str(toy)], config_file=False, data_file=str(kwargs["data_file"])
-        )
-
-    fake_coverage = types.ModuleType("coverage")
-    fake_coverage.Coverage = factory  # type: ignore[attr-defined]
-    fake_coverage.CoverageData = CoverageData  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
-
-    started = asyncio.Event()
-    release = asyncio.Event()
-
-    async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
-        if scope.get("type") == "http":
-            sys.path.insert(0, str(toy))
-            try:
-                toy_a = importlib.import_module("toy_a")
-                toy_a.a_lines()
-            finally:
-                sys.path.remove(str(toy))
-                sys.modules.pop("toy_a", None)
-            started.set()
-            await release.wait()  # the request is genuinely pending at shutdown
-        else:
-            # a real shutdown runs app code under the lifespan handle
-            sys.path.insert(0, str(toy))
-            try:
-                toy_b = importlib.import_module("toy_b")
-                toy_b.b_lines()
-            finally:
-                sys.path.remove(str(toy))
-                sys.modules.pop("toy_b", None)
-        return None
-
-    fake_app = types.ModuleType("app.api.main")
-    fake_app.app = real_app  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
-
-    if "scripts.e2e_map_record_wrapper" in sys.modules:
-        del sys.modules["scripts.e2e_map_record_wrapper"]
-    module = importlib.import_module("scripts.e2e_map_record_wrapper")
-    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
-
-    async def send(_message: object) -> None:
-        return None
-
-    (tmp_path / "current").write_text("node-A", encoding="utf-8")
-
-    async def drive() -> None:
-        request = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
-        await started.wait()  # the request collector is registered and active
-        with warnings.catch_warnings():
-            # while the request owns the collector stack, the lifespan
-            # handle traces nothing; in production it carries the startup
-            # and shutdown code that runs outside any request. The
-            # no-data warning is expected here, the LIFO invariant is not.
-            warnings.simplefilter("ignore", CoverageWarning)
-            await module.recorded_app({"type": "lifespan"}, object(), send)  # shutdown
-        release.set()
-        await request
-
-    asyncio.run(drive())  # no collector assertion escapes
-
-    saved: dict[str, list[str]] = {}
-    for data_file in tmp_path.glob(".coverage.*"):
-        if not data_file.is_file():
-            continue
-        data = CoverageData(basename=str(data_file))
-        data.read()
-        for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():
-            for context in contexts:
-                saved.setdefault(context, []).extend(contexts)
-    assert "node-A" in saved  # the pending request's data was saved
-    # the lifespan handle was saved too (its save() did not get skipped)
-    assert any("lifespan" in data_file.name for data_file in tmp_path.glob(".coverage.*"))
+    body = chr(10).join(
+        [
+            "import asyncio, os, types",
+            'os.environ["NARRE_E2E_RECORD_DIR"] = str(base)',
+            "import coverage as coverage_mod",
+            "real_coverage = coverage_mod.Coverage",
+            "def factory(*_args, **kwargs):",
+            "    return real_coverage(source=[str(toy)], config_file=False,",
+            '                          data_file=str(kwargs["data_file"]))',
+            "coverage_mod.Coverage = factory",
+            "started, release = asyncio.Event(), asyncio.Event()",
+            "async def real_app(scope, _receive, _send):",
+            '    if scope.get("type") == "http":',
+            '        importlib.import_module("toy_a").a_lines()',
+            "        started.set()",
+            "        await release.wait()",
+            "    else:",
+            '        importlib.import_module("toy_b").b_lines()',
+            "    return None",
+            'fake_app = types.ModuleType("app.api.main")',
+            "fake_app.app = real_app",
+            'sys.modules["app.api.main"] = fake_app',
+            "import scripts.e2e_map_record_wrapper as module",
+            "async def send(_message):",
+            "    return None",
+            '(base / "current").write_text("node-A")',
+            "async def drive():",
+            "    request = asyncio.create_task(",
+            '        module.recorded_app({"type": "http"}, object(), send)',
+            "    )",
+            "    await started.wait()",
+            "    with warnings.catch_warnings():",
+            '        warnings.simplefilter("ignore", CoverageWarning)',
+            '        await module.recorded_app({"type": "lifespan"}, object(), send)',
+            "    release.set()",
+            "    await request",
+            "asyncio.run(drive())  # no collector assertion escapes",
+            "saved = {}",
+            'for data_file in base.glob(".coverage.*"):',
+            "    if not data_file.is_file():",
+            "        continue",
+            "    data = CoverageData(basename=str(data_file))",
+            "    data.read()",
+            '    for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():',
+            "        for context in contexts:",
+            "            saved.setdefault(context, []).extend(contexts)",
+            'assert "node-A" in saved, saved',
+            'assert any("lifespan" in f.name for f in base.glob(".coverage.*"))',
+            'print("LIFESPAN-OK")',
+        ]
+    )
+    proc = _run_wrapper_script(tmp_path, body)
+    assert proc.returncode == 0, proc.stderr
+    assert "LIFESPAN-OK" in proc.stdout
 
 
 def test_builder_skips_non_file_coverage_entries(tmp_path: Path) -> None:
@@ -2374,55 +2351,142 @@ def test_drain_all_stops_every_pending_handle_from_the_tail() -> None:
 
 
 def test_same_marker_overlaps_drain_by_handle_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Two overlapping requests sharing a node marker both drain at shutdown.
 
     Completion keyed by node label let the first finish pop the NEWEST
     handle (a running request), discard the label, and leave the older
     handle on the collector stack - the lifespan stop then asserted.
-    Keyed by handle identity, each request drains only itself.
+    Keyed by handle identity, each request drains only itself. Runs in a
+    subprocess (see _run_wrapper_script).
     """
+    body = chr(10).join(
+        [
+            "import asyncio, os, types",
+            'os.environ["NARRE_E2E_RECORD_DIR"] = str(base)',
+            "import coverage as coverage_mod",
+            "real_coverage = coverage_mod.Coverage",
+            "def factory(*_args, **kwargs):",
+            "    return real_coverage(source=[str(toy)], config_file=False,",
+            '                          data_file=str(kwargs["data_file"]))',
+            "coverage_mod.Coverage = factory",
+            "registered = [asyncio.Event(), asyncio.Event()]",
+            "release = [asyncio.Event(), asyncio.Event()]",
+            'counter = {"n": 0}',
+            "async def real_app(scope, _receive, _send):",
+            '    if scope.get("type") == "http":',
+            '        index = counter["n"]; counter["n"] += 1',
+            '        importlib.import_module("toy_a").a_lines()',
+            "        registered[index].set()",
+            "        await release[index].wait()",
+            "    return None",
+            'fake_app = types.ModuleType("app.api.main")',
+            "fake_app.app = real_app",
+            'sys.modules["app.api.main"] = fake_app',
+            "import scripts.e2e_map_record_wrapper as module",
+            "async def send(_message):",
+            "    return None",
+            '(base / "current").write_text("node-A")',
+            "async def drive():",
+            "    first = asyncio.create_task(",
+            '        module.recorded_app({"type": "http"}, object(), send)',
+            "    )",
+            "    await registered[0].wait()",
+            "    second = asyncio.create_task(",
+            '        module.recorded_app({"type": "http"}, object(), send)',
+            "    )",
+            "    await registered[1].wait()",
+            "    with warnings.catch_warnings():",
+            '        warnings.simplefilter("ignore", CoverageWarning)',
+            '        await module.recorded_app({"type": "lifespan"}, object(), send)',
+            "    release[0].set()",
+            "    release[1].set()",
+            "    await asyncio.gather(first, second)",
+            "asyncio.run(drive())  # no collector assertion escapes",
+            "saved = 0",
+            'for data_file in base.glob(".coverage.*"):',
+            "    if not data_file.is_file():",
+            "        continue",
+            "    data = CoverageData(basename=str(data_file))",
+            "    data.read()",
+            '    for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():',
+            '        if "node-A" in contexts:',
+            "            saved += 1",
+            "            break",
+            "assert saved >= 2, saved",
+            'print("SAME-MARKER-OK")',
+        ]
+    )
+    proc = _run_wrapper_script(tmp_path, body)
+    assert proc.returncode == 0, proc.stderr
+    assert "SAME-MARKER-OK" in proc.stdout
+
+
+def test_cross_node_overlap_is_recorded_same_node_is_not(tmp_path: Path) -> None:
+    """Only DIFFERENT node labels make attribution ambiguous.
+
+    coverage.py's tracer is process-global: while two requests are active,
+    a line of one can be charged to the other's context. Same-node overlap
+    is harmless (same context); cross-node overlap must be recorded so the
+    builder refuses to publish.
+    """
+    from scripts import e2e_map_record_wrapper
+
+    _FakeCoverage.instances = []
+    overlaps: list[tuple[str, str]] = []
+    collectors = e2e_map_record_wrapper._RequestCollectors(  # pyright: ignore[reportPrivateUsage]
+        lambda _node: _FakeCoverage(),
+        on_overlap=lambda first, second: overlaps.append((first, second)),
+    )
+    first = collectors.start("node-A")
+    second = collectors.start("node-B")  # different node while A is active
+    collectors.finish(second)
+    collectors.finish(first)
+    assert overlaps and set(overlaps[0]) == {"node-A", "node-B"}
+
+    overlaps.clear()
+    left = collectors.start("node-A")
+    right = collectors.start("node-A")  # same node: same context, no ambiguity
+    collectors.finish(right)
+    collectors.finish(left)
+    assert overlaps == []
+
+
+def test_builder_refuses_a_recording_with_a_cross_node_overlap(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    (record_dir / "overlap.jsonl").write_text(
+        json.dumps({"first": NODE_A, "second": NODE_B}) + "\n", encoding="utf-8"
+    )
+    artifact, reason = _build(record_dir)
+    assert artifact is None
+    assert reason and "overlap" in reason
+
+
+def test_recorded_app_writes_the_overlap_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two overlapping requests with different markers record the overlap."""
     import asyncio
     import importlib
     import types
-    import warnings
 
-    from coverage import Coverage as _RealCoverage
-    from coverage import CoverageData
-    from coverage.exceptions import CoverageWarning
-
-    toy = tmp_path / "toy"
-    toy.mkdir()
-    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
+    _FakeCoverage.instances = []
     monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
-
-    def factory(*_args: object, **kwargs: object) -> object:
-        return _RealCoverage(
-            source=[str(toy)], config_file=False, data_file=str(kwargs["data_file"])
-        )
-
     fake_coverage = types.ModuleType("coverage")
-    fake_coverage.Coverage = factory  # type: ignore[attr-defined]
+    fake_coverage.Coverage = _FakeCoverage  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
 
-    registered: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
-    release: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
-    counter = {"n": 0}
+    started = asyncio.Event()
+    release = asyncio.Event()
 
     async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
         if scope.get("type") == "http":
-            index = counter["n"]
-            counter["n"] += 1
-            sys.path.insert(0, str(toy))
-            try:
-                toy_a = importlib.import_module("toy_a")
-                toy_a.a_lines()
-            finally:
-                sys.path.remove(str(toy))
-                sys.modules.pop("toy_a", None)
-            registered[index].set()
-            await release[index].wait()
+            started.set()
+            await release.wait()
         return None
 
     fake_app = types.ModuleType("app.api.main")
@@ -2433,35 +2497,21 @@ def test_same_marker_overlaps_drain_by_handle_identity(
         del sys.modules["scripts.e2e_map_record_wrapper"]
     module = importlib.import_module("scripts.e2e_map_record_wrapper")
     monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
-    (tmp_path / "current").write_text("node-A", encoding="utf-8")
 
     async def send(_message: object) -> None:
         return None
 
     async def drive() -> None:
+        (tmp_path / "current").write_text("node-A", encoding="utf-8")
         first = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
-        await registered[0].wait()
+        await started.wait()
+        (tmp_path / "current").write_text("node-B", encoding="utf-8")
         second = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
-        await registered[1].wait()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", CoverageWarning)
-            # both same-marker handles are pending: the old label-keyed drain
-            # popped one, discarded the label and asserted here
-            await module.recorded_app({"type": "lifespan"}, object(), send)
-        release[0].set()
-        release[1].set()
+        await asyncio.sleep(0)  # let B start while A is still active
+        release.set()
         await asyncio.gather(first, second)
 
-    asyncio.run(drive())  # no collector assertion escapes
-
-    saved = 0
-    for data_file in tmp_path.glob(".coverage.*"):
-        if not data_file.is_file():
-            continue
-        data = CoverageData(basename=str(data_file))
-        data.read()
-        for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():
-            if "node-A" in contexts:
-                saved += 1
-                break
-    assert saved >= 2  # both request handles saved their lines under the node
+    asyncio.run(drive())
+    marker = (tmp_path / "overlap.jsonl").read_text(encoding="utf-8").splitlines()
+    recorded = json.loads(marker[0])
+    assert {recorded["first"], recorded["second"]} == {"node-A", "node-B"}

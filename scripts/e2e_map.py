@@ -575,6 +575,11 @@ def verify_and_import(
     return None
 
 
+def _utc_now() -> datetime:
+    """The importer's calendar clock (tests freeze it; the TTL applies to it)."""
+    return datetime.now(UTC)
+
+
 def _validated_artifact(name: str) -> str | None:
     """The artifact name, or None when it could be read as a gh option.
 
@@ -737,7 +742,7 @@ def main(
             artifacts[0],
             metadata,
             destination=destination,
-            now=datetime.now(UTC),
+            now=_utc_now(),
         )
         if refusal:
             print(f"e2e-map: import refused: {refusal}", file=sys.stderr)

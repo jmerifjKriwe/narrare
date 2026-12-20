@@ -17,7 +17,10 @@ data is saved at its true stop, nothing crashes, nothing is lost. Serial
 requests drain immediately, exactly as a single-handle run would. Work
 outside any request is measured by no handle at all - the builder's
 unattributed case - and a request whose marker is empty or missing lands
-in __uncorrelated__. The lifespan teardown keeps one process-wide handle
+in __uncorrelated__. Two OVERLAPPING requests with different node labels
+cannot be attributed apart by coverage's process-global tracer: the
+wrapper records the overlap and the builder refuses to publish (same-node
+overlap shares one context and stays valid). The lifespan teardown keeps one process-wide handle
 under __startup__ and drains everything remaining at shutdown. The
 builder reads every .coverage.* file and counts only contexts that name
 inventory nodes.
@@ -25,7 +28,9 @@ inventory nodes.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
+import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,20 +56,44 @@ class _RequestCollectors:
     drain_all flushes whatever remains at shutdown.
     """
 
-    def __init__(self, new_handle: Callable[[str], object]) -> None:
+    def __init__(
+        self,
+        new_handle: Callable[[str], object],
+        on_overlap: Callable[[str, str], None] | None = None,
+    ) -> None:
         self._new_handle = new_handle
+        self._on_overlap = on_overlap
         self._order: list[object] = []
         self._finished: set[object] = set()
+        self._labels: dict[object, str] = {}
+        self._active: dict[str, int] = {}
+
+    def _active_nodes(self) -> list[str]:
+        return [node for node, count in self._active.items() if count > 0]
 
     def start(self, node: str) -> object:
         handle = self._new_handle(node)
         handle.start()  # type: ignore[attr-defined]
         handle.switch_context(node)  # type: ignore[attr-defined]
         self._order.append(handle)
+        self._labels[handle] = node
+        others = [active for active in self._active_nodes() if active != node]
+        self._active[node] = self._active.get(node, 0) + 1
+        if others and self._on_overlap is not None:
+            # process-global tracer: two different active nodes cannot be
+            # attributed apart - the recording is marked incomplete
+            self._on_overlap(others[0], node)
         return handle
 
     def finish(self, handle: object) -> None:
         """Mark this handle finished; the drain does the actual stop."""
+        node = self._labels.get(handle, "")
+        if node:
+            count = self._active.get(node, 0) - 1
+            if count > 0:
+                self._active[node] = count
+            else:
+                self._active.pop(node, None)
         self._finished.add(handle)
         self._drain()
 
@@ -74,6 +103,7 @@ class _RequestCollectors:
         while self._order and self._order[-1] in self._finished:
             handle = self._order.pop()
             self._finished.discard(handle)
+            self._labels.pop(handle, None)
             handle.stop()  # type: ignore[attr-defined]
             handle.save()  # type: ignore[attr-defined]
 
@@ -105,7 +135,15 @@ def _build_wrapper_app() -> Callable[[Mapping[str, object], object, object], obj
     lifespan_cov = _new_handle("lifespan")
     lifespan_cov.start()
     lifespan_cov.switch_context("__startup__")
-    collectors = _RequestCollectors(_new_handle)
+
+    def _note_overlap(first: str, second: str) -> None:
+        with (
+            contextlib.suppress(OSError),
+            (out / "overlap.jsonl").open("a", encoding="utf-8") as handle,
+        ):
+            handle.write(json.dumps({"first": first, "second": second}) + "\n")
+
+    collectors = _RequestCollectors(_new_handle, on_overlap=_note_overlap)
 
     from app.api.main import app as real_app
 
