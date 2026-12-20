@@ -161,7 +161,6 @@ filterwarnings = [
 ]
 timeout = 30
 timeout_method = "thread"
-timeout_func_only = true
 markers = [
   "e2e: end-to-end tests (full stack: browser, API, Postgres)",
 ]
