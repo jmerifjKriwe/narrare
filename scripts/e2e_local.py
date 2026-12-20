@@ -44,7 +44,9 @@ through per-run naming: the repository's real test-results directory and
 any shared probe file are never renamed, read or written.
 
 The full, passthrough and attached entries keep their exact behavior; this
-module is reached only through --local. Stdlib plus the guard module only.
+module is reached only through --local. Stdlib plus the guard module plus
+the measured-map library (scripts.e2e_map, read-only); the child-side
+plugin section imports pytest itself, exactly where it runs.
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ import subprocess  # nosec B404 - fixed argv invocations built here, no shell
 import sys
 import time
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -75,9 +78,19 @@ from app.kernel.testing.e2e_guard import (
 )
 from app.kernel.testing.e2e_guard import scan_run_groups as _guard_scan_run_groups
 from scripts import e2e_run as entry
+from scripts.e2e_map import (
+    DEFAULT_MAP_PATH,
+    WRONG_SOURCE_REASON,
+    FileChange,
+    load_map,
+    rank_nodes,
+)
+from scripts.e2e_map import (
+    changed_files as e2e_map_changed_files,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from contextlib import AbstractContextManager
 
     import pytest
@@ -101,17 +114,30 @@ if TYPE_CHECKING:
 REPORT_ENV = "NARRE_E2E_LOCAL_REPORT"
 COLLECT_STDERR_FILE = "collect-stderr.log"
 LOCAL_BUDGET_S = 300.0
+# Optional candidates from the measured map (task 2): strictly opt-in, read
+# only from a previously imported, verified copy - never the network.
+MAP_OPTIN_ENV = "NARRE_E2E_LOCAL_MAP"
+MAP_PATH_ENV = "NARRE_E2E_LOCAL_MAP_PATH"
+# The child sorts its session with the named proofs first (execution order,
+# not just argv order) whenever candidates joined the line.
+NAMED_ORDER_ENV = "NARRE_E2E_LOCAL_NAMED"
+CANDIDATE_SETUP_S = 10.0
+UNKNOWN_DURATION_S = 10.0
+_LAUNCH_SLACK_S = 0.5  # poll granularity behind the reserve-aware launch check
 _LOCAL_POLL_S = 0.1
 _TERM_POLL_S = 0.05
 _FORK_SLACK_S = 6.0  # the caller waits this much past the budget for the reply
 # (covers the supervisor's interpreter boot and its own deadline overshoot)
 _CONTINUATION_PAUSE_S = 2.0  # between unverified-cleanup retry rounds
 ROOT = Path(__file__).resolve().parents[1]
+GIT = shutil.which("git") or "git"
 REPLY_FILE = "reply.json"
 RUN_REPORT_FILE = "report.jsonl"
 COLLECT_REPORT_FILE = "collect.jsonl"
 RUNNER_STDOUT_FILE = "runner-stdout.log"
 SUPERVISOR_STDERR_FILE = "supervisor-stderr.log"
+CANDIDATE_REPORT_FILE = "candidates.jsonl"
+PLAN_FILE = "plan.json"
 COLLECT_STDERR_KEEP = 400
 RESULTS_SUBDIR = "results"
 
@@ -124,14 +150,33 @@ class LocalCollectionError(Exception):
     """The exact-collection child failed; carries its own excerpt."""
 
 
+class LocalPendingCleanupError(LocalCollectionError):
+    """The candidate collector could not be confirmed dead.
+
+    The named runner must never overlap its live group: the supervisor
+    answers 4 and the guarded continuation finishes the kill.
+    """
+
+    def __init__(self, pgid: int, message: str) -> None:
+        super().__init__(message)
+        self.pgid = pgid
+
+
 @dataclass(frozen=True)
 class LocalResult:
-    """Outcome classification of the named proofs, in caller order."""
+    """Outcome classification of the named proofs, in caller order.
+
+    The optional map candidates are reported beside the named proofs; only
+    their failures gate the exit code, their omission never does.
+    """
 
     exit_code: int
     passed: list[str] = field(default_factory=list[str])
     failed: list[str] = field(default_factory=list[str])
     pending: list[str] = field(default_factory=list[str])
+    optional_passed: list[str] = field(default_factory=list[str])
+    optional_failed: list[str] = field(default_factory=list[str])
+    optional_pending: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)
@@ -146,11 +191,15 @@ class SupervisionSpec:
 
 @dataclass(frozen=True)
 class Reply:
-    """The supervisor's answer: the classification plus the cleanup truth."""
+    """The supervisor's answer: the classification plus the cleanup truth.
+
+    note carries why no map candidates ran, when the run was opted in.
+    """
 
     result: LocalResult
     verified: bool
     detail: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -330,6 +379,28 @@ def build_local_command(nodes: Sequence[str], workspace: Path) -> list[str]:
     ]
 
 
+def build_candidate_collect_command(files: Sequence[str]) -> list[str]:
+    """The supervised exact-collection line over the candidate files.
+
+    The same plugin reports the collected node ids the run would execute,
+    so eligibility is decided against real collection, never argv hope.
+    """
+    return [
+        "uv",
+        "run",
+        "pytest",
+        *files,
+        "--collect-only",
+        "-q",
+        "-m",
+        "e2e",
+        "-c",
+        "pyproject.toml",
+        "-p",
+        "scripts.e2e_local",
+    ]
+
+
 def _cleanup_reserve(budget_s: float) -> float:
     """The tail of the budget held back for verification and teardown."""
     return max(1.0, min(30.0, budget_s * 0.1))
@@ -341,6 +412,375 @@ def _cleanup_grace() -> float:
         return max(0.5, float(raw)) if raw else 15.0
     except ValueError:
         return 15.0
+
+
+# --- the optional measured-map planner (task 2) -------------------------------
+
+
+@dataclass(frozen=True)
+class _Planner:
+    """The seams the optional planning reads; typed for injection."""
+
+    now: Callable[[], datetime]
+    merge_base: Callable[[], str]
+    changes: Callable[[str], Sequence[FileChange]]
+    # the allowlist may carry None-suite entries so probe-shaped nodes stay
+    # schedulable in the fakes; production resolvers answer real suites only
+    owed_suites: Callable[[float], Collection[str | None] | None]
+    collect: Callable[[Sequence[str], float], set[str]]
+
+
+def _suite_of(node_or_path: str) -> str | None:
+    """The E2E suite a node or suite path belongs to."""
+    path = node_or_path.partition("::")[0]
+    parts = Path(path).parts
+    if len(parts) >= 3 and parts[0] == "app" and parts[1] == "capabilities":
+        return parts[2]
+    if parts and parts[0] == "e2e":
+        return "shell"
+    return None
+
+
+def _owed_suites(deadline: float) -> set[str | None] | None:
+    """The suites the resolver owes for the current change, or None.
+
+    None means the resolver could not answer; the candidates are then
+    dropped entirely (named proofs only) - a resolver failure must never
+    turn into an unfiltered candidate set. Suite-less nodes never survive:
+    production answers carry real suites, so a node the resolver cannot
+    attribute to an owed suite is not a candidate.
+
+    The resolver subprocess is bounded by the optional-planning deadline:
+    a stalled resolver is killed at the timeout (subprocess.run does that)
+    and the run falls back to the named proofs instead of holding the guard.
+    """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        print("e2e-local: affected resolver skipped: no budget left", file=sys.stderr)
+        return None
+
+    def bounded(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
+            cmd,
+            timeout=max(1.0, remaining),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    try:
+        paths = entry.resolve_affected("affected", runner=bounded)
+    except (entry.AffectedError, OSError, subprocess.TimeoutExpired) as exc:
+        # the expected failure family: a fallback, named proofs only, and
+        # the reason printed. Anything else is a defect and surfaces.
+        print(f"e2e-local: affected resolver failed ({exc})", file=sys.stderr)
+        return None
+    suites = {_suite_of(path) for path in paths}
+    suites.discard(None)
+    return suites
+
+
+def _collect_candidates(
+    spec: SupervisionSpec,
+    child_env: Mapping[str, str],
+    run_id: str,
+    lock_fd: int | None,
+    bounds: _Bounds,
+    test_deadline: float,
+    hard: float,
+    grace: float,
+) -> Callable[[Sequence[str], float], set[str]]:
+    """Supervised exact collection over the candidate files, nothing more.
+
+    The deadline arrives from the planner: the remaining wall clock minus
+    the named proofs' reserve, so optional collection can never eat the
+    time the proofs are owed.
+    """
+
+    def collect(files: Sequence[str], deadline: float) -> set[str]:
+        if not files:
+            return set()
+        if bounds.monotonic() >= deadline:
+            # a budget reason, not a misleading no-match: the planner
+            # surfaces it and the run stays named-only
+            raise LocalCollectionError("candidate collection ran out of budget")
+        collected, _pgid = _collect_exact(
+            spec,
+            child_env,
+            run_id,
+            lock_fd,
+            bounds,
+            deadline,
+            deadline,  # the halt may not outlive the allowance either
+            grace,
+            sink_name=CANDIDATE_REPORT_FILE,
+            command=build_candidate_collect_command(files),
+        )
+        if collected is None:
+            # the halt may have run out of time (a TERM-resistant collector):
+            # confirm its death inside the budget, or fail closed instead of
+            # letting the named runner start over the live group
+            cleaned = cleanup_owned(
+                run_id,
+                _pgid,
+                grace=grace,
+                until=hard,
+                monotonic=bounds.monotonic,
+                sleep=bounds.sleep,
+                signal_group=bounds.signal_group,
+                group_alive=bounds.group_alive,
+                environ=spec.env,
+                forget=bounds.forget,
+                read_members=bounds.read_members,
+                scan_run_groups=bounds.scan,
+            )
+            if not cleaned:
+                raise LocalPendingCleanupError(_pgid, "candidate collector cleanup is pending")
+            raise LocalCollectionError("candidate collection ran out of budget")
+        return collected
+
+    return collect
+
+
+def _candidate_ids_valid(ids: Collection[str], files: Collection[str]) -> bool:
+    """Every collected id must be an exact node spelling of a collected file.
+
+    Text lines, options or ids of files nobody asked for cannot become
+    candidates: they are rejected wholesale, and the run stays named-only.
+    """
+    for node_id in ids:
+        path, sep, rest = node_id.partition("::")
+        if not sep or not rest or path not in files:
+            return False
+        if node_id.startswith("-") or " " in node_id:
+            return False
+    return True
+
+
+def _discover_base_ref(git: Callable[..., list[str] | None]) -> str | None:
+    """The remote default branch, mirroring scripts.affected.default_base.
+
+    ``git`` is one bounded query (None when git cannot answer); the order is
+    the resolver's: a remote HEAD, then narrare/main, then origin/main.
+    """
+    for remote in git("remote") or []:
+        head = git("symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD")
+        if head:
+            candidate = head[0].removeprefix("refs/remotes/")
+            if git("rev-parse", "--verify", "--quiet", f"refs/remotes/{candidate}"):
+                return candidate
+    for candidate in ("narrare/main", "origin/main"):
+        if git("rev-parse", "--verify", "--quiet", f"refs/remotes/{candidate}"):
+            return candidate
+    return None
+
+
+def _calendar_now() -> datetime:
+    """The planner's calendar clock (tests freeze it; the TTL applies to it)."""
+    return datetime.now(UTC)
+
+
+def _real_planner(
+    spec: SupervisionSpec,
+    child_env: Mapping[str, str],
+    run_id: str,
+    lock_fd: int | None,
+    bounds: _Bounds,
+    test_deadline: float,
+    hard: float,
+    grace: float,
+) -> _Planner:
+    """The production seams: git for the basis, the resolver for the allowlist."""
+
+    def _bounded_git(*args: str) -> list[str] | None:
+        """One git query bounded by the optional-planning deadline."""
+        remaining = test_deadline - bounds.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            proc = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
+                [GIT, *args],
+                cwd=ROOT,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=max(1.0, min(30.0, remaining)),
+            )
+        except OSError, subprocess.TimeoutExpired:
+            return None
+        return proc.stdout.splitlines() if proc.returncode == 0 else None
+
+    def _merge_base() -> str:
+        # the same remote default-branch discovery as affected.default_base,
+        # bounded: a stalled git query falls back to named-only instead of
+        # holding the guard past the deadline
+        base_ref = _discover_base_ref(_bounded_git)
+        if not base_ref:
+            return ""
+        answered = _bounded_git("merge-base", "HEAD", base_ref)
+        return answered[0].strip() if answered else ""
+
+    def _changes(basis: str) -> Sequence[FileChange]:
+        return e2e_map_changed_files(basis)
+
+    return _Planner(
+        now=_calendar_now,
+        merge_base=_merge_base,
+        changes=_changes,
+        owed_suites=_owed_suites,
+        collect=_collect_candidates(
+            spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
+        ),
+    )
+
+
+def _plan_optional(
+    named: Sequence[str],
+    bounds: _Bounds,
+    env: Mapping[str, str],
+    test_deadline: float,
+    planner: _Planner,
+) -> tuple[list[str], str | None, float]:
+    """Choose optional candidates within the budget the proofs leave over.
+
+    The imported, verified map is the only source of candidates. Every
+    failure is a reason string and an empty list: the named proofs run
+    alone, never an unfiltered or half-validated candidate set. The named
+    proofs' measured time is held back FIRST - candidate collection is
+    bounded by the deadline minus that reserve, so slow optional work can
+    never eat the time the proofs are owed - and the reserve is returned
+    so the supervisor can recheck it right before the launch.
+    """
+    basis = planner.merge_base()
+    map_path = Path(str(env.get(MAP_PATH_ENV) or DEFAULT_MAP_PATH))
+    moment = planner.now()
+    loaded = (
+        load_map(map_path, expected_commit=basis, expected_nodes=(), now=moment)
+        if basis
+        else load_map(map_path, expected_commit="", expected_nodes=(), now=moment)
+    )
+    exact_lines = bool(basis) and loaded.map is not None and loaded.map.source_commit == basis
+    if loaded.map is None and loaded.reason == WRONG_SOURCE_REASON:
+        # a trusted artifact from another main state: still usable, but the
+        # exact-line tier is off - only validated file evidence may rank
+        loaded = load_map(map_path, expected_commit="", expected_nodes=(), now=moment)
+        exact_lines = False
+    if loaded.map is None or loaded.reason:
+        return [], loaded.reason or "unusable map", 0.0
+    graph = loaded.map
+    # the map speaks root-relative node ids; the caller may spell a proof
+    # absolutely. Required-set membership and the duration reserve must see
+    # the recorded spelling, or the proof re-enters the candidates and its
+    # measured time escapes the reserve.
+    recorded_named = [
+        next((variant for variant in _node_variants(node) if variant in graph.nodes), node)
+        for node in named
+    ]
+    named_reserve = sum(graph.durations.get(node, UNKNOWN_DURATION_S) for node in recorded_named)
+    allowance_deadline = test_deadline - named_reserve
+    changes: Sequence[FileChange] = planner.changes(basis) if basis else []
+    ranked = rank_nodes(
+        changes,
+        graph,
+        eligible=set(graph.nodes),
+        required=recorded_named,
+        exact_lines=exact_lines,
+    )
+    owed = planner.owed_suites(allowance_deadline)
+    if owed is None:
+        return [], "resolver unavailable; running the named proofs only", named_reserve
+    ranked = [node for node in ranked if _suite_of(node) in owed]
+    files = sorted({node.partition("::")[0] for node in ranked})
+    try:
+        collected = planner.collect(files, allowance_deadline)
+    except LocalPendingCleanupError:
+        raise  # the supervisor must keep the guard and finish the kill
+    except LocalCollectionError as exc:
+        return [], f"candidate collection failed: {exc}", named_reserve
+    if not _candidate_ids_valid(collected, files):
+        return (
+            [],
+            ("candidate collection produced non-node output; running the named proofs only"),
+            named_reserve,
+        )
+    eligible = [node for node in ranked if set(_node_variants(node)) & collected]
+    if not eligible:
+        return [], "the map suggests no eligible candidate for this branch", named_reserve
+    budget_left = allowance_deadline - bounds.monotonic()
+    if budget_left <= 0:
+        return [], "no budget left after the named proofs", named_reserve
+    chosen: list[str] = []
+    seen = {_suite_of(node) for node in named}
+    for node in eligible:
+        suite = _suite_of(node)
+        estimate = graph.durations.get(node, UNKNOWN_DURATION_S) + (
+            CANDIDATE_SETUP_S if suite not in seen else 0.0
+        )
+        if estimate > budget_left:
+            continue
+        chosen.append(node)
+        budget_left -= estimate
+        if suite:
+            seen.add(suite)
+    if not chosen:
+        return [], "no candidate fits the budget left by the named proofs", named_reserve
+    return chosen, None, named_reserve
+
+
+def _launch_plan(
+    optional: Sequence[str], *, now: float, deadline: float, named_reserve: float
+) -> tuple[list[str], str | None]:
+    """What survives to the launch: candidates only while the reserve holds.
+
+    The reserve protects the NAMED proofs from optional work. Once the
+    deadline minus the reserve is spent, the optional plan is dropped with
+    a reason - the named proofs themselves are governed by the real
+    deadline alone, checked by the caller.
+    """
+    if optional and now > deadline - named_reserve + _LAUNCH_SLACK_S:
+        return [], "candidate plan dropped: the named reserve was needed"
+    return list(optional), None
+
+
+def _named_child_ids(named: Sequence[str], collected: set[str]) -> list[str]:
+    """The collected spellings of the named proofs, in the caller's order."""
+    ids: list[str] = []
+    for node in named:
+        hit = next((variant for variant in _node_variants(node) if variant in collected), None)
+        ids.append(hit if hit is not None else node)
+    return ids
+
+
+def _named_first_items(items: Sequence[pytest.Item], named: Sequence[str]) -> list[pytest.Item]:
+    """The session reordered: named proofs first (in order), the rest after.
+
+    This is the execution-order guarantee: a shuffling plugin or any other
+    reorder hook may run first - this one is declared trylast - but the
+    session that reaches the runner always starts with the named proofs.
+    """
+    order = {nodeid: index for index, nodeid in enumerate(named)}
+    named_items = [item for item in items if getattr(item, "nodeid", "") in order]
+    named_items.sort(key=lambda item: order[getattr(item, "nodeid", "")])
+    rest = [item for item in items if getattr(item, "nodeid", "") not in order]
+    return [*named_items, *rest]
+
+
+def _write_plan(workspace: Path, optional: Sequence[str], reason: str | None) -> None:
+    payload = json.dumps({"optional": list(optional), "reason": reason})
+    with contextlib.suppress(OSError):
+        (workspace / PLAN_FILE).write_text(payload, encoding="utf-8")
+
+
+def _read_plan(workspace: Path) -> tuple[list[str], str | None]:
+    try:
+        data = json.loads((workspace / PLAN_FILE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return [], None
+    if not isinstance(data, dict):
+        return [], None
+    values = cast("dict[str, object]", data)
+    raw = values.get("optional")
+    optional = [str(node) for node in cast("list[object]", raw)] if isinstance(raw, list) else []
+    reason = values.get("reason")
+    return optional, reason if isinstance(reason, str) else None
 
 
 def _new_workspace(env: Mapping[str, str]) -> Path:
@@ -457,6 +897,7 @@ def summarize(
     child_rc: int | None,
     cleanup_pending: bool,
     halted: bool = False,
+    optional: Sequence[str] = (),
 ) -> LocalResult:
     """Classify the named proofs from reported phases, not from argv.
 
@@ -466,10 +907,18 @@ def summarize(
     the selection (exit 2), and so did a runner that died by signal or
     internal error — its report stream is not trusted to make the run green.
     Pending cleanup makes the whole run incomplete (exit 4).
+
+    The optional map candidates are classified the same way and reported
+    beside the proofs; a candidate failure gates the run red, but a
+    candidate that never ran does not - the named proofs alone decide a
+    clean exit.
     """
     passed: list[str] = []
     failed: list[str] = []
     pending: list[str] = []
+    optional_passed: list[str] = []
+    optional_failed: list[str] = []
+    optional_pending: list[str] = []
     invalid = False
     runner_error = child_rc is not None and child_rc not in (0, 1)
     for node in named:
@@ -489,11 +938,26 @@ def summarize(
             passed.append(node)
         else:
             pending.append(node)
+    for node in optional:
+        outcomes = reports.get(node) or {}
+        if node not in collected or not outcomes:
+            optional_pending.append(node)
+            continue
+        if "failed" in outcomes.values():
+            optional_failed.append(node)
+        elif (
+            outcomes.get("setup") == "passed"
+            and outcomes.get("call") == "passed"
+            and outcomes.get("teardown") == "passed"
+        ):
+            optional_passed.append(node)
+        else:
+            optional_pending.append(node)
     if cleanup_pending:
         exit_code = 4
     elif invalid or runner_error:
         exit_code = 2
-    elif failed:
+    elif failed or optional_failed:
         exit_code = 1
     elif pending:
         exit_code = 4
@@ -505,7 +969,15 @@ def summarize(
         exit_code = 2  # a failing exit with no failing report is not green either
     else:
         exit_code = 0
-    return LocalResult(exit_code=exit_code, passed=passed, failed=failed, pending=pending)
+    return LocalResult(
+        exit_code=exit_code,
+        passed=passed,
+        failed=failed,
+        pending=pending,
+        optional_passed=optional_passed,
+        optional_failed=optional_failed,
+        optional_pending=optional_pending,
+    )
 
 
 def _terminate_group(
@@ -524,8 +996,9 @@ def _terminate_group(
     The caller has just confirmed ownership before the TERM; the escalation
     re-checks it fresh, so a pid reassigned during the grace window is never
     signalled. True means the group is positively gone — or the re-check
-    proved it foreign. False means death could not be confirmed (or identity
-    became unreadable): the caller must keep any record and any guard.
+    left ownership unproved after a readable scan. False means death could
+    not be confirmed (or identity became unreadable): the caller must keep
+    any record and any guard.
     """
     if not group_alive(pgid):
         return True
@@ -575,10 +1048,15 @@ def cleanup_owned(
     with an unavailable scan is unknown — never signalled, never forgotten,
     and the run stays unverified so the guard is not released. A readable
     scan that names no member of this run confirms a group foreign: it is
-    forgotten without a signal. A record is forgotten only once its group
-    is positively gone — after the escalation's death is confirmed, not
-    when the SIGKILL was merely sent. Verification is poll-based: a group
-    counts as gone only once the OS no longer lists it.
+    forgotten without a signal. A record whose members are readable but
+    none proves the recorded identity is forgotten the same way, without a
+    signal: naming the run does not identify the group. A record that was
+    signalled is forgotten once its group is positively gone — after the
+    escalation's death is confirmed, not when the SIGKILL was merely sent
+    — or when the escalation re-check leaves ownership unproved after a
+    readable scan: resolved without another signal, though the group may
+    still live. Verification is poll-based: a group counts as gone only
+    once the OS no longer lists it.
     """
     unresolved = False
     handled: set[int] = set()
@@ -621,7 +1099,7 @@ def cleanup_owned(
             unresolved = True  # alive but ownership unreadable: retain, signal nothing
             continue
         if ownership is False:
-            forget(record.run_id, record.pid)  # readable scan, confirmed foreign
+            forget(record.run_id, record.pid)  # readable scan, ownership unproved: never signal
             continue
         if not _terminate_group(
             pgid,
@@ -814,17 +1292,25 @@ def _collect_exact(
     test_deadline: float,
     hard: float,
     grace: float,
+    *,
+    sink_name: str = COLLECT_REPORT_FILE,
+    command: Sequence[str] | None = None,
 ) -> tuple[set[str] | None, int]:
     """Exact collection under the guard, before any test may launch.
 
     Returns (collected, collect_pgid). collected is None when the deadline
     stopped selection: the collect child was already halted within hard, so
-    no run may launch afterwards.
+    no run may launch afterwards. The same supervised shape collects the
+    optional candidate files, into their own sink and over their own argv.
     """
-    sink = spec.workspace / COLLECT_REPORT_FILE
+    sink = spec.workspace / sink_name
     env = {**child_env, REPORT_ENV: str(sink)}
     env.pop("PYTEST_ADDOPTS", None)  # only the named nodes may run
-    child = bounds.spawn(build_collect_command(list(spec.nodes)), env, lock_fd)
+    child = bounds.spawn(
+        command if command is not None else build_collect_command(list(spec.nodes)),
+        env,
+        lock_fd,
+    )
     while True:
         rc = child.poll()
         if rc is not None:
@@ -900,8 +1386,12 @@ def _write_reply(workspace: Path, reply: Reply) -> None:
             "passed": reply.result.passed,
             "failed": reply.result.failed,
             "pending": reply.result.pending,
+            "optional_passed": reply.result.optional_passed,
+            "optional_failed": reply.result.optional_failed,
+            "optional_pending": reply.result.optional_pending,
             "verified": reply.verified,
             "detail": reply.detail,
+            "note": reply.note,
         }
     )
     tmp = workspace / (REPLY_FILE + ".tmp")
@@ -931,15 +1421,20 @@ def _read_reply(workspace: Path) -> Reply | None:
         return [str(item) for item in cast("list[object]", raw)]
 
     detail = values.get("detail")
+    note = values.get("note")
     return Reply(
         result=LocalResult(
             exit_code=exit_code,
             passed=_names("passed"),
             failed=_names("failed"),
             pending=_names("pending"),
+            optional_passed=_names("optional_passed"),
+            optional_failed=_names("optional_failed"),
+            optional_pending=_names("optional_pending"),
         ),
         verified=verified,
         detail=detail if isinstance(detail, str) else "",
+        note=note if isinstance(note, str) else "",
     )
 
 
@@ -986,6 +1481,7 @@ def _supervise(
     *,
     bounds: _Bounds,
     guard: GuardFactory | None = None,
+    planner: _Planner | None = None,
 ) -> Reply:
     """One supervised run: the lock-owning supervisor's whole body.
 
@@ -1008,7 +1504,7 @@ def _supervise(
         with run_guard(1, environ=spec.env) as guard_pair:
             child_env, lock_fd = guard_pair
             return _supervised_in_guard(
-                spec, child_env, lock_fd, bounds, test_deadline, hard, grace
+                spec, child_env, lock_fd, bounds, test_deadline, hard, grace, planner=planner
             )
     except E2eRunBusyError as exc:
         reply = Reply(
@@ -1042,6 +1538,7 @@ def _supervised_in_guard(
     test_deadline: float,
     hard: float,
     grace: float,
+    planner: _Planner | None = None,
 ) -> Reply:
     """The supervised body, running with the guard held by the caller's with.
 
@@ -1142,13 +1639,75 @@ def _supervised_in_guard(
             return _prelaunch_reply(
                 Reply(_pending_result(spec.nodes), True, "budget expired before the run")
             )
+        optional: list[str] = []
+        map_reason: str | None = None
+        if spec.env.get(MAP_OPTIN_ENV) == "1":
+            # Opt-in measured candidates: the map is planned inside the
+            # supervised body, after the named proofs are validated and with
+            # their time held back (the pre-launch deadline check above
+            # guarantees budget remains here; collection honors it too).
+            # Every failure is a reason, never a partial or unfiltered set.
+            named_reserve = 0.0
+            try:
+                seams = (
+                    planner
+                    if planner is not None
+                    else _real_planner(
+                        spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
+                    )
+                )
+                optional, map_reason, named_reserve = _plan_optional(
+                    exact, bounds, spec.env, test_deadline, seams
+                )
+            except LocalPendingCleanupError as exc:
+                # the candidate collector may still be alive: answer 4, keep
+                # the guard, finish the kill - never launch the proofs over it
+                _write_plan(spec.workspace, [], str(exc))
+                print(f"e2e-local: map candidates unavailable ({exc})", file=sys.stderr)
+                reply = Reply(_pending_result(spec.nodes), False, detail=str(exc))
+                _write_reply(spec.workspace, reply)
+                _finish_cleanup(
+                    run_id,
+                    exc.pgid,
+                    bounds=bounds,
+                    grace=grace,
+                    environ=spec.env,
+                    read_members=bounds.read_members,
+                )
+                return reply
+            except Exception as exc:
+                optional, map_reason = [], f"planner failed: {type(exc).__name__}: {exc}"
+            _write_plan(spec.workspace, optional, map_reason)
+            if map_reason:
+                print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
+            optional, drop_reason = _launch_plan(
+                optional,
+                now=bounds.monotonic(),
+                deadline=test_deadline,
+                named_reserve=named_reserve,
+            )
+            if drop_reason:
+                _write_plan(spec.workspace, optional, drop_reason)
+                print(f"e2e-local: map candidates unavailable ({drop_reason})", file=sys.stderr)
+            if bounds.monotonic() >= test_deadline:
+                # only the REAL deadline refuses - never the map's estimates,
+                # which could otherwise starve the required proofs
+                return _prelaunch_reply(
+                    Reply(_pending_result(spec.nodes), True, "budget expired before the run")
+                )
         run_env = {**child_env, REPORT_ENV: str(spec.workspace / RUN_REPORT_FILE)}
         run_env.pop("PYTEST_ADDOPTS", None)  # only the named nodes may run
-        child = bounds.spawn(build_local_command(exact, spec.workspace), run_env, lock_fd)
+        if optional:
+            # execution-order guarantee, not just argv order: the child's
+            # collection hook (trylast) restores the named proofs first
+            run_env[NAMED_ORDER_ENV] = json.dumps(_named_child_ids(exact, collected))
+        child = bounds.spawn(
+            build_local_command([*exact, *optional], spec.workspace), run_env, lock_fd
+        )
         child_pgid = child.pid
         killed, child_rc = _watch(child, bounds, run_id, test_deadline, hard, grace)
         collected_run, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
-        collected_run, reports = _match_named(list(spec.nodes), collected_run, reports)
+        collected_run, reports = _match_named([*spec.nodes, *optional], collected_run, reports)
         verified = cleanup_owned(
             run_id,
             child.pid,
@@ -1170,11 +1729,13 @@ def _supervised_in_guard(
             child_rc=None if killed else child_rc,
             cleanup_pending=not verified,
             halted=killed,
+            optional=optional,
         )
         reply = Reply(
             result=result,
             verified=verified,
             detail="" if verified else "cleanup did not verify inside the budget",
+            note=map_reason or "",
         )
         _write_reply(spec.workspace, reply)
         if not verified:
@@ -1211,13 +1772,17 @@ def _supervised_in_guard(
                 scan_run_groups=bounds.scan,
             )
             collected_run, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
-            collected_run, reports = _match_named(list(spec.nodes), collected_run, reports)
+            plan_optional, _plan_reason = _read_plan(spec.workspace)
+            collected_run, reports = _match_named(
+                [*spec.nodes, *plan_optional], collected_run, reports
+            )
             partial = summarize(
                 list(spec.nodes),
                 collected_run,
                 reports,
                 child_rc=None,
                 cleanup_pending=not verified,
+                optional=plan_optional,
             )
             result = replace(partial, exit_code=4 if not verified else 2)
             reply = Reply(result=result, verified=verified, detail=f"runner error: {failure}")
@@ -1379,16 +1944,28 @@ def _evidence_result(spec: SupervisionSpec) -> LocalResult:
     """The accumulated classification from the report stream, capped at 4.
 
     Evidence stays visible, but an answer without the supervisor's reply is
-    unconfirmed: never green, never a bare red.
+    unconfirmed: never green, never a bare red. The planned map candidates
+    are part of the evidence, read from the plan the supervisor wrote.
     """
     collected, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
-    collected, reports = _match_named(list(spec.nodes), collected, reports)
-    partial = summarize(list(spec.nodes), collected, reports, child_rc=None, cleanup_pending=False)
+    plan_optional, _plan_reason = _read_plan(spec.workspace)
+    collected, reports = _match_named([*spec.nodes, *plan_optional], collected, reports)
+    partial = summarize(
+        list(spec.nodes),
+        collected,
+        reports,
+        child_rc=None,
+        cleanup_pending=False,
+        optional=plan_optional,
+    )
     return LocalResult(
         exit_code=4,
         passed=partial.passed,
         failed=partial.failed,
         pending=partial.pending,
+        optional_passed=partial.optional_passed,
+        optional_failed=partial.optional_failed,
+        optional_pending=partial.optional_pending,
     )
 
 
@@ -1400,10 +1977,19 @@ def _print_result(result: LocalResult, named: Sequence[str], *, note: str = "") 
             print(f"FAIL {node}")
         else:
             print(f"PENDING {node}")
+    for node in result.optional_passed:
+        print(f"OPTIONAL PASS {node}")
+    for node in result.optional_failed:
+        print(f"OPTIONAL FAIL {node}")
+    for node in result.optional_pending:
+        print(f"OPTIONAL PENDING {node}")
     if result.exit_code == 0:
         print("e2e-local: named proofs passed (local subset, not the lane's full proof)")
     elif result.exit_code == 1:
-        print("e2e-local: a named proof failed")
+        if result.optional_failed and not result.failed:
+            print("e2e-local: an optional candidate failed")
+        else:
+            print("e2e-local: a named proof failed")
     elif result.exit_code == 2:
         print("e2e-local: invalid selection or runner error")
     elif result.exit_code == 3:
@@ -1425,6 +2011,8 @@ def _print_reply(reply: Reply, named: Sequence[str]) -> None:
     if not reply.verified:
         pending = "cleanup is still running; the guard stays held until it finishes"
         note = f"{note}; {pending}" if note else pending
+    if reply.note:
+        note = f"{note}; {reply.note}" if note else reply.note
     _print_result(reply.result, named, note=note)
 
 
@@ -1517,6 +2105,7 @@ def run_local(
     read_members: Callable[[int], Sequence[tuple[str, str]]] | None = None,
     forget: Callable[[str, int], None] | None = None,
     scan_run_groups: Callable[[str], Sequence[int] | None] | None = None,
+    planner: _Planner | None = None,
 ) -> int:
     """Run the named proofs under the machine guard inside one wall clock.
 
@@ -1528,8 +2117,8 @@ def run_local(
     reply arrives or the budget expires — whichever comes first; the
     supervisor keeps the guard until its cleanup verifies. `in_process`
     runs the supervisor body in this process (the tests' injection seam:
-    clock, spawn, group-signal, scan and guard fakes apply); the forked
-    path always runs the real process boundary and ignores those seams.
+    clock, spawn, group-signal, scan, guard and map-planner fakes apply); the
+    forked path always runs the real process boundary and ignores those seams.
     """
     env = os.environ if environ is None else environ
     clock = monotonic or time.monotonic
@@ -1559,7 +2148,7 @@ def run_local(
             forget=forget,
             scan=scan_run_groups,
         )
-        reply = _supervise(spec, bounds=bounds, guard=guard)
+        reply = _supervise(spec, bounds=bounds, guard=guard, planner=planner)
         _print_reply(reply, named)
         with contextlib.suppress(OSError):
             (spec.workspace / REPLY_FILE).unlink(missing_ok=True)
@@ -1576,6 +2165,8 @@ def run_local(
 
 
 # --- pytest plugin (child side; loaded via -p scripts.e2e_local) --------------
+
+import pytest  # noqa: E402  # the plugin section only ever runs under pytest
 
 
 def _report_sink() -> str:
@@ -1610,3 +2201,26 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
                 "outcome": report.outcome,
             },
         )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Run the named proofs before any optional candidate, in execution.
+
+    trylast so every other reorder hook - randomization included - has had
+    its say first: whatever order reaches this hook, the session it leaves
+    starts with the named proofs, in their order. Without the environment
+    (plain collection, the collect children) it is a no-op.
+    """
+    _ = config
+    raw = os.environ.get(NAMED_ORDER_ENV, "")
+    if not raw:
+        return
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(parsed, list):
+        return
+    named = [str(node) for node in cast("list[object]", parsed)]
+    items[:] = _named_first_items(items, named)

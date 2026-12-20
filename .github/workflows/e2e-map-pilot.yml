@@ -1,0 +1,62 @@
+# The E2E map recording pilot: NOT a required check, never a gate.
+#
+# This dispatches the measured-map pilot on the default branch only (the
+# trust chain in scripts/e2e_map.py accepts artifacts from successful
+# default-branch runs of this repository). It records the Notes suite plus
+# the Prompts control serially and uploads the schema-v1 artifact. A failed
+# recording changes no required check: ci.yml and nightly.yml do not know
+# this workflow exists.
+#
+# Local consumption is two steps and explicit: `python -m scripts.e2e_map
+# import --run-id <id>` pins both gh calls to this repository, validates the
+# run metadata (workflow, event, default branch, head sha, conclusion) and
+# stamps the artifact, and the bounded local entry reads only that stamped
+# copy when NARRE_E2E_LOCAL_MAP=1.
+name: E2E map pilot
+
+on:
+  workflow_dispatch:
+
+# Deny by default: the job below grants the one scope it uses.
+permissions: {}
+
+jobs:
+  record:
+    if: github.repository == 'jmerifjKriwe/narrare' && github.ref == 'refs/heads/main'
+    name: record
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17 — a tag is a mutable ref; the digest is the contract
+        env:
+          POSTGRES_USER: narrare
+          POSTGRES_PASSWORD: narrare
+          POSTGRES_DB: narrare
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U narrare"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - run: uv run playwright install chromium
+      - name: Record the pilot map
+        run: |
+          uv run python -m scripts.e2e_map_record \
+            --suite notes --suite prompts \
+            --out .superpowers/e2e-map/pilot.json
+      - name: Upload the artifact
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-map-pilot
+          path: .superpowers/e2e-map/pilot.json
+          if-no-files-found: error

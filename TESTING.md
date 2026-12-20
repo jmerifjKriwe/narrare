@@ -15,9 +15,11 @@ unit and integration tests exist to make failures cheap to find and fix.
   regressions in logic cheaply and to document intent. They do not replace E2E.
   For a maintainer-only tool they are the proof, because the E2E gate does not
   apply.
-- **No coverage percentage target.** Coverage is a diagnostic, not a goal.
-  New logic with state or parsing ships with a test in the same commit; review
-  checks that critical logic is not left untested.
+- **No coverage percentage target, but a floor.** Coverage is a diagnostic,
+  not a goal; the 90 % floor in the `test-cov` recipe is a ratchet against
+  regression, not a number to chase. New logic with state or parsing ships with
+  a test in the same commit; review checks that critical logic is not left
+  untested.
 - **No mocks of the database.** Backend tests run against a real Postgres.
   In-memory fakes drift from production behavior and are not permitted.
 
@@ -104,6 +106,22 @@ replaces the lane's proof.
 See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
 composite action changes still owe the `settings` smoke suite.
 
+The measurement pilot behind `test-e2e-local` is strictly opt-in and adds
+candidates, never requirements. With `NARRE_E2E_LOCAL_MAP=1` the local entry
+reads the previously imported map at `NARRE_E2E_LOCAL_MAP_PATH` (default
+`~/.cache/narrare/e2e-map.json`), ranks recorded candidates against the
+current change set and appends what fits the budget the named proofs leave
+over; candidates run after the proofs, a candidate failure is red, and a
+candidate that does not run is not. The map exists only after a manual
+`E2E map pilot` workflow run (`workflow_dispatch` on the default branch —
+the workflow is manual-only and no required check) was stamped with
+`python -m scripts.e2e_map import --run-id <id>`, which pins both `gh`
+calls to this repository and validates repository, workflow, event, default
+branch, head SHA and conclusion from the forge's run metadata before the
+stamped copy is installed. A missing, stale or unusable map — and a resolver
+or candidate-collection failure — degrades to the named proofs alone and
+says why on stderr. Nothing here changes what CI owes.
+
 `just verify` and `just verify all` are available when you need broad local
 verification. A full local run is optional before review or PR submission;
 the PR checks are required before merge.
@@ -136,6 +154,9 @@ the PR checks are required before merge.
   A CI-harness change owes only the smoke suite `settings` — Owner:
   [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
   (rule 2), because it can break the harness, not a capability's code.
+  A third argument selects one shard of whole spec files for reproduction,
+  e.g. `just test-e2e writing 2 1/4`. The local guard still allows one run at
+  a time, and a shard is a reproduction aid, never a reduced proof.
 - `just test-e2e-file <path|node>` — one E2E file or node, with the suite's marker and
   timeout and no resolver: the inner loop for a browser test (`--lf` passes through;
   `[positional-arguments]` and `"$@"` pass each argument separately to

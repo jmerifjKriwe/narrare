@@ -6,7 +6,9 @@ here and implemented by the relations mixin; the facade's MRO puts the
 mixins first, so the stubs never answer.
 """
 
-from collections.abc import Sequence  # noqa: TC003
+from collections.abc import Callable, Coroutine, Sequence  # noqa: TC003
+from functools import wraps
+from typing import Any, cast
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import select
@@ -29,6 +31,17 @@ from app.kernel.contracts.models import Entity, EntityRelation, Novel
 from app.kernel.contracts.voice_profile import VoiceProfileRepository
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider  # noqa: TC001
 from app.kernel.retrieval import PassageRepository
+
+
+class TouchScopeMovedError(Exception):
+    """Internal: a touch-set novel is not held by this attempt.
+
+    The touch set is chosen by an unlocked peek, so a canon move can change
+    it before the lock. Acquiring a novel late - on either side of the held
+    set - can invert the shared lock order (novels, series row, ends) and
+    deadlock a concurrent move; the attempt is rolled back and the door
+    restarts.
+    """
 
 
 class KnowledgeServiceBase:
@@ -131,30 +144,38 @@ class KnowledgeServiceBase:
                 novel_ids.update(await member_novel_ids(self.session, self.user_id, peek.series_id))
         return novel_ids
 
-    async def _ensure_touch_locked(
+    async def _require_touch_locked(
         self,
         entity_ids: Sequence[UUID],
         locked_novels: dict[UUID, Novel | None],
         extra_novel_ids: Sequence[UUID] = (),
     ) -> dict[UUID, Novel | None]:
-        """Lock any touch-set novel not already in the map, ascending.
+        """Require every touch-set novel to be locked already.
 
         The batch doors' reuse seam (fix round 3, L1): callers that
         pre-locked the whole touch set pass their map in and pay no
-        further novel-lock statements per line — the map is a superset
-        by construction at those call sites (computed from the same
-        targets before the first lock). A novel outside the set (a
-        target whose owner moved under the batch peek) is acquired
-        here, ascending among the newly acquired, before any further
-        entity lock this call makes; the merged map is returned.
+        further novel-lock statements per line. The map is a superset by
+        construction at those call sites (computed from the same targets
+        before the first lock), so a novel outside it means a target's
+        owner or a series member moved under the unlocked peek.
+
+        Acquiring it here is never safe: the caller may already hold a
+        higher novel, the series row or entity ends, and the shared order
+        is novels ascending, then the series row, then the ends. A late
+        lock on any side of the held set can deadlock a canon move that
+        holds it and waits for what the caller holds (#1489). The answer
+        is stale instead: TouchScopeMovedError tells the door to roll
+        back and re-peek, which sees the move that committed.
         """
         wanted = await self._touch_novel_ids(entity_ids, extra_novel_ids)
         missing = sorted(wanted - set(locked_novels))
         if not missing:
             return locked_novels
-        return {**locked_novels, **await self._lock_novels(missing)}
+        raise TouchScopeMovedError(f"touch novels not held: {missing}")
 
-    async def _touch_series_volumes(self, series_id: UUID) -> None:
+    async def _touch_series_volumes(
+        self, series_id: UUID, locked_novels: dict[UUID, Novel | None] | None = None
+    ) -> None:
         """Touch every member volume of a series (D8, Contract 2.6).
 
         The touch policy, decided once for every series-tier mutation:
@@ -163,8 +184,18 @@ class KnowledgeServiceBase:
         and no book's export trace reads fresher than its canon. A
         volume-tier write (an overlay, a plain row) touches only its
         own novel — see :meth:`_touch_scope`.
+
+        With ``locked_novels`` (a door that already holds its novel set) a
+        member outside the map is a stale touch set: raise
+        TouchScopeMovedError so the door retries instead of locking the
+        member late (#1489).
         """
-        for novel_id in await member_novel_ids(self.session, self.user_id, series_id):
+        members = await member_novel_ids(self.session, self.user_id, series_id)
+        if locked_novels is not None:
+            for novel_id in members:
+                if novel_id not in locked_novels:
+                    raise TouchScopeMovedError(f"series member not held: {novel_id}")
+        for novel_id in members:
             await touch_novel(self.session, self.user_id, novel_id)
 
     async def _touch_scope(self, novel_id: UUID | None, series_id: UUID | None) -> None:
@@ -192,3 +223,29 @@ class KnowledgeServiceBase:
         locked_novels: dict[UUID, Novel | None] | None = None,
     ) -> EntityRelation:
         raise NotImplementedError
+
+
+def restarts_on_moved_touch[**P, R](
+    door: Callable[P, Coroutine[Any, Any, R]],
+) -> Callable[P, Coroutine[Any, Any, R]]:
+    """Restart a door whose touch set moved under its unlocked peek.
+
+    Acquiring a novel late - below one already held, or after the
+    series row or entity ends - would invert the shared lock order and
+    can deadlock a concurrent move (#1489); the attempt is rolled back
+    instead and the door re-peeks on the next pass. Each restart needs
+    a competing move to have committed, so the loop converges as those
+    moves do (the argument _locked_relation makes for its savepoint
+    walk).
+    """
+
+    @wraps(door)
+    async def attempt(*args: P.args, **kwargs: P.kwargs) -> R:
+        while True:
+            try:
+                return await door(*args, **kwargs)
+            except TouchScopeMovedError:
+                service = cast("KnowledgeServiceBase", args[0])
+                await service.session.rollback()
+
+    return attempt

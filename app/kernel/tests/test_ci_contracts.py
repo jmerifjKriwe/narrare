@@ -191,11 +191,26 @@ def _changes_step() -> dict[str, Any]:
 
 
 def _run_changes_step(
-    tmp_path: Path, resolver: str, event: str = "push", release_pr: str = "false"
+    tmp_path: Path,
+    resolver: str,
+    event: str = "push",
+    release_pr: str = "false",
+    matrix_output: str = "[]",
+    matrix_status: int = 0,
+    matrix_script: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Run the changes step on the given event with a stand-in ``affected.py``."""
+    """Run the changes step with stand-in ``affected.py`` and ``e2e_matrix.py``."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "affected.py").write_text(resolver, encoding="utf-8")
+    if matrix_script is None:
+        matrix_script = (
+            "import sys\n"
+            f"if {matrix_status}:\n"
+            "    sys.stderr.write('matrix failed\\n')\n"
+            f"    raise SystemExit({matrix_status})\n"
+            f"print({matrix_output!r})\n"
+        )
+    (tmp_path / "scripts" / "e2e_matrix.py").write_text(matrix_script, encoding="utf-8")
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
     env = {
@@ -238,7 +253,7 @@ def test_the_changes_step_passes_every_resolver_failure_through(
 
     assert completed.returncode == expected_status, completed.stdout + completed.stderr
     if expected_status == 0:
-        assert output == "capabilities=[]\ndocs_only=false\n"
+        assert output == "capabilities=[]\ndocs_only=false\ne2e_matrix=[]\n"
     else:
         assert f"affected.py failed with status {expected_status}" in completed.stdout
 
@@ -247,14 +262,14 @@ def test_the_changes_step_marks_a_docs_only_pull_request(tmp_path: Path) -> None
     resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert output == "capabilities=[]\ndocs_only=true\n"
+    assert output == "capabilities=[]\ndocs_only=true\ne2e_matrix=[]\n"
 
 
 def test_the_changes_step_marks_a_code_pull_request(tmp_path: Path) -> None:
     resolver = "import sys\nprint('false' if '--docs-only' in sys.argv else '[]')\n"
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert output == "capabilities=[]\ndocs_only=false\n"
+    assert output == "capabilities=[]\ndocs_only=false\ne2e_matrix=[]\n"
 
 
 def test_the_changes_step_fails_closed_when_the_docs_only_probe_fails(tmp_path: Path) -> None:
@@ -267,14 +282,14 @@ def test_the_changes_step_fails_closed_when_the_docs_only_probe_fails(tmp_path: 
     )
     completed, output = _run_changes_step(tmp_path, resolver, event="pull_request")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert output == "capabilities=[]\ndocs_only=false\n"
+    assert output == "capabilities=[]\ndocs_only=false\ne2e_matrix=[]\n"
 
 
 def test_a_workflow_dispatch_never_probes_for_docs_only(tmp_path: Path) -> None:
     resolver = "import sys\nprint('true' if '--docs-only' in sys.argv else '[]')\n"
     completed, output = _run_changes_step(tmp_path, resolver, event="workflow_dispatch")
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert output == "capabilities=[]\ndocs_only=false\n"
+    assert output == "capabilities=[]\ndocs_only=false\ne2e_matrix=[]\n"
 
 
 def test_the_changes_step_never_probes_a_release_pr_for_docs_only(tmp_path: Path) -> None:
@@ -289,6 +304,28 @@ def test_the_changes_step_never_probes_a_release_pr_for_docs_only(tmp_path: Path
         tmp_path, resolver, event="pull_request", release_pr="true"
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == "capabilities=[]\ndocs_only=false\ne2e_matrix=[]\n"
+
+
+def test_the_changes_step_sends_capabilities_to_the_matrix_expander(tmp_path: Path) -> None:
+    completed, output = _run_changes_step(
+        tmp_path,
+        "print('[\"writing\"]')\n",
+        matrix_script="import sys\nprint('ARG=' + sys.argv[1])\n",
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output == ('capabilities=["writing"]\ndocs_only=false\ne2e_matrix=ARG=["writing"]\n')
+
+
+@pytest.mark.parametrize("status", [1, 2, 3])
+def test_the_changes_step_passes_matrix_expander_failures_through(
+    tmp_path: Path, status: int
+) -> None:
+    completed, output = _run_changes_step(tmp_path, "print('[]')\n", matrix_status=status)
+
+    assert completed.returncode == status, completed.stdout + completed.stderr
+    assert f"e2e_matrix.py failed with status {status}" in completed.stdout
     assert output == "capabilities=[]\ndocs_only=false\n"
 
 
@@ -461,9 +498,10 @@ def test_the_docs_gate_recipe_stays_database_free_and_covers_the_inventory() -> 
     """`lint-types` has no Postgres; loading a DB conftest reddens every docs PR.
 
     `--confcutdir=app/kernel/tests` still loaded the kernel conftest, whose
-    module-level `test_database()` opens and sweeps Postgres. `--noconftest`
-    is what keeps those file-only tests fixture-free, and the feature
-    inventory reads docs/ and ROADMAP.md, so it belongs in the gate.
+    module-level `test_database()` opened and swept Postgres (since then naming
+    touches no server, but the session fixture still creates a database).
+    `--noconftest` is what keeps those file-only tests fixture-free, and the
+    feature inventory reads docs/ and ROADMAP.md, so it belongs in the gate.
     """
     recipe = _justfile_recipe("test-docs")
     assert "--noconftest" in recipe
@@ -496,3 +534,79 @@ def test_ci_required_judges_the_matrix_against_the_handoff(
     completed = _run_ci_required(capabilities=capabilities, suites=suites)
 
     assert completed.returncode == expected_status, completed.stdout + completed.stderr
+
+
+@pytest.mark.parametrize(
+    ("workflow_path", "needs", "output_job", "output_step", "existing_guard"),
+    [
+        (
+            CI,
+            "changes",
+            "changes",
+            "resolve",
+            "needs.changes.outputs.capabilities != '[]'",
+        ),
+        (
+            WORKFLOWS / "nightly.yml",
+            "gate",
+            "gate",
+            "capabilities",
+            "needs.gate.outputs.proceed == 'true'",
+        ),
+    ],
+)
+def test_the_e2e_matrix_output_expands_into_sharded_matrix_entries(
+    workflow_path: Path,
+    needs: str,
+    output_job: str,
+    output_step: str,
+    existing_guard: str,
+) -> None:
+    workflow = _load_yaml(workflow_path)
+    job = workflow["jobs"][output_job]
+    assert job["outputs"]["e2e_matrix"] == f"${{{{ steps.{output_step}.outputs.e2e_matrix }}}}"
+    step_run = str(_step_with_id(job, output_step).get("run", ""))
+    assert "scripts/e2e_matrix.py" in step_run
+    assert "e2e_matrix=$e2e_matrix" in step_run
+    assert '>> "$GITHUB_OUTPUT"' in step_run
+
+    e2e_suites = workflow["jobs"]["e2e-suites"]
+    condition = str(e2e_suites["if"])
+    assert existing_guard in condition
+    assert f"needs.{needs}.outputs.e2e_matrix != '[]'" in condition
+    assert f"needs.{needs}.outputs.e2e_matrix != ''" in condition
+    matrix = e2e_suites["strategy"]["matrix"]
+    assert matrix["include"] == f"${{{{ fromJSON(needs.{needs}.outputs.e2e_matrix) }}}}"
+    assert "capability" not in matrix
+    assert e2e_suites["with"] == {
+        "capability": "${{ matrix.capability }}",
+        "shard": "${{ matrix.shard }}",
+        "shard_total": "${{ matrix.shard_total }}",
+    }
+
+
+def test_the_reusable_e2e_job_runs_one_shard_through_env_and_labels_artifacts() -> None:
+    workflow = _load_yaml(E2E)
+    inputs = workflow["on"]["workflow_call"]["inputs"]
+    for name in ("shard", "shard_total"):
+        assert inputs[name]["type"] == "number"
+        assert inputs[name]["required"] == "true"
+
+    job = workflow["jobs"]["e2e"]
+    e2e_step = next(step for step in _steps(job) if "just test-e2e" in str(step.get("run", "")))
+    env = e2e_step["env"]
+    assert env["CAPABILITY"] == "${{ inputs.capability }}"
+    assert env["SHARD"] == "${{ inputs.shard }}"
+    assert env["SHARD_TOTAL"] == "${{ inputs.shard_total }}"
+    assert e2e_step["run"] == 'just test-e2e "$CAPABILITY" 2 "$SHARD/$SHARD_TOTAL"'
+    assert "${{" not in str(e2e_step["run"])
+
+    upload = next(
+        step
+        for step in _steps(job)
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    )
+    assert upload["with"]["name"] == (
+        "e2e-artifacts-${{ inputs.capability }}"
+        "-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}"
+    )

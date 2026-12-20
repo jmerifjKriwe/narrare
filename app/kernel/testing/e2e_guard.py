@@ -513,13 +513,16 @@ def record_ownership(
     *,
     read_group_members: Callable[[int], Sequence[tuple[str, str]]] = _read_group_members,
 ) -> bool | None:
-    """Tri-state ownership of a live group: owned, foreign, or unknown.
+    """Tri-state ownership of a live group: owned, not proved ours, or unknown.
 
     True means a member carries the record's run id (and, for an API record,
     still names the recorded marker and port on its command line). False
-    means at least one member's environment is readable and none names this
-    run — the group is confirmed foreign and may be forgotten without a
-    signal. None means ownership cannot be established: the scan found no
+    means at least one member's environment is readable and no member proves
+    that identity: the run id is per run and inherited by every child, so a
+    member that names the run without the API marker and port does not
+    identify this group (another group of the same run may have reused the
+    pgid). Callers may forget the record on False but must never signal the
+    group. None means ownership cannot be established: the scan found no
     member at all, or every member's environment is unreadable or empty (a
     zombie) — callers must fail closed: retain the record, signal nothing,
     and keep any guard held. A member that cannot be read never counts as
@@ -554,8 +557,8 @@ def record_owns_group(
     the recorded marker and port on its command line. An empty scan or a
     missing marker reads as not-owned, so cleanup never signals a group that
     pid reuse or a stale record may have reassigned. Callers that must
-    distinguish an unreadable scan from a confirmed foreign group use
-    :func:`record_ownership` instead.
+    distinguish an unreadable scan from a readable one that proved nothing
+    use :func:`record_ownership` instead.
     """
     return record_ownership(record, read_group_members=read_group_members) is True
 
@@ -650,7 +653,16 @@ def reap_orphaned_stacks(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Terminate orphaned stacks from dead owners; return groups terminated."""
+    """Terminate orphaned stacks from dead owners; return groups confirmed gone.
+
+    A record is forgotten only once its group is confirmed gone, or a
+    readable scan proves the group foreign. Ownership that cannot be
+    established — an empty or unreadable scan, a record without a marker —
+    fails closed: the record is kept and nothing is signalled, so the next
+    run looks again. The SIGKILL escalation re-checks the identity fresh,
+    so a pgid reassigned during the grace window is never killed, and a
+    group that survives SIGKILL keeps its record for the next run as well.
+    """
     terminated = 0
     for record in read_records(environ=environ):
         if record.run_id == current_run_id:
@@ -660,25 +672,32 @@ def reap_orphaned_stacks(
         if not group_alive(record.pgid):
             forget_process(record.run_id, record.pid, environ=environ)
             continue
-        members = read_group_members(record.pgid)
-        if not members or not record.marker:
-            forget_process(record.run_id, record.pid, environ=environ)
-            continue
-
-        matched = any(
-            _env_carries_run_id(member_environ, record.run_id)
-            and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
-            for cmdline, member_environ in members
-        )
-        if not matched:
-            forget_process(record.run_id, record.pid, environ=environ)
+        ownership = record_ownership(record, read_group_members=read_group_members)
+        if ownership is not True:
+            # False: a readable member matched nothing of this record — no run
+            # id, or for an API record no marker and port on one cmdline — so
+            # the record is stale.
+            # None: nothing readable — keep the record and signal nothing.
+            if ownership is False:
+                forget_process(record.run_id, record.pid, environ=environ)
             continue
         kill_group(record.pgid, signal.SIGTERM)
         deadline = monotonic() + shutdown_timeout
         while group_alive(record.pgid) and monotonic() < deadline:
             sleep(0.05)
         if group_alive(record.pgid):
+            still_owned = record_ownership(record, read_group_members=read_group_members)
+            if still_owned is not True:
+                # Never escalate against a group that is no longer verifiably ours.
+                if still_owned is False:
+                    forget_process(record.run_id, record.pid, environ=environ)
+                continue
             kill_group(record.pgid, signal.SIGKILL)
+            deadline = monotonic() + shutdown_timeout
+            while group_alive(record.pgid) and monotonic() < deadline:
+                sleep(0.05)
+            if group_alive(record.pgid):
+                continue  # not gone yet: the record outlives this run
         forget_process(record.run_id, record.pid, environ=environ)
         terminated += 1
     return terminated

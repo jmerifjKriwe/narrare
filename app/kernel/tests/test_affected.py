@@ -780,6 +780,14 @@ def test_a_top_level_document_is_docs(path: str):
     assert docs_only([path]) is True
 
 
+def test_agents_markdown_is_docs_but_its_scripts_are_not():
+    """The skill tree carries prose next to real scripts: only *.md is documentation."""
+    assert docs_only([".agents/skills/secure-issue-work/SKILL.md"]) is True
+    assert docs_only([".agents/checks/capability-isolation.md"]) is True
+    assert docs_only([".agents/skills/extract-static-html/scripts/snapshot.ts"]) is False
+    assert docs_only([".agents/skills/react-native/package.json"]) is False
+
+
 def test_docs_only_cli_true(repo_clean: Path):
     (repo_clean / "docs").mkdir(exist_ok=True)
     (repo_clean / "docs" / "x.md").write_text("x\n", encoding="utf-8")
