@@ -145,8 +145,11 @@ ignore = [
 # Pytest
 # ---------------------------------------------------------------------------
 [tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
+# Deliberately session-scoped (#966, #1296): "function" gave 1646 failed / 51 errors
+# ("attached to a different loop") and 406 s instead of 164 s on 2026-12-19.
 asyncio_default_test_loop_scope = "session"
 testpaths = ["app", "scripts/tests"]
 pythonpath = ["."]
@@ -157,29 +160,33 @@ filterwarnings = [
     "error",
 ]
 timeout = 30
+# thread: still aborts when native code is blocked (Playwright). signal works under
+# xdist 3.8 too (measured 2026-12-19: no test loss in either mode) but cannot
+# interrupt a hanging C call.
 timeout_method = "thread"
-timeout_func_only = true
 markers = [
   "e2e: end-to-end tests (full stack: browser, API, Postgres)",
 ]
-norecursedirs = ["e2e", ".venv", "node_modules", ".git", "dist", "build", "__pycache__", "*.egg-info", ".hypothesis", ".pytest_cache"]
+norecursedirs = ["e2e", "_scratch", ".venv", "node_modules", ".git", "dist", "build", "__pycache__", "*.egg-info", ".hypothesis", ".pytest_cache"]
 
 [tool.coverage.run]
 source = ["app", "scripts"]
 branch = true
 
 [tool.coverage.report]
-omit = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+omit = ["**/tests/**", "**/test_*.py", "**/conftest.py", "**/e2e/**"]
 show_missing = true
 exclude_lines = [
   "pragma: no cover",
   "if TYPE_CHECKING:",
   "raise NotImplementedError",
   "@abstractmethod",
-  "\\.\\.\\.",  # Protocol: ... (Ellipsis) stubs
+  "^\\s*\\.\\.\\.\\s*(#.*)?$",  # stub body: the line is only ...
 ]
 
 [tool.mutmut]
+# Note: the pytest config (addopts, filterwarnings) also applies inside the mutation
+# sandbox run (mutation.yml:175). Re-check the mutation run after every ini change.
 # mutmut 3 copies source_paths and also_copy into a mutants/ sandbox and
 # mutates only only_mutate, running pytest there with --rootdir=. — so the
 # sandbox must carry everything the selected tests import or open, and every
