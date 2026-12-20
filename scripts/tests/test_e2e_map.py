@@ -14,13 +14,15 @@ deleted file keeps its own old lines.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import pytest
 
@@ -28,7 +30,8 @@ from scripts import e2e_map, e2e_map_record
 from scripts.e2e_map import FileChange
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+    from types import ModuleType
 
 NOW = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
 COMMIT = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
@@ -900,3 +903,727 @@ def test_changed_files_never_parses_body_lines_as_hunks() -> None:
     )
     changes = e2e_map.changed_files("main", runner=_diff_runner(diff))  # type: ignore[arg-type]
     assert changes == [FileChange(path="app/a.py", old_lines=frozenset({10}))]
+
+
+# --- S8705: the import CLI validates every argv value before any subprocess ---
+
+
+def test_import_cli_refuses_a_dash_leading_artifact_without_calling_gh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh({}, "{}")
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--artifact=-evil", "--path", str(tmp_path / "m.json")],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert fake.calls == []  # nothing reached a subprocess
+    assert "artifact" in capsys.readouterr().err
+
+
+def test_import_cli_refuses_a_traversal_looking_artifact_without_calling_gh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh({}, "{}")
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--artifact", "../evil", "--path", str(tmp_path / "m.json")],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert fake.calls == []
+    assert "artifact" in capsys.readouterr().err
+
+
+def test_import_cli_refuses_an_invalid_run_id_without_calling_gh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh({}, "{}")
+    code = e2e_map.main(
+        ["import", "--run-id", "0", "--path", str(tmp_path / "m.json")],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert fake.calls == []
+    assert "run" in capsys.readouterr().err
+
+
+def test_import_cli_refuses_a_negative_run_id_without_calling_gh(
+    tmp_path: Path,
+) -> None:
+    fake = _FakeGh({}, "{}")
+    code = e2e_map.main(
+        ["import", "--run-id=-7", "--path", str(tmp_path / "m.json")],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert fake.calls == []
+
+
+def test_import_cli_refuses_an_implausible_path_without_calling_gh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeGh({}, "{}")
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--path", str(tmp_path)],  # an existing directory
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert fake.calls == []
+    assert "path" in capsys.readouterr().err
+
+
+# --- Sonar round: the wrapper module, driven in-process with fakes ------------
+
+
+class _FakeCoverage:
+    """Records the wrapper's coverage calls; never traces the test process."""
+
+    instance: _FakeCoverage | None = None
+
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+        self.events: list[tuple[str, object]] = []
+        _FakeCoverage.instance = self
+
+    def start(self) -> None:
+        self.events.append(("start", None))
+
+    def stop(self) -> None:
+        self.events.append(("stop", None))
+
+    def save(self) -> None:
+        self.events.append(("save", None))
+
+    def switch_context(self, context: str) -> None:
+        self.events.append(("context", context))
+
+
+class _WrapperModule(Protocol):
+    """The part of the wrapper module the tests drive."""
+
+    recorded_app: Callable[[Mapping[str, object], object, object], Awaitable[object]]
+
+
+def _load_wrapper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[_WrapperModule, _FakeCoverage, list[str | None]]:
+    """Load the wrapper module fresh with a fake coverage and a fake app.
+
+    The fakes are placed in sys.modules only for this load, so the module's
+    import-time wiring (Coverage(source=["app"]).start(), the app import)
+    is exercised without tracing anything or importing the real app.
+    """
+    import importlib
+    import types
+
+    monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
+    fake_coverage = types.ModuleType("coverage")
+    fake_coverage.Coverage = _FakeCoverage  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
+    calls: list[str | None] = []
+
+    async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
+        calls.append(cast("str | None", scope.get("type")))
+        if scope.get("raise"):
+            raise RuntimeError("downstream blew up")
+        return None
+
+    fake_app = types.ModuleType("app.api.main")
+    fake_app.app = real_app  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
+
+    # import (and re-import per test) under the module's real name, so the
+    # coverage mapping sees the file where production imports it
+    if "scripts.e2e_map_record_wrapper" in sys.modules:
+        del sys.modules["scripts.e2e_map_record_wrapper"]
+    module = cast("_WrapperModule", importlib.import_module("scripts.e2e_map_record_wrapper"))
+    module = cast("_WrapperModule", importlib.reload(cast("ModuleType", module)))
+    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
+    assert _FakeCoverage.instance is not None
+    return module, _FakeCoverage.instance, calls
+
+
+def _contexts(coverage: _FakeCoverage) -> list[object]:
+    return [value for event, value in coverage.events if event == "context"]
+
+
+def test_wrapper_starts_coverage_at_import_scoped_to_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    assert callable(module.recorded_app)
+    assert coverage.kwargs["source"] == ["app"]
+    assert coverage.kwargs["config_file"] is False
+    assert str(tmp_path) in str(coverage.kwargs["data_file"])
+    assert coverage.events[0] == ("start", None)
+    assert _contexts(coverage) == ["__startup__"]
+
+
+def test_wrapper_charges_a_request_to_its_origin_node_and_resets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, coverage, calls = _load_wrapper(tmp_path, monkeypatch)
+    (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    asyncio.run(module.recorded_app({"type": "http"}, object(), send))
+    assert calls == ["http"]
+    assert _contexts(coverage) == ["__startup__", NODE_A, "__background__"]
+
+
+def test_wrapper_charges_an_empty_or_missing_marker_to_uncorrelated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    (tmp_path / "current").write_text("", encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    asyncio.run(module.recorded_app({"type": "http"}, object(), send))
+    (tmp_path / "current").unlink()
+    asyncio.run(module.recorded_app({"type": "http"}, object(), send))
+    contexts = _contexts(coverage)
+    assert contexts == [
+        "__startup__",
+        "__uncorrelated__",
+        "__background__",
+        "__uncorrelated__",
+        "__background__",
+    ]
+
+
+def test_wrapper_resets_the_context_even_when_the_app_blows_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    with pytest.raises(RuntimeError, match="downstream blew up"):
+        asyncio.run(module.recorded_app({"type": "http", "raise": True}, object(), send))
+    assert _contexts(coverage) == ["__startup__", NODE_A, "__background__"]
+
+
+def test_wrapper_stops_and_saves_coverage_on_lifespan_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, coverage, calls = _load_wrapper(tmp_path, monkeypatch)
+
+    async def receive() -> dict[str, str]:
+        return {"type": "lifespan.startup"}
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    asyncio.run(module.recorded_app({"type": "lifespan"}, receive, send))
+    assert calls == ["lifespan"]
+    assert coverage.events[-2:] == [("stop", None), ("save", None)]
+    # the request-path context switch never happened for the lifespan scope
+    assert _contexts(coverage) == ["__startup__"]
+
+
+# --- Sonar round: recorder branches (hooks, parsers, builder, record CLI) -----
+
+
+def _no_rename_aside(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+def _fake_head_commit() -> str:
+    return "a" * 40
+
+
+def _fake_hosted_identity(_environ: Mapping[str, str]) -> dict[str, object]:
+    return dict(LOCAL_IDENTITY)
+
+
+class _FakeUvicornPopen:
+    """A Popen stand-in recording whether its argv was rewritten."""
+
+    last_argv: list[str] = []  # noqa: RUF012 - the test reads it after the call
+
+    def __init__(self, argv: list[str], *rest: object, **kwargs: object) -> None:
+        _ = rest, kwargs
+        _FakeUvicornPopen.last_argv = list(argv)
+
+    def poll(self) -> int:  # pragma: no cover - not driven here
+        return 0
+
+
+def test_recording_popen_routes_uvicorn_to_the_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setattr(plugin, "_REAL_POPEN", _FakeUvicornPopen)
+    plugin._recording_popen(  # pyright: ignore[reportPrivateUsage]
+        [sys.executable, "-m", "uvicorn", "app.api.main:app", "--port", "8000"]
+    )
+    # argv[:3] survives (uvicorn takes the app import string), the app
+    # target is replaced, the rest follows
+    assert _FakeUvicornPopen.last_argv == [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        e2e_map_record.WRAPPER_TARGET,
+        "--port",
+        "8000",
+    ]
+    # a non-uvicorn argv passes through untouched
+    plugin._recording_popen(["uv", "run", "-m", "scripts.worker_count"])  # pyright: ignore[reportPrivateUsage]
+    assert _FakeUvicornPopen.last_argv == ["uv", "run", "-m", "scripts.worker_count"]
+
+
+def test_plugin_session_arms_and_restores_popen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(tmp_path))
+    original = plugin.subprocess.Popen
+    session = object()
+    plugin.pytest_sessionstart(session)  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert plugin.subprocess.Popen is plugin._recording_popen  # pyright: ignore[reportPrivateUsage]
+    finally:
+        plugin.pytest_sessionfinish(session, 0)  # pyright: ignore[reportPrivateUsage]
+    assert plugin.subprocess.Popen is original
+
+
+def test_plugin_session_without_record_dir_is_a_no_op(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.delenv(e2e_map_record.RECORD_ENV, raising=False)
+    original = plugin.subprocess.Popen
+    plugin.pytest_sessionstart(object())  # pyright: ignore[reportPrivateUsage]
+    plugin.pytest_sessionfinish(object(), 0)  # pyright: ignore[reportPrivateUsage]
+    assert plugin.subprocess.Popen is original
+
+
+def test_plugin_hooks_write_inventory_and_timing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(tmp_path))
+    session = type("S", (), {"items": [type("I", (), {"nodeid": NODE_A})()]})()
+    plugin.pytest_collection_finish(session)  # pyright: ignore[reportPrivateUsage]
+    events = (tmp_path / "inventory.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(events[0]) == {"event": "collected", "nodeids": [NODE_A]}
+
+    report = type("R", (), {"nodeid": NODE_A, "when": "call", "outcome": "passed"})()
+    plugin.pytest_runtest_logreport(report)  # pyright: ignore[reportPrivateUsage]
+    event = json.loads((tmp_path / "timing.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert event["nodeid"] == NODE_A and event["when"] == "call"
+    # a node-less report is dropped
+    plugin.pytest_runtest_logreport(
+        type("R", (), {"nodeid": "", "when": "call", "outcome": "passed"})()
+    )
+    assert len((tmp_path / "timing.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_protocol_hook_stamps_start_and_clears_the_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(tmp_path))
+    item = type("I", (), {"nodeid": NODE_A})()
+    gen = plugin.pytest_runtest_protocol(item, None)  # pyright: ignore[reportPrivateUsage]
+    assert gen is not None
+    next(gen)
+    marker = (tmp_path / "current").read_text(encoding="utf-8")
+    assert marker == NODE_A
+    stamps = [
+        json.loads(line)
+        for line in (tmp_path / "timing.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert stamps[0]["when"] == "protocol" and stamps[0]["outcome"] == "started"
+    with contextlib.suppress(StopIteration):
+        next(gen)
+    assert (tmp_path / "current").read_text(encoding="utf-8") == ""
+
+
+def test_protocol_hook_without_record_dir_passes_through() -> None:
+    import scripts.e2e_map_record as plugin
+
+    gen = plugin.pytest_runtest_protocol(object(), None)  # pyright: ignore[reportPrivateUsage]
+    assert next(gen) is None  # the plain protocol result comes through
+
+
+def test_builder_helpers_survive_missing_or_broken_inputs(tmp_path: Path) -> None:
+    assert e2e_map_record._read_events(tmp_path / "absent.jsonl") == []  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "broken.jsonl").write_text("{not json\n[]\n", encoding="utf-8")
+    assert e2e_map_record._read_events(tmp_path / "broken.jsonl") == []  # pyright: ignore[reportPrivateUsage]
+    assert e2e_map_record._tracked_files(tmp_path) == set()  # not a git repo  # pyright: ignore[reportPrivateUsage]
+    assert e2e_map_record._source_line_count(tmp_path / "absent.py") is None  # pyright: ignore[reportPrivateUsage]
+    assert e2e_map_record._phase_events(tmp_path) == {}  # pyright: ignore[reportPrivateUsage]
+
+
+def test_node_durations_fall_back_without_a_protocol_stamp() -> None:
+    phases = {
+        NODE_A: {
+            "setup": [(1000.5, "passed")],
+            "call": [(1003.0, "passed")],
+            "teardown": [(1003.5, "passed")],
+        },
+        NODE_B: {"setup": [(2000.0, "passed")]},
+    }
+    durations = e2e_map_record._node_durations(phases)  # pyright: ignore[reportPrivateUsage]
+    assert durations[NODE_A] == pytest.approx(3.0)  # first-to-last fallback
+    assert durations[NODE_B] == 0.0
+
+
+def test_browser_files_maps_only_tracked_and_http_sources() -> None:
+    root = Path.cwd()
+    tracked = e2e_map_record._tracked_files(root)  # pyright: ignore[reportPrivateUsage]
+    notes_page = {
+        "url": "http://testserver/app/capabilities/notes/web/NotesPage.tsx",
+    }
+    assert e2e_map_record._browser_files(notes_page, root, tracked) == {  # pyright: ignore[reportPrivateUsage]
+        "app/capabilities/notes/web/NotesPage.tsx"
+    }
+    # vite serves sources as /@fs + the absolute path (a single slash)
+    vite = {"url": f"http://testserver/@fs{root}/app/capabilities/notes/service.py"}
+    assert e2e_map_record._browser_files(vite, root, tracked) == {  # pyright: ignore[reportPrivateUsage]
+        "app/capabilities/notes/service.py"
+    }
+    assert e2e_map_record._browser_files({"url": "file:///etc/passwd"}, root, tracked) == set()  # pyright: ignore[reportPrivateUsage]
+    assert (
+        e2e_map_record._browser_files({"url": "http://x/nowhere/unknown.ts"}, root, tracked)  # pyright: ignore[reportPrivateUsage]
+        == set()
+    )
+
+
+def test_hosted_identity_reads_the_actions_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "jmerifjKriwe/narrare")
+    monkeypatch.setenv("GITHUB_WORKFLOW", "E2E map pilot")
+    monkeypatch.setenv(
+        "GITHUB_WORKFLOW_REF",
+        "jmerifjKriwe/narrare/.github/workflows/e2e-map-pilot.yml@refs/heads/main",
+    )
+    monkeypatch.setenv("GITHUB_RUN_ID", "4242")
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    identity = e2e_map_record._hosted_identity(dict(os.environ))  # pyright: ignore[reportPrivateUsage]
+    assert identity["repository"] == "jmerifjKriwe/narrare"
+    assert identity["workflow_path"] == ".github/workflows/e2e-map-pilot.yml"
+    assert identity["run_id"] == 4242
+
+
+def test_suite_paths_and_head_commit_helpers() -> None:
+    assert e2e_map_record._suite_paths(["notes", "shell"]) == [  # pyright: ignore[reportPrivateUsage]
+        "app/capabilities/notes/e2e",
+        "e2e/shell",
+    ]
+    assert e2e_map_record._head_commit() != ""  # pyright: ignore[reportPrivateUsage]
+
+
+def test_record_refuses_a_failing_pytest_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextmanager
+    def fake_guard(
+        _workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int]]:
+        yield {"NARRE_E2E_RUN_ID": "run-x"}, 7
+
+    monkeypatch.setattr(e2e_map_record.entry, "_run_guard", fake_guard)
+    monkeypatch.setattr(e2e_map_record.entry, "rename_aside", _no_rename_aside)
+    monkeypatch.setattr(e2e_map_record, "_head_commit", _fake_head_commit)
+
+    real_run = subprocess.run
+
+    def failing_run(
+        cmd: Sequence[str], *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        if list(cmd)[:1] == [e2e_map_record.UV]:
+            return subprocess.CompletedProcess((), 1)
+        return real_run(cmd, *_args, **_kwargs)  # pyright: ignore[reportCallIssue,reportArgumentType,reportUnknownVariableType]
+
+    monkeypatch.setattr(e2e_map_record.subprocess, "run", failing_run)
+    code = e2e_map_record.record(
+        ["notes"], out=tmp_path / "pilot.json", source_commit="a" * 40, now=NOW
+    )
+    assert code == 2
+    assert not (tmp_path / "pilot.json").exists()
+
+
+def test_record_refuses_an_incomplete_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextmanager
+    def fake_guard(
+        _workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int]]:
+        yield {"NARRE_E2E_RUN_ID": "run-x"}, 7
+
+    monkeypatch.setattr(e2e_map_record.entry, "_run_guard", fake_guard)
+    monkeypatch.setattr(e2e_map_record.entry, "rename_aside", _no_rename_aside)
+    monkeypatch.setattr(e2e_map_record, "_head_commit", _fake_head_commit)
+
+    real_run = subprocess.run
+
+    def passing_run(
+        cmd: Sequence[str], *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        if list(cmd)[:1] == [e2e_map_record.UV]:
+            return subprocess.CompletedProcess((), 0)
+        return real_run(cmd, *_args, **_kwargs)  # pyright: ignore[reportCallIssue,reportArgumentType,reportUnknownVariableType]
+
+    monkeypatch.setattr(e2e_map_record.subprocess, "run", passing_run)
+    code = e2e_map_record.record(
+        ["notes"], out=tmp_path / "pilot.json", source_commit="a" * 40, now=NOW
+    )
+    # the (empty) record dir has no inventory: the builder refuses
+    assert code == 2
+    assert not (tmp_path / "pilot.json").exists()
+
+
+def test_record_publishes_when_complete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The full record() path over a seeded record dir: run, build, publish."""
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+
+    @contextmanager
+    def seeding_guard(
+        _workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int]]:
+        # runs after record() created the record dir: seed a complete one
+        monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(record_dir))
+        _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+        _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+        yield {"NARRE_E2E_RUN_ID": "run-x"}, 7
+
+    def fake_mkdtemp(prefix: str) -> str:
+        _ = prefix
+        return str(record_dir)
+
+    monkeypatch.setattr(e2e_map_record.tempfile, "mkdtemp", fake_mkdtemp)
+    monkeypatch.setattr(e2e_map_record.entry, "_run_guard", seeding_guard)
+    monkeypatch.setattr(e2e_map_record.entry, "rename_aside", _no_rename_aside)
+    monkeypatch.setattr(e2e_map_record, "_head_commit", _fake_head_commit)
+    monkeypatch.setattr(e2e_map_record, "_hosted_identity", _fake_hosted_identity)
+    real_run = subprocess.run
+
+    def passing_run(
+        cmd: Sequence[str], *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        if list(cmd)[:1] == [e2e_map_record.UV]:
+            return subprocess.CompletedProcess((), 0)
+        return real_run(cmd, *_args, **_kwargs)  # pyright: ignore[reportCallIssue,reportArgumentType,reportUnknownVariableType]
+
+    monkeypatch.setattr(e2e_map_record.subprocess, "run", passing_run)
+    out = tmp_path / "pilot.json"
+    code = e2e_map_record.record(["notes"], out=out, source_commit=COMMIT, now=NOW)
+    assert code == 0
+    artifact = json.loads(out.read_text(encoding="utf-8"))
+    assert artifact["complete"] is True and artifact["nodes"] == [NODE_A]
+
+
+def test_record_reports_a_busy_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.kernel.testing.e2e_guard import E2eRunBusyError
+
+    @contextmanager
+    def busy_guard(
+        _workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int]]:
+        raise E2eRunBusyError(holder_pid=os.getpid(), holder_started_at="")
+        yield {}, None  # pragma: no cover
+
+    monkeypatch.setattr(e2e_map_record.entry, "_run_guard", busy_guard)
+    assert (
+        e2e_map_record.record(
+            ["notes"], out=tmp_path / "pilot.json", source_commit="a" * 40, now=NOW
+        )
+        == 3
+    )
+
+
+def test_record_main_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_record(suites: list[str], *, out: Path, source_commit: str, now: datetime) -> int:
+        seen["suites"] = suites
+        seen["out"] = out
+        return 0
+
+    monkeypatch.setattr(e2e_map_record, "record", fake_record)
+    code = e2e_map_record.main(["--suite", "notes", "--out", str(tmp_path / "p.json")])
+    assert code == 0
+    assert seen["suites"] == ["notes"]
+    assert cast("Path", seen["out"]).parent == tmp_path
+
+
+# --- Sonar round: import-CLI failure branches (each exits 2, no install) ------
+
+
+def _cli_run(tmp_path: Path, fake: _FakeGh, argv: list[str]) -> int:
+    return e2e_map.main([*argv, "--path", str(tmp_path / "cache.json")], gh_runner=fake)  # type: ignore[arg-type]
+
+
+def _ok_run(run_id: str) -> dict[str, object]:
+    return {
+        "id": int(run_id),
+        "name": PILOT_NAME,
+        "path": PILOT_PATH,
+        "workflow_id": 8642,
+        "head_branch": "main",
+        "head_sha": COMMIT,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "repository": {"full_name": REPO},
+    }
+
+
+def test_import_cli_survives_a_download_failure(tmp_path: Path) -> None:
+    class FailingDownload(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:3] == ["run", "download"]:
+                return subprocess.CompletedProcess(cmd, 1, stdout="boom", stderr="")
+            payload = (
+                json.dumps(_ok_run("4242"))
+                if "actions/runs" in " ".join(cmd)
+                else json.dumps({"default_branch": "main"})
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
+
+    fake = FailingDownload({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+    assert not (tmp_path / "cache.json").exists()
+
+
+def test_import_cli_survives_a_dead_gh(tmp_path: Path) -> None:
+    class DeadGh(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            raise OSError("gh vanished")
+
+    fake = DeadGh({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+
+
+def test_import_cli_survives_a_metadata_api_failure(tmp_path: Path) -> None:
+    class BadApi(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:2] == ["api"]:
+                return subprocess.CompletedProcess(cmd, 1, stdout="nope", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    fake = BadApi({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+
+
+def test_import_cli_survives_malformed_run_metadata(tmp_path: Path) -> None:
+    class JunkApi(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:2] == ["api"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="{not json", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    fake = JunkApi({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+
+
+def test_import_cli_survives_incomplete_run_metadata(tmp_path: Path) -> None:
+    class ThinApi(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:2] == ["api"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=json.dumps({"id": 4242}), stderr=""
+                )
+            return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    fake = ThinApi({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+
+
+def test_import_cli_survives_a_missing_or_ambiguous_artifact(tmp_path: Path) -> None:
+    class NoArtifact(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:3] == ["run", "download"]:
+                target = Path(cmd[cmd.index("-D") + 1])
+                target.mkdir(parents=True, exist_ok=True)  # nothing lands
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            payload = (
+                json.dumps(_ok_run("4242"))
+                if "actions/runs" in " ".join(cmd)
+                else json.dumps({"default_branch": "main"})
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
+
+    fake = NoArtifact({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242"]) == 2
+
+    class TwoArtifacts(NoArtifact):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if cmd[1:3] == ["run", "download"]:
+                target = Path(cmd[cmd.index("-D") + 1])
+                target.mkdir(parents=True, exist_ok=True)
+                (target / "a.json").write_text("{}", encoding="utf-8")
+                (target / "b.json").write_text("{}", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            payload = (
+                json.dumps(_ok_run("4242"))
+                if "actions/runs" in " ".join(cmd)
+                else json.dumps({"default_branch": "main"})
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
+
+    fake2 = TwoArtifacts({}, "{}")
+    assert _cli_run(tmp_path, fake2, ["import", "--run-id", "4242"]) == 2
+
+
+def test_import_cli_refuses_a_trailing_separator_path(tmp_path: Path) -> None:
+    fake = _FakeGh({}, "{}")
+    assert _cli_run(tmp_path, fake, ["import", "--run-id", "4242", "--path", f"{tmp_path}/"]) == 2
+
+
+def test_wrapper_is_inert_without_a_record_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    """Without NARRE_E2E_RECORD_DIR the module builds nothing at import."""
+    import importlib
+
+    monkeypatch.delenv("NARRE_E2E_RECORD_DIR", raising=False)
+    monkeypatch.setitem(sys.modules, "coverage", types.ModuleType("coverage"))
+    fake_app = types.ModuleType("app.api.main")
+    fake_app.app = object()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
+    if "scripts.e2e_map_record_wrapper" in sys.modules:
+        del sys.modules["scripts.e2e_map_record_wrapper"]
+    module = importlib.import_module("scripts.e2e_map_record_wrapper")
+    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
+    assert module.recorded_app is None

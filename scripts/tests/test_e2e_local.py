@@ -2862,3 +2862,203 @@ def test_an_unexpected_resolver_defect_is_not_swallowed(
     monkeypatch.setattr(e2e_local.entry, "resolve_affected", _broken)
     with pytest.raises(ValueError, match="resolver bug"):
         e2e_local._owed_suites()  # pyright: ignore[reportPrivateUsage]
+
+
+# --- Sonar round: planner/reply/hook branch coverage --------------------------
+
+
+def test_plan_helpers_read_malformed_plans_and_fall_back(tmp_path: Path) -> None:
+    (tmp_path / "plan.json").write_text("{not json", encoding="utf-8")
+    assert e2e_local._read_plan(tmp_path) == ([], None)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "plan.json").write_text("[1, 2]", encoding="utf-8")
+    assert e2e_local._read_plan(tmp_path) == ([], None)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "plan.json").write_text(
+        json.dumps({"optional": "nope", "reason": 3}), encoding="utf-8"
+    )
+    assert e2e_local._read_plan(tmp_path) == ([], None)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "plan.json").write_text(
+        json.dumps({"optional": [NODE], "reason": "why"}), encoding="utf-8"
+    )
+    assert e2e_local._read_plan(tmp_path) == ([NODE], "why")  # pyright: ignore[reportPrivateUsage]
+    # an unwritable workspace swallows the OSError: the plan is advisory
+    e2e_local._write_plan(tmp_path / "absent-dir" / "plan.json", [NODE], None)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_named_child_ids_fall_back_to_the_caller_spelling() -> None:
+    ids = e2e_local._named_child_ids(  # pyright: ignore[reportPrivateUsage]
+        ["app/x/test_x.py::test_a"], set()
+    )
+    assert ids == ["app/x/test_x.py::test_a"]
+
+
+def test_candidate_collect_skips_an_empty_file_set() -> None:
+    clock = FakeClock()
+    collect = e2e_local._collect_candidates(  # pyright: ignore[reportPrivateUsage]
+        spec=None,  # type: ignore[arg-type]
+        child_env={},
+        run_id="run-x",
+        lock_fd=None,
+        bounds=e2e_local._bounds(  # pyright: ignore[reportPrivateUsage]
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            spawn=None,
+            signal_group=None,
+            group_alive=None,
+            read_members=None,
+            forget=None,
+            scan=None,
+        ),
+        test_deadline=1000.0,
+        hard=1300.0,
+        grace=15.0,
+    )
+    assert collect([]) == set()  # nothing to collect: not an error
+
+
+def test_the_map_step_aside_reason_names_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clock spent during candidate collection answers with a budget reason.
+
+    The real planner runs (real merge base and candidate-collection seam);
+    only the worktree diff and the resolver are patched, so the reason the
+    user sees comes from the production path.
+    """
+    node = _write_probe("assert True", name="maplate")
+    candidate = _write_probe("assert True", name="maplatec")
+    argv = ["git", "merge-base", "HEAD", "narrare/main"]  # nosec  # fixed argv
+    basis = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        argv,
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    ).stdout.strip()
+    map_path = _write_trusted_map(
+        tmp_path / "map.json",
+        nodes=[candidate],
+        durations={candidate: 4.0},
+    )
+    # re-stamp to the real merge base so load_map accepts the artifact
+    envelope = json.loads(map_path.read_text(encoding="utf-8"))
+    envelope["source_commit"] = basis
+    envelope["verified"]["head_sha"] = basis
+    map_path.write_text(json.dumps(envelope), encoding="utf-8")
+    _map_env(monkeypatch, map_path)
+
+    def _fake_changes(_basis: str) -> list[FileChange]:
+        return [FileChange(path=SERVICE_FILE, old_lines=frozenset({168}))]
+
+    monkeypatch.setattr(e2e_local, "e2e_map_changed_files", _fake_changes)
+    monkeypatch.setattr(e2e_local, "_owed_suites", lambda: {"notes", None})
+    clock = FakeClock()
+
+    def factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            sink = Path(env[e2e_local.REPORT_ENV])
+            if sink.name == e2e_local.CANDIDATE_REPORT_FILE:
+                clock.advance(500.0)  # candidate collection eats the whole budget
+                _write_collect_sink(env, [candidate])
+            else:
+                _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        return FakeChild(pid=4711, exit_code=None)  # the runner is cut by the deadline
+
+    try:
+        code = e2e_local.run_local(
+            [node],
+            budget_s=300.0,
+            in_process=True,
+            spawn=factory,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+        )
+        assert code == 4  # the proofs never ran: budget gone, run incomplete
+        err = capsys.readouterr().err
+        assert "no budget left after the named proofs" in err
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_the_evidence_path_survives_a_broken_plan_file(tmp_path: Path) -> None:
+    node = _write_probe("assert True", name="mapbadplan")
+
+    def supervisor(spec: e2e_local.SupervisionSpec) -> HangingSupervisor:
+        (spec.workspace / e2e_local.PLAN_FILE).write_text("{not json", encoding="utf-8")
+        return HangingSupervisor()
+
+    clock = FakeClock()
+    try:
+        code = e2e_local.run_local(
+            [node],
+            budget_s=30.0,
+            supervisor=supervisor,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+        )
+        assert code == 4
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_an_unwritable_workspace_answers_runner_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    node = _write_probe("assert True", name="mapws")
+    try:
+
+        def broken(_env: Mapping[str, str]) -> Path:
+            raise OSError("no space left")
+
+        monkeypatch.setattr(e2e_local, "_new_workspace", broken)
+        assert e2e_local.run_local([node], in_process=True) == 2
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+class _ShimItem:
+    """A node-id carrier shaped like a collected pytest item."""
+
+    def __init__(self, nodeid: str) -> None:
+        self.nodeid = nodeid
+
+
+def test_the_named_first_hook_ignores_a_broken_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    items = cast("list[pytest.Item]", [_ShimItem(NODE), _ShimItem(CANDIDATE_NODE)])
+    monkeypatch.setenv(e2e_local.NAMED_ORDER_ENV, "{not json")
+    e2e_local.pytest_collection_modifyitems(  # pyright: ignore[reportPrivateUsage,reportArgumentType]
+        cast("pytest.Config", object()), items
+    )
+    assert [item.nodeid for item in items] == [NODE, CANDIDATE_NODE]  # untouched
+    monkeypatch.setenv(e2e_local.NAMED_ORDER_ENV, '"just a string"')
+    e2e_local.pytest_collection_modifyitems(  # pyright: ignore[reportPrivateUsage,reportArgumentType]
+        cast("pytest.Config", object()), items
+    )
+    assert [item.nodeid for item in items] == [NODE, CANDIDATE_NODE]  # untouched
+
+
+def test_the_named_first_hook_reorders_the_real_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    items = cast("list[pytest.Item]", [_ShimItem(CANDIDATE_NODE), _ShimItem(NODE)])
+    monkeypatch.setenv(e2e_local.NAMED_ORDER_ENV, json.dumps([NODE]))
+    e2e_local.pytest_collection_modifyitems(  # pyright: ignore[reportPrivateUsage,reportArgumentType]
+        cast("pytest.Config", object()), items
+    )
+    assert [item.nodeid for item in items] == [NODE, CANDIDATE_NODE]
+
+
+def test_print_result_names_optional_pending_nodes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = e2e_local.LocalResult(
+        exit_code=4,
+        optional_pending=[CANDIDATE_NODE],
+    )
+    e2e_local._print_result(result, [NODE])  # pyright: ignore[reportPrivateUsage]
+    out = capsys.readouterr().out
+    assert f"OPTIONAL PENDING {CANDIDATE_NODE}" in out

@@ -24,6 +24,8 @@ fixture corpora. Stdlib only.
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess  # nosec B404 - fixed argv git/gh invocations, no shell
 import sys
@@ -47,6 +49,9 @@ WRONG_SOURCE_REASON = "wrong source commit"
 GIT = shutil.which("git") or "git"
 GH = shutil.which("gh") or "gh"
 DEFAULT_MAP_PATH = Path.home() / ".cache" / "narrare" / "e2e-map.json"
+# S8705: every argv value is validated before any subprocess runs, so a
+# dash-leading or traversal-shaped value can never become a gh option.
+_ARTIFACT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 @dataclass(frozen=True)
@@ -561,6 +566,34 @@ def verify_and_import(
     return None
 
 
+def _validated_artifact(name: str) -> str | None:
+    """The artifact name, or None when it could be read as a gh option.
+
+    A plain name only: ASCII letters, digits, dot, underscore, hyphen, no
+    leading dash, no separators. Anything else - dash-leading, traversal
+    shaped, empty - is refused before any subprocess runs.
+    """
+    if _ARTIFACT_PATTERN.fullmatch(name):
+        return name
+    return None
+
+
+def _validated_cache_path(raw: str) -> Path | None:
+    """The caller's explicit cache destination, or None when implausible.
+
+    The path is the caller's explicit choice and need not exist (missing
+    parents are created at install time); it is refused when it cannot
+    name a file: an existing directory, the filesystem root, or a value
+    ending in a separator.
+    """
+    if not raw or raw.endswith(("/", os.sep)):
+        return None
+    resolved = Path(raw).expanduser().resolve()
+    if resolved.is_dir() or resolved == Path(resolved.anchor):
+        return None
+    return Path(raw).expanduser()
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -583,10 +616,31 @@ def main(
     sub = parser.add_subparsers(dest="command", required=True)
     imp = sub.add_parser("import", help="download (gh) and stamp one pilot artifact")
     imp.add_argument("--run-id", type=int, required=True, help="the workflow run id")
-    imp.add_argument("--artifact", default="e2e-map-pilot", help="artifact name")
-    imp.add_argument("--path", default=str(DEFAULT_MAP_PATH), help="local cache path")
+    imp.add_argument(
+        "--artifact",
+        default="e2e-map-pilot",
+        help="artifact name (letters, digits, dot, underscore, hyphen; no leading dash)",
+    )
+    imp.add_argument("--path", default=str(DEFAULT_MAP_PATH), help="local cache file path")
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
     if args.command != "import":  # pragma: no cover - argparse required=True
+        return 2
+    # S8705: validate every argv value that could reach a subprocess BEFORE
+    # any gh invocation; a refusal exits 2 without touching the network.
+    artifact = _validated_artifact(args.artifact)
+    if artifact is None:
+        print(
+            "e2e-map: --artifact must be a plain name (ASCII letters, digits, "
+            "dot, underscore, hyphen; no leading dash)",
+            file=sys.stderr,
+        )
+        return 2
+    if args.run_id <= 0:
+        print("e2e-map: --run-id must be a positive integer", file=sys.stderr)
+        return 2
+    destination = _validated_cache_path(args.path)
+    if destination is None:
+        print(f"e2e-map: --path does not name a plausible file: {args.path}", file=sys.stderr)
         return 2
     run = gh_runner if gh_runner is not None else subprocess.run
 
@@ -621,7 +675,7 @@ def main(
                     "download",
                     str(args.run_id),
                     "-n",
-                    args.artifact,
+                    artifact,
                     "-D",
                     str(workdir),
                     "-R",
@@ -673,7 +727,7 @@ def main(
         refusal = verify_and_import(
             artifacts[0],
             metadata,
-            destination=Path(args.path),
+            destination=destination,
             now=datetime.now(UTC),
         )
         if refusal:

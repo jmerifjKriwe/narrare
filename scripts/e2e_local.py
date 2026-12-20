@@ -1531,24 +1531,20 @@ def _supervised_in_guard(
         if spec.env.get(MAP_OPTIN_ENV) == "1":
             # Opt-in measured candidates: the map is planned inside the
             # supervised body, after the named proofs are validated and with
-            # their time held back. Every failure is a reason, never a
-            # partial or unfiltered candidate set.
-            if bounds.monotonic() < test_deadline:
-                try:
-                    seams = (
-                        planner
-                        if planner is not None
-                        else _real_planner(
-                            spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
-                        )
+            # their time held back (the pre-launch deadline check above
+            # guarantees budget remains here; collection honors it too).
+            # Every failure is a reason, never a partial or unfiltered set.
+            try:
+                seams = (
+                    planner
+                    if planner is not None
+                    else _real_planner(
+                        spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
                     )
-                    optional, map_reason = _plan_optional(
-                        exact, bounds, spec.env, test_deadline, seams
-                    )
-                except Exception as exc:
-                    optional, map_reason = [], f"planner failed: {type(exc).__name__}: {exc}"
-            else:
-                map_reason = "no budget left before the named proofs"
+                )
+                optional, map_reason = _plan_optional(exact, bounds, spec.env, test_deadline, seams)
+            except Exception as exc:
+                optional, map_reason = [], f"planner failed: {type(exc).__name__}: {exc}"
             _write_plan(spec.workspace, optional, map_reason)
             if map_reason:
                 print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
