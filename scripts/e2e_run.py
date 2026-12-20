@@ -17,7 +17,10 @@ that logic:
   ``-v -m e2e --timeout=240`` plus trace flags plus ``-n workers``, with the
   worker count decided by ``scripts.worker_count``'s public API (attached
   serial included), and an empty scope still exits 0 with the recipes'
-  message;
+  message. An optional ``--shard K/N`` (default `1/1`) slices whole spec
+  files of the resolved suites after that early return — `1/1` leaves the
+  resolved paths untouched, a real shard logs one `shard K/N: M spec
+  file(s)` line;
 - the passthrough entry puts the caller's arguments first — each one argv
   entry, spaces included — then the same flags with no ``-n``, and propagates
   pytest's exit code;
@@ -37,7 +40,7 @@ Relative paths resolve against the working directory: just runs recipes
 from the justfile's directory (the repo root), as it did for the bash
 bodies this replaces, so no anchoring happens here.
 
-CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N`` for the
+CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N [--shard K/N]`` for the
 full entry, ``uv run python -m scripts.e2e_run --passthrough "$@"`` for the
 single-file form, and ``uv run python -m scripts.e2e_run --local NODE...``
 for the bounded named-proof run supervised by ``scripts.e2e_local``. The
@@ -73,6 +76,7 @@ from app.kernel.testing.e2e_guard import (
     reap_orphaned_stacks,
     run_lock,
 )
+from scripts.e2e_matrix import parse_shard_spec, shard_paths
 from scripts.worker_count import WorkerDecision, echo_text, resolve_workers
 
 if TYPE_CHECKING:
@@ -317,6 +321,7 @@ def _invoke_runner(
 def run_full(
     scope: str,
     workers: str = "",
+    shard: str = "1/1",
     *,
     results_dir: Path = RESULTS_DIR,
     runner: Runner | None = None,
@@ -335,6 +340,10 @@ def run_full(
     ``scripts.worker_count`` API decide.
     """
     run: Runner = runner if runner is not None else subprocess.run
+    # Usage errors fail before any work: an invalid shard spec exits 2 even
+    # on an empty scope instead of passing as a silently successful no-op.
+    # Discovery and partitioning stay behind the empty-scope return below.
+    shard_number, shard_total = parse_shard_spec(shard)
     try:
         paths = (
             list(path_resolver(scope))
@@ -346,6 +355,9 @@ def run_full(
     if not paths:
         print(EMPTY_SCOPE_MESSAGE, flush=True)
         return 0
+    paths = shard_paths(paths, shard)
+    if shard_total != 1:
+        print(f"shard {shard_number}/{shard_total}: {len(paths)} spec file(s)", flush=True)
     decision = (
         worker_resolver(workers) if worker_resolver is not None else resolve_workers("e2e", workers)
     )
@@ -407,9 +419,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--scope", default="affected", help="capability, all, or affected")
     parser.add_argument("--workers", default="", help="explicit xdist count; empty auto-sizes")
+    parser.add_argument(
+        "--shard",
+        default="1/1",
+        help="1-based shard slice K/N of the suite's spec files; default 1/1",
+    )
     args = parser.parse_args(raw)
     try:
-        return run_full(args.scope, args.workers)
+        return run_full(args.scope, args.workers, args.shard)
     except ValueError as exc:
         print(f"e2e_run: {exc}", file=sys.stderr)
         return 2

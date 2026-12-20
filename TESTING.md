@@ -152,6 +152,9 @@ the PR checks are required before merge.
   A CI-harness change owes only the smoke suite `settings` — Owner:
   [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
   (rule 2), because it can break the harness, not a capability's code.
+  A third argument selects one shard of whole spec files for reproduction,
+  e.g. `just test-e2e writing 2 1/4`. The local guard still allows one run at
+  a time, and a shard is a reproduction aid, never a reduced proof.
 - `just test-e2e-file <path|node>` — one E2E file or node, with the suite's marker and
   timeout and no resolver: the inner loop for a browser test (`--lf` passes through;
   `[positional-arguments]` and `"$@"` pass each argument separately to
