@@ -98,7 +98,7 @@ sections have the field in context.
 
 ## The secret key is missing, changed or lost
 
-`NARRE_SECRET_KEY` is generated once and kept with the backups. It is the
+`NARRE_SECRET_KEY` is generated once and kept separately from the backups. It is the
 encryption key for provider keys that are stored in the database rather than in
 an operating system keychain.
 
@@ -136,17 +136,14 @@ an upgrade.
 - **A failed dump stops the upgrade.** If the dump cannot write — a wrong owner
   on `/backups`, a full disk — Narrare refuses to migrate and names the path.
   Fix the cause and start the container again; the schema is unchanged.
-- **The backups volume is the backup.** In the compose install it is the
-  `backups` volume; in the single container it is the directory mounted at
-  `/backups`. A copy of that volume (and the database volume) is a complete
-  backup.
-- **Restore into the database you mean to overwrite.** The dump is a
-  `pg_dump` custom archive. Restore it with the image's `pg_restore`, which is
-  version 18 and reads every server from 16 up. `--clean` replaces what the
-  dump contains.
+- **Keep a daily copy off the host.** The local pre-upgrade dumps in
+  `/backups` disappear with the host.
+- **Restore into an empty, separate database.** Use compatible clients,
+  restore in one transaction and verify the writing and encrypted keys
+  offline before switching. Keep the existing connection on failure.
 
-The exact commands and the compose network name are under
-[Upgrading](install.md#upgrading) and [Restoring](install.md#restoring).
+The exact commands are under [Upgrading](install.md#upgrading),
+[Backups](install.md#backups) and [Restoring](install.md#restoring).
 
 ## The provider does not answer
 
