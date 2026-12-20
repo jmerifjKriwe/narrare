@@ -134,12 +134,12 @@ test workers="":
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 [group("Tests")]
 test-file file:
-    @case "{{file}}" in e2e/*|*/e2e/*) echo "E2E-Datei: just test-e2e-file {{file}}"; exit 1;; esac
+    @case "{{file}}" in e2e|e2e/*|*/e2e|*/e2e/*) echo "E2E-Datei: just test-e2e-file {{file}}"; exit 1;; esac
     uv run pytest "{{file}}" -v
 
-# CI-only xdist for test-cov (the leading space belongs to the flag, so a
-# local serial run stays the plain command): the same worker count as `test`.
-test_cov_xdist := if env_var_or_default("CI", "") == "true" { ' -n "$(uv run python -m scripts.worker_count --mode test)"' } else { '' }
+# xdist for test-cov too, local and CI (measured 2026-12-19: 494 s serial,
+# 240 s parallel): the same worker count as `test`.
+test_cov_xdist := ' -n "$(uv run python -m scripts.worker_count --mode test)"'
 
 # Both roots, like `test`.
 # Every integration test with coverage; its report feeds the SonarCloud scan.
