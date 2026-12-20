@@ -145,6 +145,7 @@ ignore = [
 # Pytest
 # ---------------------------------------------------------------------------
 [tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
@@ -162,7 +163,7 @@ timeout_func_only = true
 markers = [
   "e2e: end-to-end tests (full stack: browser, API, Postgres)",
 ]
-norecursedirs = ["e2e", ".venv", "node_modules", ".git", "dist", "build", "__pycache__", "*.egg-info", ".hypothesis", ".pytest_cache"]
+norecursedirs = ["e2e", "_scratch", ".venv", "node_modules", ".git", "dist", "build", "__pycache__", "*.egg-info", ".hypothesis", ".pytest_cache"]
 
 [tool.coverage.run]
 source = ["app", "scripts"]
@@ -180,6 +181,8 @@ exclude_lines = [
 ]
 
 [tool.mutmut]
+# Hinweis: pytest-Config (addopts, filterwarnings) gilt auch im Mutationssandbox-Lauf
+# (mutation.yml:175). Nach jeder ini-Änderung den Mutationslauf gegenlesen.
 # mutmut 3 copies source_paths and also_copy into a mutants/ sandbox and
 # mutates only only_mutate, running pytest there with --rootdir=. — so the
 # sandbox must carry everything the selected tests import or open, and every
