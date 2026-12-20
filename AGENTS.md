@@ -42,14 +42,20 @@ prints `true`). A gate counts only when its output was read.
 
 A task is complete only when the work in its own scope is finished. Work needed
 for the agreed behavior, correctness, tests or gates belongs in the same change, even
-when they were not planned. If such work cannot be finished in the change, the task
-is not complete; it stays open or blocked. Implementations leave no debts: there is
-no `follow-up` label. Work that remains is filed as exactly one of:
+when they were not planned. A finding that touches the feature being built — its
+surface, its tests, its gates or its documentation — is in that scope and is fixed
+in the same change, never filed as an issue. If such work cannot be finished in the
+change, the task is not complete; it stays open or blocked. Implementations leave no
+debts: there is no `follow-up` label. Work that remains is filed as exactly one of:
 
 - `bug` + `severity:` — a defect in shipped behavior, including a missing test or
   a tool that no longer earns its place. `kind:` names its nature when one applies.
-- `enhancement` — an improvement that is deliberately later. Its body carries the
-  trigger that makes it worth doing and where it lives; it has no `severity:`.
+- `enhancement` — an improvement that is deliberately later and that the owner
+  agreed to in chat. Its body quotes that agreement and carries the trigger that
+  makes it worth doing and where it lives; it has no `severity:`.
+
+An agent never decides on its own that an improvement is later: without the owner's
+agreement it is fixed now, or it is a pure NIT and is discarded.
 
 A pure NIT with no effect on behavior, quality or gates is discarded without an issue
 or further triage. An issue opened from a Lane B change (Frontend & UI) hangs under
