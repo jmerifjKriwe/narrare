@@ -336,6 +336,48 @@ def test_run_full_shard_selects_spec_files_with_same_pytest_flags(
     assert "shard 2/2: 1 spec file(s)\n" in capsys.readouterr().out
 
 
+def test_run_full_normalizes_the_shard_log_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--shard 01/02` behaves and logs like `1/2` — the raw string never leaks."""
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_a_e2e.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+    (suite / "test_b_e2e.py").write_text("def test_b():\n    pass\n", encoding="utf-8")
+
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "settings",
+        "2",
+        "01/02",
+        results_dir=tmp_path / "results",
+        runner=runner,
+        path_resolver=lambda scope: [str(suite)],
+        worker_resolver=_explicit(2),
+        now=FIXED_NOW,
+    )
+    assert code == 0
+    assert runner.commands[0][3] == str(suite / "test_a_e2e.py")
+    assert "shard 1/2: 1 spec file(s)\n" in capsys.readouterr().out
+
+    padded_single = FakeRunner()
+    assert (
+        e2e_run.run_full(
+            "settings",
+            "2",
+            "01/01",
+            results_dir=tmp_path / "results",
+            runner=padded_single,
+            path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+            worker_resolver=_explicit(2),
+            now=FIXED_NOW,
+        )
+        == 0
+    )
+    assert padded_single.commands[0][3] == "app/capabilities/settings/e2e"
+    assert "shard " not in capsys.readouterr().out
+
+
 def test_run_full_single_shard_keeps_resolved_directory_paths(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

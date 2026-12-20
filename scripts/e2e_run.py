@@ -17,7 +17,10 @@ that logic:
   ``-v -m e2e --timeout=240`` plus trace flags plus ``-n workers``, with the
   worker count decided by ``scripts.worker_count``'s public API (attached
   serial included), and an empty scope still exits 0 with the recipes'
-  message;
+  message. An optional ``--shard K/N`` (default `1/1`) slices whole spec
+  files of the resolved suites after that early return — `1/1` leaves the
+  resolved paths untouched, a real shard logs one `shard K/N: M spec
+  file(s)` line;
 - the passthrough entry puts the caller's arguments first — each one argv
   entry, spaces included — then the same flags with no ``-n``, and propagates
   pytest's exit code;
@@ -37,7 +40,7 @@ Relative paths resolve against the working directory: just runs recipes
 from the justfile's directory (the repo root), as it did for the bash
 bodies this replaces, so no anchoring happens here.
 
-CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N`` for the
+CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N [--shard K/N]`` for the
 full entry, ``uv run python -m scripts.e2e_run --passthrough "$@"`` for the
 single-file form, and ``uv run python -m scripts.e2e_run --local NODE...``
 for the bounded named-proof run supervised by ``scripts.e2e_local``. The
@@ -73,7 +76,7 @@ from app.kernel.testing.e2e_guard import (
     reap_orphaned_stacks,
     run_lock,
 )
-from scripts.e2e_matrix import shard_paths
+from scripts.e2e_matrix import parse_shard_spec, shard_paths
 from scripts.worker_count import WorkerDecision, echo_text, resolve_workers
 
 if TYPE_CHECKING:
@@ -348,9 +351,10 @@ def run_full(
     if not paths:
         print(EMPTY_SCOPE_MESSAGE, flush=True)
         return 0
+    shard_number, shard_total = parse_shard_spec(shard)
     paths = shard_paths(paths, shard)
-    if shard != "1/1":
-        print(f"shard {shard}: {len(paths)} spec file(s)", flush=True)
+    if shard_total != 1:
+        print(f"shard {shard_number}/{shard_total}: {len(paths)} spec file(s)", flush=True)
     decision = (
         worker_resolver(workers) if worker_resolver is not None else resolve_workers("e2e", workers)
     )

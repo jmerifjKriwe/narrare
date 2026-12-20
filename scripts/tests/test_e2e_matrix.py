@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess  # nosec B404 - fixed argv invocations of the repo's own script
 import sys
 from pathlib import Path
@@ -207,11 +208,16 @@ def test_the_cli_runs_standalone_by_path() -> None:
     Run by path, `sys.path[0]` is `scripts/`, not the repo root — the
     `scripts.affected` import must still resolve (B1 from the branch review).
     """
+    # Without PYTHONPATH in the child's environment a developer machine
+    # cannot mask the bootstrap: the import must resolve on sys.path[0]
+    # alone, exactly as the CI changes job runs it.
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
     proc = subprocess.run(  # nosec  # fixed argv, own repo script
         [sys.executable, "scripts/e2e_matrix.py", '["chat"]'],
         cwd=e2e_matrix.ROOT,
         capture_output=True,
         text=True,
+        env=env,
     )
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
