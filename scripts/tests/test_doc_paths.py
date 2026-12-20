@@ -439,3 +439,138 @@ def test_planned_exemptions_are_still_planned() -> None:
     for planned in PLANNED:
         assert planned in trees, f"{planned} left the documented tree; remove its PLANNED entry"
         assert not (ROOT / planned).is_dir(), f"{planned} now exists; remove its PLANNED entry"
+
+
+INSTALL_DOC = Path("docs/user/install.md")
+
+
+def _commands(section: str) -> str:
+    _, blocks = _scan(section)
+    return "\n".join(
+        line for block in blocks for _, line in block if not line.lstrip().startswith("#")
+    )
+
+
+def _ordered(commands: str, *steps: str) -> None:
+    for step in steps:
+        _, found, commands = commands.partition(step)
+        if not found:
+            pytest.fail(f"missing or out-of-order recovery step: {step}")
+
+
+def test_manual_keeps_credentials_out_of_arguments() -> None:
+    credential = re.compile(
+        r"postgres(?:ql)?(?:\+\w+)?://[^\s/@]*:[^\s/@]+@|"
+        r"(?:-e\s*|--env[= ]\s*)[\"']?(?:NARRE_\w*(?:PASSWORD|KEY|URL)|PGPASSWORD)=|"
+        r"\bpassword\s*=",
+        re.IGNORECASE,
+    )
+    for doc in (INSTALL_DOC, Path("docs/user/troubleshooting.md")):
+        text = _read(doc)
+        for number, line in enumerate(text.splitlines(), 1):
+            if credential.search(line):
+                pytest.fail(f"{doc}:{number}: credential in example (redacted)")
+        if "--clean" in text or "mean to overwrite" in text:
+            pytest.fail(f"{doc}: unsafe in-place restore")
+
+
+def test_backup_custody_and_upgrade_limits() -> None:
+    text = " ".join(_read(INSTALL_DOC).split()).lower()
+    for term in (
+        "pending revisions",
+        "already holds tables",
+        "months",
+        "safety net",
+        "failed dump stops",
+        "`pgdata` alone is not a backup",
+        "fernet",
+        "password manager",
+        "keychain",
+        "troubleshooting.md#the-secret-key-is-missing-changed-or-lost",
+    ):
+        if term not in text:
+            pytest.fail(f"missing backup precaution: {term}")
+    if not re.search(r"`models`[^.]*replaceable[^.]*download", text):
+        pytest.fail("explain how to replace the model cache")
+
+
+def test_daily_dump_publishes_only_after_copy() -> None:
+    backups = _read(INSTALL_DOC).partition("## Backups")[2].partition("## Restoring")[0]
+    _ordered(
+        _commands(backups),
+        "set -euo pipefail",
+        "mountpoint -q",
+        "date -u",
+        "mktemp -d",
+        "pg_dump --format=custom --no-owner",
+        'cp "$localdir/book.dump" "$remote/book.partial"',
+        'cmp "$localdir/book.dump" "$remote/book.partial"',
+        'mv "$remote/book.partial" "$remote/book.dump"',
+    )
+    prose = " ".join(backups.lower().split())
+    if not (
+        "daily" in prose
+        and "off-host" in prose
+        and "last restore-tested copy" in prose
+        and re.search(r"rotat\w* only after [^.]*copy", prose)
+    ):
+        pytest.fail("require daily off-host copies and protected rotation")
+    if re.search(r"\b(?:rm|unlink|xargs)\b", _commands(backups)):
+        pytest.fail("do not automate deletion of archives")
+
+
+def test_restore_stops_on_failure_and_switches_atomically() -> None:
+    restore = _read(INSTALL_DOC).partition("## Restoring")[2]
+    commands = _commands(restore)
+    _ordered(
+        commands,
+        "set -euo pipefail",
+        "archive=${1:?",
+        "image=${2:?",
+        "up -d --wait --no-recreate postgres",
+        "stop app",
+        "/proc/sys/kernel/random/uuid",
+        "target=restore_${id//-/}",
+        "old=previous_${id//-/}",
+        'createdb -U narrare -T template0 "$target"',
+        "pg_restore --exit-on-error --single-transaction --no-owner",
+        '-d "$target" < "$archive"',
+        "ON_ERROR_STOP=1",
+        "BEGIN READ ONLY",
+        "s.body",
+        "FROM novels",
+        "JOIN chapters",
+        "JOIN scenes",
+        "FROM jobs",
+        "queued",
+        "running",
+        "if [[ $pending != 0 ]]",
+        "exit 1",
+        "FROM llm_providers",
+        "embedding_profiles",
+        "--pull never --network none --env-file recovery.env",
+        "Fernet(",
+        ".decrypt(",
+        "read -r",
+        "== promote ]] || exit 1",
+        "psql -X",
+        "ON_ERROR_STOP=1",
+        "ALTER DATABASE narrare RENAME TO $old; ALTER DATABASE $target RENAME TO narrare;",
+    )
+    if re.search(r"DROP DATABASE|dropdb|\|\| true|--clean|up -d app", commands, re.I):
+        pytest.fail("unsafe restore command")
+    prose = " ".join(restore.lower().split())
+    for term in (
+        "empty",
+        "separate",
+        "fresh dump",
+        "old database",
+        "switch back",
+        "keychain",
+        "narre_database_url",
+        "pgsslmode",
+        "pgport",
+        "transaction_timeout",
+    ):
+        if term not in prose:
+            pytest.fail(f"missing restore precaution: {term}")
