@@ -30,7 +30,7 @@ from scripts import e2e_map, e2e_map_record
 from scripts.e2e_map import FileChange
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Generator, Iterator, Mapping, Sequence
 
 NOW = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
 COMMIT = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
@@ -1825,3 +1825,549 @@ def test_builder_keeps_overlapping_nodes_lines_disjoint(tmp_path: Path) -> None:
     per_node = line_hits["app/capabilities/notes/service.py"]
     assert per_node[NODE_A] == [165]
     assert per_node[NODE_B] == [168]
+
+
+# --- HeyDeer round 3: LIFO draining of out-of-order request finishes ----------
+
+
+class _ToyModule(Protocol):
+    """The tiny toy module's callable entry."""
+
+    def a_lines(self) -> int: ...
+    def b_lines(self) -> int: ...
+
+
+def test_lifo_registry_saves_out_of_order_finishers_with_real_coverage(
+    tmp_path: Path,
+) -> None:
+    """Real coverage handles: A finishing before B must not crash or lose data.
+
+    coverage's collector stack asserts stop() on a collector that is not
+    the top: with per-request handles, a request finishing out of start
+    order used to crash the collector and lose its data. The registry
+    defers the stop and drains strictly in reverse start order.
+    """
+
+    from coverage import Coverage, CoverageData
+
+    from scripts import e2e_map_record_wrapper
+
+    toy = tmp_path / "toy"
+    toy.mkdir()
+    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
+    (toy / "toy_b.py").write_text("def b_lines():\n    y = 2\n    return y + 2\n", encoding="utf-8")
+
+    def new_handle(name: str) -> Coverage:
+        return Coverage(
+            source=[str(toy)], config_file=False, data_file=str(tmp_path / f".cov.{name}")
+        )
+
+    collectors = e2e_map_record_wrapper._RequestCollectors(new_handle)  # pyright: ignore[reportPrivateUsage,reportAttributeAccessIssue]
+    sys.path.insert(0, str(toy))
+    try:
+        import importlib
+
+        collectors.start("node-A")
+        toy_a = cast("_ToyModule", importlib.import_module("toy_a"))
+        toy_a.a_lines()
+        collectors.start("node-B")
+        toy_b = cast("_ToyModule", importlib.import_module("toy_b"))
+        toy_b.b_lines()
+        collectors.finish("node-A")  # out of start order: deferred
+        collectors.finish("node-B")  # drains B, then A
+    finally:
+        sys.path.remove(str(toy))
+        for mod in ("toy_a", "toy_b"):
+            sys.modules.pop(mod, None)
+
+    data_a = CoverageData(basename=str(tmp_path / ".cov.node-A"))
+    data_a.read()
+    data_b = CoverageData(basename=str(tmp_path / ".cov.node-B"))
+    data_b.read()
+    a_file = str(toy / "toy_a.py")
+    b_file = str(toy / "toy_b.py")
+    # attribution is context-based: each handle's executed lines belong to
+    # exactly its own node, never to the other one
+    a_contexts = data_a.contexts_by_lineno(a_file)
+    assert {1, 2, 3} <= set(a_contexts)
+    assert all(cs == ["node-A"] for cs in a_contexts.values())
+    b_contexts = data_b.contexts_by_lineno(b_file)
+    assert {1, 2, 3} <= set(b_contexts)
+    assert all(cs == ["node-B"] for cs in b_contexts.values())
+    other_a = data_a.contexts_by_lineno(b_file)
+    assert all("node-B" not in cs for cs in other_a.values())
+    other_b = data_b.contexts_by_lineno(a_file)
+    assert all("node-A" not in cs for cs in other_b.values())
+
+
+def test_lifespan_shutdown_drains_a_pending_request_with_real_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request still in flight at shutdown: drained first, data saved.
+
+    The lifespan handle started first, so LIFO requires it to stop last:
+    the old order stopped it while the request collector was on top, which
+    asserts inside the finally and skips both save() and drain_all(), losing
+    the pending request's data.
+    """
+    import asyncio
+    import importlib
+    import types
+    import warnings
+
+    from coverage import Coverage as _RealCoverage
+    from coverage import CoverageData
+    from coverage.exceptions import CoverageWarning
+
+    toy = tmp_path / "toy"
+    toy.mkdir()
+    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
+    (toy / "toy_b.py").write_text("def b_lines():\n    y = 2\n    return y + 2\n", encoding="utf-8")
+    monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
+
+    def factory(*_args: object, **kwargs: object) -> object:
+        # a REAL Coverage (real collector stack) scoped to the toy module
+        return _RealCoverage(
+            source=[str(toy)], config_file=False, data_file=str(kwargs["data_file"])
+        )
+
+    fake_coverage = types.ModuleType("coverage")
+    fake_coverage.Coverage = factory  # type: ignore[attr-defined]
+    fake_coverage.CoverageData = CoverageData  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
+        if scope.get("type") == "http":
+            sys.path.insert(0, str(toy))
+            try:
+                toy_a = importlib.import_module("toy_a")
+                toy_a.a_lines()
+            finally:
+                sys.path.remove(str(toy))
+                sys.modules.pop("toy_a", None)
+            started.set()
+            await release.wait()  # the request is genuinely pending at shutdown
+        else:
+            # a real shutdown runs app code under the lifespan handle
+            sys.path.insert(0, str(toy))
+            try:
+                toy_b = importlib.import_module("toy_b")
+                toy_b.b_lines()
+            finally:
+                sys.path.remove(str(toy))
+                sys.modules.pop("toy_b", None)
+        return None
+
+    fake_app = types.ModuleType("app.api.main")
+    fake_app.app = real_app  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
+
+    if "scripts.e2e_map_record_wrapper" in sys.modules:
+        del sys.modules["scripts.e2e_map_record_wrapper"]
+    module = importlib.import_module("scripts.e2e_map_record_wrapper")
+    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
+
+    async def send(_message: object) -> None:
+        return None
+
+    (tmp_path / "current").write_text("node-A", encoding="utf-8")
+
+    async def drive() -> None:
+        request = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
+        await started.wait()  # the request collector is registered and active
+        with warnings.catch_warnings():
+            # while the request owns the collector stack, the lifespan
+            # handle traces nothing; in production it carries the startup
+            # and shutdown code that runs outside any request. The
+            # no-data warning is expected here, the LIFO invariant is not.
+            warnings.simplefilter("ignore", CoverageWarning)
+            await module.recorded_app({"type": "lifespan"}, object(), send)  # shutdown
+        release.set()
+        await request
+
+    asyncio.run(drive())  # no collector assertion escapes
+
+    saved: dict[str, list[str]] = {}
+    for data_file in tmp_path.glob(".coverage.*"):
+        if not data_file.is_file():
+            continue
+        data = CoverageData(basename=str(data_file))
+        data.read()
+        for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():
+            for context in contexts:
+                saved.setdefault(context, []).extend(contexts)
+    assert "node-A" in saved  # the pending request's data was saved
+    # the lifespan handle was saved too (its save() did not get skipped)
+    assert any("lifespan" in data_file.name for data_file in tmp_path.glob(".coverage.*"))
+
+
+def test_builder_skips_non_file_coverage_entries(tmp_path: Path) -> None:
+    """A directory named like a data file is not coverage data.
+
+    A handle name built from a node id can contain path separators and
+    materialize a directory tree under the record dir; reading it as
+    SQLite crashes the build. Only regular files are data.
+    """
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    bogus = record_dir / ".coverage.999.1.app"
+    (bogus / "capabilities" / "notes").mkdir(parents=True)
+    artifact, reason = _build(record_dir)
+    assert reason is None and artifact is not None
+
+
+def test_wrapper_handle_names_stay_flat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Node ids with slashes never become directories in the data-file name."""
+    module, _coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    asyncio.run(module.recorded_app({"type": "http"}, object(), send))
+    handle = _FakeCoverage.instances[-1]
+    data_file = Path(str(handle.kwargs["data_file"]))
+    assert data_file.parent == tmp_path  # one flat file beside the record dir
+    assert "/" not in data_file.name
+
+
+# --- coverage round: every load_map refusal path and importer branch ----------
+
+
+def test_load_refusals_cover_every_chain_step(tmp_path: Path) -> None:
+    """Each malformed field refuses with its own reason, never a crash."""
+    base = _envelope()
+
+    def refuse(mutate) -> str | None:  # type: ignore[no-untyped-def]
+        payload = json.loads(json.dumps(base))
+        mutate(payload)
+        result = _load(_write(tmp_path / "m.json", payload))
+        assert result.map is None
+        return result.reason
+
+    def setter(*keys: str, value: object):  # type: ignore[no-untyped-def]
+        def mutate(payload: dict[str, object]) -> None:
+            target = payload
+            for key in keys[:-1]:
+                target = cast("dict[str, object]", target[key])
+            target[keys[-1]] = value
+
+        return mutate
+
+    assert refuse(setter("built_at", value=123)) == "missing build time"
+    assert refuse(setter("built_at", value="not-a-date")) == "missing build time"
+    assert refuse(setter("built_at", value="2026-12-17T08:00:00")) == "missing build time"
+    assert refuse(setter("built_at", value=(NOW + timedelta(days=1)).isoformat())) == (
+        "built in the future"
+    )
+    assert refuse(setter("schema_version", value="1")) == "unknown schema version"
+    assert refuse(setter("complete", value=False)) == "recording incomplete"
+    assert refuse(setter("nodes", value="nope")) == "missing inventory"
+    assert refuse(setter("nodes", value=[NODE_A, NODE_A])) == "duplicate nodes"
+    assert refuse(setter("nodes", value=[NODE_A, "-x"])) == "injected node spelling"
+    assert refuse(setter("file_hits", value=[])) == "missing hits"
+    assert refuse(setter("durations", value=[])) == "missing durations"
+    assert refuse(setter("identity", value={})) == "missing import stamp"
+    assert refuse(setter("verified", "head_sha", value="short")) == "missing import stamp"
+    assert refuse(setter("verified", "workflow_id", value=0)) == "missing import stamp"
+    assert refuse(setter("verified", "workflow_id", value=True)) == "missing import stamp"
+    assert refuse(setter("identity", "workflow_name", value="CI")) == "not the pilot workflow"
+    assert refuse(setter("identity", "event", value="push")) == "not a dispatch run"
+    assert refuse(setter("identity", "branch", value="feature")) == "not a default-branch run"
+    assert refuse(setter("identity", "conclusion", value="failure")) == "run did not succeed"
+    assert refuse(setter("verified", "event", value="push")) == "untrusted run identity"
+    assert refuse(setter("verified", "branch", value="feature")) == "untrusted run identity"
+    assert (
+        refuse(setter("verified", "run_id", value=99)) == "envelope does not match content identity"
+    )
+    assert refuse(setter("source_commit", value="not-a-sha")) == "missing source commit"
+    assert refuse(setter("file_hits", value={"/abs.py": [NODE_A]})) == "non-relative path in hits"
+    assert refuse(setter("file_hits", value={SERVICE: ["ghost"]})) == "unknown node in file hits"
+    assert refuse(setter("line_hits", value={SERVICE: []})) == "malformed line hits"
+    assert refuse(setter("line_hits", value={"/abs.py": {}})) == "malformed line hits"
+    assert (
+        refuse(setter("line_hits", value={SERVICE: {"ghost": [1]}})) == "unknown node in line hits"
+    )
+    assert (
+        refuse(setter("line_hits", value={SERVICE: {NODE_A: "1"}})) == "unknown node in line hits"
+    )
+    assert (
+        refuse(setter("line_hits", value={SERVICE: {NODE_A: [0]}}))
+        == "invalid line number in line hits"
+    )
+    assert refuse(setter("line_hits", value={SERVICE: {NODE_A: [True]}})) == (
+        "invalid line number in line hits"
+    )
+    assert refuse(setter("durations", value={"ghost": 1.0})) == "unknown node in durations"
+    assert refuse(setter("durations", value={NODE_A: -1.0})) == "invalid duration"
+    assert refuse(setter("durations", value={NODE_A: True})) == "invalid duration"
+    assert refuse(setter("durations", value={NODE_A: "1"})) == "invalid duration"
+    # unreadable: a directory
+    assert _load(tmp_path).map is None
+    # an expected node the map does not cover
+    uncovered = e2e_map.load_map(
+        _write(tmp_path / "ok.json", base),
+        expected_commit=COMMIT,
+        expected_nodes=("app/x/test_x.py::test_x[chromium]",),
+        now=NOW,
+    )
+    assert uncovered.reason == "map does not cover the expected nodes"
+
+
+def test_changed_files_survives_an_oserror_runner() -> None:
+    def runner(*_args: object, **_kwargs: object) -> object:
+        raise OSError("git vanished")
+
+    assert e2e_map.changed_files("main", runner=runner) == []  # type: ignore[arg-type]
+
+
+def test_changed_files_reads_an_unprefixed_path() -> None:
+    diff = "--- old/app/a.py\n+++ app/a.py\n@@ -3 +3 @@\n-x\n+y\n"
+    changes = e2e_map.changed_files("main", runner=_diff_runner(diff))  # type: ignore[arg-type]
+    assert changes == [FileChange(path="app/a.py", old_lines=frozenset({3}))]
+
+
+def test_import_refuses_each_untrusted_metadata_shape(tmp_path: Path) -> None:
+    artifact = _write(tmp_path / "a.json", _raw_artifact())
+    destination = tmp_path / "cache" / "e2e-map.json"
+    for metadata, reason in (
+        (_metadata(workflow_path=".github/workflows/ci.yml"), "not the pilot workflow"),
+        (_metadata(workflow_name="CI"), "not the pilot workflow"),
+        (_metadata(conclusion="failure"), "run did not succeed"),
+        (_metadata(status="queued"), "run did not succeed"),
+        (_metadata(head_sha="short"), "missing head sha"),
+        (_metadata(run_id=0), "incomplete run identity"),
+        (_metadata(workflow_id="not-int"), "incomplete run identity"),
+    ):
+        assert (
+            e2e_map.verify_and_import(artifact, metadata, destination=destination, now=NOW)
+            == reason
+        ), metadata
+    # unreadable artifact (a directory), malformed artifact, mismatched stamp
+    assert e2e_map.verify_and_import(tmp_path, _metadata(), destination=destination, now=NOW)
+    bad = tmp_path / "bad.json"
+    bad.write_text("[]", encoding="utf-8")
+    assert e2e_map.verify_and_import(bad, _metadata(), destination=destination, now=NOW) == (
+        "malformed artifact"
+    )
+    shifted = _raw_artifact(head="b" * 40)
+    shifted_artifact = _write(tmp_path / "shifted.json", shifted)
+    assert (
+        e2e_map.verify_and_import(shifted_artifact, _metadata(), destination=destination, now=NOW)
+        == "stamp does not match source commit"
+    )
+    # identity mismatch: the artifact claims another run id
+    other = _raw_artifact()
+    other["identity"] = {**cast("dict[str, object]", other["identity"]), "run_id": 7}
+    other_artifact = _write(tmp_path / "other.json", other)
+    assert (
+        e2e_map.verify_and_import(other_artifact, _metadata(), destination=destination, now=NOW)
+        == "artifact identity is not the hosted run"
+    )
+    assert not destination.exists()
+
+
+def test_main_answers_every_importer_failure_branch(tmp_path: Path) -> None:
+    """Each CLI failure exits 2 without installing anything."""
+    destination = tmp_path / "cache.json"
+
+    class AlwaysFailing(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if "download" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, stdout="no", stderr="")
+            return subprocess.CompletedProcess(cmd, 1, stdout="no", stderr="")
+
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--path", str(destination)],
+        gh_runner=AlwaysFailing({}, "{}"),
+    )  # type: ignore[arg-type]
+    assert code == 2 and not destination.exists()
+
+    class Raising(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            raise OSError("gh vanished")
+
+    assert (
+        e2e_map.main(
+            ["import", "--run-id", "4242", "--path", str(destination)], gh_runner=Raising({}, "{}")
+        )
+        == 2
+    )  # type: ignore[arg-type]
+
+    run: dict[str, object] = {
+        "id": 4242,
+        "name": PILOT_NAME,
+        "path": PILOT_PATH,
+        "workflow_id": 8642,
+        "head_branch": "main",
+        "head_sha": COMMIT,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "repository": {"full_name": REPO},
+    }
+
+    class MissingField(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if "download" in cmd:
+                target = Path(cmd[cmd.index("-D") + 1])
+                (target / "pilot.json").write_text("{}", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"id": 4242}), stderr="")
+
+    assert (
+        e2e_map.main(
+            ["import", "--run-id", "4242", "--path", str(destination)],
+            gh_runner=MissingField({}, "{}"),
+        )
+        == 2
+    )  # type: ignore[arg-type]
+
+    class RefusedArtifact(_FakeGh):
+        def __call__(
+            self, cmd: Sequence[str], **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            self.calls.append(list(cmd))
+            if "download" in cmd:
+                target = Path(cmd[cmd.index("-D") + 1])
+                (target / "pilot.json").write_text("{}", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            payload = (
+                json.dumps(run)
+                if "actions/runs" in " ".join(cmd)
+                else json.dumps({"default_branch": "main"})
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
+
+    assert (
+        e2e_map.main(
+            ["import", "--run-id", "4242", "--path", str(destination)],
+            gh_runner=RefusedArtifact({}, "{}"),
+        )
+        == 2
+    )  # type: ignore[arg-type]
+
+
+def test_browser_fixture_records_precise_coverage_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The autouse fixture arms CDP precise coverage and appends one row."""
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(tmp_path))
+    sends: list[tuple[str, object]] = []
+
+    class _Cdp:
+        def send(self, method: str, params: object = None) -> dict[str, object]:
+            sends.append((method, params))
+            if method == "Profiler.takePreciseCoverage":
+                return {"result": [{"url": "http://testserver/x.ts", "functions": []}]}
+            return {}
+
+        def detach(self) -> None:
+            sends.append(("detach", None))
+
+    class _Context:
+        def new_cdp_session(self, _page: object) -> _Cdp:
+            return _Cdp()
+
+    class _Page:
+        context = _Context()
+
+    class _Request:
+        fixturenames = ["page"]  # noqa: RUF012 - read-only test carrier
+        node = type("N", (), {"nodeid": NODE_A})()
+
+        def getfixturevalue(self, name: str) -> object:
+            assert name == "page"
+            return _Page()
+
+    # the fixture body itself, without pytest's fixture machinery
+    # the fixture body itself, without pytest's fixture machinery
+    fixture_body = cast(
+        "Callable[[object], Iterator[object]]",
+        getattr(plugin._record_browser_coverage, "__wrapped__"),  # noqa: B009  # pyright: ignore[reportPrivateUsage]
+        # (the private hook is the behavior under test)
+    )
+    gen = fixture_body(_Request())
+
+    next(gen)
+    with contextlib.suppress(StopIteration):
+        next(gen)
+    methods = [method for method, _params in sends]
+    assert methods[0] == "Profiler.enable"
+    assert "Profiler.startPreciseCoverage" in methods
+    assert methods[-2:] == ["Profiler.stopPreciseCoverage", "detach"]
+    rows = (tmp_path / "browser.jsonl").read_text(encoding="utf-8").splitlines()
+    recorded = json.loads(rows[0])
+    assert recorded["nodeid"] == NODE_A and recorded["scripts"]
+
+
+def test_browser_fixture_swallows_a_broken_cdp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorder failure is never a red test; no row is written."""
+    import scripts.e2e_map_record as plugin
+
+    monkeypatch.setenv(e2e_map_record.RECORD_ENV, str(tmp_path))
+
+    class _BrokenCdp:
+        def send(self, method: str, params: object = None) -> dict[str, object]:
+            if method == "Profiler.takePreciseCoverage":
+                raise RuntimeError("cdp died")
+            return {}
+
+        def detach(self) -> None:
+            return None
+
+    class _Request:
+        fixturenames = ["page"]  # noqa: RUF012 - read-only test carrier
+        node = type("N", (), {"nodeid": NODE_A})()
+
+        def getfixturevalue(self, name: str) -> object:
+            context = type("C", (), {"new_cdp_session": lambda _self, _p: _BrokenCdp()})()
+            return type("P", (), {"context": context})()
+
+    # the fixture body itself, without pytest's fixture machinery (the
+    # private hook is the behavior under test)
+    fixture_body = cast(
+        "Callable[[object], Iterator[object]]",
+        getattr(plugin._record_browser_coverage, "__wrapped__"),  # noqa: B009  # pyright: ignore[reportPrivateUsage]
+    )
+    gen = fixture_body(_Request())
+
+    next(gen)
+    with contextlib.suppress(StopIteration):
+        next(gen)  # no exception escapes
+    assert not (tmp_path / "browser.jsonl").exists()
+
+
+def test_drain_all_stops_every_pending_handle_from_the_tail() -> None:
+    """Shutdown flushes what remains, strictly in reverse start order."""
+    from scripts import e2e_map_record_wrapper
+
+    _FakeCoverage.instances = []
+    collectors = e2e_map_record_wrapper._RequestCollectors(  # pyright: ignore[reportPrivateUsage]
+        lambda _node: _FakeCoverage()
+    )
+    first = collectors.start("node-A")
+    second = collectors.start("node-B")
+    collectors.drain_all()
+    assert second.events[-2:] == [("stop", None), ("save", None)]  # type: ignore[attr-defined]
+    assert first.events[-2:] == [("stop", None), ("save", None)]  # type: ignore[attr-defined]

@@ -124,6 +124,7 @@ MAP_PATH_ENV = "NARRE_E2E_LOCAL_MAP_PATH"
 NAMED_ORDER_ENV = "NARRE_E2E_LOCAL_NAMED"
 CANDIDATE_SETUP_S = 10.0
 UNKNOWN_DURATION_S = 10.0
+_LAUNCH_SLACK_S = 0.5  # poll granularity behind the reserve-aware launch check
 _LOCAL_POLL_S = 0.1
 _TERM_POLL_S = 0.05
 _FORK_SLACK_S = 6.0  # the caller waits this much past the budget for the reply
@@ -481,7 +482,7 @@ def _collect_candidates(
             lock_fd,
             bounds,
             deadline,
-            hard,
+            deadline,  # the halt may not outlive the allowance either
             grace,
             sink_name=CANDIDATE_REPORT_FILE,
             command=build_candidate_collect_command(files),
@@ -1551,6 +1552,7 @@ def _supervised_in_guard(
             # their time held back (the pre-launch deadline check above
             # guarantees budget remains here; collection honors it too).
             # Every failure is a reason, never a partial or unfiltered set.
+            named_reserve = 0.0
             try:
                 seams = (
                     planner
@@ -1559,7 +1561,7 @@ def _supervised_in_guard(
                         spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
                     )
                 )
-                optional, map_reason, _ = _plan_optional(
+                optional, map_reason, named_reserve = _plan_optional(
                     exact, bounds, spec.env, test_deadline, seams
                 )
             except Exception as exc:
@@ -1567,9 +1569,11 @@ def _supervised_in_guard(
             _write_plan(spec.workspace, optional, map_reason)
             if map_reason:
                 print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
-            if bounds.monotonic() >= test_deadline:
-                # the deadline was hit between planning and the launch: no
-                # candidate or proof runs on spent time
+            if bounds.monotonic() > test_deadline - named_reserve + _LAUNCH_SLACK_S:
+                # the deadline minus the named proofs' reserve was hit
+                # between planning and the launch (the slack covers the
+                # poll granularity; collection is already bounded by the
+                # allowance): no candidate or proof runs on spent time
                 return _prelaunch_reply(
                     Reply(_pending_result(spec.nodes), True, "budget expired before the run")
                 )

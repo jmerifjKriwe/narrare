@@ -1,4 +1,4 @@
-r"""The recording pilot's measuring ASGI wrapper (uvicorn target only).
+"""The recording pilot's measuring ASGI wrapper (uvicorn target only).
 
 This module is imported exclusively as the uvicorn application
 (scripts.e2e_map_record_wrapper:recorded_app) inside the API subprocess,
@@ -8,16 +8,19 @@ starts no Coverage, imports no app and traces nothing - the measured run
 is instrumented exactly once, in the process whose requests are measured.
 
 Attribution is task-aware: every request gets its own fresh Coverage
-handle, started when the request begins and stopped and saved when it
-ends, charged to the node named at the request's start. Overlapping
-requests therefore each keep their own context - a request still awaiting
-database work is never reset or charged to the node that merely ran last
-- and work outside any request is measured by no handle at all, which is
-the builder's unattributed case. A request whose marker is empty or
-missing lands in __uncorrelated__; the lifespan teardown keeps one
-process-wide handle saved to its own file. The builder reads every
-\.coverage.* file and counts only contexts that name inventory nodes, so
-serial recordings attribute exactly as before.
+handle, started when the request begins and charged to the node named at
+the request's start. coverage.py's collector stack only stops the top
+collector, so a request finishing out of start order DEFERS its stop: the
+registry marks it finished, the response goes out immediately, and the
+drain stops collectors strictly in reverse start order - each handle's
+data is saved at its true stop, nothing crashes, nothing is lost. Serial
+requests drain immediately, exactly as a single-handle run would. Work
+outside any request is measured by no handle at all - the builder's
+unattributed case - and a request whose marker is empty or missing lands
+in __uncorrelated__. The lifespan teardown keeps one process-wide handle
+under __startup__ and drains everything remaining at shutdown. The
+builder reads every .coverage.* file and counts only contexts that name
+inventory nodes.
 """
 
 from __future__ import annotations
@@ -35,6 +38,48 @@ RECORD_ENV = "NARRE_E2E_RECORD_DIR"
 _UNCORRELATED = "__uncorrelated__"
 
 
+class _RequestCollectors:
+    """Active request handles, in start order, drained in reverse.
+
+    coverage.py's collector stack stops only the top collector, so the
+    registry enforces LIFO: a request finishing out of start order is
+    marked finished and its stop is deferred; the drain stops finished
+    entries strictly from the tail, saving each handle's data at its true
+    stop. drain_all flushes whatever remains at shutdown.
+    """
+
+    def __init__(self, new_handle: Callable[[str], object]) -> None:
+        self._new_handle = new_handle
+        self._order: list[tuple[str, object]] = []
+        self._finished: set[str] = set()
+
+    def start(self, node: str) -> object:
+        handle = self._new_handle(node)
+        handle.start()  # type: ignore[attr-defined]
+        handle.switch_context(node)  # type: ignore[attr-defined]
+        self._order.append((node, handle))
+        return handle
+
+    def finish(self, node: str) -> None:
+        """Mark the node's handle finished; the drain does the actual stop."""
+        self._finished.add(node)
+        self._drain()
+
+    def _drain(self) -> None:
+        # stop finished handles strictly from the tail: coverage.py's
+        # collector stack only ever stops the top collector
+        while self._order and self._order[-1][0] in self._finished:
+            _node, handle = self._order.pop()
+            self._finished.discard(_node)
+            handle.stop()  # type: ignore[attr-defined]
+            handle.save()  # type: ignore[attr-defined]
+
+    def drain_all(self) -> None:
+        for node, _handle in self._order:
+            self._finished.add(node)
+        self._drain()
+
+
 def _build_wrapper_app() -> Callable[[Mapping[str, object], object, object], object]:
     """Build the measuring wrapper around the real API app."""
     from coverage import Coverage
@@ -44,16 +89,21 @@ def _build_wrapper_app() -> Callable[[Mapping[str, object], object, object], obj
     files = itertools.count()
 
     def _new_handle(name: str) -> Coverage:
+        # node ids carry slashes: flatten the name so the data file stays one
+        # file beside the record dir instead of materializing a directory
+        # tree that the builder would later try to read as SQLite
+        flat = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)[:60]
         return Coverage(
             source=["app"],
             concurrency=["greenlet", "thread"],
             config_file=False,
-            data_file=str(out / f".coverage.{os.getpid()}.{next(files)}.{name}"),
+            data_file=str(out / f".coverage.{os.getpid()}.{next(files)}.{flat or 'request'}"),
         )
 
     lifespan_cov = _new_handle("lifespan")
     lifespan_cov.start()
     lifespan_cov.switch_context("__startup__")
+    collectors = _RequestCollectors(_new_handle)
 
     from app.api.main import app as real_app
 
@@ -62,21 +112,22 @@ def _build_wrapper_app() -> Callable[[Mapping[str, object], object, object], obj
             try:
                 return await real_app(scope, receive, send)  # type: ignore[arg-type,misc]
             finally:
+                # LIFO: the lifespan handle started first, so it stops last.
+                # Draining the request handles first keeps the collector
+                # stack honest even for requests still in flight (their
+                # data is saved), and the lifespan save still runs.
+                collectors.drain_all()
                 lifespan_cov.stop()
                 lifespan_cov.save()
         try:
             node = current.read_text().strip() or _UNCORRELATED
         except OSError:
             node = _UNCORRELATED
-        node_name = str(node)
-        cov = _new_handle(node_name.replace("/", "_")[:40] or "request")
-        cov.start()
-        cov.switch_context(node_name)
+        collectors.start(str(node))
         try:
             return await real_app(scope, receive, send)  # type: ignore[arg-type,misc]
         finally:
-            cov.stop()
-            cov.save()
+            collectors.finish(str(node))
 
     return recorded_app
 

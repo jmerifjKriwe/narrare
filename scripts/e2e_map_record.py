@@ -366,6 +366,8 @@ def _api_evidence(
     file_hits: dict[str, set[str]] = {}
     line_hits: dict[str, dict[str, set[int]]] = {}
     for data_file in sorted(record_dir.glob(".coverage.*")):
+        if not data_file.is_file():
+            continue  # a directory shaped like a data file is not data
         data = CoverageData(basename=str(data_file))
         data.read()  # None even on success; the probe below is the check
         for measured in data.measured_files():

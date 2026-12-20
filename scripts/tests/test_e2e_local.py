@@ -2929,9 +2929,11 @@ def test_the_map_step_aside_reason_names_the_deadline(
     """
     node = _write_probe("assert True", name="maplate")
     candidate = _write_probe("assert True", name="maplatec")
-    argv = ["git", "merge-base", "HEAD", "narrare/main"]  # nosec  # fixed argv
+    # deterministic base through the planner seam: no narrare remote needed
+    monkeypatch.setattr(e2e_local, "_default_base_ref", lambda: "HEAD")
+    git_argv = ["git", "rev-parse", "HEAD"]  # nosec - fixed argv
     basis = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
-        argv,
+        git_argv,
         cwd=Path.cwd(),
         capture_output=True,
         text=True,
@@ -3132,12 +3134,17 @@ def test_merge_base_falls_back_to_origin_main(monkeypatch: pytest.MonkeyPatch) -
 def test_slow_candidate_collection_cannot_eat_the_named_reserve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Collection is bounded by the allowance: the proofs still run whole."""
+    """Collection is bounded by the allowance: the proofs still run whole.
+
+    The candidate collector is TERM-resistant and its halt burns fake clock
+    time like a real grace wait would, so an unbounded halt would cross the
+    reserved cutoff (deadline 1270 minus the 40 s reserve = 1230).
+    """
     node = _write_probe("assert True", name="reservenode")
-    candidate = _write_probe("assert True", name="reservecand")
-    argv = ["git", "merge-base", "HEAD", "narrare/main"]
+    monkeypatch.setattr(e2e_local, "_default_base_ref", lambda: "HEAD")
+    git_argv = ["git", "rev-parse", "HEAD"]  # nosec - fixed argv
     basis = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
-        argv,
+        git_argv,
         cwd=Path.cwd(),
         capture_output=True,
         text=True,
@@ -3146,8 +3153,8 @@ def test_slow_candidate_collection_cannot_eat_the_named_reserve(
     ).stdout.strip()
     map_path = _write_trusted_map(
         tmp_path / "map.json",
-        nodes=[candidate],
-        durations={candidate: 4.0},
+        nodes=[node, CANDIDATE_NODE],
+        durations={node: 40.0, CANDIDATE_NODE: 4.0},
     )
     envelope = json.loads(map_path.read_text(encoding="utf-8"))
     envelope["source_commit"] = basis
@@ -3165,24 +3172,56 @@ def test_slow_candidate_collection_cannot_eat_the_named_reserve(
     monkeypatch.setattr(e2e_local, "_owed_suites", _owed_all)
     clock = FakeClock()
     launches: list[float] = []
+    branches: list[str] = []
+    collector_pid = 4660
+    cutoff = 1270.0 - 40.0  # deadline minus the named proofs' 40 s reserve
 
-    def factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+    def _collector_alive(pgid: int) -> bool:
+        # the TERM-resistant collector is alive until it finally dies past
+        # the reserved cutoff
+        return pgid == collector_pid and clock.now < 1232.0
+
+    class _GraceBurningChild:
+        """A candidate collector whose TERM wait consumes fake clock time."""
+
+        def __init__(self) -> None:
+            self.pid = collector_pid
+            self.code: int | None = None
+
+        def poll(self) -> int | None:
+            return self.code
+
+        def wait(self, timeout: float | None = None) -> int:
+            # a real grace wait burns clock time at the poll granularity;
+            # TERM resistance keeps the collector alive through it
+            clock.advance(0.05)
+            if clock.now >= 1232.0:
+                self.code = 0
+            raise subprocess.TimeoutExpired(str(self.pid), timeout or 0.05)
+
+    def factory(
+        cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
+    ) -> FakeChild | _GraceBurningChild:
         if "--collect-only" in cmd:
             sink = Path(env[e2e_local.REPORT_ENV])
             if sink.name == e2e_local.CANDIDATE_REPORT_FILE:
-                # a collection that hangs far past the allowance: the poll
-                # loop walks the clock up to the allowance and halts it
-                return FakeChild(pid=4660, exit_code=None)
+                branches.append("candidate")
+                clock.advance(220.0)  # collection content up to 1220
+                return _GraceBurningChild()
+            branches.append("named")
+            sink = Path(env[e2e_local.REPORT_ENV])
             _write_collect_sink(env, [node])
             return FakeChild(pid=4660, exit_code=0)
+        branches.append("runner")
         launches.append(clock.now)
         sink = Path(env[e2e_local.REPORT_ENV])
         sink.parent.mkdir(parents=True, exist_ok=True)
         with sink.open("a", encoding="utf-8") as handle:
             for event in _passed_reports([node]):
-                handle.write(json.dumps(dict(event)) + "\n")
+                handle.write(json.dumps(dict(event)) + chr(10))
         return FakeChild(pid=4711, exit_code=0)
 
+    # the fake collector's group is alive; nothing else is
     try:
         code = e2e_local.run_local(
             [node],
@@ -3191,17 +3230,17 @@ def test_slow_candidate_collection_cannot_eat_the_named_reserve(
             spawn=factory,
             monotonic=clock.monotonic,
             sleep=clock.sleep,
+            group_alive=_collector_alive,
+            forget=lambda _run_id, _pid: None,
         )
         assert code == 0  # the named proof ran to completion
         assert launches, "the runner was never launched"
-        # the launch happened with the named proofs' reserve intact: well
-        # before the wall-clock deadline (1300), not at/after it
-        assert launches[0] < 1300.0
-        err = capsys.readouterr().err
-        assert "ran out of budget" in err
+        assert launches[0] <= cutoff + 1.0, (
+            f"launch at {launches[0]} ate the reserve (cutoff {cutoff})"
+        )
+        assert "ran out of budget" in capsys.readouterr().err
     finally:
         (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
-        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
 
 
 def test_a_deadline_hit_between_planning_and_launch_answers_4(
