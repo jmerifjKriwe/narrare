@@ -172,6 +172,14 @@ def patch_scene(scene_id: str, **fields: Any) -> dict[str, Any]:
     return scene
 
 
+def delete_scene(scene_id: str) -> None:
+    """Remove a scene through the real API (the workspace's own delete
+    door's command): 204 on success, 404 for an absent or unowned one."""
+    with _client() as client:
+        response = client.delete(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+
+
 def continue_scene(scene_id: str) -> httpx.Response:
     """Stream a scene continuation through the real stack — the SSE door (W4 §5).
 
