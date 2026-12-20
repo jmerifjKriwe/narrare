@@ -41,7 +41,7 @@
 - Create: `scripts/tests/test_e2e_matrix.py`
 
 **Interfaces:**
-- Consumes: `scripts.affected._suite_dir(name: str) -> str` (stdlib-only, import-inert), repo root `Path(__file__).resolve().parents[1]`.
+- Consumes: `scripts.affected.suite_dir(name: str) -> str` (stdlib-only, import-inert; public since the Task 1 rename), repo root `Path(__file__).resolve().parents[1]`.
 - Produces:
   - `SHARD_COUNTS: dict[str, int] = {"writing": 4}`
   - `parse_shard_spec(value: str) -> tuple[int, int]`
