@@ -106,6 +106,22 @@ replaces the lane's proof.
 See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
 composite action changes still owe the `settings` smoke suite.
 
+The measurement pilot behind `test-e2e-local` is strictly opt-in and adds
+candidates, never requirements. With `NARRE_E2E_LOCAL_MAP=1` the local entry
+reads the previously imported map at `NARRE_E2E_LOCAL_MAP_PATH` (default
+`~/.cache/narrare/e2e-map.json`), ranks recorded candidates against the
+current change set and appends what fits the budget the named proofs leave
+over; candidates run after the proofs, a candidate failure is red, and a
+candidate that does not run is not. The map exists only after a manual
+`E2E map pilot` workflow run (`workflow_dispatch` on the default branch —
+the workflow is manual-only and no required check) was stamped with
+`python -m scripts.e2e_map import --run-id <id>`, which pins both `gh`
+calls to this repository and validates repository, workflow, event, default
+branch, head SHA and conclusion from the forge's run metadata before the
+stamped copy is installed. A missing, stale or unusable map — and a resolver
+or candidate-collection failure — degrades to the named proofs alone and
+says why on stderr. Nothing here changes what CI owes.
+
 `just verify` and `just verify all` are available when you need broad local
 verification. A full local run is optional before review or PR submission;
 the PR checks are required before merge.
