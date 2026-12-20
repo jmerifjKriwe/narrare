@@ -513,13 +513,16 @@ def record_ownership(
     *,
     read_group_members: Callable[[int], Sequence[tuple[str, str]]] = _read_group_members,
 ) -> bool | None:
-    """Tri-state ownership of a live group: owned, foreign, or unknown.
+    """Tri-state ownership of a live group: owned, not proved ours, or unknown.
 
     True means a member carries the record's run id (and, for an API record,
     still names the recorded marker and port on its command line). False
-    means at least one member's environment is readable and none names this
-    run — the group is confirmed foreign and may be forgotten without a
-    signal. None means ownership cannot be established: the scan found no
+    means at least one member's environment is readable and no member proves
+    that identity: the run id is per run and inherited by every child, so a
+    member that names the run without the API marker and port does not
+    identify this group (another group of the same run may have reused the
+    pgid). Callers may forget the record on False but must never signal the
+    group. None means ownership cannot be established: the scan found no
     member at all, or every member's environment is unreadable or empty (a
     zombie) — callers must fail closed: retain the record, signal nothing,
     and keep any guard held. A member that cannot be read never counts as
@@ -554,8 +557,8 @@ def record_owns_group(
     the recorded marker and port on its command line. An empty scan or a
     missing marker reads as not-owned, so cleanup never signals a group that
     pid reuse or a stale record may have reassigned. Callers that must
-    distinguish an unreadable scan from a confirmed foreign group use
-    :func:`record_ownership` instead.
+    distinguish an unreadable scan from a readable one that proved nothing
+    use :func:`record_ownership` instead.
     """
     return record_ownership(record, read_group_members=read_group_members) is True
 
