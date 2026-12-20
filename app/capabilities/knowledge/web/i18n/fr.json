@@ -5,7 +5,7 @@
   "knowledge.canon.deleteBlockedPlain": "Ce canon de la série est encore référencé par d'autres lignes de canon. Retire d'abord ces relations.",
   "knowledge.canon.demote": "Rétrograder dans ce volume",
   "knowledge.canon.demoteBlocked": "Rétrogradation bloquée : {count, plural, one {# référence pointe encore vers ce canon. Retire-la d'abord.} other {# références pointent encore vers ce canon. Retire-les d'abord.}}",
-  "knowledge.canon.demoteBlockedTarget": "Rétrogradation bloquée : {count, plural, one {la surcouche propre à ce volume sur le canon. Retire-la d'abord.} other {les surcouches propres à ce volume sur le canon. Retire-les d'abord.}}",
+  "knowledge.canon.demoteBlockedTarget": "Rétrogradation bloquée : {count, plural, one {la version du volume} other {les versions du volume}} « {title} » sur le canon. {count, plural, one {Retire-la} other {Retire-les}} d'abord.",
   "knowledge.canon.overlayBadge": "Version du volume",
   "knowledge.canon.promote": "Promouvoir au canon de la série",
   "knowledge.canon.seriesBadge": "Canon de la série",
