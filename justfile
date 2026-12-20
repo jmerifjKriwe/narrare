@@ -164,8 +164,8 @@ test-docs:
 # the next run, and attach mode is exempt.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
 [group("E2E/fuzz")]
-test-e2e scope="affected" workers="":
-    uv run python -m scripts.e2e_run --scope "{{scope}}" --workers "{{workers}}"
+test-e2e scope="affected" workers="" shard="1/1":
+    uv run python -m scripts.e2e_run --scope "{{scope}}" --workers "{{workers}}" --shard "{{shard}}"
 
 # Example: just test-e2e-file <file> --lf.
 # The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
