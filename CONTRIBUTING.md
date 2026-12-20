@@ -179,7 +179,14 @@ change ships as two files in **one commit** — the model change and its revisio
 
 Before requesting review, follow the
 [targeted local workflow](TESTING.md#local-feedback), including the E2E proof
-the change owes. Use a pull request for product code and test infrastructure
+the change owes. Run that proof path bounded: `just test-e2e-local <node>…`
+under its five-minute budget (with `NARRE_E2E_ATTACH` set it refuses with exit
+2; the attached workflow uses `just test-e2e-file <node>`). Name the exact
+paths you ran in the PR's Verification table and mark partial or not-run
+results as such; after a timeout a standalone targeted green run may resolve
+an open mandatory path,
+but it is not a green full suite. `just verify affected` remains the explicit
+full local choice. Use a pull request for product code and test infrastructure
 changes. Required PR checks cover the full Python and web suites, the build,
 and the affected E2E suites on code PRs. Maintainers may push documentation-only
 changes directly, because the push workflow on `main` does not run browser
@@ -282,7 +289,8 @@ history.
    AI-touching changes, complete the **UX review** section; delete it otherwise.
 3. **PR checklist:**
    - [ ] `just check` passes (lint + types)
-   - [ ] Tests pass (`just test`, `just test-frontend`, and the capability E2E)
+   - [ ] Tests pass (`just test`, `just test-frontend`) and the capability E2E
+     proof ran (`just test-e2e-local <node>…`; partial or not-run paths named)
    - [ ] Conventional commit, and a real `User-visible:` line for `feat`, `fix`,
      `perf` and `docs` (development-only work uses a hidden type)
    - [ ] No bypass of the hooks was used for any commit

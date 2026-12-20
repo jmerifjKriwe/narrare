@@ -104,11 +104,18 @@ Each failure below applies the standing rules — Owner:
   already posted.
 - The change commits only after this review is green. Before the first review,
   the implementer runs the [targeted local checks](TESTING.md#local-feedback),
-  including the existing capability E2E leg that proves the change. After fixes,
+  including the existing capability E2E leg that proves the change as the
+  bounded proof path (`just test-e2e-local <node>…`, five-minute budget; with
+  `NARRE_E2E_ATTACH` set it refuses with exit 2, so the attached workflow uses
+  `just test-e2e-file <node>`). The evidence names the explicit tested paths
+  and marks partial or not-run results
+  as partial or not run; a vague "tests pass" is not evidence. After fixes,
   rerun the checks that cover each fixed path (`just check` for code, the
-  capability's E2E file or test file for a UI or logic path, the static checks
-  for prose alone). The full suites and the build are required in PR CI rather
-  than as a local review prerequisite.
+  capability's E2E file or test file for a UI or logic path, the static
+  checks for prose alone). If the bounded command times out, a standalone
+  targeted green run may resolve an open mandatory path, but it is never
+  recorded as a green full suite. The full suites and the build are required
+  in PR CI rather than as a local review prerequisite.
 - Evidence lives in `.superpowers/sdd/lane-b-<slug>/` — tree hashes A and B, the
   diff A→B, exact commands and output, review, fix round, re-review — and is not
   committed.

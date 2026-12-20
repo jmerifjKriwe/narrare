@@ -78,21 +78,23 @@ change, and record the commands and results in the PR's Verification table
 (Lane B: in its evidence folder). Use `just test-file <path>` for a Python
 test file or node, `just test-frontend-changed` for affected web tests, and
 `just test-docs` for documentation. For shared code, also run one
-representative E2E path (`just test-e2e-file <node>`) beside the affected
-tests; CI runs every E2E suite the change owes.
+representative E2E path (`just test-e2e-local <node>`) beside the affected
+tests; CI runs every E2E suite the change owes. The evidence names the
+explicit tested paths and marks partial or not-run results as such.
 
 Capability work still owes the green E2E proof its lane demands: a new E2E leg
-for Lane A, and the capability's existing E2E leg for Lane B
-(`just test-e2e <capability>`). `just test-e2e-file <path-or-node>` is the
-inner loop while developing and the proof for a fixed path after review.
-`just test-e2e-local <node>…` runs exactly named proof nodes under a
-five-minute wall clock (selection, setup, run and cleanup included) and
-reports unfinished proofs as incomplete; the answer arrives within the
+for Lane A, and the capability's existing E2E leg for Lane B. PR CI runs every
+owed suite; locally, `just test-e2e-local <node>…` is the standard path for
+bounded work. It runs exactly named proof nodes under a five-minute wall clock
+(selection, setup, run and cleanup included) and reports unfinished proofs as
+incomplete; the answer arrives within the
 budget plus a supervisor-startup allowance of up to six seconds, so a hung
-supervisor is never waited on indefinitely. Exit codes: 0 every named proof passed, 1 a
-named proof failed, 2 invalid selection or runner error (a failed
-collection names the child's own error), 3 the machine guard is busy, 4
-the budget expired or cleanup could not be verified. On unverified cleanup
+supervisor is never waited on indefinitely. With `NARRE_E2E_ATTACH` set - the
+attached-image workflow - the bounded entry refuses with exit 2, and the
+attached workflow keeps using `just test-e2e-file <node>`. Exit codes: 0 every
+named proof passed, 1 a named proof or optional candidate failed, 2 invalid
+selection or runner error (a failed collection names the child's own error), 3
+the machine guard is busy, 4 the budget expired or cleanup could not be verified. On unverified cleanup
 the command answers 4 with the evidence collected so far while a
 supervisor process keeps the machine guard and finishes the kills, so a
 follow-up run exits 3 until the owned groups are gone. Failing or
@@ -102,7 +104,10 @@ retained path; a clean success leaves nothing behind. On a failed run,
 traces, screenshots and error-context.md are retained as well when
 Playwright tracing is armed with `NARRE_E2E_TRACE=1`; the local entry
 forwards the flag through `trace_flags` into its runner command. It never
-replaces the lane's proof.
+replaces the lane's proof. `just test-e2e-file <path-or-node>` remains the
+inner loop while developing; after the bounded command times out, a standalone
+targeted green run may resolve an open mandatory path, but it is never
+described as a green full suite.
 See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
 composite action changes still owe the `settings` smoke suite.
 
@@ -122,9 +127,9 @@ stamped copy is installed. A missing, stale or unusable map — and a resolver
 or candidate-collection failure — degrades to the named proofs alone and
 says why on stderr. Nothing here changes what CI owes.
 
-`just verify` and `just verify all` are available when you need broad local
-verification. A full local run is optional before review or PR submission;
-the PR checks are required before merge.
+`just verify affected` and `just verify all` are available when you need broad
+local verification. A full local run is optional before review or PR
+submission; the PR checks are required before merge.
 
 ### Commands and CI runs
 
@@ -164,7 +169,7 @@ the PR checks are required before merge.
   shell argument arrives intact).
 - `just fuzz [seconds]` — a bounded Atheris run over the interchange parser
   (advisory; weekly in CI via `fuzz.yml`, not part of `verify`).
-- `just verify` — full check, Python suite, web suite and production build. Only
+- `just verify affected` — full check, Python suite, web suite and production build. Only
   the E2E leg is narrowed by the affected scope. `just verify all` runs every
   E2E suite too. Both omit the CI-only `check-generated`.
 - `just test-frontend-changed` — only the web tests the working tree touches;

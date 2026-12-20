@@ -11,14 +11,15 @@
 
 ## Verification
 
-<!-- The checks you actually ran (TESTING.md, "Local feedback"): command and result. A checkbox without a read result is not verification. -->
+<!-- The checks you actually ran (TESTING.md, "Local feedback"): command and result. Name the exact E2E nodes; mark partial or not-run results as such. A checkbox without a read result is not verification. -->
 
 | Ran | Command | Result |
 | --- | --- | --- |
 | fast gate | `just check` | |
 | tests | `just test-file <path>`, `just test-frontend-changed`, `just test-docs` or `just test` | |
-| capability E2E | `app/capabilities/<name>/e2e/` | |
-| full local gate (optional) | `just verify` | |
+| capability E2E proof (bounded) | `just test-e2e-local <node>…` | |
+| E2E path after a timeout (standalone) | `just test-e2e-file <node>` | |
+| full local gate (optional) | `just verify affected` | |
 
 ## Commit standard
 
