@@ -10,7 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
-from app.capabilities.knowledge.base import KnowledgeServiceBase
+from app.capabilities.knowledge.base import KnowledgeServiceBase, restarts_on_moved_touch
 from app.capabilities.knowledge.errors import (
     AlreadyReviewedError,
     CanonConflictError,
@@ -159,6 +159,7 @@ class EntityMixin(KnowledgeServiceBase):
             tags=clean_labels(list(tags or []), "tag"),
         )
 
+    @restarts_on_moved_touch
     async def accept_suggestion(self, suggestion_id: UUID) -> tuple[Entity, list[SkippedRelation]]:
         """Accept: create the entity, place its proposed relations, and consume
         the suggestion, one transaction.
@@ -504,6 +505,7 @@ class EntityMixin(KnowledgeServiceBase):
         await self.entities.delete(entity)
         await self.session.commit()
 
+    @restarts_on_moved_touch
     async def create_entity(self, payload: EntityCreate) -> Entity:
         """Create an entity by hand, with every relation line, one transaction.
 
@@ -775,6 +777,7 @@ class EntityMixin(KnowledgeServiceBase):
             raise NotFoundError("series not found")
         return await self.canon.list_for_series(series_id)
 
+    @restarts_on_moved_touch
     async def create_series_entity(self, series_id: UUID, payload: SeriesEntityCreate) -> Entity:
         """Create a series canon row by hand, with its relation lines.
 
@@ -794,14 +797,17 @@ class EntityMixin(KnowledgeServiceBase):
             raise NotFoundError("series not found")
         if len(payload.relations) > MAX_RELATIONS:
             raise RelationLimitError(MAX_RELATIONS)
-        # Member novels, then the series row, BEFORE the insert (fix
-        # round 3, M1/#1463): the flush's foreign-key check would
-        # otherwise take KEY SHARE on the series row first and meet a
-        # concurrent series deletion's member locks halfway. The order
-        # is the deletion's own — novels ascending, then the series
-        # row — so the two serialize instead of deadlocking.
+        # Member novels and every line target's touch novels, ascending,
+        # then the series row, BEFORE the insert (fix round 3, M1/#1463):
+        # the flush's foreign-key check would otherwise take KEY SHARE on
+        # the series row first and meet a concurrent series deletion's
+        # member locks halfway. The order is the deletion's own — novels
+        # ascending, then the series row — so the two serialize instead of
+        # deadlocking. The targets share the first batch (#1489): a target
+        # that moves under the peek is never acquired late.
         member_ids = await member_novel_ids(self.session, self.user_id, series_id)
-        locked_novels = await self._lock_novels(member_ids)
+        touch_ids = await self._touch_novel_ids([line.to_entity_id for line in payload.relations])
+        locked_novels = await self._lock_novels(sorted(set(member_ids) | touch_ids))
         if await self.canon.locked_series(series_id) is None:
             raise NotFoundError("series not found")
         entity = await self.entities.create(
@@ -813,11 +819,12 @@ class EntityMixin(KnowledgeServiceBase):
             tags=clean_labels(list(payload.tags), "tag"),
             series_id=series_id,
         )
-        # Any target novel outside the member set is ensured now (the
-        # members themselves are already locked above, round 3):
-        # every line then rechecks scope under the held novels and
-        # pays no further novel-lock statements (round 3, L1).
-        locked_novels = await self._ensure_touch_locked(
+        # Every target novel is held from the batch above, the members
+        # too (round 3). A move that still left one outside the set is
+        # refused here, never locked late: the retry decorator re-peeks.
+        # Every line then rechecks scope under the held novels and pays
+        # no further novel-lock statements (round 3, L1).
+        locked_novels = await self._require_touch_locked(
             [entity.id, *(line.to_entity_id for line in payload.relations)], locked_novels
         )
         await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
@@ -840,7 +847,7 @@ class EntityMixin(KnowledgeServiceBase):
         except InvalidRelationError, RelationTargetInvalidError, DuplicateRelationRowError:
             await self.session.rollback()
             raise
-        await self._touch_series_volumes(series_id)
+        await self._touch_series_volumes(series_id, locked_novels)
         await self.session.commit()
         return entity
 

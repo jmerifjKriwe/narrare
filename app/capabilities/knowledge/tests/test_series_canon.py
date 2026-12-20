@@ -19,13 +19,20 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 
 from app.api.main import app
+from app.capabilities.knowledge.base import TouchScopeMovedError
 from app.capabilities.knowledge.errors import (
     CanonConflictError,
     EntityConflictError,
     RelationScopeError,
 )
 from app.capabilities.knowledge.repository import EntityRepository
-from app.capabilities.knowledge.schemas import EntityOverrideCreate, VoiceProfileUpdate
+from app.capabilities.knowledge.schemas import (
+    EntityCreate,
+    EntityOverrideCreate,
+    RelationLine,
+    SeriesEntityCreate,
+    VoiceProfileUpdate,
+)
 from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.canon import EffectiveCanonRepository
@@ -1698,3 +1705,235 @@ async def test_delete_canon_blocked_by_canon_edge_names_the_relation_count() -> 
         assert removed.status_code == 204
         deleted = await client.delete(f"/api/knowledge/entities/{canon_a['id']}")
         assert deleted.status_code == 204
+
+
+async def test_touch_scope_never_locks_a_novel_it_does_not_hold() -> None:
+    """#1489: the late check refuses to invert the shared lock order.
+
+    The touch set is chosen by an unlocked peek, so a canon move can add a
+    member on either side of what this attempt already holds. Acquiring it
+    then can deadlock a concurrent move (novels, series row, ends); the
+    attempt is abandoned (the door restarts on the new set) instead.
+    """
+    async with _client() as client, Session() as writer:
+        ids = await _series_with_volumes(client)
+        canon = await _create_canon(client, ids["series_id"], "Mira")
+        members = sorted([UUID(ids["vol1_id"]), UUID(ids["vol2_id"])])
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        # Any missing novel is stale, whichever side of the held max it
+        # sorts on: the caller may already hold the series row or entity
+        # ends, and those are locked after novels in the shared order.
+        for held_id in (members[-1], members[0]):
+            held = await service._lock_novels([held_id])  # pyright: ignore[reportPrivateUsage]
+            with pytest.raises(TouchScopeMovedError):
+                await service._require_touch_locked(  # pyright: ignore[reportPrivateUsage]
+                    [UUID(str(canon["id"]))], held
+                )
+        await writer.rollback()
+
+
+async def test_a_series_create_restarts_when_a_member_joins_below_its_held_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1489: a membership join under the batch peek restarts the create.
+
+    The door already holds the higher member when the late peek reveals a
+    newly joined lower one. It must not acquire it there; the door rolls
+    back, re-peeks and retries, and the retry locks the new member first.
+    """
+    async with _client() as client, Session() as writer, Session() as blocker:
+        ids = await _series_with_volumes(client)
+        series_id = UUID(ids["series_id"])
+        members = sorted([UUID(ids["vol1_id"]), UUID(ids["vol2_id"])])
+        joined_id = UUID(int=members[0].int - 1)
+        async with Session() as seeder:
+            seeder.add(Novel(id=joined_id, user_id=LOCAL_USER_ID, title="Niedrig"))
+            await seeder.commit()
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        original_lock = service._lock_novels  # pyright: ignore[reportPrivateUsage]
+        original_rollback = writer.rollback
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+        recorded: list[UUID] = []
+        joined = False
+
+        async def rollback_and_clear() -> None:
+            recorded.clear()
+            await original_rollback()
+
+        async def join_after_peek(novel_ids: list[UUID]) -> dict[UUID, Novel | None]:
+            nonlocal joined
+            if not joined:
+                joined = True
+                response = await client.patch(
+                    f"/api/writing/novels/{joined_id}",
+                    json={"series_id": str(series_id), "series_volume": 9},
+                )
+                assert response.status_code == 200, response.text
+                # Hold the new member: a late acquisition would wait here.
+                assert (
+                    await EffectiveCanonRepository(blocker, LOCAL_USER_ID).locked_novel(joined_id)
+                    is not None
+                )
+            recorded.extend(sorted(set(novel_ids)))
+            return await original_lock(novel_ids)
+
+        monkeypatch.setattr(writer, "rollback", rollback_and_clear)
+        monkeypatch.setattr(service, "_lock_novels", join_after_peek)
+        task = asyncio.create_task(
+            service.create_series_entity(
+                series_id, SeriesEntityCreate(name="Mira", type="character")
+            )
+        )
+        try:
+            assert await _backend_waits_on_writer(blocker_pid, task), (
+                "the create never waited on the newly joined member"
+            )
+        finally:
+            await blocker.rollback()
+        entity = await task
+        assert entity.series_id == series_id
+        assert recorded == sorted(recorded), "a novel was locked below one already held"
+        assert joined_id in recorded
+
+
+async def test_a_volume_create_restarts_when_a_member_joins_below_its_held_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1489, the volume door: the per-line ensure restarts instead of inverting.
+
+    A create of a volume entity with a line into series canon holds the
+    members it peeked. When a lower member joins before the line's ensure,
+    acquiring it would invert the order; the door rolls back and retries.
+    """
+    async with _client() as client, Session() as writer, Session() as blocker:
+        ids = await _series_with_volumes(client)
+        series_id = UUID(ids["series_id"])
+        vol1_id = UUID(ids["vol1_id"])
+        members = sorted([vol1_id, UUID(ids["vol2_id"])])
+        canon = await _create_canon(client, ids["series_id"], "Mira")
+        joined_id = UUID(int=members[0].int - 1)
+        async with Session() as seeder:
+            seeder.add(Novel(id=joined_id, user_id=LOCAL_USER_ID, title="Niedrig"))
+            await seeder.commit()
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        original_lock = service._lock_novels  # pyright: ignore[reportPrivateUsage]
+        original_rollback = writer.rollback
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+        recorded: list[UUID] = []
+        joined = False
+
+        async def rollback_and_clear() -> None:
+            recorded.clear()
+            await original_rollback()
+
+        async def join_after_peek(novel_ids: list[UUID]) -> dict[UUID, Novel | None]:
+            nonlocal joined
+            if not joined:
+                joined = True
+                response = await client.patch(
+                    f"/api/writing/novels/{joined_id}",
+                    json={"series_id": str(series_id), "series_volume": 9},
+                )
+                assert response.status_code == 200, response.text
+                assert (
+                    await EffectiveCanonRepository(blocker, LOCAL_USER_ID).locked_novel(joined_id)
+                    is not None
+                )
+            recorded.extend(sorted(set(novel_ids)))
+            return await original_lock(novel_ids)
+
+        monkeypatch.setattr(writer, "rollback", rollback_and_clear)
+        monkeypatch.setattr(service, "_lock_novels", join_after_peek)
+        task = asyncio.create_task(
+            service.create_entity(
+                EntityCreate(
+                    novel_id=vol1_id,
+                    name="Neu",
+                    type="character",
+                    relations=[
+                        RelationLine(to_entity_id=UUID(str(canon["id"])), relation_type="kennt")
+                    ],
+                )
+            )
+        )
+        try:
+            assert await _backend_waits_on_writer(blocker_pid, task), (
+                "the create never waited on the newly joined member"
+            )
+        finally:
+            await blocker.rollback()
+        entity = await task
+        assert entity.novel_id == vol1_id
+        assert recorded == sorted(recorded), "a novel was locked below one already held"
+        assert joined_id in recorded
+
+
+async def test_an_accept_restarts_when_a_member_joins_below_its_held_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1489, the accept door: a moved member restarts, never locks below."""
+    async with _client() as client, Session() as writer, Session() as blocker:
+        ids = await _series_with_volumes(client)
+        series_id = UUID(ids["series_id"])
+        vol1_id = UUID(ids["vol1_id"])
+        members = sorted([vol1_id, UUID(ids["vol2_id"])])
+        await _create_canon(client, ids["series_id"], "Mira")
+        joined_id = UUID(int=members[0].int - 1)
+        async with Session() as seeder:
+            seeder.add(Novel(id=joined_id, user_id=LOCAL_USER_ID, title="Niedrig"))
+            chapter = Chapter(user_id=LOCAL_USER_ID, novel_id=vol1_id, title="Ankunft", position=0)
+            seeder.add(chapter)
+            await seeder.flush()
+            suggestion = EntitySuggestion(
+                user_id=LOCAL_USER_ID,
+                novel_id=vol1_id,
+                chapter_id=chapter.id,
+                name="Selma",
+                type="character",
+                description="Selma erscheint.",
+                status="pending",
+                relations=[{"target": "Mira", "type": "kennt"}],
+            )
+            seeder.add(suggestion)
+            await seeder.commit()
+            suggestion_id = suggestion.id
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        original_lock = service._lock_novels  # pyright: ignore[reportPrivateUsage]
+        original_rollback = writer.rollback
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+        recorded: list[UUID] = []
+        joined = False
+
+        async def rollback_and_clear() -> None:
+            recorded.clear()
+            await original_rollback()
+
+        async def join_after_peek(novel_ids: list[UUID]) -> dict[UUID, Novel | None]:
+            nonlocal joined
+            if not joined:
+                joined = True
+                response = await client.patch(
+                    f"/api/writing/novels/{joined_id}",
+                    json={"series_id": str(series_id), "series_volume": 9},
+                )
+                assert response.status_code == 200, response.text
+                assert (
+                    await EffectiveCanonRepository(blocker, LOCAL_USER_ID).locked_novel(joined_id)
+                    is not None
+                )
+            recorded.extend(sorted(set(novel_ids)))
+            return await original_lock(novel_ids)
+
+        monkeypatch.setattr(writer, "rollback", rollback_and_clear)
+        monkeypatch.setattr(service, "_lock_novels", join_after_peek)
+        task = asyncio.create_task(service.accept_suggestion(suggestion_id))
+        try:
+            assert await _backend_waits_on_writer(blocker_pid, task), (
+                "the accept never waited on the newly joined member"
+            )
+        finally:
+            await blocker.rollback()
+        entity, _skipped = await task
+        assert entity.novel_id == vol1_id
+        assert recorded == sorted(recorded), "a novel was locked below one already held"
+        assert joined_id in recorded
