@@ -1297,8 +1297,12 @@ async def test_batch_create_locks_its_novel_once_for_all_relation_lines() -> Non
         finally:
             event.remove(engine, "before_cursor_execute", record)
 
-    novel_locks = [s for s in statements if "FROM novels" in s and "FOR UPDATE" in s]
+    novel_locks = [
+        s for s in statements if "FROM novels" in s and "FOR UPDATE" in s and "SKIP LOCKED" not in s
+    ]
     assert len(novel_locks) == 1
+    touches = [s for s in statements if "FROM novels" in s and "FOR UPDATE SKIP LOCKED" in s]
+    assert len(touches) == 1, "the touch stays one statement per create, and never waits"
     async with Session() as session:
         edges = (
             await session.scalars(

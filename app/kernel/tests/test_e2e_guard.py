@@ -931,6 +931,26 @@ def test_record_owns_group_requires_env_and_api_markers(env: dict[str, str]) -> 
     )
 
 
+def test_record_ownership_api_run_id_without_markers_is_not_owned() -> None:
+    """Naming the run without the API marker and port is not ownership.
+
+    The run id is per run and every child inherits it, so another group of the
+    same run can reuse the pgid: only the recorded marker and port identify
+    this group. False lets callers forget the record, so they must never
+    signal the group on it.
+    """
+    api = _record(run_id="run-1", kind="api", marker="uvicorn", port=8100, pid=10, pgid=10)
+    env_hit = "\x00" + e2e_guard.RUN_ID_ENV + "=run-1\x00"
+
+    def ownership(members: list[tuple[str, str]]) -> bool | None:
+        return e2e_guard.record_ownership(api, read_group_members=lambda _pgid: members)
+
+    # the marker-bearing member is gone; a sibling still names the run
+    assert ownership([("node /usr/bin/pnpm dev", env_hit)]) is False
+    # marker present, but the port is not the recorded one
+    assert ownership([("uvicorn app.api.main:app --port 9999", env_hit)]) is False
+
+
 # --- run-group scan ----------------------------------------------------------
 
 

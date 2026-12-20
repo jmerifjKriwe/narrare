@@ -88,9 +88,16 @@ async def touch_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> N
     as touching the book, so the bump belongs inside the write that
     earns it. A write that changes nothing the export archive carries
     (documents, findings, enqueues, a discard) never calls this.
+
+    The row is taken SKIP LOCKED: waiting for a novel another transaction
+    holds could close a lock cycle with a concurrent canon move (#1489),
+    and the holder is writing the row anyway. A skipped bump is the
+    price, paid only when that writer is mid-flight.
     """
     novel = await session.scalar(
-        select(Novel).where(Novel.id == novel_id, Novel.user_id == user_id)
+        select(Novel)
+        .where(Novel.id == novel_id, Novel.user_id == user_id)
+        .with_for_update(skip_locked=True)
     )
     if novel is not None:
         novel.updated_at = datetime.now(UTC)

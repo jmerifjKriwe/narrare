@@ -152,8 +152,8 @@ def test_database(prefix: str = "narrare_v2_test") -> str:
     Same process, same prefix — same name, always; a second pytest run, in a
     second worktree or a second process, names a database of its own (#611).
     The run token is minted once per process, so a name never carries the pid:
-    a reused pid can never make a run adopt another run's rows. The first
-    call under a prefix per process also runs ``sweep``, so a run crashed
+    a reused pid can never make a run adopt another run's rows.
+    ``ensure_database`` sweeps the prefix before creating, so a run crashed
     mid-test does not leave its database behind on the server.
 
     Names are capped at PostgreSQL's 63-byte identifier limit; a longer one
@@ -170,9 +170,6 @@ def test_database(prefix: str = "narrare_v2_test") -> str:
         return _ATTACH.database or ""
     if prefix in _NAMES:
         return _NAMES[prefix]
-    if prefix not in _SWEPT:
-        sweep(prefix)
-        _SWEPT.add(prefix)
     name = f"{prefix}_{blake2s(str(REPO_ROOT).encode(), digest_size=4).hexdigest()}{_RUN_TOKEN}"
     if len(name.encode("utf-8")) > 63:
         raise ValueError(
@@ -353,4 +350,15 @@ async def _ensure(database: str) -> None:
 
 
 def ensure_database(database: str) -> None:
+    """Create `database` on the run's server, sweeping its prefix first.
+
+    The sweep reclaims databases of crashed runs (see ``sweep``); it runs
+    once per prefix per process and lives here rather than in
+    ``test_database``, so that merely naming a database - at module import,
+    during collection - touches no server.
+    """
+    prefix = database.rsplit("_", 1)[0]
+    if _ATTACH is None and prefix not in _SWEPT:
+        sweep(prefix)
+        _SWEPT.add(prefix)
     _run(_ensure(database))

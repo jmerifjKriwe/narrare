@@ -172,17 +172,21 @@ describe("the passage picker", () => {
     const onClose = renderPicker();
     await screen.findByRole("button", { name: DOCUMENT.title });
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
 
     cleanup();
     const onClose2 = renderPicker();
     const dialog = screen.getByRole("dialog");
     fireEvent.mouseDown(dialog.parentElement as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
     expect(onClose2).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
   });
 
   it("busy holds every close path — Escape speaks the refusal, the scrim waits, the cross is held", async () => {
@@ -307,8 +311,10 @@ describe("the detach confirm", () => {
   it("Escape pristine cancels and returns focus to the opener", async () => {
     const onClose = renderDetach();
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
   });
 });

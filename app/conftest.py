@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import settings
 
 from app.kernel.db.testsupport import drop_run_databases, ensure_database, test_database, url_for
 
@@ -29,9 +30,20 @@ if TYPE_CHECKING:
     from asyncio import Runner
     from collections.abc import Iterator
 
+# Property tests: the 200 ms default deadline is a flake source on loaded xdist
+# workers, so disable it whenever tests run under xdist or CI.
+settings.register_profile("loaded", deadline=None)
+settings.load_profile(
+    os.environ.get(
+        "HYPOTHESIS_PROFILE",
+        "loaded" if os.environ.get("CI") or os.environ.get("PYTEST_XDIST_WORKER") else "default",
+    )
+)
+
 DATABASE = test_database()
-ensure_database(DATABASE)
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
+
+_created = False
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -46,7 +58,9 @@ def _database_created() -> None:
     contract of ``pytest_sessionfinish`` (#611) stays untouched. db/tests'
     conftest ensures per module fixture for the same reason.
     """
+    global _created
     ensure_database(DATABASE)
+    _created = True
 
 
 # The suites choose both fakes here, for the whole pytest process and the API
@@ -121,5 +135,11 @@ def _stop_the_shared_web() -> Iterator[None]:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Drop this run's recorded names once the last test is over."""
-    drop_run_databases()
+    """Drop this run's recorded names once the last test is over.
+
+    Only when this process actually created one: a collection-only session
+    (--collect-only, an IDE's outline) never ran the fixture and must not
+    reach the server just to drop a name nobody created.
+    """
+    if _created:
+        drop_run_databases()
