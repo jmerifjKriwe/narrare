@@ -53,7 +53,7 @@ We want a generic way to shard a capability's E2E suite across parallel CI legs,
 - Balancing weight is a deterministic static count of test functions per file, obtained from Python's standard-library `ast` (top-level and class `test_*` functions, sync or async). This avoids a `pytest --collect-only` subprocess, import side effects and any risk of different legs computing different partitions from the same commit. Parametrization affects balance only approximately; it can never change completeness because whole files are assigned and all tests in them run.
 - Partition whole files deterministically:
   1. order files by test-function count descending, then by path ascending;
-  2. assign each file to the shard with the smallest running total; ties go to the lower shard index.
+  2. assign each file to the shard with the smallest running total; ties to the bin with fewer assigned files, then the lower shard index.
   This gives a stable, disjoint, complete partition (e.g. writing's 14 files across 4 shards balance at 33–36 test functions per shard with 3–4 files each). Log the shard spec and selected files/counts.
 - The full pytest command receives only the selected file paths and keeps the existing flags: `-v -m e2e --timeout=240`, trace flags, `-n <workers>`. Each shard still starts its own stacks for its files and uses the existing worker port ladder/guard. Local guard behavior is unchanged.
 - `just test-e2e` gains an optional third named parameter `shard=""`, forwarded as `--shard`; existing two-argument calls remain valid. The CI workflow can call e.g. `just test-e2e "$CAPABILITY" "$WORKERS" "$SHARD/$SHARD_TOTAL"`.

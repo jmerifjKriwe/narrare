@@ -14,7 +14,7 @@
 
 - Shard spec is 1-based `K/N`; default `1/1`; invalid specs exit 2.
 - Partition whole `test_*.py` files only (flat, directly under each suite's `e2e/` directory); never split test nodes inside a file.
-- Weight = deterministic AST count of `test_*` functions (sync/async, top-level/class); order descending weight then ascending path; greedy assignment to lowest load, ties to lower shard index.
+- Weight = deterministic AST count of `test_*` functions (sync/async, top-level/class); order descending weight then ascending path; greedy assignment to lowest load, ties to the bin with fewer assigned files, then the lower shard index.
 - Each shard keeps existing flags: `-v -m e2e --timeout=240`, trace flags, `-n <workers>`; CI keeps 2 workers, 30-minute job timeout, `fail-fast: false`.
 - Initial policy: `SHARD_COUNTS = {"writing": 4}`; every other capability defaults to 1.
 - `scripts/affected.py --json` stays a flat JSON array of suite names; `ci-required` logic does not change.
@@ -55,9 +55,9 @@
 **Implementation notes:**
 - `discover_spec_files` uses top-level `root.glob("test_*.py")` only, filters files, deduplicates, sorts by `as_posix()`. No `rglob`.
 - `count_test_functions` parses with `ast.parse(path.read_text(encoding="utf-8"))` and counts every `ast.FunctionDef` / `ast.AsyncFunctionDef` whose name starts with `test_`.
-- `partition_spec_files` validates `1 <= shard <= total`, sorts by `(-weights.get(f, 0), f.as_posix())`, assigns to lowest running-load bin (tie lower index), returns the chosen shard's files sorted by `as_posix()`.
+- `partition_spec_files` validates `1 <= shard <= total`, sorts by `(-weights.get(f, 0), f.as_posix())`, assigns to lowest running-load bin (ties: fewest assigned files, then lower index), returns the chosen shard's files sorted by `as_posix()`.
 - `shard_paths` parses the spec; when `total == 1` returns `list(paths)` unchanged without discovery/AST (preserves current command lines). For `total > 1`, discovers files under `[Path(p) for p in paths]`, raises `ValueError` if none or if `total > len(files)`, counts weights, returns selected paths as posix strings.
-- `matrix_entries`: for each capability, `total = SHARD_COUNTS.get(capability, 1)`; validate `total >= 1`; when `total > 1`, discover files under `ROOT / _suite_dir(capability)` and require `total <= len(files)`; emit entries for shards `1..total` in order.
+- `matrix_entries`: for each capability, `total = SHARD_COUNTS.get(capability, 1)`; validate `total >= 1`; when `total > 1`, discover files under `ROOT / suite_dir(capability)` and require `total <= len(files)`; emit entries for shards `1..total` in order.
 - CLI accepts exactly one argument, validates it is a JSON list of strings; prints `json.dumps(entries, separators=(",", ":"))`.
 
 - [x] **Step 1: Write failing tests in `scripts/tests/test_e2e_matrix.py`**

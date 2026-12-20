@@ -340,6 +340,10 @@ def run_full(
     ``scripts.worker_count`` API decide.
     """
     run: Runner = runner if runner is not None else subprocess.run
+    # Usage errors fail before any work: an invalid shard spec exits 2 even
+    # on an empty scope instead of passing as a silently successful no-op.
+    # Discovery and partitioning stay behind the empty-scope return below.
+    shard_number, shard_total = parse_shard_spec(shard)
     try:
         paths = (
             list(path_resolver(scope))
@@ -351,7 +355,6 @@ def run_full(
     if not paths:
         print(EMPTY_SCOPE_MESSAGE, flush=True)
         return 0
-    shard_number, shard_total = parse_shard_spec(shard)
     paths = shard_paths(paths, shard)
     if shard_total != 1:
         print(f"shard {shard_number}/{shard_total}: {len(paths)} spec file(s)", flush=True)

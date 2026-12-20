@@ -423,14 +423,43 @@ def test_run_full_invalid_shard_raises_before_guard(
         )
 
 
+def test_run_full_validates_the_shard_spec_before_the_empty_scope_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An invalid shard spec exits 2 even when nothing is affected.
+
+    A typo like `12/4` on a worktree that owes no suite must not pass
+    silently as a reproduced shard; only syntax and bounds are checked
+    before the early return — discovery and partitioning stay behind it.
+    """
+
+    def fail_resolver(scope: str, runner: e2e_run.Runner | None = None) -> list[str]:
+        raise AssertionError("resolver reached: invalid shard must fail first")
+
+    monkeypatch.setattr(e2e_run, "resolve_affected", fail_resolver)
+    # run_full raises the ValueError; main turns it into exit 2 with the
+    # e2e_run: stderr line, pinned by test_main_invalid_shard_exits_two.
+    with pytest.raises(ValueError):
+        e2e_run.run_full(
+            "affected",
+            "",
+            "0/1",
+            results_dir=tmp_path / "results",
+            runner=FakeRunner(),
+            now=FIXED_NOW,
+        )
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize("shard", ["1/1", "1/2"])
 def test_run_full_empty_scope_exits_zero_without_pytest_and_without_renaming(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], shard: str
 ) -> None:
     """Empty scope returns before the guard, so the deferred rename never runs.
 
-    The shard slice must come after this early return: an empty scope with a
-    shard spec still exits 0 instead of failing spec discovery.
+    Spec discovery and partitioning still come after this early return: a
+    valid shard spec on an empty scope exits 0 instead of failing on
+    discovery. Only the spec's syntax and bounds are validated earlier.
     """
     results = tmp_path / "test-results"
     _seed_results(results)
