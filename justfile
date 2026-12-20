@@ -120,10 +120,10 @@ embed-eval *args:
 # thresholds (4 workers at 4 GB or more, 2 at 2 GB or more, else 1), capped
 # at 4 workers and at the core count; an explicit count wins (`just test 2`,
 # `0` is serial). An attached run (NARRE_E2E_ATTACH) is always serial: one
-# instance, one database. test-cov runs under xdist only in CI (CI=true):
-# its coverage report is consumed only by SonarCloud in CI, and a 48-test
-# subset produced an identical coverage.xml under xdist (291 files, 0 diffs);
-# a local test-cov stays serial. Measured on the 9-GB dev VM: 243s serial,
+# instance, one database. test-cov runs under xdist too, locally and in CI:
+# a 48-test subset produced an identical coverage.xml under xdist (291
+# files, 0 diffs), and the full run measured 494 s serial vs 240 s parallel
+# on 2026-12-19. Measured for `test` on the 9-GB dev VM: 243s serial,
 # 141s on 2 workers, 91s on 4 (4149 passed at 2 and 4).
 # Every integration test, including the script tests under scripts/tests — xdist by default.
 [group("Tests")]
@@ -134,7 +134,7 @@ test workers="":
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 [group("Tests")]
 test-file file:
-    @case "{{file}}" in e2e|e2e/*|*/e2e|*/e2e/*) echo "E2E-Datei: just test-e2e-file {{file}}"; exit 1;; esac
+    @case "{{file}}" in e2e|e2e/*|*/e2e|*/e2e/*) echo "E2E file: use just test-e2e-file {{file}}"; exit 1;; esac
     uv run pytest "{{file}}" -v
 
 # xdist for test-cov too, local and CI (measured 2026-12-19: 494 s serial,
@@ -143,8 +143,8 @@ test_cov_xdist := ' -n "$(uv run python -m scripts.worker_count --mode test)"'
 
 # Both roots, like `test`.
 # Every integration test with coverage; its report feeds the SonarCloud scan.
-# Ratchet: 91 % gemessen am 2026-12-19 - die Untergrenze gilt nur hier (Volllauf),
-# Teil-Laeufe mit --cov bleiben frei. Nur bewusst senken.
+# Ratchet: 91 % measured on 2026-12-19 - the floor applies to this full run only,
+# partial --cov runs stay free. Lower only deliberately.
 [group("Tests")]
 test-cov:
     uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --cov-fail-under=90{{test_cov_xdist}}
