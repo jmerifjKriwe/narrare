@@ -148,6 +148,8 @@ ignore = [
 addopts = "-ra --strict-markers --strict-config"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
+# Bewusst session-scoped (#966, #1296): "function" ergab am 2026-12-19 1646 failed /
+# 51 errors ("attached to a different loop") und 406 s statt 164 s Laufzeit.
 asyncio_default_test_loop_scope = "session"
 testpaths = ["app", "scripts/tests"]
 pythonpath = ["."]
