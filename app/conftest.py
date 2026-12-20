@@ -22,12 +22,23 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import settings
 
 from app.kernel.db.testsupport import drop_run_databases, ensure_database, test_database, url_for
 
 if TYPE_CHECKING:
     from asyncio import Runner
     from collections.abc import Iterator
+
+# Property tests: the 200 ms default deadline is a flake source on loaded xdist
+# workers, so disable it whenever tests run under xdist or CI.
+settings.register_profile("loaded", deadline=None)
+settings.load_profile(
+    os.environ.get(
+        "HYPOTHESIS_PROFILE",
+        "loaded" if os.environ.get("CI") or os.environ.get("PYTEST_XDIST_WORKER") else "default",
+    )
+)
 
 DATABASE = test_database()
 ensure_database(DATABASE)
