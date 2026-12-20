@@ -1,0 +1,902 @@
+"""The measured coverage map pilot: loading, trust envelope, import and ranking.
+
+The map is a derived artifact from a recording run, never a hand-maintained
+registry. load_map enforces the local trust chain (schema, age, source commit,
+imported-from envelope with matching identity, pilot workflow and dispatch
+event); verify_and_import stamps one hosted artifact after validating it
+against authoritative run metadata and installs the copy atomically; the CLI
+pins both gh calls to this repository. rank_nodes turns recorded hits into an
+ordered candidate list — file hits first, same-base old-line evidence as a
+boost, deterministic tie-breaks — and never returns a required proof. The diff
+parser reads both old and new paths and resets at every file boundary, so a
+deleted file keeps its own old lines.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from scripts import e2e_map, e2e_map_record
+from scripts.e2e_map import FileChange
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+NOW = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
+COMMIT = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
+MERGE_BASE = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
+HEAD_DIFFERENT = "f" * 40
+NODE_A = "app/capabilities/notes/e2e/test_notes_e2e.py::test_a[chromium]"
+NODE_B = "app/capabilities/notes/e2e/test_notes_e2e.py::test_b[chromium]"
+NODE_C = "app/capabilities/prompts/e2e/test_prompts_e2e.py::test_c[chromium]"
+SERVICE = "app/capabilities/notes/service.py"
+CATALOG = "web/lib/catalog.ts"
+# The remote is jmerifjKriwe/narrare: one f after jmeri (the old constant
+# spelled jmerifif and pointed the trust chain at a repository that is not
+# ours — everything it trusted would have been somebody else's).
+REPO = "jmerifjKriwe/narrare"
+PILOT_PATH = ".github/workflows/e2e-map-pilot.yml"
+PILOT_NAME = "E2E map pilot"
+
+
+def _identity(
+    head: str = COMMIT,
+    *,
+    branch: str = "main",
+    conclusion: str = "success",
+    event: str = "workflow_dispatch",
+    workflow_name: str = PILOT_NAME,
+    workflow_path: str = PILOT_PATH,
+    repository: str = REPO,
+    run_id: int = 4242,
+) -> dict[str, object]:
+    return {
+        "repository": repository,
+        "workflow_name": workflow_name,
+        "workflow_path": workflow_path,
+        "run_id": run_id,
+        "branch": branch,
+        "event": event,
+        "conclusion": conclusion,
+    }
+
+
+def _envelope(
+    head: str = COMMIT,
+    *,
+    branch: str = "main",
+    conclusion: str = "success",
+    event: str = "workflow_dispatch",
+    workflow_name: str = PILOT_NAME,
+    workflow_path: str = PILOT_PATH,
+) -> dict[str, object]:
+    identity = _identity(
+        head,
+        branch=branch,
+        conclusion=conclusion,
+        event=event,
+        workflow_name=workflow_name,
+        workflow_path=workflow_path,
+    )
+    return {
+        "schema_version": 1,
+        "source_commit": head,
+        "collector_version": "e2e-map-record/1",
+        "identity": identity,
+        "built_at": "2026-12-17T08:00:00+00:00",
+        "suites": ["notes", "prompts"],
+        "nodes": [NODE_A, NODE_B, NODE_C],
+        "complete": True,
+        "file_hits": {SERVICE: [NODE_A, NODE_B], CATALOG: [NODE_A, NODE_B, NODE_C]},
+        "line_hits": {SERVICE: {NODE_A: [160, 168], NODE_B: [39]}},
+        "durations": {NODE_A: 9.0, NODE_B: 4.0, NODE_C: 12.0},
+        "verified": {
+            **identity,
+            "workflow_id": 8642,
+            "head_sha": head,
+            "verified_at": "2026-12-17T08:05:00+00:00",
+        },
+    }
+
+
+def _write(path: Path, payload: object) -> Path:
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def _load(path: Path, *, expected_commit: str = COMMIT) -> e2e_map.MapLoadResult:
+    return e2e_map.load_map(path, expected_commit=expected_commit, expected_nodes=(), now=NOW)
+
+
+def _graph(tmp_path: Path) -> e2e_map.CoverageMap:
+    result = _load(_write(tmp_path / "map.json", _envelope()))
+    assert result.map is not None and result.reason is None
+    return result.map
+
+
+# --- loading and trust -------------------------------------------------------
+
+
+def test_map_rejects_stale_incomplete_wrong_source_or_untrusted_run(tmp_path: Path) -> None:
+    fresh = _load(_write(tmp_path / "ok.json", _envelope()))
+    assert fresh.map is not None and fresh.reason is None
+
+    stale = _envelope()
+    stale["built_at"] = (NOW - timedelta(days=8)).isoformat()
+    assert _load(_write(tmp_path / "stale.json", stale)).map is None
+
+    incomplete = _envelope()
+    incomplete["complete"] = False
+    assert _load(_write(tmp_path / "incomplete.json", incomplete)).map is None
+
+    wrong_source = _envelope(head="b" * 40)
+    assert _load(_write(tmp_path / "wrong.json", wrong_source)).map is None
+
+    failed_run = _envelope(conclusion="failure")
+    assert _load(_write(tmp_path / "failed-run.json", failed_run)).map is None
+
+    pr_branch = _envelope(branch="feat/somewhere")
+    assert _load(_write(tmp_path / "pr-run.json", pr_branch)).map is None
+
+    foreign = _envelope()
+    foreign["identity"] = {
+        **cast("dict[str, object]", foreign["identity"]),
+        "repository": "someone/else",
+    }
+    foreign["verified"] = {
+        **cast("dict[str, object]", foreign["verified"]),
+        "repository": "someone/else",
+    }
+    assert _load(_write(tmp_path / "foreign.json", foreign)).map is None
+
+    tampered = _envelope()
+    tampered["verified"] = {**cast("dict[str, object]", tampered["verified"]), "head_sha": "c" * 40}
+    assert _load(_write(tmp_path / "tampered.json", tampered)).map is None
+
+    unknown_schema = _envelope()
+    unknown_schema["schema_version"] = 99
+    assert _load(_write(tmp_path / "schema.json", unknown_schema)).map is None
+
+    injected = _envelope()
+    injected["nodes"] = [*cast("list[object]", injected["nodes"]), "--numprocesses=9"]
+    assert _load(_write(tmp_path / "injected.json", injected)).map is None
+
+    (tmp_path / "garbage.json").write_text("{not json", encoding="utf-8")
+    assert _load(tmp_path / "garbage.json").map is None
+
+    big = tmp_path / "big.json"
+    big.write_text("x" * (e2e_map.MAX_MAP_BYTES + 1), encoding="utf-8")
+    assert _load(big).map is None
+
+    missing = _load(tmp_path / "absent.json")
+    assert missing.map is None and missing.reason
+
+
+def test_trusted_repository_is_this_repo(tmp_path: Path) -> None:
+    """The trust constant names the actual remote (jmerifjKriwe, one f)."""
+    assert e2e_map.TRUSTED_REPOSITORY == "jmerifjKriwe/narrare"
+    foreign = _envelope()
+    foreign["identity"] = {
+        **cast("dict[str, object]", foreign["identity"]),
+        "repository": "jmerififKriwe/narrare",
+    }
+    foreign["verified"] = {
+        **cast("dict[str, object]", foreign["verified"]),
+        "repository": "jmerififKriwe/narrare",
+    }
+    assert _load(_write(tmp_path / "typo.json", foreign)).map is None
+
+
+def test_map_enforces_the_pilot_workflow_and_dispatch_event(tmp_path: Path) -> None:
+    """Only artifacts of this repository's pilot workflow on a dispatch run load."""
+    for field, value in (
+        ("workflow_name", "CI"),
+        ("workflow_path", ".github/workflows/ci.yml"),
+        ("event", "push"),
+    ):
+        identity = {**cast("dict[str, object]", _envelope()["identity"]), field: value}
+        shifted = _envelope()
+        shifted["identity"] = identity
+        shifted["verified"] = {
+            **identity,
+            "workflow_id": 8642,
+            "head_sha": COMMIT,
+            "verified_at": "2026-12-17T08:05:00+00:00",
+        }
+        assert _load(_write(tmp_path / f"w-{field}.json", shifted)).map is None, field
+    fresh = _load(_write(tmp_path / "fresh.json", _envelope()))
+    assert fresh.map is not None
+
+
+def test_map_envelope_identity_must_match_content(tmp_path: Path) -> None:
+    shifted = _envelope()
+    shifted["source_commit"] = "d" * 40
+    assert _load(_write(tmp_path / "shifted.json", shifted)).map is None
+
+
+def test_map_refuses_a_stamp_without_the_workflow_id(tmp_path: Path) -> None:
+    stamped = _envelope()
+    verified = dict(cast("dict[str, object]", stamped["verified"]))
+    del verified["workflow_id"]
+    stamped["verified"] = verified
+    assert _load(_write(tmp_path / "nostamp.json", stamped)).map is None
+
+
+def test_map_refuses_a_non_hex_head_sha(tmp_path: Path) -> None:
+    stamped = _envelope()
+    stamped["verified"] = {**cast("dict[str, object]", stamped["verified"]), "head_sha": "zzzz"}
+    assert _load(_write(tmp_path / "hex.json", stamped)).map is None
+
+
+def test_trusted_main_artifact_loads_against_a_merge_base(tmp_path: Path) -> None:
+    """A main artifact (source_commit == merge-base) loads on a diverged branch.
+
+    The caller passes the merge base as expected_commit: on a feature branch
+    whose HEAD differs from the recorded commit, the trusted main artifact
+    still loads and ranks — that is the branch-compatibility contract.
+    """
+    feature = _envelope()  # source_commit == MERGE_BASE, HEAD elsewhere
+    loaded = _load(_write(tmp_path / "feature.json", feature), expected_commit=MERGE_BASE)
+    assert loaded.map is not None and loaded.reason is None
+    assert loaded.map.source_commit == MERGE_BASE
+
+
+def test_wrong_source_reason_is_the_branch_retry_signal(tmp_path: Path) -> None:
+    wrong_source = _envelope(head="b" * 40)
+    result = _load(_write(tmp_path / "wrong.json", wrong_source), expected_commit=MERGE_BASE)
+    assert result.map is None
+    assert result.reason == e2e_map.WRONG_SOURCE_REASON
+
+
+# --- ranking -----------------------------------------------------------------
+
+
+def test_rank_orders_by_line_evidence_then_duration_and_never_leaves_allowlist(
+    tmp_path: Path,
+) -> None:
+    graph = _graph(tmp_path)
+    changes = [
+        FileChange(path=SERVICE, old_lines=frozenset({168})),
+        FileChange(path=CATALOG, old_lines=frozenset({0})),
+    ]
+    ranked = e2e_map.rank_nodes(
+        changes, graph, eligible={NODE_A, NODE_B, NODE_C}, required=[NODE_A], exact_lines=True
+    )
+    # NODE_A is a required proof: ranking returns optional candidates only,
+    # line-evidence tier first, then file-hit tier by duration.
+    assert ranked == [NODE_B, NODE_C]
+
+
+def test_zero_line_and_inexact_base_cannot_contribute_line_rank(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    changes = [
+        FileChange(path=SERVICE, old_lines=frozenset({0})),
+        FileChange(path=CATALOG, old_lines=frozenset({0})),
+    ]
+    inexact = e2e_map.rank_nodes(
+        changes, graph, eligible={NODE_A, NODE_B, NODE_C}, required=[], exact_lines=False
+    )
+    assert inexact == [NODE_B, NODE_A, NODE_C]
+    zero_only = e2e_map.rank_nodes(
+        changes, graph, eligible={NODE_A, NODE_B, NODE_C}, required=[], exact_lines=True
+    )
+    # Line 0 never contributes; only the file-hit tier applies for CATALOG.
+    assert zero_only == [NODE_B, NODE_A, NODE_C]
+
+
+def test_shared_file_top_hits_cannot_displace_explicit_proof(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    ranked = e2e_map.rank_nodes(
+        [FileChange(path=CATALOG, old_lines=frozenset({3}))],
+        graph,
+        eligible={NODE_A, NODE_B, NODE_C},
+        required=[NODE_A, NODE_C],
+        exact_lines=True,
+    )
+    assert NODE_A not in ranked and NODE_C not in ranked
+    assert ranked == [NODE_B]
+
+
+def test_unknown_paths_rank_nothing(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    ranked = e2e_map.rank_nodes(
+        [FileChange(path="app/kernel/never_seen.py", old_lines=frozenset({7}))],
+        graph,
+        eligible={NODE_A, NODE_B, NODE_C},
+        required=[],
+        exact_lines=True,
+    )
+    assert ranked == []
+
+
+def test_duration_ties_break_by_node_id(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    flat = e2e_map.CoverageMap(
+        schema_version=graph.schema_version,
+        source_commit=graph.source_commit,
+        collector_version=graph.collector_version,
+        identity=graph.identity,
+        built_at=graph.built_at,
+        suites=graph.suites,
+        nodes=graph.nodes,
+        complete=graph.complete,
+        file_hits=graph.file_hits,
+        line_hits={},
+        durations={NODE_A: 5.0, NODE_B: 5.0, NODE_C: 5.0},
+    )
+    ranked = e2e_map.rank_nodes(
+        [FileChange(path=CATALOG, old_lines=frozenset({3}))],
+        flat,
+        eligible={NODE_A, NODE_B, NODE_C},
+        required=[],
+        exact_lines=True,
+    )
+    # Equal tiers and durations: the node id decides, deterministically.
+    assert ranked == [NODE_A, NODE_B, NODE_C]
+
+
+# --- changed_files: the diff parser ------------------------------------------
+
+
+_A_MODIFIED_B_DELETED = (
+    "diff --git a/app/a.py b/app/a.py\n"
+    "index 111..222 100644\n"
+    "--- a/app/a.py\n"
+    "+++ b/app/a.py\n"
+    "@@ -10,1 +10,3 @@ def head\n"
+    " context line\n"
+    "-old a line 10\n"
+    "+new a line\n"
+    "diff --git a/app/b.py b/app/b.py\n"
+    "deleted file mode 100644\n"
+    "--- a/app/b.py\n"
+    "+++ /dev/null\n"
+    "@@ -5,2 +4,0 @@\n"
+    "-b line 5\n"
+    "-b line 6\n"
+)
+
+
+def _diff_runner(output: str, returncode: int = 0) -> object:
+    def runner(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess((), returncode, stdout=output, stderr="")
+
+    return runner
+
+
+def test_changed_files_parses_both_paths_and_resets_at_file_boundaries() -> None:
+    """A deleted file keeps its own old lines (the b.py bug).
+
+    The old parser only matched `+++ b/<path>`, so the /dev/null marker of a
+    deletion left the previous file active and b.py's old lines landed on
+    a.py — where they made a.py's line evidence look b.py-caused.
+    """
+    changes = e2e_map.changed_files(
+        "main",
+        runner=_diff_runner(_A_MODIFIED_B_DELETED),  # type: ignore[arg-type]
+    )
+    assert changes == [
+        FileChange(path="app/a.py", old_lines=frozenset({10})),
+        FileChange(path="app/b.py", old_lines=frozenset({5, 6})),
+    ]
+
+
+def test_changed_files_parse_a_pure_addition_and_a_rename_pair() -> None:
+    diff = (
+        "diff --git a/app/new.py b/app/new.py\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/app/new.py\n"
+        "@@ -0,0 +1,4 @@\n"
+        "+fresh lines\n"
+        "diff --git a/app/old.py b/app/renamed.py\n"
+        "--- a/app/old.py\n"
+        "+++ b/app/renamed.py\n"
+        "@@ -7 +7 @@\n"
+        "-old line 7\n"
+        "+new line\n"
+    )
+    changes = e2e_map.changed_files("main", runner=_diff_runner(diff))  # type: ignore[arg-type]
+    assert changes == [
+        FileChange(path="app/new.py", old_lines=frozenset()),
+        FileChange(path="app/renamed.py", old_lines=frozenset({7})),
+    ]
+
+
+def test_changed_files_survive_a_git_failure() -> None:
+    assert e2e_map.changed_files("main", runner=_diff_runner("", returncode=128)) == []  # type: ignore[arg-type]
+
+
+# --- verify_and_import: the hosted stamp -------------------------------------
+
+
+def _metadata(**over: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "repository": REPO,
+        "workflow_name": PILOT_NAME,
+        "workflow_path": PILOT_PATH,
+        "workflow_id": 8642,
+        "run_id": 4242,
+        "branch": "main",
+        "event": "workflow_dispatch",
+        "conclusion": "success",
+        "status": "completed",
+        "head_sha": COMMIT,
+        "default_branch": "main",
+    }
+    return {**base, **over}
+
+
+def _raw_artifact(head: str = COMMIT) -> dict[str, object]:
+    envelope = _envelope(head)
+    envelope.pop("verified")
+    return envelope
+
+
+def test_import_validates_and_stamps_a_trusted_artifact(tmp_path: Path) -> None:
+    artifact = _write(tmp_path / "downloaded.json", _raw_artifact())
+    destination = tmp_path / "cache" / "e2e-map.json"
+    refusal = e2e_map.verify_and_import(artifact, _metadata(), destination=destination, now=NOW)
+    assert refusal is None
+    loaded = _load(destination)
+    assert loaded.map is not None and loaded.reason is None
+    envelope = json.loads(destination.read_text(encoding="utf-8"))
+    verified = cast("dict[str, object]", envelope["verified"])
+    assert verified["head_sha"] == COMMIT
+    assert verified["workflow_id"] == 8642
+
+
+def test_import_refusal_leaves_the_previous_cache_untouched(tmp_path: Path) -> None:
+    """Every refusal keeps the old stamped copy byte-identical (atomic install)."""
+    artifact = _write(tmp_path / "downloaded.json", _raw_artifact())
+    destination = tmp_path / "cache" / "e2e-map.json"
+    destination.parent.mkdir(parents=True)
+    previous = _write(destination, _envelope())
+    before = destination.read_bytes()
+    for metadata in (
+        _metadata(repository="someone/else"),
+        _metadata(event="push"),
+        _metadata(workflow_path=".github/workflows/ci.yml"),
+        _metadata(workflow_name="CI"),
+        _metadata(conclusion="failure"),
+        _metadata(status="in_progress"),
+        _metadata(branch="feat/x"),
+        _metadata(default_branch="develop"),
+        _metadata(head_sha="not-a-sha"),
+        _metadata(run_id=999),
+    ):
+        assert e2e_map.verify_and_import(artifact, metadata, destination=destination, now=NOW)
+        assert destination.read_bytes() == before, metadata
+    # the artifact content itself must also survive full validation: a stale
+    # build, a foreign identity and a mismatched source commit all refuse
+    stale = _raw_artifact()
+    stale["built_at"] = (NOW - timedelta(days=9)).isoformat()
+    stale_artifact = _write(tmp_path / "stale.json", stale)
+    foreign = _raw_artifact()
+    foreign["identity"] = {
+        **cast("dict[str, object]", foreign["identity"]),
+        "repository": "someone/else",
+    }
+    foreign_artifact = _write(tmp_path / "foreign.json", foreign)
+    shifted = _raw_artifact(head="b" * 40)
+    shifted_artifact = _write(tmp_path / "shifted.json", shifted)
+    (tmp_path / "garbage.json").write_text("{not json", encoding="utf-8")
+    big = tmp_path / "big.json"
+    big.write_text("x" * (e2e_map.MAX_MAP_BYTES + 1), encoding="utf-8")
+    for artifact_path in (
+        stale_artifact,
+        foreign_artifact,
+        shifted_artifact,
+        tmp_path / "garbage.json",
+        big,
+    ):
+        assert e2e_map.verify_and_import(
+            artifact_path, _metadata(), destination=destination, now=NOW
+        )
+        assert destination.read_bytes() == before, artifact_path
+    assert previous.exists()
+
+
+def test_import_refuses_an_artifact_identity_foreign_to_the_run(tmp_path: Path) -> None:
+    artifact = _raw_artifact()
+    artifact["identity"] = {
+        **cast("dict[str, object]", artifact["identity"]),
+        "run_id": 7,
+    }
+    destination = tmp_path / "cache" / "e2e-map.json"
+    assert e2e_map.verify_and_import(
+        _write(tmp_path / "a.json", artifact), _metadata(), destination=destination, now=NOW
+    )
+
+
+# --- the import CLI pins the repository on every gh call ---------------------
+
+
+class _FakeGh:
+    """A gh stand-in recording its invocations and answering canned JSON."""
+
+    def __init__(self, run: dict[str, object], artifact_body: str) -> None:
+        self.run = run
+        self.artifact_body = artifact_body
+        self.calls: list[list[str]] = []
+
+    def __call__(self, cmd: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(cmd))
+        if cmd[1:3] == ["run", "download"] and "download" in cmd:
+            target = Path(cmd[cmd.index("-D") + 1])
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "pilot.json").write_text(self.artifact_body, encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        payload = (
+            json.dumps(self.run)
+            if "actions/runs" in " ".join(cmd)
+            else json.dumps({"default_branch": "main"})
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
+
+
+def test_import_cli_pins_the_repository_and_reads_run_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run: dict[str, object] = {
+        "id": 4242,
+        "name": PILOT_NAME,
+        "path": PILOT_PATH,
+        "workflow_id": 8642,
+        "head_branch": "main",
+        "head_sha": COMMIT,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "repository": {"full_name": REPO},
+    }
+    fake = _FakeGh(run, json.dumps(_raw_artifact()))
+    destination = tmp_path / "cache" / "e2e-map.json"
+    monkeypatch.setattr(e2e_map, "DEFAULT_MAP_PATH", destination)
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--path", str(destination)],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 0
+    assert len(fake.calls) == 3
+    for cmd in fake.calls:
+        joined = " ".join(cmd)
+        assert REPO in joined  # every call is pinned to this repository
+        assert "jmerififKriwe" not in joined
+    download = fake.calls[0]
+    assert "-R" in download and download[download.index("-R") + 1] == REPO
+    api = fake.calls[1]
+    assert f"repos/{REPO}/actions/runs/4242" in " ".join(api)
+    loaded = _load(destination)
+    assert loaded.map is not None
+
+
+def test_import_cli_refuses_when_the_run_id_does_not_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run: dict[str, object] = {
+        "id": 999,
+        "name": PILOT_NAME,
+        "path": PILOT_PATH,
+        "workflow_id": 8642,
+        "head_branch": "main",
+        "head_sha": COMMIT,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "repository": {"full_name": REPO},
+    }
+    fake = _FakeGh(run, json.dumps(_raw_artifact()))
+    destination = tmp_path / "cache" / "e2e-map.json"
+    code = e2e_map.main(
+        ["import", "--run-id", "4242", "--path", str(destination)],
+        gh_runner=fake,  # type: ignore[arg-type]
+    )
+    assert code == 2
+    assert not destination.exists()
+
+
+# --- recording builder (finding 2: completeness) -----------------------------
+
+
+def _seed_record(record_dir: Path, *, nodes: list[str], browser: list[str]) -> None:
+    (record_dir / "inventory.jsonl").write_text(
+        json.dumps({"event": "collected", "nodeids": nodes}) + "\n", encoding="utf-8"
+    )
+    stamps: list[str] = []
+    base = 1000.0
+    for _index, node in enumerate(nodes):
+        stamps.append(
+            json.dumps({"nodeid": node, "when": "protocol", "outcome": "started", "ts": base})
+        )
+        for when, offset in (("setup", 0.5), ("call", 3.0), ("teardown", 3.5)):
+            stamps.append(
+                json.dumps({"nodeid": node, "when": when, "outcome": "passed", "ts": base + offset})
+            )
+        base += 6.0
+    (record_dir / "timing.jsonl").write_text("\n".join(stamps) + "\n", encoding="utf-8")
+    lines: list[str] = []
+    for node in browser:
+        covered: list[dict[str, object]] = [
+            {
+                "url": "http://testserver/app/capabilities/notes/web/NotesPage.tsx",
+                "functions": [{"functionName": "NotesPage", "ranges": [{"count": 1}]}],
+            }
+        ]
+        entry: dict[str, object] = {"nodeid": node, "scripts": covered}
+        lines.append(json.dumps(entry))
+    (record_dir / "browser.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _seed_api_coverage(record_dir: Path, root: Path, nodes: list[str]) -> None:
+    """A real coverage data file with node-labelled executed lines.
+
+    The hits live on this test module itself: a tracked repository file whose
+    line numbers the builder can validate against the source on disk.
+    """
+    from coverage import CoverageData
+
+    # app/capabilities/notes/service.py is committed and tracked: the builder
+    # keeps only tracked files, so the seeded node-labelled lines must live on
+    # one. Its delete_note body (lines 165-169) is the counterexample target.
+    source = (root / "app" / "capabilities" / "notes" / "service.py").resolve()
+    lines = sorted({165, 168})
+    for index, node in enumerate(nodes):
+        data = CoverageData(basename=str(record_dir / f".coverage.{index}"), suffix="")
+        data.set_context(node)
+        data.add_lines({str(source): lines})
+        data.write()
+
+
+LOCAL_IDENTITY = {
+    "repository": "local-record",
+    "workflow_name": "",
+    "workflow_path": "",
+    "run_id": 1,
+    "branch": "",
+    "event": "local",
+    "conclusion": "success",
+}
+
+
+def _build(record_dir: Path, *, suites: list[str] | None = None, root: Path | None = None):
+    return e2e_map_record.build_map(
+        record_dir,
+        suites=suites if suites is not None else ["notes"],
+        source_commit=COMMIT,
+        identity=LOCAL_IDENTITY,
+        now=NOW,
+        root=root,
+    )
+
+
+def test_builder_publishes_a_complete_recording(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    artifact, reason = _build(record_dir)
+    assert reason is None and artifact is not None
+    published = artifact
+    assert published["complete"] is True
+    assert published["nodes"] == [NODE_A]
+    # The browser module mapping is repo-relative and the page component hit.
+    hits = cast("dict[str, list[str]]", published["file_hits"])
+    assert "app/capabilities/notes/web/NotesPage.tsx" in hits  # browser evidence
+    assert "app/capabilities/notes/service.py" in hits  # node-labelled API evidence
+    durations = cast("dict[str, float]", published["durations"])
+    # protocol stamp (before setup) through the teardown report: 3.5 - 0.0
+    assert durations[NODE_A] == pytest.approx(3.5)
+
+
+def test_builder_refuses_a_recording_without_node_labelled_api_evidence(
+    tmp_path: Path,
+) -> None:
+    """No API coverage per node, no publication (the old probe's exact hole).
+
+    A failed call plus a browser row used to publish complete=true with zero
+    API coverage; the builder now demands node-labelled API evidence.
+    """
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    artifact, reason = _build(record_dir)
+    assert artifact is None
+    assert reason and "incomplete" in reason
+
+
+def test_builder_refuses_a_failed_or_short_phase(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    timing = (record_dir / "timing.jsonl").read_text(encoding="utf-8").splitlines()
+    failed = [
+        json.dumps({**json.loads(line), "outcome": "failed"})
+        if json.loads(line)["when"] == "call"
+        else line
+        for line in timing
+    ]
+    (record_dir / "timing.jsonl").write_text("\n".join(failed) + "\n", encoding="utf-8")
+    artifact, reason = _build(record_dir)
+    assert artifact is None
+    assert reason and "incomplete" in reason
+
+
+def test_builder_refuses_browser_rows_without_executed_ranges(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    rows = json.loads((record_dir / "browser.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    rows["scripts"][0]["functions"][0]["ranges"][0]["count"] = 0
+    (record_dir / "browser.jsonl").write_text(json.dumps(rows) + "\n", encoding="utf-8")
+    artifact, reason = _build(record_dir)
+    assert artifact is None
+    assert reason and "incomplete" in reason
+
+
+def test_builder_drops_line_hits_beyond_the_source_bounds(tmp_path: Path) -> None:
+    """Line numbers past end-of-file are never evidence."""
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    from coverage import CoverageData
+
+    source = (Path.cwd() / "app" / "capabilities" / "notes" / "service.py").resolve()
+    data = CoverageData(basename=str(record_dir / ".coverage.9"), suffix="")
+    data.set_context(NODE_A)
+    data.add_lines({str(source): [1, 10_000_000]})
+    data.write()
+    artifact, reason = _build(record_dir)
+    assert reason is None and artifact is not None
+    relative = "app/capabilities/notes/service.py"
+    line_hits = cast("dict[str, dict[str, list[int]]]", artifact["line_hits"])
+    assert 10_000_000 not in line_hits.get(relative, {}).get(NODE_A, [])
+    assert 1 in line_hits.get(relative, {}).get(NODE_A, [])
+
+
+def test_builder_refuses_an_incomplete_recording(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A, NODE_B], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    artifact, reason = _build(record_dir)
+    assert artifact is None
+    assert reason and "NODE_B" not in reason  # reasons never carry node ids wholesale
+    assert "incomplete" in reason
+
+
+def test_builder_stores_no_absolute_paths(tmp_path: Path) -> None:
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A], browser=[NODE_A])
+    _seed_api_coverage(record_dir, Path.cwd(), [NODE_A])
+    artifact, _reason = _build(record_dir)
+    assert artifact is not None
+    assert str(tmp_path) not in json.dumps(artifact)
+
+
+# --- review round: the wrapper must never leak into the test process ----------
+
+
+def test_plugin_import_builds_no_wrapper_and_imports_no_app(tmp_path: Path) -> None:
+    """Loading the plugin with the record dir armed stays instrumentation-free.
+
+    The recording pytest child loads this module as a plugin with
+    NARRE_E2E_RECORD_DIR armed. Building the ASGI wrapper at import time
+    started a Coverage over app/, imported app.api.main into the TEST
+    process and traced the whole session - inflating the very durations the
+    map publishes. The wrapper lives in its own module that only the
+    uvicorn subprocess imports.
+    """
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    code = (
+        "import os, sys\n"
+        f"os.environ['NARRE_E2E_RECORD_DIR'] = {str(record_dir)!r}\n"
+        "import scripts.e2e_map_record as plugin\n"
+        "print('wrapper-built', hasattr(plugin, 'recorded_app'))\n"
+        "print('app-imported', 'app.api.main' in sys.modules)\n"
+        "print('tracing', sys.gettrace() is not None)\n"
+    )
+    proc = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        [sys.executable, "-c", code],
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "wrapper-built False" in proc.stdout, proc.stdout
+    assert "app-imported False" in proc.stdout, proc.stdout
+    assert "tracing False" in proc.stdout, proc.stdout
+
+
+def test_the_wrapper_module_builds_for_the_uvicorn_subprocess(tmp_path: Path) -> None:
+    """Only the API subprocess's module builds and exposes the wrapper."""
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    code = (
+        "import os\n"
+        f"os.environ['NARRE_E2E_RECORD_DIR'] = {str(record_dir)!r}\n"
+        "import scripts.e2e_map_record_wrapper as wrapper\n"
+        "print('callable', callable(wrapper.recorded_app))\n"
+    )
+    proc = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        [sys.executable, "-c", code],
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "callable True" in proc.stdout, proc.stdout
+
+
+def test_changed_files_ignores_body_lines_that_look_like_headers() -> None:
+    """Body lines that look like headers must not hijack the active path.
+
+    A content line starting '++ ' renders as '+++ ' inside a hunk body;
+    header parsing must stop at the file's first @@, or the body invents a
+    changed file nobody touched.
+    """
+    diff = (
+        "diff --git a/app/a.py b/app/a.py\n"
+        "--- a/app/a.py\n"
+        "+++ b/app/a.py\n"
+        "@@ -10,2 +10,3 @@ def head\n"
+        "-+ bold text\n"
+        "+++ app/fake.py\n"
+        "+new a line\n"
+        "diff --git a/app/b.py b/app/b.py\n"
+        "deleted file mode 100644\n"
+        "--- a/app/b.py\n"
+        "+++ /dev/null\n"
+        "@@ -5,2 +4,0 @@\n"
+        "-b line 5\n"
+        "-b line 6\n"
+    )
+    changes = e2e_map.changed_files("main", runner=_diff_runner(diff))  # type: ignore[arg-type]
+    assert changes == [
+        FileChange(path="app/a.py", old_lines=frozenset({10, 11})),
+        FileChange(path="app/b.py", old_lines=frozenset({5, 6})),
+    ]
+
+
+def test_load_refuses_a_map_missing_an_expected_node(tmp_path: Path) -> None:
+    """The expected_nodes contract: a map that cannot cover the proofs refuses."""
+    result = e2e_map.load_map(
+        _write(tmp_path / "map.json", _envelope()),
+        expected_commit=COMMIT,
+        expected_nodes=("app/capabilities/chat/e2e/test_chat_e2e.py::test_x[chromium]",),
+        now=NOW,
+    )
+    assert result.map is None
+    assert result.reason == "map does not cover the expected nodes"
+
+
+def test_changed_files_never_parses_body_lines_as_hunks() -> None:
+    """Numeric body text cannot become old-line metadata for the active file."""
+    diff = (
+        "diff --git a/app/a.py b/app/a.py\n"
+        "--- a/app/a.py\n"
+        "+++ b/app/a.py\n"
+        "@@ -10 +10 @@ def head\n"
+        "-old a line\n"
+        "--- 5\n"
+        "+++ 12\n"
+        "+new a line\n"
+    )
+    changes = e2e_map.changed_files("main", runner=_diff_runner(diff))  # type: ignore[arg-type]
+    assert changes == [FileChange(path="app/a.py", old_lines=frozenset({10}))]
