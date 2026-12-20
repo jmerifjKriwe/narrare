@@ -67,11 +67,17 @@ server do not collide. See `.env.example` (Dev database ports).
 just check                    # lint, types, the brand invariants and the portable design tokens
 just test-file <path>         # one test file or node
 just test-frontend-changed    # the web tests the change reaches
+just test-e2e-local <node>…    # bounded E2E proof: 5-min budget + up to 6 s startup; cleanup may outlast the reply
 ```
 
 The checks a change owes before review, including its E2E proof, are in
-[Local feedback](../../TESTING.md#local-feedback). `just verify` is the optional
-full local gate, and `just --list` is the whole command surface.
+[Local feedback](../../TESTING.md#local-feedback). Run the proof bounded with
+`just test-e2e-local <node>…`, name the exact nodes you ran and mark partial or
+not-run results as such (with `NARRE_E2E_ATTACH` set it refuses with exit 2 -
+use `just test-e2e-file <node>`); a standalone targeted run after a timeout is
+not a green full suite. `just verify affected`
+is the explicit full local gate, and `just --list` is the whole command
+surface.
 
 ## Where the rest is
 
