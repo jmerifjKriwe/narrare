@@ -79,6 +79,8 @@ class ReapFakes:
         alive_groups: set[int] | None = None,
         dies_on_term: bool = True,
         polls_before_death_after_term: int | None = None,
+        ignores_sigkill: bool = False,
+        members_after_term: dict[int, list[tuple[str, str]]] | None = None,
     ) -> None:
         self.live_owners = live_owners or set()
         self.group_members = group_members or {}
@@ -88,11 +90,20 @@ class ReapFakes:
         self.clock = FakeClock()
         self._polls_before_death_after_term = polls_before_death_after_term
         self._term_poll_budget: int | None = None
+        # A group in uninterruptible sleep survives SIGKILL.
+        self.ignores_sigkill = ignores_sigkill
+        # What a scan sees once TERM was sent: a reassigned pgid, or a group
+        # whose members can no longer be read during the grace window.
+        self.members_after_term = members_after_term
+        self._signalled = False
 
     def pid_alive(self, pid: int) -> bool:
         return pid in self.live_owners
 
     def read_group_members(self, pgid: int) -> list[tuple[str, str]]:
+        if self._signalled and self.members_after_term is not None:
+            table = self.members_after_term
+            return list(table.get(pgid, self.group_members.get(pgid, [])))
         return list(self.group_members.get(pgid, []))
 
     def group_alive(self, pgid: int) -> bool:
@@ -108,8 +119,10 @@ class ReapFakes:
 
     def kill_group(self, pgid: int, sig: signal.Signals) -> None:
         self.signals.append((pgid, sig))
+        self._signalled = True
         if sig == signal.SIGKILL:
-            self.alive_groups.discard(pgid)
+            if not self.ignores_sigkill:
+                self.alive_groups.discard(pgid)
             self._term_poll_budget = None
         elif sig == signal.SIGTERM:
             if self._polls_before_death_after_term is not None:
@@ -538,7 +551,7 @@ def test_reap_web_record_needs_marker_only_not_port(env: dict[str, str]) -> None
     assert read_records(environ=env) == []
 
 
-def test_reap_empty_marker_record_kills_nothing(
+def test_reap_keeps_markerless_record_without_signalling(
     env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     record = _record(kind="web", marker="", port=3200)
@@ -546,7 +559,13 @@ def test_reap_empty_marker_record_kills_nothing(
     def _read_records(environ: dict[str, str] | None = None) -> list[ProcessRecord]:
         return [record]
 
+    forgotten: list[tuple[str, int]] = []
+
+    def _forget(run_id: str, pid: int, *, environ: dict[str, str] | None = None) -> None:
+        forgotten.append((run_id, pid))
+
     monkeypatch.setattr(e2e_guard, "read_records", _read_records)
+    monkeypatch.setattr(e2e_guard, "forget_process", _forget)
     fakes = ReapFakes(
         group_members={record.pgid: _members(record.run_id, "node vite")},
         alive_groups={record.pgid},
@@ -554,6 +573,13 @@ def test_reap_empty_marker_record_kills_nothing(
 
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
+    # Without a marker the group cannot be told apart from a foreign one: keep the record.
+    assert forgotten == []
+
+    # Once the group is gone the record needs no identity: it is forgotten.
+    fakes.alive_groups.discard(record.pgid)
+    assert fakes.reap("999-1", env) == 0
+    assert forgotten == [(record.run_id, record.pid)]
 
 
 def test_reap_forgets_record_when_no_group_member_matches(
@@ -575,14 +601,15 @@ def test_reap_forgets_record_when_no_group_member_matches(
     assert read_records(environ=env) == []
 
 
-def test_reap_forgets_record_when_group_scan_is_empty(env: dict[str, str]) -> None:
+def test_reap_keeps_record_when_scan_is_unreadable(env: dict[str, str]) -> None:
     record = _record()
     record_process(record, environ=env)
     fakes = ReapFakes(group_members={record.pgid: []}, alive_groups={record.pgid})
 
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
-    assert read_records(environ=env) == []
+    # An empty scan proves nothing: the record outlives this run.
+    assert read_records(environ=env) == [record]
 
 
 def test_reap_graceful_poll_exit_after_term_without_sigkill(env: dict[str, str]) -> None:
@@ -663,6 +690,52 @@ def test_reap_forgets_when_member_env_carries_wrong_run_id(env: dict[str, str]) 
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
     assert read_records(environ=env) == []
+
+
+def test_reap_rechecks_identity_before_sigkill(env: dict[str, str]) -> None:
+    record = _record()
+    record_process(record, environ=env)
+    fakes = ReapFakes(
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 8100")},
+        alive_groups={record.pgid},
+        dies_on_term=False,
+        # The pgid is reassigned to another run during the grace window.
+        members_after_term={record.pgid: _members("777-7", "uvicorn app.main:app --port 8100")},
+    )
+
+    assert fakes.reap("999-1", env) == 0
+    assert fakes.signals == [(record.pgid, signal.SIGTERM)]
+    assert read_records(environ=env) == []
+
+
+def test_reap_keeps_record_when_identity_unreadable_before_sigkill(env: dict[str, str]) -> None:
+    record = _record()
+    record_process(record, environ=env)
+    fakes = ReapFakes(
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 8100")},
+        alive_groups={record.pgid},
+        dies_on_term=False,
+        members_after_term={record.pgid: []},
+    )
+
+    assert fakes.reap("999-1", env) == 0
+    assert fakes.signals == [(record.pgid, signal.SIGTERM)]
+    assert read_records(environ=env) == [record]
+
+
+def test_reap_keeps_record_when_group_survives_sigkill(env: dict[str, str]) -> None:
+    record = _record()
+    record_process(record, environ=env)
+    fakes = ReapFakes(
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 8100")},
+        alive_groups={record.pgid},
+        dies_on_term=False,
+        ignores_sigkill=True,
+    )
+
+    assert fakes.reap("999-1", env) == 0
+    assert fakes.signals == [(record.pgid, signal.SIGTERM), (record.pgid, signal.SIGKILL)]
+    assert read_records(environ=env) == [record]
 
 
 def _proc_alive(pid: int) -> bool:
