@@ -227,11 +227,11 @@ Expected: both exit 0; logs show disjoint selected `test_*_e2e.py` files whose u
 Run: `heavy-slot run "just check" -- just check`
 Expected: exit 0. If the slot wait exits 75, report blocked and do not run `just check` directly.
 
-- [ ] **Step 4: Whole-branch review, commit and PR**
+- [x] **Step 4: Whole-branch review, commit and PR**
 
 After review is green, commit any remaining docs/tests, push the branch and open the PR. PR body names the spec/plan and states the `settings` smoke proof + local sharded proof.
 
-- [ ] **Step 5: Verify real CI writing shards**
+- [x] **Step 5: Verify real CI writing shards**
 
 On the pushed branch, trigger a full CI run (e.g. `gh workflow run ci.yml --ref <branch>`) or wait for the branch's run to include writing via dispatch; read the run:
 - four writing matrix legs exist with distinct artifact names `e2e-artifacts-writing-shard-<k>-of-4`;
