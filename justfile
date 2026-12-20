@@ -142,9 +142,11 @@ test_cov_xdist := if env_var_or_default("CI", "") == "true" { ' -n "$(uv run pyt
 
 # Both roots, like `test`.
 # Every integration test with coverage; its report feeds the SonarCloud scan.
+# Ratchet: 91 % gemessen am 2026-12-19 - die Untergrenze gilt nur hier (Volllauf),
+# Teil-Laeufe mit --cov bleiben frei. Nur bewusst senken.
 [group("Tests")]
 test-cov:
-    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml{{test_cov_xdist}}
+    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --cov-fail-under=90{{test_cov_xdist}}
 
 # No database: --noconftest keeps the DB-bearing app/kernel/tests/conftest.py
 # out — these file-only tests need no fixtures.
