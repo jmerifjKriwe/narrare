@@ -20,6 +20,7 @@ from app.capabilities.writing.e2e.helpers import (
     await_stored_body_containing,
     create_chapter,
     create_novel,
+    delete_scene,
     patch_scene,
     workspace_url,
     write_scene,
@@ -275,7 +276,7 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
     await_stored_body_containing(scene_id, f"{ALPHA} Saved after restore.")
 
 
-def test_refused_restore_notice_survives_switching_scenes(installed: Stack, page: Page) -> None:
+def test_refused_restore_notice_survives_panel_reopen(installed: Stack, page: Page) -> None:
     novel = create_novel("Das Versions-Buch")
     novel_id = str(novel["id"])
     chapter = create_chapter(novel_id, "Erstes Kapitel")
@@ -286,38 +287,34 @@ def test_refused_restore_notice_survives_switching_scenes(installed: Stack, page
 
     _open(page, novel_id)
     tree = page.get_by_test_id("explorer-tree")
-    alpha_row = tree.get_by_role("button", name=re.compile("Szene Alpha"))
-    beta_row = tree.get_by_role("button", name=re.compile("Szene Beta"))
-    alpha_row.click()
+    tree.get_by_role("button", name=re.compile("Szene Alpha")).click()
     _open_history(page)
     page.get_by_test_id("version-snapshot").click()
     expect(page.get_by_test_id("version-row")).to_have_count(1)
     # A snapshot equal to the live body reads live; a landed draft makes
-    # the row stale, so its restore door stands.
+    # the row stale, so its restore door stands. The editor must be
+    # CLEAN before the delete below -- otherwise the restore's flush
+    # gate fails on the deleted scene and the notice reads flushFailed.
     _type_at_end(page, " Newer draft.")
     await_stored_body_containing(scene_id, "Newer draft.")
     expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
 
-    restore_url = f"**/api/writing/scenes/{scene_id}/versions/*/restore"
+    # A genuine refusal: the scene is gone from the backend, so the
+    # restore answers the endpoint's real 404 -- no route stands in.
+    delete_scene(scene_id)
+    prose = page.get_by_role("textbox", name=PROSE)
+    page.get_by_test_id("version-row").get_by_test_id("version-restore-door").click()
+    page.get_by_test_id("version-restore-confirm-button").click()
+    notice = page.get_by_test_id("version-history").get_by_text(t("writing.versions.restoreFailed"))
+    expect(notice).to_be_visible()
+    expect(prose).to_have_attribute("contenteditable", "true")
 
-    def refuse_restore(route: Route) -> None:
-        route.fulfill(status=404, json={"detail": "Scene or version not found"})
-
-    notice = page.get_by_test_id("version-history").get_by_role("alert")
-    page.route(restore_url, refuse_restore)
-    try:
-        page.get_by_test_id("version-row").get_by_test_id("version-restore-door").click()
-        page.get_by_test_id("version-restore-confirm-button").click()
-        expect(notice).to_have_text(t("writing.versions.restoreFailed"))
-
-        # The panel unmounts on a scene switch; the failure must not die
-        # with it: coming back and reopening shows the same notice again.
-        beta_row.click()
-        alpha_row.click()
-        _open_history(page)
-        expect(notice).to_have_text(t("writing.versions.restoreFailed"))
-    finally:
-        page.unroute(restore_url, refuse_restore)
+    # Closing and reopening the panel is no dismissal: the persisted
+    # notice stands again, kept with its scene by the page.
+    page.get_by_test_id("version-history-door").click()
+    expect(page.get_by_test_id("version-history")).to_have_count(0)
+    page.get_by_test_id("version-history-door").click()
+    expect(notice).to_be_visible()
 
 
 def test_conflict_body_survives_switching_scenes(installed: Stack, page: Page) -> None:

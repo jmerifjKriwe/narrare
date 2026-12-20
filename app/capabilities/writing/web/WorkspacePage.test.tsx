@@ -2991,6 +2991,14 @@ describe("scene version restores", () => {
     return screen.findByTestId("version-restore-door");
   }
 
+  /** Reopens the panel through its own door only -- no door inside it is
+   *  clicked, so a "no notice" assertion observes the remounted face
+   *  before any dismissal path could clear the persisted entry. */
+  async function reopenHistory() {
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    return screen.findByTestId("version-history");
+  }
+
   async function selectScene(scene: Scene) {
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`Szene \\d · ${scene.title}`) }));
     await screen.findByRole("heading", { level: 1, name: scene.title ?? "" });
@@ -3261,7 +3269,7 @@ describe("scene version restores", () => {
     await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
     await waitFor(() => expect(proseBox().textContent).toBe("Restored last."));
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
-    fireEvent.click(await openVersionHistory());
+    await reopenHistory();
     expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
     expect(screen.queryByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeNull();
     expect(proseBox().textContent).toBe("Restored last.");
@@ -3334,7 +3342,7 @@ describe("scene version restores", () => {
     await waitFor(() => expect(proseBox().textContent).toBe("Restored after retry."));
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
 
-    fireEvent.click(await openVersionHistory());
+    await reopenHistory();
     expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
     expect(proseBox().textContent).toBe("Restored after retry.");
   });
