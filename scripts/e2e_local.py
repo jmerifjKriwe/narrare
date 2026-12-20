@@ -1569,11 +1569,18 @@ def _supervised_in_guard(
             _write_plan(spec.workspace, optional, map_reason)
             if map_reason:
                 print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
-            if bounds.monotonic() > test_deadline - named_reserve + _LAUNCH_SLACK_S:
-                # the deadline minus the named proofs' reserve was hit
-                # between planning and the launch (the slack covers the
-                # poll granularity; collection is already bounded by the
-                # allowance): no candidate or proof runs on spent time
+            if optional and bounds.monotonic() > test_deadline - named_reserve + _LAUNCH_SLACK_S:
+                # candidates were planned and the deadline minus the named
+                # proofs' reserve was hit between planning and the launch
+                # (the slack covers the poll granularity; collection is
+                # already bounded by the allowance): dropping the optional
+                # work is not enough here - no proof runs on reserved time
+                return _prelaunch_reply(
+                    Reply(_pending_result(spec.nodes), True, "budget expired before the run")
+                )
+            if not optional and bounds.monotonic() >= test_deadline:
+                # no candidates: only the REAL deadline may refuse, never
+                # the map's estimates - the map must not starve the proofs
                 return _prelaunch_reply(
                     Reply(_pending_result(spec.nodes), True, "budget expired before the run")
                 )

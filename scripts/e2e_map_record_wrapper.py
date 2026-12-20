@@ -45,38 +45,40 @@ class _RequestCollectors:
     registry enforces LIFO: a request finishing out of start order is
     marked finished and its stop is deferred; the drain stops finished
     entries strictly from the tail, saving each handle's data at its true
-    stop. drain_all flushes whatever remains at shutdown.
+    stop. Completion is tracked by HANDLE identity, never by node label:
+    overlapping requests may share one node marker, and a label-keyed set
+    would let one request's finish pop another's running handle.
+    drain_all flushes whatever remains at shutdown.
     """
 
     def __init__(self, new_handle: Callable[[str], object]) -> None:
         self._new_handle = new_handle
-        self._order: list[tuple[str, object]] = []
-        self._finished: set[str] = set()
+        self._order: list[object] = []
+        self._finished: set[object] = set()
 
     def start(self, node: str) -> object:
         handle = self._new_handle(node)
         handle.start()  # type: ignore[attr-defined]
         handle.switch_context(node)  # type: ignore[attr-defined]
-        self._order.append((node, handle))
+        self._order.append(handle)
         return handle
 
-    def finish(self, node: str) -> None:
-        """Mark the node's handle finished; the drain does the actual stop."""
-        self._finished.add(node)
+    def finish(self, handle: object) -> None:
+        """Mark this handle finished; the drain does the actual stop."""
+        self._finished.add(handle)
         self._drain()
 
     def _drain(self) -> None:
         # stop finished handles strictly from the tail: coverage.py's
         # collector stack only ever stops the top collector
-        while self._order and self._order[-1][0] in self._finished:
-            _node, handle = self._order.pop()
-            self._finished.discard(_node)
+        while self._order and self._order[-1] in self._finished:
+            handle = self._order.pop()
+            self._finished.discard(handle)
             handle.stop()  # type: ignore[attr-defined]
             handle.save()  # type: ignore[attr-defined]
 
     def drain_all(self) -> None:
-        for node, _handle in self._order:
-            self._finished.add(node)
+        self._finished.update(self._order)
         self._drain()
 
 
@@ -123,11 +125,11 @@ def _build_wrapper_app() -> Callable[[Mapping[str, object], object, object], obj
             node = current.read_text().strip() or _UNCORRELATED
         except OSError:
             node = _UNCORRELATED
-        collectors.start(str(node))
+        handle = collectors.start(str(node))
         try:
             return await real_app(scope, receive, send)  # type: ignore[arg-type,misc]
         finally:
-            collectors.finish(str(node))
+            collectors.finish(handle)
 
     return recorded_app
 

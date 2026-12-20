@@ -1867,14 +1867,14 @@ def test_lifo_registry_saves_out_of_order_finishers_with_real_coverage(
     try:
         import importlib
 
-        collectors.start("node-A")
+        handle_a = collectors.start("node-A")
         toy_a = cast("_ToyModule", importlib.import_module("toy_a"))
         toy_a.a_lines()
-        collectors.start("node-B")
+        handle_b = collectors.start("node-B")
         toy_b = cast("_ToyModule", importlib.import_module("toy_b"))
         toy_b.b_lines()
-        collectors.finish("node-A")  # out of start order: deferred
-        collectors.finish("node-B")  # drains B, then A
+        collectors.finish(handle_a)  # out of start order: deferred
+        collectors.finish(handle_b)  # drains B, then A
     finally:
         sys.path.remove(str(toy))
         for mod in ("toy_a", "toy_b"):
@@ -2371,3 +2371,97 @@ def test_drain_all_stops_every_pending_handle_from_the_tail() -> None:
     collectors.drain_all()
     assert second.events[-2:] == [("stop", None), ("save", None)]  # type: ignore[attr-defined]
     assert first.events[-2:] == [("stop", None), ("save", None)]  # type: ignore[attr-defined]
+
+
+def test_same_marker_overlaps_drain_by_handle_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two overlapping requests sharing a node marker both drain at shutdown.
+
+    Completion keyed by node label let the first finish pop the NEWEST
+    handle (a running request), discard the label, and leave the older
+    handle on the collector stack - the lifespan stop then asserted.
+    Keyed by handle identity, each request drains only itself.
+    """
+    import asyncio
+    import importlib
+    import types
+    import warnings
+
+    from coverage import Coverage as _RealCoverage
+    from coverage import CoverageData
+    from coverage.exceptions import CoverageWarning
+
+    toy = tmp_path / "toy"
+    toy.mkdir()
+    (toy / "toy_a.py").write_text("def a_lines():\n    x = 1\n    return x + 1\n", encoding="utf-8")
+    monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
+
+    def factory(*_args: object, **kwargs: object) -> object:
+        return _RealCoverage(
+            source=[str(toy)], config_file=False, data_file=str(kwargs["data_file"])
+        )
+
+    fake_coverage = types.ModuleType("coverage")
+    fake_coverage.Coverage = factory  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
+
+    registered: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
+    release: list[asyncio.Event] = [asyncio.Event(), asyncio.Event()]
+    counter = {"n": 0}
+
+    async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
+        if scope.get("type") == "http":
+            index = counter["n"]
+            counter["n"] += 1
+            sys.path.insert(0, str(toy))
+            try:
+                toy_a = importlib.import_module("toy_a")
+                toy_a.a_lines()
+            finally:
+                sys.path.remove(str(toy))
+                sys.modules.pop("toy_a", None)
+            registered[index].set()
+            await release[index].wait()
+        return None
+
+    fake_app = types.ModuleType("app.api.main")
+    fake_app.app = real_app  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
+
+    if "scripts.e2e_map_record_wrapper" in sys.modules:
+        del sys.modules["scripts.e2e_map_record_wrapper"]
+    module = importlib.import_module("scripts.e2e_map_record_wrapper")
+    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
+    (tmp_path / "current").write_text("node-A", encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    async def drive() -> None:
+        first = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
+        await registered[0].wait()
+        second = asyncio.create_task(module.recorded_app({"type": "http"}, object(), send))
+        await registered[1].wait()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", CoverageWarning)
+            # both same-marker handles are pending: the old label-keyed drain
+            # popped one, discarded the label and asserted here
+            await module.recorded_app({"type": "lifespan"}, object(), send)
+        release[0].set()
+        release[1].set()
+        await asyncio.gather(first, second)
+
+    asyncio.run(drive())  # no collector assertion escapes
+
+    saved = 0
+    for data_file in tmp_path.glob(".coverage.*"):
+        if not data_file.is_file():
+            continue
+        data = CoverageData(basename=str(data_file))
+        data.read()
+        for contexts in data.contexts_by_lineno(str(toy / "toy_a.py")).values():
+            if "node-A" in contexts:
+                saved += 1
+                break
+    assert saved >= 2  # both request handles saved their lines under the node

@@ -3286,3 +3286,48 @@ def test_a_deadline_hit_between_planning_and_launch_answers_4(
         assert "budget expired before the run" in err
     finally:
         (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_a_large_estimated_named_duration_never_starves_the_proofs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The map's estimate is optional: without candidates the proofs launch.
+
+    The reserve gate exists to protect the proofs from OPTIONAL work. A map
+    that claims a huge duration for a named proof, with no eligible
+    candidate, must not turn into exit 4 while the real deadline is far.
+    """
+    node = _write_probe("assert True", name="starnode")
+    map_path = _write_trusted_map(
+        tmp_path / "map.json",
+        nodes=[node, CANDIDATE_NODE],
+        durations={node: 1000.0, CANDIDATE_NODE: 4.0},
+    )
+    _map_env(monkeypatch, map_path)
+    launches: list[float] = []
+
+    def factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            sink = Path(env[e2e_local.REPORT_ENV])
+            if sink.name == e2e_local.CANDIDATE_REPORT_FILE:
+                _write_collect_sink(env, [])  # no eligible candidate
+            else:
+                _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        launches.append(1.0)
+        sink = Path(env[e2e_local.REPORT_ENV])
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        with sink.open("a", encoding="utf-8") as handle:
+            for event in _passed_reports([node]):
+                handle.write(json.dumps(dict(event)) + "\n")
+        return FakeChild(pid=4711, exit_code=0)
+
+    planner = _fake_planner(collect_fn=lambda _files, _deadline: set())
+    try:
+        code = e2e_local.run_local(
+            [node], budget_s=300.0, in_process=True, spawn=factory, planner=planner
+        )
+        assert code == 0  # the proof ran and passed; not starved to 4
+        assert launches
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
