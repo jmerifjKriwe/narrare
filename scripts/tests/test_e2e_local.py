@@ -35,7 +35,6 @@ from app.kernel.testing.e2e_guard import (
     RUN_OWNER_ENV,
     ProcessRecord,
     lock_is_held,
-    new_run_id,
     run_lock,
     scan_run_groups,
 )
@@ -827,41 +826,36 @@ def test_build_local_command_routes_output_into_the_workspace(tmp_path: Path) ->
     assert f"--output={workspace / 'results'}" in cmd
 
 
-def test_local_run_never_touches_the_real_results_dir() -> None:
-    node = _write_probe("assert True", name="results")
+def test_local_run_never_touches_the_real_results_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run owns its checkout: probe, results and child CWD are local.
+
+    A shared checkout lets a concurrent run move the sentinel aside; the
+    property under test is unchanged - a local run leaves the default
+    results directory it finds untouched.
+    """
+    repo_root = Path.cwd()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(e2e_local, "ROOT", tmp_path)  # this checkout is the repository
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")  # the -c target
+    monkeypatch.setenv("PYTHONPATH", str(repo_root))
+    _install_uv_shim(tmp_path, monkeypatch)
+
     results = Path("test-results")
-    # Hold the machine guard for the whole sentinel window: every rename of
-    # the real results directory is guard-mediated (rename_aside runs inside
-    # _run_guard), so no concurrently started run can take the sentinel away
-    # between its creation and the check. The run under test gets the held
-    # guard handed in instead of acquiring its own.
-    with run_lock() as lock_fd:
-        existed = results.exists()
-        results.mkdir(exist_ok=True)
-        keep = results / f"keep-local-check-{os.getpid()}-{time.time_ns()}.txt"
-        fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # exclusive
-        os.close(fd)
-        env = {**os.environ, RUN_ID_ENV: new_run_id(os.getpid())}
-
-        @contextmanager
-        def held_guard(
-            workers: int = 1, environ: Mapping[str, str] | None = None
-        ) -> Generator[tuple[dict[str, str], int | None]]:
-            """The lock this test already holds, handed to the run as its guard."""
-            yield env, lock_fd
-
-        prev_before = {p.name for p in Path(".").glob("test-results.prev-*")}
-        try:
-            rc = e2e_local.run_local([node], in_process=True, guard=held_guard)
-            assert rc == 0
-            prev_after = {p.name for p in Path(".").glob("test-results.prev-*")}
-            assert keep.exists(), f"the sentinel vanished; prev dirs {prev_before} -> {prev_after}"
-            assert prev_after == prev_before
-        finally:
-            keep.unlink(missing_ok=True)  # only this file is removed
-            if not existed:
-                with contextlib.suppress(OSError):
-                    results.rmdir()
+    results.mkdir()
+    keep = results / f"keep-local-check-{os.getpid()}-{time.time_ns()}.txt"
+    fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # exclusive
+    os.close(fd)
+    node = _write_probe("assert True", name="results")
+    prev_before = {p.name for p in Path(".").glob("test-results.prev-*")}
+    try:
+        assert e2e_local.run_local([node], in_process=True) == 0
+        assert keep.exists()  # the exclusively created sentinel survived intact
+        prev_after = {p.name for p in Path(".").glob("test-results.prev-*")}
+        assert prev_after == prev_before
+    finally:
+        keep.unlink(missing_ok=True)  # only this file is removed
 
 
 def test_owned_cleanup_does_not_signal_unrelated_group() -> None:
