@@ -2991,6 +2991,14 @@ describe("scene version restores", () => {
     return screen.findByTestId("version-restore-door");
   }
 
+  /** Reopens the panel through its own door only -- no door inside it is
+   *  clicked, so a "no notice" assertion observes the remounted face
+   *  before any dismissal path could clear the persisted entry. */
+  async function reopenHistory() {
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    return screen.findByTestId("version-history");
+  }
+
   async function selectScene(scene: Scene) {
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`Szene \\d · ${scene.title}`) }));
     await screen.findByRole("heading", { level: 1, name: scene.title ?? "" });
@@ -3116,6 +3124,227 @@ describe("scene version restores", () => {
     );
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
     expect(proseBox().textContent).toBe(before);
+  });
+
+  it("keeps a refused restore's notice with its scene across scene switches", async () => {
+    answerVersionHistory();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      // The endpoint's declared not-found refusal (WritingErrorRead): no
+      // stored scene, so the face shows the plain restore-failed notice.
+      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    const before = proseBox().textContent;
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await within(screen.getByTestId("version-history")).findByText(
+      catalogText(de, "writing.versions.restoreFailed"),
+    );
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    expect(proseBox().textContent).toBe(before);
+
+    // The panel unmounts on a scene switch; the failure must not die
+    // with it: coming back and reopening shows the same notice again
+    // (only the panel door opens -- the row door is today's dismissal
+    // path and would clear the entry under assertion).
+    await selectScene(S11);
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await selectScene(S12);
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    expect(
+      await within(screen.getByTestId("version-history")).findByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+    // The editor stays unlocked and the prose untouched.
+    expect(proseBox().getAttribute("contenteditable")).toBe("true");
+    expect(proseBox().textContent).toBe(before);
+  });
+
+  it("records a mid-flight refusal under its own scene while the writer sits elsewhere", async () => {
+    answerVersionHistory();
+    const decline = Promise.withResolvers<void>();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      await decline.promise;
+      // The refusal lands only after the writer has left the scene.
+      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
+
+    // The panel unmounts while the restore flies; the failure still
+    // lands under S12 -- the doors closure holds its scene's id.
+    await selectScene(S11);
+    await act(async () => decline.resolve());
+
+    // S11's editor never locked, so an unlock wait there would pass
+    // regardless of the flight; back on S12 the released lock is the
+    // landing's honest observable -- locked while in flight, unlocked
+    // only once the refusal landed.
+    await selectScene(S12);
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    expect(
+      await within(screen.getByTestId("version-history")).findByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+    expect(proseBox().getAttribute("contenteditable")).toBe("true");
+  });
+
+  it("drops a superseded snapshot's late failure beside a newer restore", async () => {
+    answerVersionHistory();
+    const snapshotFlight = Promise.withResolvers<void>();
+    let heldSnapshots = 0;
+    let snapshotRejections = 0;
+    let restoreCount = 0;
+    const restored = { ...S12, body: "Restored last.", body_version: "restored-s12" };
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        // The snapshot flight is held across the panel's unmount, then
+        // answers with a failure -- the superseded write under test.
+        heldSnapshots += 1;
+        await snapshotFlight.promise;
+        snapshotRejections += 1;
+        return reply.post("/api/writing/scenes/{scene_id}/versions", 404, { detail: "snapshot refused" });
+      }
+      if (path !== restorePath) return basePost!(path, init);
+      restoreCount += 1;
+      if (restoreCount === 1) {
+        return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      }
+      liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
+      return reply.post(restorePath, 200, restored);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+
+    // A slow manual snapshot stays in flight across a scene switch and
+    // the panel's remount.
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+    await waitFor(() => expect(heldSnapshots).toBe(1));
+    await selectScene(S11);
+    await selectScene(S12);
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+
+    // The restore starts (stamping after the snapshot) and fails: its
+    // notice stands while the snapshot is still pending.
+    fireEvent.click(screen.getByTestId("version-restore-door"));
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    expect(
+      await within(screen.getByTestId("version-history")).findByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+
+    // The stale snapshot rejects now: its write carries the older
+    // stamp and is dropped -- the notice never flips to snapshot_failed.
+    await act(async () => snapshotFlight.resolve());
+    await waitFor(() => expect(snapshotRejections).toBe(1));
+    await act(async () => {});
+    expect(
+      within(screen.getByTestId("version-history")).getByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeNull();
+
+    // A retry that lands clears the entry for good: the panel closes on
+    // the epoch bump, the reopened one shows no notice at all.
+    fireEvent.click(screen.getByTestId("version-restore-door"));
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await waitFor(() => expect(proseBox().textContent).toBe("Restored last."));
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    await reopenHistory();
+    expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeNull();
+    expect(proseBox().textContent).toBe("Restored last.");
+  });
+
+  it("keeps the 409's stored scene with its scene across scene switches", async () => {
+    answerVersionHistory();
+    const stored = { ...S12, id: "s-other", body: "The other tab's text.", body_version: "v-other" };
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      // The 409's scene conflict: the stored scene's body is the truth
+      // the refused restore raced.
+      return reply.post(restorePath, 409, { detail: { code: "scene_conflict", scene: stored } });
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+
+    const conflict = await within(screen.getByTestId("version-history")).findByTestId(
+      "version-restore-conflict",
+    );
+    expect(conflict.textContent).toContain("The other tab's text.");
+
+    // The stored body survives the panel's unmount with the scene
+    // (only the panel door opens -- the row door is today's dismissal
+    // path and would clear the entry under assertion).
+    await selectScene(S11);
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await selectScene(S12);
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    const reopened = await within(screen.getByTestId("version-history")).findByTestId(
+      "version-restore-conflict",
+    );
+    expect(reopened.textContent).toContain("The other tab's text.");
+  });
+
+  it("clears a refused restore's notice when the retry lands", async () => {
+    answerVersionHistory();
+    let refusedOnce = false;
+    const restored = { ...S12, body: "Restored after retry.", body_version: "restored-s12" };
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      if (!refusedOnce) {
+        refusedOnce = true;
+        return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      }
+      liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
+      return reply.post(restorePath, 200, restored);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await within(screen.getByTestId("version-history")).findByText(
+      catalogText(de, "writing.versions.restoreFailed"),
+    );
+
+    // The retry rides today's dismissal path: the door click clears the
+    // failure at once, the landing's epoch bump closes the panel, and
+    // the reopened one must not resurrect the notice.
+    fireEvent.click(screen.getByTestId("version-restore-door"));
+    expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await waitFor(() => expect(proseBox().textContent).toBe("Restored after retry."));
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+
+    await reopenHistory();
+    expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
+    expect(proseBox().textContent).toBe("Restored after retry.");
   });
 
   it("lands a restore even when cancelling stale scene reads fails", async () => {
