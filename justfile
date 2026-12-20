@@ -134,6 +134,7 @@ test workers="":
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 [group("Tests")]
 test-file file:
+    @case "{{file}}" in e2e/*|*/e2e/*) echo "E2E-Datei: just test-e2e-file {{file}}"; exit 1;; esac
     uv run pytest "{{file}}" -v
 
 # CI-only xdist for test-cov (the leading space belongs to the flag, so a
