@@ -19,6 +19,8 @@ without leaving your book.
 
 <img src="assets/screenshots/20-workspace-rebuilt.png" alt="The scene-centric workspace with the explorer, editor and docks together" width="800">
 
+<img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="800">
+
 ## Writing & Zen
 
 Pick a demo novel from the shelf or start your own. Arrange chapters and scenes in
@@ -56,6 +58,8 @@ resolution and beats before you write.
 Choose a language and theme, assign models to individual tasks and set AI rules
 for each book. Compare a prompt with the original, preview it with its variables
 filled in and test it with your model before saving.
+
+<img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="800">
 
 <img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="800">
 
