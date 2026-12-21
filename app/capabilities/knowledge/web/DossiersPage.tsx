@@ -375,6 +375,7 @@ export function DossiersPage() {
                 entities={entityList}
                 novelId={novelId}
                 novelSeriesId={novel.data?.series_id}
+                novelTitle={novel.data?.title}
                 onClose={() => select(null)}
                 onSelectEntity={(id) => select(id)}
                 focusFallbackId="dossiers-page"

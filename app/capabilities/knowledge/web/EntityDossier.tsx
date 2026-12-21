@@ -94,6 +94,7 @@ export function EntityDossier({
   entities,
   novelId,
   novelSeriesId,
+  novelTitle,
   onClose,
   onSelectEntity,
   focusFallbackId,
@@ -111,6 +112,9 @@ export function EntityDossier({
    *  door. Undefined leaves the inference to the row itself (a canon
    *  row proves its series; a volume row alone cannot). */
   novelSeriesId?: string | null | undefined;
+  /** The page novel's title, used to name the demote target in the
+   *  refusal; absent when the novel read has not answered. */
+  novelTitle?: string | undefined;
   onClose: () => void;
   onSelectEntity: (id: string) => void;
   /** The home's surviving container, for focus when a delete folds this
@@ -299,8 +303,8 @@ export function EntityDossier({
                       blockers.every((row) => row.novel_id === dossierNovelId);
                     setCanonError(
                       count > 0
-                        ? targetOnly
-                          ? t("knowledge.canon.demoteBlockedTarget", { count })
+                        ? targetOnly && novelTitle
+                          ? t("knowledge.canon.demoteBlockedTarget", { count, title: novelTitle })
                           : t("knowledge.canon.demoteBlocked", { count })
                         : t("knowledge.canon.actionFailed"),
                     );
