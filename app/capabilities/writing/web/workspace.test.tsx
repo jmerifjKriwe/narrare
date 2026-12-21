@@ -215,9 +215,20 @@ describe("lastEditedEntry", () => {
     expect(lastEditedEntry(entries)?.scene.id).toBe("s21");
   });
 
-  it("ties keep the first entry in position order", () => {
+  it("ties keep the last entry in position order", () => {
     const tie = sceneRow({ id: "s21", chapter_id: "c2", position: 1, updated_at: S12.updated_at });
     const entries = orderedSceneEntries([CH1, CH2], new Map([["c1", [S11, S12]], ["c2", [tie]]]));
+    expect(lastEditedEntry(entries)?.scene.id).toBe("s21");
+  });
+
+  it("a sub-millisecond difference ties — the later position wins", () => {
+    // The API serializes updated_at with microseconds, but Date.parse
+    // truncates to milliseconds: .203100 and .203900 are one instant to
+    // JS, so the tie-break (later position) is what decides.
+    const early = sceneRow({ id: "s11", chapter_id: "c1", position: 1, updated_at: "2026-11-14T11:00:00.203100+00:00" });
+    const late = sceneRow({ id: "s12", chapter_id: "c1", position: 2, updated_at: "2026-11-14T11:00:00.203900+00:00" });
+    expect(Date.parse(early.updated_at)).toBe(Date.parse(late.updated_at));
+    const entries = orderedSceneEntries([CH1], new Map([["c1", [early, late]]]));
     expect(lastEditedEntry(entries)?.scene.id).toBe("s12");
   });
 
