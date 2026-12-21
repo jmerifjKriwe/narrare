@@ -17,7 +17,9 @@ Two captures produce identical bytes here. Fonts are bundled under
 `web/public/fonts` — the UI sans, the brand serif and IBM Plex Mono — and the ⌘
 mark is an SVG, so a capture does not read the machine's font packages. Whether a
 runner renders the same bytes is what the `Screenshots` workflow answers: it
-regenerates the masters, and a run that changes no frame opens no PR.
+regenerates the masters and commits the changed frames straight to `main`; a
+run whose frames are unchanged pushes nothing once the record already names
+the capture.
 
 ## Automated captures
 
@@ -35,16 +37,32 @@ shared or unmapped UI path recaptures every frame, and the index is always
 complete.
 Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture every
 frame from `main`: a dispatch from a feature branch still checks out `main`,
-so the update pull request proposes only frames and the index against
+so the commit carries only frames and the index captured against
 `main`, never feature-branch commits. A push instead captures the commit
 that triggered it — the commit the decide job selected shots against — so a
 newer `main` commit that renames or removes a shot cannot break that
 selection; the run log notes the captured commit alongside the triggering
-event, ref and commit. When a run changes a frame or the index it opens a
-pull request; if a screenshot update pull request is already open, the run
-stacks a normal commit carrying the newest captures onto that PR's branch
-(fast-forward, never a force push) instead of opening a duplicate, so a
-frame captured while the PR was pending is never discarded. The workflow is
+event, ref and commit. When a run changes a frame or the index, the job
+leaves the capture output in the worktree and `scripts/media_push.py`
+publishes it straight to `main`: no pull request is opened and nothing waits
+for a merge, because the payload is generated, deterministic output with no
+review value — the images are deliberately reviewed nowhere. The helper
+stamps the capture commit as a `Captured-from` trailer, fetches `main`,
+refuses to overwrite a newer capture (main's last recorded capture wins, and
+the run ends with a notice instead of pushing), and builds the publication
+directly on fetched main: the publication stages exactly what the capture
+owns — the worktree's changes and deletions under `assets/screenshots` and
+`docs/screenshots`, its brand-new files, the selected frames (passed as
+`--assert`, one per frame the decide selection covered) and the record — so
+an unselected frame keeps fetched main's version rather than being reverted
+to this run's older checkout bytes, main-side files the capture never had
+are left alone, and there is no rebase and no conflict. It
+pushes `HEAD:main` and retries up to three times when `main` moved; it never
+force-pushes. Every landing capture also records its base in
+`docs/screenshots/.captured-from`, the record the stale guard reads: a
+scheduled no-op at a recorded base pushes nothing, and a capture base that
+moved while no frame did publishes only that record commit, which changes no
+frame. The workflow is
 advisory and never a required check. The footer `Screenshots: regenerate`
 forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never

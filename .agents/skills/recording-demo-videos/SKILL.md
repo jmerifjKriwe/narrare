@@ -47,5 +47,6 @@ The `Demo videos` workflow (`scripts/demo_video_decide.py`) re-renders only
 on request: a manual dispatch renders every film, and a push renders only
 when a non-merge commit in its range carries the `Demo videos: regenerate`
 commit footer — without it the films stay as committed. After the merge it
-opens an advisory PR; do not force-push or duplicate an open regeneration
-PR — review or replace it instead.
+commits the re-rendered films straight to `main` with `scripts/media_push.py`:
+there is no PR to merge, the films are deliberately reviewed nowhere, and the
+review sheets are how to inspect a render afterwards.

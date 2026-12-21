@@ -762,12 +762,11 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
 def test_the_workflow_widens_the_decide_range_and_pins_push_capture() -> None:
     workflow: Any = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     decide_job = workflow["jobs"]["decide"]
-    # The pending lookup lists pull requests, so the decide job also
-    # reads them; nothing here can write.
+    # The decide job reads history and the last successful run; nothing
+    # here can write, and no pending-PR lookup remains.
     assert decide_job["permissions"] == {
         "contents": "read",
         "actions": "read",
-        "pull-requests": "read",
     }
 
     widen = next(
@@ -790,15 +789,11 @@ def test_the_workflow_widens_the_decide_range_and_pins_push_capture() -> None:
 
     step = next(s for s in decide_job["steps"] if s.get("name") == "Decide whether to regenerate")
     assert "steps.widen.outputs.before" in step["env"]["BEFORE"]
-    assert "github.repository" in step["env"]["REPOSITORY"]
-    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
     assert "regeneration_decide widen" not in step["run"]
-    # The pending lookup runs on push only (a dispatch already captures
-    # every shot) and its raw output reaches the decider, which parses
-    # it strictly: a malformed shape fails instead of reading as closed.
-    assert "scripts.screenshots_pr" in step["run"]
-    assert '[ "$EVENT" = "push" ]' in step["run"]
-    assert '--pending "$pending"' in step["run"]
+    # The run publishes straight to main: there is no pending branch a
+    # lookup could update, so the decide step spends no call on one.
+    assert "scripts.screenshots_pr" not in step["run"]
+    assert "--pending" not in step["run"]
     assert "${{" not in step["run"]
 
     steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]

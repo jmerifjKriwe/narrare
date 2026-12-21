@@ -563,12 +563,30 @@ def test_capture_keeps_the_document_fonts_ready_wait_before_each_shot() -> None:
     assert "_assert_pinned_fonts" not in source
 
 
-def test_screenshot_workflow_keeps_the_strict_staged_diff_gate() -> None:
+def test_screenshot_workflow_hands_the_capture_output_to_media_push() -> None:
+    # The publication lives in scripts/media_push: it builds the commit on
+    # fetched main from the capture output in the worktree, staging exactly
+    # what the capture owns (pinned by scripts/tests/test_media_push.py).
+    # The workflow stages nothing - the worktree is the publication's input -
+    # and hands over its capture base, record file, both paths and, on a
+    # push, one --assert per selected frame, built by the manifest CLI; a
+    # dispatch or schedule captures every frame from main and passes none.
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert "git add assets/screenshots docs/screenshots/README.md" in workflow
-    assert "git diff --cached --quiet" in workflow
-    # The gate exits clean on an empty staged diff — no pixel comparison here.
-    assert 'echo "no screenshot changes; nothing to do"' in workflow
+    assert "git add" not in workflow
+    assert "python3 -m scripts.media_push" in workflow
+    assert "python3 -m scripts.screenshot_manifest --files-for-shots" in workflow
+    # Each path travels as its own argv through the (possibly empty) array.
+    assert "assert_args=()" in workflow
+    assert '"${assert_args[@]}"' in workflow
+    assert "--assert" in workflow
+    assert "--capture-base" in workflow
+    assert "--record docs/screenshots/.captured-from" in workflow
+    assert "--paths assets/screenshots" in workflow
+    assert "--paths docs/screenshots" in workflow
+    # The publish runs on the App token minted in the same job - the
+    # ruleset's bypass actor - never on the default workflow token; the
+    # string occurs once, in the media_push step's env.
+    assert "GITHUB_TOKEN: ${{ steps.app.outputs.token }}" in workflow
 
 
 def test_no_pixel_tolerance_or_alignment_helper_is_introduced() -> None:

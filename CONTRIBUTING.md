@@ -36,8 +36,10 @@ commit**: the commits land on `main` unchanged, commit references stay
 valid, and release-please sees every conventional commit. A pull request
 that does not meet the standard (typical for drive-by contributions) is
 **squashed**, with a conventional-commit title that becomes the changelog
-entry. Auto-merge is off: a green PR waits for a human approval. Direct pushes to `main` are
-fine for documentation-only changes (`*.md`); everything else goes through
+entry. Auto-merge is off: a green PR waits for a human to merge it. Direct pushes to
+`main` are fine for documentation-only changes (`*.md`), and the
+`Screenshots` and `Demo videos` workflows push their generated assets
+directly (see [Before You PR](#before-you-pr)). Everything else goes through
 a pull request, because only CI runs the E2E and the web build before the
 merge.
 
@@ -228,12 +230,14 @@ job (`scripts/demo_video_decide.py`) scans the pushed commit messages for
 that footer, never a merge commit's generated body. A commit that changes
 what a film shows (the recipes in `docs/demos/` name the filmed surfaces)
 should carry the footer; without it the films stay as committed, so a push
-that touches only film paths — including the merge of the film PR itself —
-renders nothing. Each recipe renders in its own matrix job; the publish job
-collects the films, opens a pull request when one changed, and pushes onto an
-already-open demo-video update PR instead of dropping the render. Review the
-films against the `demo-sheets-<recipe>` artifacts (and the timing tables in
-the render logs) before merging.
+that touches only film paths — including the direct media commit that lands
+the films themselves — renders nothing. Each recipe renders in its own matrix
+job; the publish job collects the films and commits them straight to `main`
+the same way the screenshots do — no pull request, and no review before they
+land: the films are deliberately reviewed nowhere. The
+`demo-sheets-<recipe>` artifacts (and the timing tables in the render logs)
+are how to inspect a film after the fact, and how to review a manual
+`just demo-video` run before you commit its output.
 
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
@@ -262,7 +266,10 @@ history.
      `perf` and `docs` (development-only work uses a hidden type)
    - [ ] No bypass of the hooks was used for any commit
 4. CI runs on every PR and on every push to `main`: lint and types, the
-   integration tests and the web build. The E2E runs on the PR — in parallel
+   integration tests and the web build. A push that touches only `assets/**`
+   and `docs/screenshots/**` is the one exception — `ci.yml` and
+   `release-please.yml` ignore those paths on `push: main`, so a media commit
+   runs neither. The E2E runs on the PR — in parallel
    per capability behind one `e2e` check, for the capabilities the change
    touches: all of them when a shared surface moved (`SHARED` in
    `scripts/affected.py` names the set); the `settings` smoke for a CI-only
