@@ -69,14 +69,17 @@ pull request (2026-12-20, [media direct-push design](../superpowers/specs/2026-1
 decisions 1 and 2). Each publish job stages only its own output —
 `assets/screenshots` plus `docs/screenshots`, or `assets/video` — and
 `scripts/media_push.py` commits it with a `Captured-from` trailer naming the
-capture commit, fetches `main`, refuses to overwrite a newer capture (main's
-last commit touching those paths wins, and the run exits 0 with a notice),
+revision that produced the assets — for the films `github.sha`, the render
+checkout's commit, never the publish checkout, which is `main` and only
+stages — fetches `main`, refuses to overwrite a newer capture (main's last
+recorded capture wins, and the run exits 0 with a notice),
 rebases onto `main`, pushes `HEAD:main` and repeats the fetch-to-push sequence
 up to three times when the push is rejected. Nothing forces: a rejected push is
 retried, a conflicting rebase aborts the run, and a no-op capture or render
-stages nothing and exits 0 — pushing only the `--allow-empty`
-`Captured-from`-advancing commit when the tree is unchanged but the capture
-base moved. The push carries the release-please App token
+stages nothing and exits 0 — pushing only the family's `.captured-from`
+record commit when the capture base moved but no byte did (a change to no
+frame or film), and nothing at all once the record already names the
+capture. The push carries the release-please App token
 because that App is the ruleset's bypass actor; the payload is generated,
 deterministic output with no review value, so the assets are deliberately
 reviewed nowhere. A media-only push then costs nothing downstream:
@@ -215,7 +218,7 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Element | State |
 | --- | --- |
-| Required status checks | `ci-required`, `release-gates-required` and `SonarCloud Code Analysis` (added 2026-12-21), strict (branches must be up to date) |
+| Required status checks | `ci-required`, `release-gates-required` and `SonarCloud Code Analysis` (added 2026-12-21), strict (branches must be up to date). Consequence: the SonarCloud check is ci.yml's `sonar` job, and its `if` skips the release PR, Dependabot-authored PRs and fork PRs (no `SONAR_TOKEN` on forks), so those PRs never receive the status and merge only through the admin bypass — the release PR always does |
 | Merge methods | `merge` only — squash and rebase are off |
 | `pull_request` | 0 approvals (1 until 2026-12-20); `require_last_push_approval: false` (true until 2026-12-21); `dismiss_stale_reviews_on_push: true`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
 | `copilot_code_review`, `code_quality` | kept |

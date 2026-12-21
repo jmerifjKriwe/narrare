@@ -16,7 +16,7 @@
 - Bot commits carry no `Screenshots: regenerate` / `Demo videos: regenerate` footer (self-trigger guard).
 - `paths-ignore` goes on the `push` trigger only, never on `pull_request`.
 - The bypass is a deliberate owner-accepted risk (spec, decision 2).
-- No Playwright/browser E2E: workflow changes are proven by lint locally and by the post-merge dispatch (spec, non-goals).
+- No *new media-specific* Playwright/browser E2E: the existing `settings` smoke suite stays the harness proof for a `.github/workflows/` change (CONSTRAINTS rule 2; `scripts/affected.py` maps a harness change to it), and the post-merge `workflow_dispatch` is the live proof (spec, non-goals).
 
 ## Owner Steps (outside the repo, before the first live run)
 
@@ -35,15 +35,15 @@
 **Interfaces (produces; consumed by Tasks 2 and 3):**
 - `parse_captured_from(message: str) -> str | None`
 - `latest_capture(rev: str, paths: Sequence[str]) -> str | None` - the `Captured-from` trailer of the last commit on `rev` touching `paths`
-- `is_superseded(capture: str, latest: str | None) -> bool` - true when `latest` exists and `capture` is not its ancestor
-- CLI: `media_push.py --push-url URL --message MSG --capture-base SHA --paths PATH [--paths ...] [--retries 3]`
+- `is_superseded(capture: str, latest: str | None) -> bool` - true when main's recorded capture is a strict descendant of `capture` (a newer capture got there first); an equal or older record is not superseded
+- CLI: `media_push.py --push-url URL --message MSG --capture-base SHA --record PATH --paths PATH [--paths ...] [--retries 3]` (`--record` is required since [review amendments](#review-amendments-2026-12-21), F2)
 
 **Behavior (ruling: the CLI commits the staged changes itself - the workflow only stages):**
 1. Commit the staged changes with `--message` (skip the commit when nothing is staged).
 2. `git fetch <push-url> main`
 3. Stale guard: if `is_superseded(--capture-base, latest_capture(FETCH_HEAD, paths))`, exit 0 with a notice and push nothing.
 4. `git rebase FETCH_HEAD` (conflict: `--abort`, exit 1).
-5. If the resulting tree is identical to `FETCH_HEAD` (empty diff) and the capture base is newer than the last trailer, replace the no-op commit with `--allow-empty` so the trailer advances; if the tree is identical and the trailer is already current, exit 0.
+5. If the resulting tree is identical to `FETCH_HEAD` (empty diff) and the capture base is newer than the last trailer, replace the no-op commit with `--allow-empty` so the trailer advances; if the tree is identical and the trailer is already current, exit 0. *(Superseded by the [review amendments](#review-amendments-2026-12-21) below: this step writes the family's `.captured-from` record commit instead - a record write is always a real path change, never an empty commit.)*
 6. `git push <push-url> HEAD:main` (plain push; a rejection is never resolved with force).
 7. On rejection repeat steps 2-6 up to `--retries` times, then exit 1.
 
@@ -117,8 +117,19 @@
 ## Verification
 
 - Local: `just test-file scripts/tests/test_media_push.py` and `heavy-slot run "check" -- just check` -> green.
-- No Playwright/browser E2E - a workflow change proves nothing in a browser test.
+- No *new media-specific* Playwright/browser E2E - a workflow change proves nothing new in a browser; the `settings` smoke suite remains the harness proof for `.github/workflows/` changes, and the post-merge `workflow_dispatch` is the live proof.
 - After merge (the real proof): `workflow_dispatch` of screenshots and demo-videos; expect exactly one direct commit on `main` per run, no bot PR, no release-PR rewrite afterwards.
 - Prerequisite: the ruleset change (approvals 0, stale-dismiss, App bypass) has landed.
 
 Routing: Lane A (non-capability folders, ruleset change, docs and spec). One implementer and one reviewer per task, whole-branch review at the end.
+
+## Review amendments (2026-12-21)
+
+Findings from the PR review and the merge conflict, ruled by the controller and implemented in fix wave 2:
+
+- **C1 - unshallow before the guard compares** (wave 1): the workflows' depth-1 checkouts are completed with `git fetch --unshallow` before the stale guard's `merge-base --is-ancestor` runs; otherwise the first steady-state run after a capture landed died on commits it could not name.
+- **I1 - the workflow-shaped already-current fast path** (wave 1): nothing staged, main at the captured commit, identical tree - the run exits 0 and pushes nothing, so a scheduled no-op stacks no commit. Wave 2 keys this fast path on the record file instead of the captured commit (F2).
+- **F1 - the render revision as capture base**: the demo-film publish takes its capture base from `CAPTURE_BASE: ${{ github.sha }}` (the revision the render jobs rendered), not from the publish checkout's `git rev-parse HEAD` - that checkout is `main` and only stages, and a base read from it let a retried older render overwrite newer films.
+- **F2 - the record file replaces the empty commit**: every publication records its capture base in the family's `--record` file (`docs/screenshots/.captured-from`, `assets/video/.captured-from`); the guard reads it (trailer fallback until the first record lands), a no-op at a moved base pushes a record commit instead of an empty commit, and the steady-state fast path keys on the record. The empty-commit argument in Task 1's behavior (step 5) was the bug: a commit that changes no path is invisible to the guard, so a retried older run could overwrite a newer validated capture.
+- **F3 - the SonarCloud consequence in github.md**: the required `SonarCloud Code Analysis` check is skipped for the release PR, Dependabot-authored PRs and fork PRs (no `SONAR_TOKEN` on forks), so those PRs never receive the status and merge only through the admin bypass; recorded in the ruleset section of `docs/architecture/github.md`. Ruleset, `ci.yml` and the required checks are unchanged - the owner decides that separately.
+- **F4/F5 - wording**: the `is_superseded` contract under Task 1 is corrected (true when main's recorded capture is a strict descendant of `capture`; an equal or older record is not superseded), and the "no Playwright/browser E2E" constraint means no *new media-specific* E2E - the `settings` smoke suite stays the harness proof for the workflow change (CONSTRAINTS rule 2), and the post-merge `workflow_dispatch` is the live proof.
