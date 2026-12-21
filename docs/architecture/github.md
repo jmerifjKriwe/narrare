@@ -11,8 +11,8 @@ why each piece is shaped the way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request` (unfiltered), `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
-| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
+| `ci.yml` | `pull_request` (unfiltered), `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's required checks |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is one of the ruleset's required checks; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -74,7 +74,9 @@ last commit touching those paths wins, and the run exits 0 with a notice),
 rebases onto `main`, pushes `HEAD:main` and repeats the fetch-to-push sequence
 up to three times when the push is rejected. Nothing forces: a rejected push is
 retried, a conflicting rebase aborts the run, and a no-op capture or render
-stages nothing and exits 0. The push carries the release-please App token
+stages nothing and exits 0 — pushing only the `--allow-empty`
+`Captured-from`-advancing commit when the tree is unchanged but the capture
+base moved. The push carries the release-please App token
 because that App is the ruleset's bypass actor; the payload is generated,
 deterministic output with no review value, so the assets are deliberately
 reviewed nowhere. A media-only push then costs nothing downstream:
@@ -146,8 +148,9 @@ Three named, deliberate shapes a reader should not "fix":
 
 ## `ci-required` and `release-gates-required` — the required-check aggregators
 
-The ruleset requires `ci-required` and `release-gates-required`, so moving a
-gate between workflows edits the ruleset once and then stays put. `ci-required`
+The ruleset requires `ci-required`, `release-gates-required` and — since
+2026-12-21 — the `SonarCloud Code Analysis` check, so moving a gate between
+workflows edits the ruleset once and then stays put. `ci-required`
 covers the PR/push/dispatch work; a release PR still owes the dependency
 review there, while every other heavy gate is a skip and the release gates
 live in `release-gates.yml`. The two workflows share the
@@ -212,12 +215,12 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Element | State |
 | --- | --- |
-| Required status checks | `ci-required` and `release-gates-required`, strict (branches must be up to date) |
+| Required status checks | `ci-required`, `release-gates-required` and `SonarCloud Code Analysis` (added 2026-12-21), strict (branches must be up to date) |
 | Merge methods | `merge` only — squash and rebase are off |
-| `pull_request` | 0 approvals (1 until 2026-12-20); `require_last_push_approval`; `dismiss_stale_reviews_on_push: true`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
+| `pull_request` | 0 approvals (1 until 2026-12-20); `require_last_push_approval: false` (true until 2026-12-21); `dismiss_stale_reviews_on_push: true`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
 | `copilot_code_review`, `code_quality` | kept |
 | `non_fast_forward`, `deletion` | kept |
-| Bypass actor: repository admin | **kept** — the owner escape hatch, now a fallback rather than the ordinary path: with 0 required approvals an ordinary PR merges on the two required checks and the review-thread resolution. Documented in the design spec, not a general gate |
+| Bypass actor: repository admin | **kept** — the owner escape hatch, now a fallback rather than the ordinary path: with 0 required approvals an ordinary PR merges on the required checks and the review-thread resolution. Documented in the design spec, not a general gate |
 | Bypass actor: the release-please App (Integration 5465757) | **added 2026-12-20** — its token pushes the screenshots and demo films straight to `main` (media direct-push design, decision 2). Deliberate accepted risk: a workflow holding that secret can rewrite `main` unchecked; accepted because the App is least-privilege (contents, pull requests and issues on this repository) and already authored the release PR |
 | Bypass actor: the Dependabot integration (actor 29110) | **removed** — automated content merges like any other PR: green required checks, then the owner merges |
 
@@ -225,11 +228,13 @@ The 2026-12-20 change (media direct-push design, decision 2) dropped the
 approval count from 1 to 0 and turned stale-review dismissal on. With a single
 collaborator the 1-approval rule was satisfiable only by admin-bypass merges,
 which skip every rule at once — the weakest outcome available. 0 approvals lets
-an ordinary PR merge on the two required checks and the review-thread
+an ordinary PR merge on the required checks and the review-thread
 resolution instead; stale dismissal closes the rewrite-plus-stale-approval gap
 if a second developer ever arrives, so a force-push invalidates earlier
-approvals rather than carrying them past the gates. `require_last_push_approval`
-and `require_extra_approval_for_unattributed_changes` stay as they were.
+approvals rather than carrying them past the gates. An owner edit on
+2026-12-21 then turned `require_last_push_approval` off and added
+`SonarCloud Code Analysis` as a third required check;
+`require_extra_approval_for_unattributed_changes` stays as it was.
 
 ## Repository settings
 

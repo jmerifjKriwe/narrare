@@ -218,7 +218,8 @@ Two captures produce identical bytes here. Fonts are bundled under
 mark is an SVG, so a capture does not read the machine's font packages. Whether a
 runner renders the same bytes is what the `Screenshots` workflow answers: it
 regenerates the masters and commits the changed frames straight to `main`; a
-run that changes no frame commits nothing.
+run whose frames are unchanged pushes at most the empty
+`Captured-from`-advancing commit (the capture base moved, no byte did).
 
 The same recipe runs as the `Screenshots` workflow. Every push to `main` starts
 its short `decide` job, which skips capture unless a UI-relevant path changed

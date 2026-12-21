@@ -45,7 +45,9 @@ a `GET` of the ruleset afterwards:
 - `dismiss_stale_reviews_on_push`: true (was false).
 - Bypass actors: the repository admin role and the release-please App
   (Integration 5465757), both `bypass_mode: always`.
-- Unchanged: `require_last_push_approval`,
-  `require_extra_approval_for_unattributed_changes`, review-thread resolution,
-  the two required checks (`ci-required`, `release-gates-required`), and
-  `merge` as the only merge method.
+- `require_last_push_approval`: true at apply time; an owner edit on the same
+  day (2026-12-21T08:19:59Z) turned it off and added `SonarCloud Code
+  Analysis` as a third required status check beside `ci-required` and
+  `release-gates-required`.
+- Unchanged: `require_extra_approval_for_unattributed_changes`, review-thread
+  resolution, and `merge` as the only merge method.
