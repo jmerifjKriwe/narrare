@@ -506,7 +506,10 @@ def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     assert "--paths assets/video" in script
     assert "--paths assets/screenshots" not in script
     # The token reaches git through the credential helper's environment,
-    # never the push URL or argv, and the job never calls gh.
+    # never the push URL or argv, and the job never calls gh. The step
+    # consumes the App token minted in this job - the ruleset's bypass
+    # actor - never the default workflow token.
+    assert publish["env"]["GITHUB_TOKEN"] == "${{ steps.app.outputs.token }}"
     assert "credential.helper" in script
     assert "x-access-token:${GITHUB_TOKEN}@github.com" not in script
     assert "gh pr" not in script

@@ -207,8 +207,9 @@ jobs:
           # empty commit when the tree is unchanged but the capture base
           # moved, pushes HEAD:main and retries on rejection - never with
           # force. A no-op capture stages nothing and exits 0 with a
-          # notice. Exit 1 fails this step and reports through the
-          # ci/screenshots issue below.
+          # notice. Exit 1 fails this step; on a push or schedule it
+          # reports through the ci/screenshots issue below, while a
+          # dispatch failure stays in this run's log.
           python3 -m scripts.media_push \
             --push-url "$push_url" \
             --message "$message" \

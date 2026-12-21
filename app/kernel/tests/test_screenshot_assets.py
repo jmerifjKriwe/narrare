@@ -574,6 +574,10 @@ def test_screenshot_workflow_keeps_the_strict_staged_diff_gate() -> None:
     assert "--capture-base" in workflow
     assert "--paths assets/screenshots" in workflow
     assert "--paths docs/screenshots" in workflow
+    # The publish runs on the App token minted in the same job - the
+    # ruleset's bypass actor - never on the default workflow token; the
+    # string occurs once, in the media_push step's env.
+    assert "GITHUB_TOKEN: ${{ steps.app.outputs.token }}" in workflow
 
 
 def test_no_pixel_tolerance_or_alignment_helper_is_introduced() -> None:

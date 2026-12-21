@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Screenshots and demo-film workflows commit their assets directly to `main`; CodeQL skips the release PR; the ruleset drops the unmeetable approval requirement.
+**Goal:** Screenshots and demo-film workflows commit their assets directly to `main`; the ruleset drops the unmeetable approval requirement.
 
 **Architecture:** A small, tested Python helper (`scripts/media_push.py`) owns commit-push-retry, stale guard and rebase; both workflows call it with an App token whose App is a ruleset bypass actor. Trigger filters keep media pushes from retriggering post-merge workflows.
 
@@ -94,6 +94,8 @@
 
 ### Task 5: CodeQL skips the release PR
 
+**DROPPED 2026-12-21 — owner decision; CodeQL stays on release PRs (Scorecard SAST, alert #10). Do not implement.**
+
 **Files:**
 - Modify: `.github/workflows/codeql.yml` (header ~4-7; `analyze` job)
 
@@ -116,7 +118,7 @@
 
 - Local: `just test-file scripts/tests/test_media_push.py` and `heavy-slot run "check" -- just check` -> green.
 - No Playwright/browser E2E - a workflow change proves nothing in a browser test.
-- After merge (the real proof): `workflow_dispatch` of screenshots and demo-videos; expect exactly one direct commit on `main` per run, no bot PR, no release-PR rewrite afterwards; CodeQL stays silent on the next release-PR rewrite.
+- After merge (the real proof): `workflow_dispatch` of screenshots and demo-videos; expect exactly one direct commit on `main` per run, no bot PR, no release-PR rewrite afterwards.
 - Prerequisite: the ruleset change (approvals 0, stale-dismiss, App bypass) has landed.
 
 Routing: Lane A (non-capability folders, ruleset change, docs and spec). One implementer and one reviewer per task, whole-branch review at the end.
