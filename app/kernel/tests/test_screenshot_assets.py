@@ -572,6 +572,7 @@ def test_screenshot_workflow_keeps_the_strict_staged_diff_gate() -> None:
     assert "git add assets/screenshots docs/screenshots\n" in workflow
     assert "python3 -m scripts.media_push" in workflow
     assert "--capture-base" in workflow
+    assert "--record docs/screenshots/.captured-from" in workflow
     assert "--paths assets/screenshots" in workflow
     assert "--paths docs/screenshots" in workflow
     # The publish runs on the App token minted in the same job - the

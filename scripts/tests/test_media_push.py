@@ -217,6 +217,28 @@ def test_is_superseded_false_without_a_trailer_on_main(linear: tuple[Path, list[
     assert is_superseded(oldest, None, root=repo) is False
 
 
+def test_is_superseded_false_when_the_capture_is_not_in_the_repository(
+    linear: tuple[Path, list[str]],
+) -> None:
+    repo, (_oldest, _middle, newest) = linear
+    foreign = "d" * 40
+
+    # A capture base absent from the clone (a feature-branch preview) cannot
+    # be ordered against main's record; the run publishes instead of crashing.
+    assert is_superseded(foreign, newest, root=repo) is False
+
+
+def test_is_superseded_false_when_main_records_an_unresolvable_commit(
+    linear: tuple[Path, list[str]],
+) -> None:
+    repo, (oldest, _middle, _newest) = linear
+    foreign = "d" * 40
+
+    # A record naming a commit the clone does not know cannot be shown to be
+    # newer; last-writer-wins applies until a main publication heals it.
+    assert is_superseded(oldest, foreign, root=repo) is False
+
+
 # --- the push loop ------------------------------------------------------------
 
 
@@ -859,6 +881,139 @@ def test_record_falls_back_to_the_trailer_when_main_has_none(
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == landing
 
 
+def test_foreign_capture_base_publishes_instead_of_crashing(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A preview rendered from a feature branch publishes (last-writer-wins).
+
+    The demo-videos publish checkout is ``main`` (depth-1) while a manual
+    dispatch renders at ``github.sha``, a feature commit absent from the
+    clone. The guard cannot order it against main's record; it must not die
+    on merge-base exit 128 - the run publishes and records the foreign sha.
+    """
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    foreign = "e" * 40
+    _write_assets(work, "preview")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(foreign),
+        capture_base=foreign,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1] == "push" for argv in calls)
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
+    assert f"Captured-from: {foreign}" in tip_body
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == foreign
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "preview\n"
+
+
+def test_foreign_record_does_not_block_a_later_main_publish(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A later main publication heals a record naming a foreign commit."""
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    foreign = "f" * 40
+    _write_assets(work, "preview")
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(foreign),
+            capture_base=foreign,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=work,
+            runner=_recording_runner([]),
+        )
+        == 0
+    )
+    main_tip = _rev(remote, "main")
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == foreign
+    _write_assets(work, "v3")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(main_tip),
+        capture_base=main_tip,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1] == "push" for argv in calls)
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    assert _rev(remote, "main") != main_tip
+    tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
+    assert f"Captured-from: {main_tip}" in tip_body
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == main_tip
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v3\n"
+
+
+def test_shallow_publish_with_a_foreign_record_still_succeeds(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The depth-1 publish clone survives a foreign capture base and record."""
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    foreign = "2" * 40
+    _write_assets(work, "preview")
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(foreign),
+            capture_base=foreign,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=work,
+            runner=_recording_runner([]),
+        )
+        == 0
+    )
+    shallow = work.parent / "shallow"
+    # file:// is the point: --depth is ignored on a local-path clone, and
+    # the fixture wants the real depth-1 checkout the workflows run on.
+    _git(work.parent, "clone", "--depth", "1", f"file://{remote}", str(shallow))
+    _configure(shallow)
+    main_tip = _rev(remote, "main")
+    assets = shallow / "assets"
+    assets.mkdir(exist_ok=True)
+    (assets / "shots.txt").write_text("after preview\n")
+    _git(shallow, "add", "assets/shots.txt")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(main_tip),
+        capture_base=main_tip,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=shallow,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1:5] == ["fetch", "--unshallow", str(remote), "main"] for argv in calls)
+    assert any(argv[1] == "push" for argv in calls)
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == main_tip
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "after preview\n"
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+
+
 # --- the CLI the workflows call -------------------------------------------------
 
 
@@ -919,7 +1074,14 @@ def test_cli_refuses_a_record_outside_the_repository(
     work, remote, _writer = repos
     monkeypatch.chdir(work)
 
-    for bad in ("/abs/record", "-leading-dash"):
+    for bad in (
+        "/abs/record",
+        "-leading-dash",
+        "../escape",
+        "assets/../escape",
+        "elsewhere/.captured-from",
+        "assets-evil/.captured-from",
+    ):
         with pytest.raises(SystemExit):
             media_push.main(
                 [
@@ -935,3 +1097,31 @@ def test_cli_refuses_a_record_outside_the_repository(
                     "assets",
                 ]
             )
+
+
+def test_push_refuses_a_record_outside_the_paths_trees(
+    repos: tuple[Path, Path, Path],
+) -> None:
+    work, remote, _writer = repos
+    base = _rev(work)
+    calls: list[list[str]] = []
+
+    for bad in (
+        "/abs/record",
+        "../escape",
+        "assets/../escape",
+        "elsewhere/.captured-from",
+        "assets-evil/.captured-from",
+    ):
+        with pytest.raises(ValueError):
+            push(
+                push_url=str(remote),
+                message=_message(base),
+                capture_base=base,
+                paths=("assets",),
+                record=bad,
+                root=work,
+                runner=_recording_runner(calls),
+            )
+    # Validation runs before any git call.
+    assert calls == []

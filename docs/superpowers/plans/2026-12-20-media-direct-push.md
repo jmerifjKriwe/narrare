@@ -41,7 +41,7 @@
 **Behavior (ruling: the CLI commits the staged changes itself - the workflow only stages):**
 1. Commit the staged changes with `--message` (skip the commit when nothing is staged).
 2. `git fetch <push-url> main`
-3. Stale guard: if `is_superseded(--capture-base, latest_capture(FETCH_HEAD, paths))`, exit 0 with a notice and push nothing.
+3. Stale guard: read the record with the trailer fallback (`git show FETCH_HEAD:<record>`, falling back to `latest_capture(FETCH_HEAD, paths)` when the record is absent; a foreign/unresolvable id is never superseded per the amendments), and if `is_superseded(--capture-base, recorded)`, exit 0 with a notice and push nothing.
 4. `git rebase FETCH_HEAD` (conflict: `--abort`, exit 1).
 5. If the resulting tree is identical to `FETCH_HEAD` (empty diff) and the capture base is newer than the last trailer, replace the no-op commit with `--allow-empty` so the trailer advances; if the tree is identical and the trailer is already current, exit 0. *(Superseded by the [review amendments](#review-amendments-2026-12-21) below: this step writes the family's `.captured-from` record commit instead - a record write is always a real path change, never an empty commit.)*
 6. `git push <push-url> HEAD:main` (plain push; a rejection is never resolved with force).

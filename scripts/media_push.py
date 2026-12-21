@@ -142,6 +142,12 @@ def latest_capture(
     return parse_captured_from(completed.stdout)
 
 
+def _is_known_commit(commit: str, *, root: Path, runner: Runner) -> bool:
+    """True when ``commit`` names a commit object present in the local clone."""
+    completed = _run(runner, ["cat-file", "-e", f"{commit}^{{commit}}"], root)
+    return completed.returncode == 0
+
+
 def _is_ancestor(older: str, newer: str, *, root: Path, runner: Runner) -> bool:
     completed = _run(runner, ["merge-base", "--is-ancestor", older, newer], root)
     if completed.returncode == 0:
@@ -166,10 +172,23 @@ def is_superseded(
     assets and the run must bow out. An equal trailer is not superseded —
     the run is the current one, and the identical-tree step reports it as
     such. Without a trailer on main there is nothing to lose.
+
+    Both ids must be commit objects present in the clone to be ordered.
+    When either is unknown — a feature-branch preview whose capture base
+    is absent from the main publish clone, or a record naming such a
+    foreign commit — the guard returns False and the run publishes
+    (last-writer-wins among manual previews): an unresolvable capture base
+    cannot be an ancestor of main's record, and an unresolvable record
+    cannot be shown to be newer; the next main publication rewrites the
+    record with a main commit and self-heals.
     """
     if latest is None or capture.lower() == latest.lower():
         return False
     run: Runner = runner if runner is not None else subprocess.run
+    if not _is_known_commit(capture, root=root, runner=run):
+        return False
+    if not _is_known_commit(latest, root=root, runner=run):
+        return False
     return _is_ancestor(capture, latest, root=root, runner=run)
 
 
@@ -235,6 +254,17 @@ def push(
     if not record or record.startswith("-") or Path(record).is_absolute():
         raise ValueError(
             f"--record must be a repository-relative path and not a git option, got {record!r}"
+        )
+    record_path = Path(record)
+    if ".." in record_path.parts:
+        raise ValueError(f"--record must not contain '..' path components, got {record!r}")
+    normalized = record_path.as_posix()
+    if not any(
+        normalized == path.rstrip("/") or normalized.startswith(path.rstrip("/") + "/")
+        for path in paths
+    ):
+        raise ValueError(
+            f"--record must sit inside one of the --paths trees, got {record!r} for {list(paths)!r}"
         )
     if retries < 0:
         raise ValueError(f"--retries must be 0 or greater, got {retries}")
