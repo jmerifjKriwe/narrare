@@ -56,26 +56,29 @@ function hunkExcerpt(hunk: ProposalHunkRead): string {
   return points.length > 40 ? `${points.slice(0, 40).join("").trimEnd()}…` : collapsed;
 }
 
-/** A per-hunk action's accessible name: the hunk's number and its excerpt,
- *  or the generic word for a hunk with no text to quote. */
+/** A per-hunk action's accessible name: the hunk and proposal numbers plus
+ *  the hunk's excerpt, or just the numbers when it has no text to quote. */
 function hunkActionLabel(
   translate: ReturnType<typeof useTranslation>,
   action: "accept" | "discard",
   hunk: ProposalHunkRead,
+  proposal: number,
 ): string {
   const excerpt = hunkExcerpt(hunk);
+  const number = hunk.ordinal + 1;
   if (excerpt === "") {
     return translate(
       action === "accept"
-        ? "writing.workspace.proposals.accept"
-        : "writing.workspace.proposals.discard",
+        ? "writing.workspace.proposals.acceptHunkNoText"
+        : "writing.workspace.proposals.discardHunkNoText",
+      { number, proposal },
     );
   }
   return translate(
     action === "accept"
       ? "writing.workspace.proposals.acceptHunk"
       : "writing.workspace.proposals.discardHunk",
-    { number: hunk.ordinal + 1, excerpt },
+    { number, proposal, excerpt },
   );
 }
 
@@ -285,8 +288,11 @@ export function ProposalsPanel({
           </p>
         </div>
       ) : (
-        proposals.map((proposal) => {
+        proposals.map((proposal, proposalIndex) => {
           const isStale = proposal.status === "stale";
+          // 1-based, in the order the panel renders the proposals: two
+          // proposals over the same passage must not share a button name.
+          const proposalNumber = proposalIndex + 1;
           const pendingHunks = (proposal.hunks ?? []).filter(
             (hunk) => hunk.status === "pending",
           ).length;
@@ -355,7 +361,7 @@ export function ProposalsPanel({
                       <button
                         type="button"
                         data-testid="proposal-hunk-discard"
-                        aria-label={hunkActionLabel(t, "discard", hunk)}
+                        aria-label={hunkActionLabel(t, "discard", hunk, proposalNumber)}
                         disabled={busyId !== null}
                         onClick={() => void handleDiscardHunk(proposal, hunk)}
                         className={`${DISCARD_BUTTON} ${FOCUS}`}
@@ -366,7 +372,7 @@ export function ProposalsPanel({
                         <button
                           type="button"
                           data-testid="proposal-hunk-accept"
-                          aria-label={hunkActionLabel(t, "accept", hunk)}
+                          aria-label={hunkActionLabel(t, "accept", hunk, proposalNumber)}
                           disabled={busyId !== null}
                           onClick={() => void handleAccept(proposal, hunk)}
                           className={`${ACCEPT_BUTTON} ${FOCUS}`}
