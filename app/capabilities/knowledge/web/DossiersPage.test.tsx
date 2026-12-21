@@ -955,4 +955,26 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
       "Herabstufen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.",
     );
   });
+
+  it("names the demote target's novel in the conflict", async () => {
+    entities = [CANON, MAYA];
+    relations = [];
+    novelSeriesId = SERIES_ID;
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by the demote target volume",
+        canon_count: 1,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+        ],
+      }),
+    );
+    await renderDossiers();
+    await selectCard(0);
+    fireEvent.click(await screen.findByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    expect(conflict.textContent).toBe(
+      "Herabstufen blockiert: die Band-Fassung von «Der Nebel» auf dem Kanon. Entferne sie zuerst.",
+    );
+  });
 });
