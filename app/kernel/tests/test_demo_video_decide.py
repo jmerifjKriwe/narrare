@@ -293,76 +293,6 @@ def test_delete_unused_capture_package_skips_cleanly(tmp_path: Path) -> None:
     assert recipes == ()
 
 
-# --- pending-PR lookup ---
-
-
-def test_pending_pr_lookup_filters_to_same_repo_demo_branch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import scripts.demo_video_pr as pr_module
-    import scripts.screenshots_pr as shared_pr_module
-
-    payload = json.dumps(
-        [
-            {"number": 9, "headRefName": "chore/demo-videos-1", "isCrossRepository": False},
-            {"number": 4, "headRefName": "chore/demo-videos-2", "isCrossRepository": False},
-            {"number": 2, "headRefName": "chore/demo-videos-3", "isCrossRepository": True},
-            {"number": 1, "headRefName": "chore/screenshots-9", "isCrossRepository": False},
-        ]
-    )
-
-    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout=payload, stderr="")
-
-    monkeypatch.setattr(shared_pr_module, "_gh_binary", lambda: "gh")
-    monkeypatch.setattr(shared_pr_module.subprocess, "run", fake_run)
-    assert pr_module.pending_demo_video_pr("owner/repo", "token") == 4
-
-
-def test_pending_pr_lookup_ignores_non_numeric_demo_branch_suffixes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import scripts.demo_video_pr as pr_module
-    import scripts.screenshots_pr as shared_pr_module
-
-    def fake_run_for(payload: list[dict[str, object]]):
-        encoded = json.dumps(payload)
-
-        def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            return subprocess.CompletedProcess(args=[], returncode=0, stdout=encoded, stderr="")
-
-        return fake_run
-
-    monkeypatch.setattr(shared_pr_module, "_gh_binary", lambda: "gh")
-    monkeypatch.setattr(
-        shared_pr_module.subprocess,
-        "run",
-        fake_run_for(
-            [{"number": 1, "headRefName": "chore/demo-videos-docs", "isCrossRepository": False}]
-        ),
-    )
-    assert pr_module.pending_demo_video_pr("owner/repo", "token") is None
-
-    monkeypatch.setattr(
-        shared_pr_module.subprocess,
-        "run",
-        fake_run_for(
-            [
-                {"number": 1, "headRefName": "chore/demo-videos-docs", "isCrossRepository": False},
-                {"number": 4, "headRefName": "chore/demo-videos-2", "isCrossRepository": False},
-            ]
-        ),
-    )
-    assert pr_module.pending_demo_video_pr("owner/repo", "token") == 4
-
-
-def test_pending_pr_lookup_rejects_non_repository_values() -> None:
-    import scripts.demo_video_pr as pr_module
-
-    with pytest.raises(pr_module.InvalidRepositoryError):
-        pr_module.pending_demo_video_pr("--help", "token")
-
-
 # --- recipe shapes ---
 
 
@@ -505,52 +435,6 @@ def test_main_rejects_a_malformed_sha_with_usage_error(
     assert "40-character hex" in capsys.readouterr().err
 
 
-# --- PR CLI ---
-
-
-def test_pr_main_prints_both_pending_shapes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import scripts.demo_video_pr as pr_module
-
-    def fake_none(repository: str, token: str) -> None:
-        return None
-
-    def fake_seven(repository: str, token: str) -> int:
-        return 7
-
-    monkeypatch.setattr(pr_module, "pending_demo_video_pr", fake_none)
-    assert pr_module.main(["--repository", "owner/repo", "--token", "t"]) == 0
-    assert capsys.readouterr().out.strip() == "pending=none"
-
-    monkeypatch.setattr(pr_module, "pending_demo_video_pr", fake_seven)
-    assert pr_module.main(["--repository", "owner/repo", "--token", "t"]) == 0
-    assert capsys.readouterr().out.strip() == "pending=7"
-
-
-def test_pr_main_requires_a_token(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import scripts.demo_video_pr as pr_module
-
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    with pytest.raises(SystemExit) as excinfo:
-        pr_module.main(["--repository", "owner/repo"])
-    assert excinfo.value.code == 2
-    assert "token" in capsys.readouterr().err.lower()
-
-
-def test_pr_main_rejects_an_invalid_repository(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import scripts.demo_video_pr as pr_module
-
-    with pytest.raises(SystemExit) as excinfo:
-        pr_module.main(["--repository", "no-slash", "--token", "t"])
-    assert excinfo.value.code == 2
-    assert "owner/name" in capsys.readouterr().err
-
-
 # --- workflow contract ---
 
 
@@ -567,6 +451,9 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
     assert triggers["push"]["branches"] == ["main"]
 
     assert workflow["permissions"] == {}
+    # One publish at a time: a run waits instead of interleaving two
+    # direct pushes onto main.
+    assert workflow["concurrency"] == {"group": "demo-videos", "cancel-in-progress": False}
 
     jobs = workflow["jobs"]
     decide_outputs = jobs["decide"]["outputs"]
@@ -586,54 +473,42 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
     assert "demo-sheets-tmp/narrare-demo-video-" in text
     assert ".demo-sheets-tmp" not in text
     assert jobs["render"]["permissions"] == {"contents": "read"}
-    assert jobs["publish"]["permissions"] == {
-        "contents": "write",
-        "pull-requests": "write",
-    }
+    assert jobs["publish"]["permissions"] == {"contents": "write"}
     assert "needs.decide.outputs.run == 'true'" in str(jobs["render"]["if"])
     assert "needs.render.result == 'success'" in str(jobs["publish"]["if"])
 
 
-def test_demo_videos_publish_adopts_an_open_film_pr() -> None:
-    # An explicit render request must not die on an already-open film PR:
-    # the rendered assets are pushed onto that PR's branch instead, and
-    # a failed checkout or push fails the job.
+def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
+    # The payload is generated, deterministic output with no review value:
+    # the publish step stages the films and hands them to scripts/media_push,
+    # which commits, refuses to overwrite a newer capture, rebases and
+    # pushes HEAD:main - never with force. There is no PR, no branch, no
+    # lookup and no lease, and the App token is the ruleset bypass actor.
     workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     steps: list[dict[str, Any]] = workflow["jobs"]["publish"]["steps"]
-    publish = next(s for s in steps if "demo_video_pr" in str(s.get("run")))
+    app = next(s for s in steps if s.get("id") == "app")
+    assert str(app["uses"]).startswith("actions/create-github-app-token@")
+    assert app["with"]["permission-contents"] == "write"
+    assert "secrets.RELEASE_PLEASE_CLIENT_ID" in app["with"]["client-id"]
+    assert "secrets.RELEASE_PLEASE_PRIVATE_KEY" in app["with"]["private-key"]
+
+    publish = next(s for s in steps if "scripts.media_push" in str(s.get("run")))
     script = publish["run"]
     assert "set -euo pipefail" in script
-    assert "gh pr view" in script
-    assert "git fetch" in script
-    assert "git checkout" in script
-    assert "git push" in script
+    assert "git add assets/video" in script
+    assert "Captured-from: $capture_head" in script
+    assert '--message "$message"' in script
+    assert '--capture-base "$capture_head"' in script
+    assert "--paths assets/video" in script
+    assert "--paths assets/screenshots" not in script
+    # The token reaches git through the credential helper's environment,
+    # never the push URL or argv, and the job never calls gh.
+    assert "credential.helper" in script
+    assert "x-access-token:${GITHUB_TOKEN}@github.com" not in script
+    assert "gh pr" not in script
+    assert "git push" not in script
+    assert "force-with-lease" not in script
     assert "continue-on-error" not in json.dumps(steps)
-    # The adopt push carries the fetched tip as an explicit lease. The push
-    # travels by token URL, which no configured remote maps, so an implicit
-    # lease reads "ref missing" and would reject every push onto an existing
-    # branch - the films would never land on the open PR. A foreign move of
-    # the branch between fetch and push still stays rejected: the expected
-    # tip is the fetched one, not "any".
-    assert "expected_sha=$(git rev-parse" in script
-    assert "--force-with-lease=refs/heads/${branch}:${expected_sha}" in script
-    # The push consumes the lease variable, exactly as the workflow spells it.
-    assert 'git push "$lease"' in script
-    # The run comment is one guarded function, not an inline call: a retry
-    # whose push landed on the adopted branch but whose comment failed
-    # reaches the empty-diff exit and must still restore the link, and a
-    # repeated post must never duplicate it. Idempotent by run URL, read
-    # paginated so a long comment history cannot hide the answer.
-    fn_at = script.index("post_run_comment() {")
-    first_call = script.index("gh pr comment", fn_at)
-    body = script[fn_at:first_call]
-    assert "--paginate" in body
-    assert "RUN_URL" in body
-    push_at = script.index('git push "$lease"')
-    assert script.rindex("post_run_comment") > push_at  # the adopt call follows the push
-    empty_at = script.index("if git diff --cached --quiet")
-    exit_at = script.index("exit 0", empty_at)
-    guarded_call = script.rindex("post_run_comment", empty_at, exit_at)
-    assert empty_at < guarded_call < exit_at  # the empty-diff exit restores the link first
 
 
 def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:

@@ -463,7 +463,7 @@ def test_a_unit_test_file_beside_a_harness_change_owes_only_the_smoke_suite():
     harness above."""
     resolution = resolve(
         [
-            "app/kernel/tests/test_screenshot_pr.py",
+            "app/kernel/tests/test_screenshot_decide.py",
             ".github/workflows/screenshots.yml",
         ]
     )
