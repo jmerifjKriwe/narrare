@@ -8,25 +8,30 @@ the whole publish step those workflows now call. It commits the staged assets
 with the caller's message (the workflow only stages), fetches ``main`` from
 the push URL (completing the shallow checkout the workflows create first),
 refuses to overwrite a newer capture, rebases onto ``main``, reports a
-capture main already records, turns a moved-base no-op capture into a
-trailer-advancing empty commit, pushes ``HEAD:main`` and, when the push is
+capture main already records, pushes ``HEAD:main`` and, when the push is
 rejected because ``main`` moved, repeats fetch through push up to
 ``--retries`` times, each on a fresh fetch.
 
-The stale guard reads the ``Captured-from`` trailer of main's last commit
-touching the pushed paths. Main wins when its capture base is a strict
-descendant of ours — a newer capture run got there first — and the run exits
-0 with a stdout notice instead of pushing. An equal trailer is *not*
-superseded: the run reaches the identical-tree step, which exits 0 as
-"already current", or advances the trailer with ``--allow-empty`` when the
-capture base moved but no byte did. The workflows' steady state exits even
-earlier: nothing staged, main still at the captured commit and an identical
-tree mean the run is already current before the guard runs, so a scheduled
-no-op never stacks an empty commit — and a retry never stacks a second one.
-(Empty commits change no path, so they
-never shadow the last real capture in a later ``git log -- <paths>``; the
-comparison point stays the last content capture, the only commit an
-overwrite could destroy.)
+Every capture family records its base in a record file (``--record``, a
+repository-relative path inside one of the ``--paths`` trees; the workflows
+use ``docs/screenshots/.captured-from`` and ``assets/video/.captured-from``).
+Its content is the commit id of the family's last validated capture, and
+every publication writes it: a landing content commit carries it, and a
+capture that reproduced main's bytes at a newer base pushes it as the only
+change of its own record commit. The stale guard reads that record - falling
+back to the ``Captured-from`` trailer of main's last commit touching the
+paths until the first record has landed - and main wins when its recorded
+capture is a strict descendant of ours, so the run exits 0 with a stdout
+notice instead of publishing older bytes over a newer capture. The record is
+what makes a no-op capture visible to the guard: a capture that changes no
+byte would otherwise leave nothing behind for a later run to read, and a
+retried older run could slip past the trailer log and overwrite the newer
+validated state.
+
+The workflows' steady state exits even earlier: nothing was committed,
+main's tip is the last commit that touched the record and nothing sits ahead
+of it - main already records this capture - so a scheduled no-op pushes
+nothing and stays loop-free.
 
 Nothing here forces anything: a rejected push is retried, a conflicting
 rebase is aborted and the run fails with exit 1, and the two
@@ -35,14 +40,15 @@ exit-0-without-push outcomes print a notice instead. The commit never passes
 user's hooks are that user's own to run.
 
 git runs as fixed argv lists with no shell. Values that reach an option
-position are validated at the boundary — the push URL may not start with a
-dash and the capture base must be a 40-character commit id — so a crafted
-value cannot be read as a git option, and the paths travel after ``--``.
-The push URL must not embed the token: the workflow passes a plain URL and
-lets its credential helper supply the App token, which also keeps secrets
-out of this module's captured stderr. ``runner`` is the injection seam the
-tests use: a recording wrapper around ``subprocess.run`` observes the git
-sequence while real git does the work against throwaway repositories.
+position are validated at the boundary - the push URL may not start with a
+dash, the capture base must be a 40-character commit id and the record must
+be a repository-relative path - so a crafted value cannot be read as a git
+option, and the paths travel after ``--``. The push URL must not embed the
+token: the workflow passes a plain URL and lets its credential helper supply
+the App token, which also keeps secrets out of this module's captured
+stderr. ``runner`` is the injection seam the tests use: a recording wrapper
+around ``subprocess.run`` observes the git sequence while real git does the
+work against throwaway repositories.
 """
 
 from __future__ import annotations
@@ -127,9 +133,9 @@ def latest_capture(
     """The ``Captured-from`` trailer of the last commit on ``rev`` touching ``paths``.
 
     None when no commit under ``rev`` touches the paths, or when the last
-    such commit carries no trailer. Empty commits touch no path and are
-    skipped by the pathspec, so a trailer-advancing empty commit never
-    shadows the last real capture.
+    such commit carries no trailer. The stale guard reads the record file
+    first and uses this trailer as its fallback while main's history has no
+    record yet.
     """
     args = ["log", "-1", "--format=%B", rev, "--", *paths]
     completed = _require(runner if runner is not None else subprocess.run, args, root)
@@ -167,11 +173,45 @@ def is_superseded(
     return _is_ancestor(capture, latest, root=root, runner=run)
 
 
+def _read_record(rev: str, record: str, *, root: Path, runner: Runner) -> str | None:
+    """The record file's content on ``rev``, stripped; None when it is absent.
+
+    A missing file means history older than the record: the caller falls
+    back to the ``Captured-from`` trailer so the first run after the record
+    exists still guards correctly.
+    """
+    completed = _run(runner, ["show", f"{rev}:{record}"], root)
+    if completed.returncode != 0:
+        return None
+    return (completed.stdout or "").strip() or None
+
+
+def _write_record(record: str, capture_base: str, *, root: Path) -> None:
+    """Write the record file: the capture base commit id plus one newline."""
+    path = root / record
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{capture_base}\n", encoding="utf-8")
+
+
+def _record_at_tip(runner: Runner, *, record: str, root: Path) -> bool:
+    """True when main's tip is the last commit that touched the record file.
+
+    An empty stdout means no commit under ``rev`` touched the record yet -
+    no fast path until the first record has landed.
+    """
+    tip = _require(runner, ["rev-parse", "FETCH_HEAD"], root).stdout.strip()
+    last = _require(
+        runner, ["log", "-1", "--format=%H", "FETCH_HEAD", "--", record], root
+    ).stdout.strip()
+    return bool(last) and last.lower() == tip.lower()
+
+
 def push(
     *,
     push_url: str,
     message: str,
     capture_base: str,
+    record: str,
     paths: Sequence[str],
     retries: int = 3,
     root: Path = Path(),
@@ -180,8 +220,8 @@ def push(
     """Commit, guard, rebase, push; 0 on success or a superseded run, 1 on failure.
 
     Returns 0 after a push, and 0 with a stdout notice when a newer capture
-    on main won, when the run is already current, or when the trailer is
-    already current. Returns 1 when a git call
+    on main won, when the run is already current, or when the record already
+    names the capture base. Returns 1 when a git call
     fails, when the rebase conflicts (it is aborted first) or when the push
     is still rejected after ``retries`` retries on fresh fetches. Raises
     ``ValueError`` for malformed arguments, before any git call.
@@ -192,6 +232,10 @@ def push(
         )
     if not push_url or push_url.startswith("-"):
         raise ValueError(f"--push-url must be a URL or path, not a git option, got {push_url!r}")
+    if not record or record.startswith("-") or Path(record).is_absolute():
+        raise ValueError(
+            f"--record must be a repository-relative path and not a git option, got {record!r}"
+        )
     if retries < 0:
         raise ValueError(f"--retries must be 0 or greater, got {retries}")
     run: Runner = runner if runner is not None else subprocess.run
@@ -201,6 +245,7 @@ def push(
             push_url=push_url,
             message=message,
             capture_base=capture_base,
+            record=record,
             paths=paths,
             retries=retries,
             root=root,
@@ -226,41 +271,20 @@ def _fetch_main(runner: Runner, push_url: str, root: Path) -> None:
     _require(runner, ["fetch", push_url, "main"], root)
 
 
-def _already_current(runner: Runner, *, capture_base: str, root: Path) -> bool:
-    """True when main is still at the capture base with an identical tree.
-
-    The caller asks only for an unchanged, locally clean checkout: nothing
-    sits ahead of ``FETCH_HEAD`` and the two trees agree. The workflows'
-    steady state after a landed capture looks exactly like this, and the
-    run must report it instead of stacking a trailer-advancing empty
-    commit on every scheduled run.
-    """
-    tip = _require(runner, ["rev-parse", "FETCH_HEAD"], root).stdout.strip()
-    if tip.lower() != capture_base.lower():
-        return False
-    ahead = _require(runner, ["rev-list", "--count", "FETCH_HEAD..HEAD"], root)
-    if (ahead.stdout or "0").strip() != "0":
-        return False
-    identical = _run(runner, ["diff", "--quiet", "FETCH_HEAD", "HEAD"], root)
-    if identical.returncode not in (0, 1):
-        detail = f"git diff --quiet FETCH_HEAD HEAD failed ({identical.returncode})"
-        raise RuntimeError(f"{detail}: {_stderr(identical)}")
-    return identical.returncode == 0
-
-
 def _push(
     runner: Runner,
     *,
     push_url: str,
     message: str,
     capture_base: str,
+    record: str,
     paths: Sequence[str],
     retries: int,
     root: Path,
 ) -> int:
     """The commit-push-retry loop; ``push`` owns validation and error mapping."""
     # Step 1: the workflow only stages; the commit happens here. Nothing
-    # staged skips it — guard, rebase and push still run.
+    # staged skips it - guard, rebase and push still run.
     staged = _run(runner, ["diff", "--cached", "--quiet"], root)
     if staged.returncode not in (0, 1):
         raise RuntimeError(
@@ -268,21 +292,33 @@ def _push(
         )
     committed = False
     if staged.returncode == 1:
+        # Every publication records its base: the content commit carries the
+        # record file, so the family's last validated capture stays visible
+        # to the guard even when the capture reproduced main's bytes.
+        _write_record(record, capture_base, root=root)
+        _require(runner, ["add", "--", record], root)
         _require(runner, ["commit", "-m", message], root)
         committed = True
     for attempt in range(retries + 1):
         # Step 2: read main from the push URL itself, not from origin; a
         # shallow checkout is completed first.
         _fetch_main(runner, push_url, root)
-        # Step 3: the workflow's steady state — main is still at the commit
-        # this run captured from, nothing local is ahead of it and the
-        # trees agree: already current, push nothing.
-        if not committed and _already_current(runner, capture_base=capture_base, root=root):
-            print(f"{NOTICE_PREFIX} main already records this capture; nothing pushed")
-            return 0
-        # Step 4: the stale guard — a newer capture on main wins.
-        latest = latest_capture("FETCH_HEAD", paths, root=root, runner=runner)
-        if is_superseded(capture_base, latest, root=root, runner=runner):
+        # Step 3: the workflow's steady state - nothing was committed, main's
+        # tip is the last commit that touched the record and nothing local
+        # sits ahead of it: main already records this capture, push nothing.
+        if not committed and _record_at_tip(runner, record=record, root=root):
+            ahead = _require(runner, ["rev-list", "--count", "FETCH_HEAD..HEAD"], root)
+            if (ahead.stdout or "0").strip() == "0":
+                print(f"{NOTICE_PREFIX} main already records this capture; nothing pushed")
+                return 0
+        # Step 4: the stale guard - a newer capture on main wins.
+        recorded = _read_record("FETCH_HEAD", record, root=root, runner=runner)
+        if recorded is None:
+            # Older history has no record file yet: the trailer of main's
+            # last commit touching the paths keeps the guard correct until
+            # the first record lands.
+            recorded = latest_capture("FETCH_HEAD", paths, root=root, runner=runner)
+        if is_superseded(capture_base, recorded, root=root, runner=runner):
             print(f"{NOTICE_PREFIX} main holds a newer capture; nothing pushed")
             return 0
         # Step 5: rebase onto fetched main. A conflict aborts the rebase and
@@ -295,37 +331,23 @@ def _push(
                 file=sys.stderr,
             )
             return 1
-        # Step 6: when the capture reproduced main's bytes exactly, advance
-        # only the trailer or bow out — never push a duplicate tree.
+        # Step 6: when the capture reproduced main's bytes exactly, the
+        # record is the whole story - bow out or write it, never push a
+        # duplicate tree or an empty commit.
         tree_diff = _run(runner, ["diff", "--quiet", "FETCH_HEAD", "HEAD"], root)
         if tree_diff.returncode not in (0, 1):
             detail = f"git diff --quiet FETCH_HEAD HEAD failed ({tree_diff.returncode})"
             raise RuntimeError(f"{detail}: {_stderr(tree_diff)}")
         if tree_diff.returncode == 0:
-            last = latest_capture("HEAD", paths, root=root, runner=runner)
-            if last is not None and last.lower() == capture_base.lower():
+            recorded = _read_record("FETCH_HEAD", record, root=root, runner=runner)
+            if recorded is not None and recorded.lower() == capture_base.lower():
                 print(f"{NOTICE_PREFIX} main already records this capture; nothing pushed")
                 return 0
-            if committed:
-                counted = _require(runner, ["rev-list", "--count", "FETCH_HEAD..HEAD"], root)
-                ahead = int((counted.stdout or "0").strip() or "0")
-                if ahead > 1:
-                    print(
-                        f"{NOTICE_PREFIX} refusing to replace {ahead} unexpected",
-                        " local commits with one empty commit",
-                        file=sys.stderr,
-                    )
-                    return 1
-                if ahead == 1:
-                    # Exactly our own no-op commit sits on main's tip: undo
-                    # it and let the empty commit take its place.
-                    _require(runner, ["reset", "--soft", "FETCH_HEAD"], root)
-            # A retry lands here with the identical empty commit already on
-            # HEAD (git stores the message with one trailing newline):
-            # committing again would stack one duplicate per rejected push.
-            head_body = _require(runner, ["log", "-1", "--format=%B", "HEAD"], root).stdout
-            if head_body.rstrip("\n") != message.rstrip("\n"):
-                _require(runner, ["commit", "--allow-empty", "-m", message], root)
+            # The capture base moved but no byte did: the record commit is
+            # the whole push - a real path change, never an empty commit.
+            _write_record(record, capture_base, root=root)
+            _require(runner, ["add", "--", record], root)
+            _require(runner, ["commit", "-m", message], root)
         # Step 7: the plain push. A rejection is retried on a fresh fetch and
         # never resolved with force.
         pushed = _run(runner, ["push", push_url, "HEAD:main"], root)
@@ -360,6 +382,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the 40-character commit id the capture started from",
     )
     parser.add_argument(
+        "--record",
+        required=True,
+        help=(
+            "repository-relative record file inside one of the --paths trees; "
+            "its content is the capture base of the family's last validated capture"
+        ),
+    )
+    parser.add_argument(
         "--paths",
         action="append",
         required=True,
@@ -375,6 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             push_url=args.push_url,
             message=args.message,
             capture_base=args.capture_base,
+            record=args.record,
             paths=args.paths,
             retries=args.retries,
         )

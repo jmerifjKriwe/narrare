@@ -203,17 +203,19 @@ jobs:
           Captured-from: $capture_head"
           # media_push commits the staged assets, fetches main, refuses to
           # overwrite a newer capture (stale guard), rebases onto main
-          # (conflict: abort), advances the Captured-from trailer with an
-          # empty commit when the tree is unchanged but the capture base
-          # moved, pushes HEAD:main and retries on rejection - never with
-          # force. A no-op capture stages nothing and exits 0 with a
-          # notice. Exit 1 fails this step; on a push or schedule it
-          # reports through the ci/screenshots issue below, while a
-          # dispatch failure stays in this run's log.
+          # (conflict: abort), pushes HEAD:main and retries on rejection -
+          # never with force. Every landing capture also records its base in
+          # docs/screenshots/.captured-from: a scheduled no-op at a recorded
+          # base exits 0 without pushing, and a capture base that moved
+          # while no byte did pushes only that record commit. Exit 1 fails
+          # this step; on a push or schedule it reports through the
+          # ci/screenshots issue below, while a dispatch failure stays in
+          # this run's log.
           python3 -m scripts.media_push \
             --push-url "$push_url" \
             --message "$message" \
             --capture-base "$capture_head" \
+            --record docs/screenshots/.captured-from \
             --paths assets/screenshots \
             --paths docs/screenshots
 

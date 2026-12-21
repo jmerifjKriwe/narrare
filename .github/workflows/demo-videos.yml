@@ -214,7 +214,9 @@ jobs:
           persist-credentials: false
           # Publication always commits on top of main, even for a manual
           # dispatch from a feature branch (whose code rendered the films as
-          # a preview): the push then carries only the films.
+          # a preview): the push then carries only the films. This checkout
+          # only stages - the capture base is CAPTURE_BASE below, the
+          # revision the render jobs used, never this checkout's HEAD.
           ref: main
       - name: Collect the rendered films
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -226,6 +228,16 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           REPOSITORY: ${{ github.repository }}
           RECIPES: ${{ needs.decide.outputs.recipes }}
+          # The revision that produced the films: the render jobs checked out
+          # github.sha (a push renders the pushed commit, a dispatch the
+          # dispatched ref's head). The trailer names it and the stale guard
+          # compares it - never this checkout's HEAD, which is main and only
+          # stages, so a retried older render is still seen as older. A
+          # dispatch from a feature branch is a deliberate preview
+          # publication whose base is the feature commit: the guard cannot
+          # order it against main, and last-writer-wins applies among
+          # previews.
+          CAPTURE_BASE: ${{ github.sha }}
         run: |
           set -euo pipefail
           IFS=',' read -ra recipe_ids <<< "$RECIPES"
@@ -233,9 +245,6 @@ jobs:
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
           done
-          # The capture checkout commit: stamped on the bot commit as its
-          # Captured-from trailer and the stale guard's comparison point.
-          capture_head=$(git rev-parse HEAD)
           git add assets/video
           # The bot identity and the credential helper are set only at the
           # publish: the token reaches git through the helper's environment
@@ -251,20 +260,21 @@ jobs:
           # retrigger this workflow.
           message="chore(demo-videos): regenerate demo films
 
-          Captured-from: $capture_head"
+          Captured-from: $CAPTURE_BASE"
           # media_push commits the staged films, fetches main, refuses to
           # overwrite a newer capture (stale guard), rebases onto main
-          # (conflict: abort), advances the Captured-from trailer with an
-          # empty commit when the tree is unchanged but the capture base
-          # moved, pushes HEAD:main and retries on rejection - never with
-          # force. A no-op render stages nothing and exits 0 with a notice.
-          # Exit 1 fails this step; on a push it reports through the
-          # ci/demo-videos issue below, while a dispatch failure stays in
-          # this run's log.
+          # (conflict: abort), pushes HEAD:main and retries on rejection -
+          # never with force. Every landing render also records its base in
+          # assets/video/.captured-from: a scheduled no-op at a recorded
+          # base exits 0 without pushing, and a base that moved while no
+          # byte did pushes only that record commit. Exit 1 fails this
+          # step; on a push it reports through the ci/demo-videos issue
+          # below, while a dispatch failure stays in this run's log.
           python3 -m scripts.media_push \
             --push-url "$push_url" \
             --message "$message" \
-            --capture-base "$capture_head" \
+            --capture-base "$CAPTURE_BASE" \
+            --record assets/video/.captured-from \
             --paths assets/video
 
   # A red demo-videos run must not be discoverable only by scrolling through

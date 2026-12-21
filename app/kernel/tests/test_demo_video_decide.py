@@ -499,10 +499,18 @@ def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     # The trailer must be its own column-0 line in the shell script: the
     # parser (scripts/media_push.py parse_captured_from) matches it anchored
     # with MULTILINE, so a re-indented continuation would silently stop
-    # matching and degrade the stale guard.
-    assert 'Captured-from: $capture_head"' in script.split("\n")
+    # matching and degrade the stale guard. It names CAPTURE_BASE - the
+    # revision that produced the films (the render checkout's commit, for a
+    # push the pushed commit, for a dispatch the selected ref's head) - never
+    # this checkout's HEAD, which is main and only stages; a base read from
+    # the publish checkout would let a retried older render overwrite newer
+    # films.
+    assert 'Captured-from: $CAPTURE_BASE"' in script.split("\n")
     assert '--message "$message"' in script
-    assert '--capture-base "$capture_head"' in script
+    assert '--capture-base "$CAPTURE_BASE"' in script
+    assert publish["env"]["CAPTURE_BASE"] == "${{ github.sha }}"
+    assert "git rev-parse HEAD" not in script
+    assert "--record assets/video/.captured-from" in script
     assert "--paths assets/video" in script
     assert "--paths assets/screenshots" not in script
     # The token reaches git through the credential helper's environment,
