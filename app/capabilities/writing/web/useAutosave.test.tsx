@@ -59,9 +59,9 @@ function conflict() {
 }
 
 /** A PUT whose answer the test holds — the in-flight window. */
-function deferred() {
-  let resolve!: (value: ReturnType<typeof ok>) => void;
-  const promise = new Promise<ReturnType<typeof ok>>((r) => {
+function deferred<T = ReturnType<typeof ok>>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
     resolve = r;
   });
   return { promise, resolve };
@@ -285,6 +285,28 @@ describe("the stale body (two tabs, one scene)", () => {
     expect(result.current.conflict).toBe(true);
   });
 
+  it("a conflict landing after the scene switch stays the old document's — the new one is untouched", async () => {
+    // The retired generation's 409 reaches the store as nothing: the new
+    // document never raises the conflict face or a failed save for it.
+    const gate = deferred<ReturnType<typeof conflict>>();
+    api.PUT.mockReturnValueOnce(gate.promise);
+    const { result, rerender } = renderHook(
+      ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
+      { initialProps: { sceneId: SCENE } },
+    );
+    await tick(0);
+    act(() => result.current.schedule("Der Konflikt."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      rerender({ sceneId: "s2" });
+    });
+    gate.resolve(conflict());
+    await tick(0);
+    expect(result.current.conflict).toBe(false);
+    expect(result.current.status).not.toBe("failed");
+  });
+
   it("a background refetch does not hand the stale document a newer stamp", async () => {
     // The page may refetch after another tab's save while this editor still
     // holds the old document. Adopting that stamp would let the stale body
@@ -475,5 +497,58 @@ describe("the read family and the chrome seam", () => {
     expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: "Tab weg" });
     delete (document as { visibilityState?: unknown }).visibilityState;
+  });
+});
+
+it("names degraded local protection when this device has no draft storage", async () => {
+  const {result} = mount();
+  await act(async () => {});
+  expect(result.current.localStatus).toBe("degraded");
+});
+
+it("reports unavailable local storage independently of saving after a document switch", async () => {
+  const {result,rerender}=renderHook((id:string)=>useAutosave(id,CHAPTER,NOVEL,"v1"),{initialProps:SCENE});
+  act(()=>result.current.schedule("offline"));
+  await tick(1);
+  expect(result.current.localStatus).toBe("degraded");
+  expect(result.current.unsaved).toBe(true);
+  rerender("another");
+  expect(result.current.unsaved).toBe(false);
+  act(()=>result.current.schedule("next"));
+  await tick(AUTOSAVE_DELAY_MS);
+  expect(result.current.status).toBe("saved");
+  expect(result.current.localStatus).toBe("degraded");
+});
+
+it("does not mistake an identical retyped generation for the sent one", async () => {
+  const gate = deferred();
+  api.PUT.mockReturnValueOnce(gate.promise);
+  const { result } = mount("base");
+  act(() => result.current.schedule("same"));
+  await tick(AUTOSAVE_DELAY_MS);
+  act(() => {
+    result.current.schedule("other");
+    result.current.schedule("same");
+  });
+  gate.resolve(ok("v-new"));
+  await tick(0);
+  expect(api.PUT).toHaveBeenCalledTimes(2);
+  expect(api.PUT.mock.calls[1]![1].body).toEqual({body:"same", expected_version:"v-new"});
+});
+
+it("covers the exact sent snapshot even when a newer generation overtakes it", async () => {
+  const gate = deferred();
+  api.PUT.mockReturnValueOnce(gate.promise);
+  const { result } = mount("base");
+  act(() => result.current.schedule("erste Fassung"));
+  await tick(AUTOSAVE_DELAY_MS);
+  act(() => result.current.schedule("zweite Fassung"));
+  gate.resolve(ok("v-new"));
+  await tick(0);
+  await tick(AUTOSAVE_DELAY_MS);
+  expect(api.PUT).toHaveBeenCalledTimes(2);
+  expect(api.PUT.mock.calls[1]![1].body).toEqual({
+    body: "zweite Fassung",
+    expected_version: "v-new",
   });
 });

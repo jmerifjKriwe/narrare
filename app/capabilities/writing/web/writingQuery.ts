@@ -12,6 +12,9 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
+
+import { queueCleanup } from "./recoveryPrepare";
+import { purgeBookDrafts } from "./draftStore";
 import { useEffect, useState } from "react";
 
 import {
@@ -155,7 +158,11 @@ export function useDeleteNovel(): UseMutationResult<void, Error, string> {
       });
       if (!response.ok) throw refused("novel delete refused", response, error);
     },
-    onSuccess: () => {
+    onSuccess: (ignored, novelId) => {
+      // The confirmed book deletion is the local purge boundary (spec):
+      // only an observed successful DELETE fences and removes this book's
+      // drafts on this profile. A refusal never purges.
+      queueCleanup(() => purgeBookDrafts(novelId));
       void invalidateNovelShelf();
     },
   });

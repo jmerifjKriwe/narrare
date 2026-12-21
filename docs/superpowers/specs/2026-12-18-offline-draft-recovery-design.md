@@ -1,0 +1,33 @@
+# Offline draft recovery — writing, finding 04
+
+## Intent and approaches
+
+A writer who loses a tab after successful setup can immediately read and export unsaved scene text in the same browser profile and origin while the server is unreachable. The owner selected a standalone rescue reader. Caching the application shell would expand the offline attack surface and still leave a dependency on API boot. Server-only retries cannot survive this failure. This change provides no offline book editing, sync, backup guarantee or recovery across origins, profiles or devices.
+
+## Local transaction boundary
+
+Use a writing-owned IndexedDB database with a random installation identity persisted in that database, default enabled policy, policy epoch and per-book invalidation epoch. A fresh editing session per editor binding (including duplicate tabs) captures the epochs before writing. A sequence increases on every text change; immutable snapshots bind installation, book, scene, session, sequence, base revision, capture time and exact text. Never accept a stale session after cleanup. Keep only the latest unconfirmed snapshot per session. Advance a sequence watermark even when a server success beats the corresponding local write. Acknowledgement can delete only the matching sequence of that session, in one read-write transaction with its check. Older completions cannot erase newer or sibling text. Explicit discard fences the generation against delayed writes; a stale selection must refresh before it can delete a newer entry. Confirmed book deletion fences and purges that book on this profile. Confirmed disable atomically purges and invalidates every old writer, including across disable/re-enable; re-enable starts fresh. No manuscript text in metadata, URLs, telemetry or errors.
+
+Capture independently of the 800 ms server debounce. Bound the time to issue a local write to 500 ms from the first uncovered edit, even while typing. Track durability on transaction completion. A failed operation or one second without confirmation of outstanding text degrades protection; subsequent input cannot postpone the deadline. Keep the editor usable and its text exportable. A matching server save resolves the covered risk; retain later edits. Avoid waiting on storage to submit a server save.
+
+## Delivery and recovery
+
+Prepare on successful online startup. Limit worker scope to the fixed rescue address and intercept nothing but a navigation to that exact scope URL. The reader is ONE worker-embedded document: its whole generation lives in the worker script's bytes, a new release replaces those bytes atomically (the browser installs a worker script it has fully read and checked), and a failed upgrade preserves the previous working reader. Nothing is put into Cache Storage — no generations, no API responses, no editor shell, no manuscripts. Check actual startability and storage write/read before claiming readiness. Loopback and trusted HTTPS are supported. On insecure LAN HTTP, missing support, blocked storage or failed setup, explain the limit and offer immediate text export; document a trusted HTTPS proxy with explicit origin and no certificate bypass. Never promise recovery on an unprepared device or after browser data eviction.
+
+The reader boots without a server check. Treat text as plain untrusted content, export UTF-8 bytes unchanged without consuming the entry, collapse identical text for the same scene without losing session identities. Explain profile-local exposure and cleanup on shared devices. Reconnect before checking existence and base revision. Unknown states preserve drafts. Never recreate a deleted scene or book. Compare with current server content, suppress equal text, and require explicit choice before applying a differing draft with a fresh revision guard. A further conflict preserves both choices.
+
+## Scope and evidence
+
+This is Lane A. The persistence layer stays independently testable (unit, jsdom and browser-contract tests beside the code). Preserve live editor flush, split, undo, restore, conflict and leave protections. Server application must preserve the replaced version per the existing snapshot-first contract. The deletion boundary is the confirmed novel deletion hook; no new book deletion UI. Browser-local installation identity is scoped to the origin and profile; server replacement or identity uncertainty never authorizes automatic writes or deletion.
+
+No dedicated local Stitch screen exists. The owner authorized adapting the dated history list, document reader, warning, checkbox and confirmation patterns. Use the existing locale registry and sorted writing catalogs, including the offline reader. Do not fetch design resources.
+
+Prove transaction ordering and bounded timers independently, then exercise the real editor, backend and database. Start offline before aborting the tab, keep offline while restarting in the same profile, compare text after ten seconds of continuous input at varied offsets (at most one second lost with working storage) and a single keystroke. Reopen after exporting and compare exact bytes. Cover two tabs, delayed save, full storage, interrupted reader upgrade, trusted LAN HTTPS, insecure LAN HTTP and loopback. Include keyboard, viewport, focus, overflow and accessibility checks.
+
+## Race and identity decisions
+
+Installation here means this local browser store. The origin does not prove a server's identity after replacement. Never auto-apply a draft based on IDs; show current book and scene context and require explicit confirmation. Only an observed successful delete for the current book triggers the local purge. Unknown or missing remote data alone cannot authorize purging. On failed cleanup warn that local copies may remain, offer retry and carry pending cleanup in memory while open; do not claim durable cleanup until confirmed. Provide browser site-data clearing guidance if storage is blocked. Group identical text for presentation; one confirmed discard names the selected group and checks every displayed session and sequence atomically, refreshing on drift. A pending live edit must be saved or explicitly resolved before applying; other tabs retain their independent drafts and revision checks.
+
+## Approved visual sources
+
+The owner approved adapting the following local exports under `docs/design/stitch/screens/`: dated list `shell/ai-prompts-history-list.html:466–524`, document reader `knowledge/sources-research-archive.html:175–195`, export `library/shelf-quick-menu.html:343–347`, warning and confirmation `writing/workspace-states.html:479–509`, checkbox `shell/settings-allgemein-2.html:261–269`. Reuse these patterns with local tokens and translated recovery copy.

@@ -45,6 +45,17 @@ import { setSaveStatus, unsavedStatus, type SaveStatus } from "@shell/lib/saveSt
 
 import { invalidateSceneReads, invalidateSceneVersionReads } from "./workspace";
 
+import { createDraftCapture, type DraftCapture, type DraftStatus } from "./draftCapture";
+import {
+  acknowledgeDraft,
+  closeDraftSession,
+  discardDraft,
+  openDraftSession,
+  readDraftPolicy,
+  type DraftSnapshot,
+} from "./draftStore";
+import { queueCleanup } from "./recoveryPrepare";
+
 /** The debounce window. Exported so a test that must prove „past the
  *  debounce, nothing happened" waits on this constant instead of a copy of
  *  its value: change the window and the test follows it. */
@@ -54,6 +65,8 @@ export const AUTOSAVE_DELAY_MS = 800;
  *  the draft was discarded or the hook went away. It is neither a save nor a
  *  failure to ask the user about. */
 export type FlushOutcome = "clean" | "saved" | "failed" | "stale";
+
+export type { DraftStatus };
 
 export interface Autosave {
   status: SaveStatus;
@@ -80,6 +93,11 @@ export interface Autosave {
    *  flush settles — before React has necessarily re-rendered the object
    *  this hook returned. The split confirm reads it after `await flush()`. */
   documentConflict: () => boolean;
+  /** Local draft protection on this device: pending → protected (stored
+   *  within bounds) or degraded (refused, stalled or storage missing).
+   *  Independent of the server save status. */
+  localStatus: DraftStatus;
+  currentText: () => string | null;
 }
 
 export function useAutosave(
@@ -88,9 +106,25 @@ export function useAutosave(
   novelId: string | null,
   bodyVersion: string | null = null,
   documentEpoch: string = "",
+  /** The writer's own names for the registration — the offline reader's
+   *  card names the book and scene; read at open time, never an effect
+   *  dependency (a rename is not a new session). */
+  names: { book?: string | undefined; scene?: string | undefined } = {},
 ): Autosave {
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [conflict, setConflict] = useState(false);
+  const [localStatus, setLocalStatus] = useState<DraftStatus>("pending");
+  const namesRef = useRef(names);
+  namesRef.current = names;
+  // The reader's switch writes this key; the editor's capture follows it.
+  const [policyTick, setPolicyTick] = useState(0);
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === "writing-policy") setPolicyTick(t => t + 1);
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
   // The same truth as `conflict`, readable in the same tick a flush settles:
   // the page's split confirm asks it synchronously after `await flush()`,
   // before React has necessarily re-rendered the hook's returned object.
@@ -111,6 +145,10 @@ export function useAutosave(
   // and advanced only by this hook's landed saves. It is deliberately NOT
   // re-read on an ordinary prop change: a background refetch after another
   // tab's save must not hand the stale document the newer stamp.
+  // The capture mirror: session identity changes with the document key, so a
+  // scene switch or undo opens a fresh binding and the old writer is closed
+  // out. Disabled policy or unavailable storage degrades protection without
+  // touching the server save.
   const documentKey = `${sceneId ?? "none"}:${documentEpoch}`;
   // The document key the reset effect below last saw: initialization
   // records the first key, so the effect fires only on a later change —
@@ -136,6 +174,55 @@ export function useAutosave(
       timer.current = null;
     }
   }
+  const capture = useRef<DraftCapture | null>(null);
+  const latest = useRef<string | null>(null);
+  const snapshot = useRef<DraftSnapshot | null>(null);
+  const edit = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: documentKey and policyTick are deliberate re-run keys, not values the body reads — an epoch change (zen swap, undo re-init) retires the old document's capture with it, and the protection switch (a storage event away) re-opens it.
+  useEffect(() => {
+    let retired = false;
+    latest.current = null;
+    snapshot.current = null;
+    setLocalStatus("pending");
+    if (sceneId && novelId) {
+      const timeout = setTimeout(() => setLocalStatus("degraded"), 1000);
+      void (async () => {
+        // The protection switch is the reader's; the editor follows it.
+        // A switched-off policy names itself — never as a broken store.
+        const policy = await readDraftPolicy();
+        if (retired) return;
+        if (!policy.enabled) {
+          clearTimeout(timeout);
+          setLocalStatus("off");
+          return;
+        }
+        const session = await openDraftSession(novelId, sceneId, namesRef.current);
+        if (retired) return session ? closeDraftSession(session) : undefined;
+        if (!session) {
+          setLocalStatus("degraded");
+          return;
+        }
+        const local = createDraftCapture(session, setLocalStatus);
+        capture.current = local;
+        if (pending.current !== null) {
+          snapshot.current = local.change(pending.current, stamp.current.version);
+          // The recaptured text is the export's truth: exportSceneText must
+          // never fall back to the server body over unsaved words.
+          latest.current = pending.current;
+          void local.flush();
+        } else setLocalStatus("protected");
+      })().catch(() => {
+        if (!retired) setLocalStatus("degraded");
+      }).finally(() => clearTimeout(timeout));
+      return () => {
+        clearTimeout(timeout);
+        retired = true;
+        const previous = capture.current;
+        capture.current = null;
+        if (previous) void previous.teardown();
+      };
+    }
+  }, [documentKey, policyTick, sceneId, novelId]);
   const id = useRef(sceneId);
   id.current = sceneId;
   const chapter = useRef(chapterId);
@@ -144,7 +231,6 @@ export function useAutosave(
   novel.current = novelId;
   // The tail of the write queue. Never rejects: `attempt` resolves every path.
   const writes = useRef<Promise<FlushOutcome>>(Promise.resolve("clean"));
-
   /** Write the pending body once, retaining newer text and ignoring retired answers. */
   const attempt = useCallback(async (): Promise<FlushOutcome> => {
     const body = pending.current;
@@ -161,6 +247,9 @@ export function useAutosave(
     // made a refused write unrecoverable. A body edited while this request is
     // in flight replaces it there and must survive the answer.
     const attemptGeneration = generation.current;
+    const sequence = edit.current;
+    const sent = snapshot.current;
+    const writer = capture.current;
     setStatus("saving");
     try {
       const { data, error, response } = await client.PUT("/api/writing/scenes/{scene_id}", {
@@ -170,7 +259,13 @@ export function useAutosave(
             ? { body }
             : { body, expected_version: expected },
       });
-      if (attemptGeneration !== generation.current) return "stale";
+      // A save that lands after the scene switched still reaches the
+      // store: the retired writer is closed, and the closed-writer
+      // acknowledgement retires exactly the landed generation. Its
+      // conflicts stay the old document's — the new one never raises a
+      // face for an answer it never asked for.
+      const retired = attemptGeneration !== generation.current;
+      if (retired && response.status === 409) return "stale";
       if (response.status === 409) {
         // Another tab moved the prose. The stamp stays the one this
         // document was written from: adopting the server's moved stamp
@@ -184,15 +279,29 @@ export function useAutosave(
       // proxy's 502, a bare 413) leaves it undefined while still not saving
       // anything. The status is the authority, not the body.
       if (error !== undefined || !response.ok) {
+        if (retired) return "stale";
         setStatus("failed");
         return "failed";
       }
       // The landed answer's stamp is the truth the guard follows next —
       // content, so a title edit beside it never refuses a prose save.
+      // The retired generation's answer only reaches the store: its
+      // writer is closed by the switch, and the closed-writer
+      // acknowledgement retires exactly the landed generation. The new
+      // document owns stamp, conflict face and status.
+      const covered = sent ?? (sequence === edit.current ? snapshot.current : null);
+      const local = writer ?? capture.current;
+      if (covered && local) {
+        void local.acknowledge(covered).then(ok => {
+          if (!ok) queueCleanup(() => acknowledgeDraft(covered));
+        });
+      }
+      if (retired) return "stale";
       conflictRef.current = false;
       setConflict(false);
       if (data?.body_version) stamp.current.version = data.body_version;
-      if (pending.current === body) {
+      if (sequence === edit.current) {
+        snapshot.current = null;
         pending.current = null;
         setStatus("saved");
       } else {
@@ -240,11 +349,17 @@ export function useAutosave(
   /** Keep the latest body and restart its debounce without hiding a failed save. */
   const schedule = useCallback(
     (body: string) => {
+      edit.current++;
+      latest.current = body;
       pending.current = body;
       // A failure stays named while its body waits for the retry — a message
       // that vanishes on the next keystroke and returns 800 ms later is
       // flicker, not information. Only a flushed success clears it.
       setStatus((s) => (s === "failed" ? "failed" : "saving"));
+      const local = capture.current;
+      if (local) {
+        snapshot.current = local.change(body, stamp.current.version);
+      }
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
     },
@@ -260,6 +375,15 @@ export function useAutosave(
 
   /** Drop the unsaved draft: the user chose to leave it behind. */
   const discard = useCallback(() => {
+    // Explicit user discard: the local generation is fenced too, so a delayed
+    // capture write of the dropped text cannot resurrect it.
+    const local = capture.current;
+    const discarded = snapshot.current;
+    if (local && discarded) void local.discard(discarded).then(ok => {
+      if (!ok) queueCleanup(() => discardDraft(discarded));
+    });
+    latest.current = null;
+    snapshot.current = null;
     pending.current = null;
     overwriteNext.current = false;
     generation.current += 1;
@@ -322,6 +446,8 @@ export function useAutosave(
 
   return {
     status,
+    localStatus,
+    currentText: () => latest.current,
     unsaved: unsavedStatus(status),
     conflict,
     schedule,

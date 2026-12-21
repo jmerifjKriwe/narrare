@@ -238,6 +238,41 @@ does not survive leaving the room.
 the surface that holds them. In the shelf search, the first `Esc` clears the
 search text and the second closes the panel.
 
+## Offline draft recovery
+
+Narrare deliberately keeps a local copy of unsaved scene text in the browser
+profile that wrote it — the offline draft recovery. If a tab crashes or the
+connection drops while you write, that copy is what you get back. The copy
+belongs to one browser profile on one device: another person at the same
+browser can read it, and clearing the browser’s site data removes it.
+
+What is stored: for every scene you type, the latest unsaved text together
+with the book’s and scene’s names and a revision marker — never more than
+that, and no manuscript text in URLs or diagnostics. A matching server save
+removes the copy; what you type later keeps its own copy.
+
+Reading and exporting offline: when the workspace’s recovery strip tells you
+local protection is unavailable, open the fixed address `/recovery/` in the
+same browser. The rescue page lists the drafts this profile holds — without
+contacting the server — and every draft can be read and exported as a UTF-8
+text file. Exporting consumes nothing; a compare against the server names
+whether the scene still exists, shows both versions side by side and applies
+a draft only after your explicit choice. A deleted scene or book is never
+recreated automatically.
+
+Switching it off: the rescue page carries the protection switch. Switching
+it off asks for a confirmation — it removes every local copy in this browser
+profile and stops the local protection until you switch it on again on the
+rescue page itself. The switch lives there, not in Settings, because the
+copies are browser-local.
+
+Where it works: the rescue page prepares for offline use on secure addresses
+only — `https://` and `http://localhost`. On a plain-HTTP LAN address the
+browser refuses service workers, so `/recovery/` answers only while the
+server is reachable and names that limit instead of pretending; use a trusted
+HTTPS proxy for offline recovery on a LAN. The deployment details, including
+certificate handling, are in [the reverse proxy page](reverse-proxy.md).
+
 ## Providers, models, and output profiles
 
 ![The configured provider card and the create-provider form](../../assets/screenshots/29-ai-rules.png)

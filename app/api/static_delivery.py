@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -120,11 +120,50 @@ def _serve_shell(app: FastAPI, dist: Path) -> None:
         return FileResponse(root / "index.html", headers={"Cache-Control": "no-store"})
 
 
+def _serve_recovery(app: FastAPI, root: Path) -> None:
+    """Mount the recovery reader at its fixed address ``/recovery/``.
+
+    The reader is a separate document, not a route of the SPA catch-all: a
+    missing reader asset stays a 404 (the browser then falls back to the
+    worker's cached generation), the page itself is ``no-store`` so a release
+    is picked up on the next load, and the traversal rules match the shell's
+    (NUL bytes and dot segments are a 404, realpath keeps symlinks inside).
+    """
+
+    @app.get("/recovery/", include_in_schema=False)
+    async def recovery_page() -> FileResponse:
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/recovery", include_in_schema=False)
+    async def recovery_scope(request: Request) -> RedirectResponse:
+        # The slashless address is a miss of the fixed scope, not a second
+        # copy: the browser lands on the scope's own document (the worker
+        # intercepts exactly the scope URL). Query preserved.
+        query = request.url.query
+        return RedirectResponse("/recovery/" + (f"?{query}" if query else ""), status_code=308)
+
+    @app.get("/recovery/{path:path}", include_in_schema=False)
+    async def recovery_asset(path: str) -> FileResponse:
+        if "\x00" in path or ".." in Path(path).parts:
+            raise HTTPException(status_code=404)
+        resolved = realpath(root / path)
+        inside = f"{root.resolve()}{sep}"
+        if not resolved.startswith(inside) or not isfile(resolved):
+            raise HTTPException(status_code=404)
+        return FileResponse(resolved, headers={"Cache-Control": "no-store"})
+
+
 def mount(app: FastAPI, dist: Path | None) -> None:
     """Resolve the web build and mount it, if that directory contains ``index.html``.
 
     ``dist`` selects the web build; otherwise use ``NARRE_WEB_DIST`` or ``DEFAULT_DIST``.
     """
     shell = dist if dist is not None else Path(environ.get("NARRE_WEB_DIST", str(DEFAULT_DIST)))
+    # The recovery reader's routes register BEFORE the catch-all: the SPA's
+    # ``/{full_path}`` would otherwise swallow ``/recovery/`` and answer with
+    # the app shell.
+    recovery = shell / "recovery"
+    if (recovery / "index.html").is_file():
+        _serve_recovery(app, recovery)
     if (shell / "index.html").is_file():
         _serve_shell(app, shell)

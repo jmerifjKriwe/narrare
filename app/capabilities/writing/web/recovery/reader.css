@@ -1,0 +1,43 @@
+/* The recovery reader: the app's own tokens, hand-inlined so the reader
+ * stays standalone (no shell, no server check). Colors follow the dated
+ * history list / document reader patterns in docs/design/stitch/screens/. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#F6F3ED, #16140F);
+  --foreground: light-dark(#1E1B16, #DFDEDA);
+  --muted: light-dark(#6E6B65, #89867F);
+  --card: light-dark(#FFF8F2, #211F1A);
+  --border: light-dark(#E0DEDA, #35332D);
+  --primary: light-dark(#743B1F, #D39562);
+  --primary-foreground: light-dark(#FAF8F5, #1D140D);
+  --focus: light-dark(#8F4622, #F2AD73);
+  --danger: light-dark(#8F2D2D, #E8A5A5);
+  --warning: light-dark(#8F4622, #F2AD73);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--foreground); font-family: system-ui, sans-serif; line-height: 1.5; }
+.reader { max-width: 48rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+.reader__title { font-size: 1.5rem; margin: 0 0 0.5rem; }
+.reader__intro { color: var(--muted); margin: 0 0 1rem; }
+.reader__note { max-width: 48rem; margin: 1rem auto 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); }
+.reader__note[data-tone="warning"] { color: var(--warning); border-color: var(--warning); }
+.reader__note[data-tone="error"] { color: var(--danger); border-color: var(--danger); }
+.reader__list { display: grid; gap: 0.75rem; }
+.draft { border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); padding: 1rem; }
+.draft__meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; color: var(--muted); font-size: 0.875rem; margin: 0 0 0.75rem; }
+.draft__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.draft__text { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: system-ui, sans-serif; }
+pre.draft__text { padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.25rem; overflow-wrap: anywhere; }
+button { background: var(--primary); color: var(--primary-foreground); border: none; border-radius: 0.375rem; padding: 0.4rem 0.9rem; font: inherit; cursor: pointer; }
+button:focus-visible, pre:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+@media (max-width: 400px) { .reader { padding: 1rem 0.5rem 3rem; } }
+
+.reader__switch { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; color: var(--muted); }
+.reader__switch input { accent-color: var(--primary); width: 1rem; height: 1rem; }
+.reader__confirm { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--card); border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem; max-width: 20rem; z-index: 10; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.reader__confirm[hidden] { display: none; }
+.reader__confirmTitle { font-size: 1rem; margin: 0; }
+.reader__confirmBody { color: var(--muted); font-size: 0.875rem; margin: 0.5rem 0 1rem; }
+.reader__confirm button { display: inline-block; margin-right: 0.5rem; padding: 0.375rem 0.75rem; border: 1px solid var(--border); border-radius: 0.25rem; background: var(--background); color: var(--foreground); cursor: pointer; }
+.reader__confirm .reader__confirmBtn { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }

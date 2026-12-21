@@ -3599,4 +3599,17 @@ describe("scene version restores", () => {
     }
   });
 
+
+});
+
+it("offers immediate export and the fixed recovery address when this browser lacks storage", async () => {
+  await renderWorkspace();
+  const link = await screen.findByRole("link", { name: /Entwürfe retten/ }, { timeout: COLD_READY_TIMEOUT_MS });
+  expect(link.getAttribute("href")).toBe("/recovery/");
+  // The degraded face names both truths: the refused local store and the
+  // unprepared reader — with the doors beside them.
+  const strip = link.closest("[role='status']") as HTMLElement;
+  expect(strip.textContent).toContain("Lokal speichern nicht möglich — jetzt exportieren.");
+  expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
+  expect(within(strip).getByRole("button", { name: "Szenentext exportieren" })).toBeTruthy();
 });

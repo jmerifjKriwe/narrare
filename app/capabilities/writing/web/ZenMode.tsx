@@ -54,6 +54,7 @@ import type { SaveStatus } from "@shell/lib/saveStatus";
 import { Icon } from "@shell/ui/icons";
 
 import { todayState } from "./activity";
+import type { DraftStatus } from "./draftCapture";
 import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
 import type { SceneSplitRequest } from "./SceneSplit";
@@ -95,6 +96,9 @@ export function ZenMode({
   status,
   conflict = false,
   onOverwrite,
+  localStatus,
+  readerReady = null,
+  onExport,
   onSplit,
   splitRequest,
 }: {
@@ -128,6 +132,14 @@ export function ZenMode({
   conflict?: boolean;
   /** Land the held body over the other tab's copy. */
   onOverwrite: () => void;
+  /** Local draft protection on this device — degraded names itself in the
+   *  room's bar; the desk's strip is hidden under zen, never the truth. */
+  localStatus?: DraftStatus;
+  /** The recovery reader's readiness — false raises the limit line beside
+   *  the degraded face, null while the page still checks. */
+  readerReady?: boolean | null;
+  /** Immediate text export of the held body (the degraded face's door). */
+  onExport?: () => void;
   /** The page's confirmed split (the scene-prose/2 change) — the room's
    *  editor carries the same command as the desk's. */
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
@@ -279,6 +291,37 @@ export function ZenMode({
               >
                 {t("writing.workspace.foot.overwrite")}
               </button>
+            </div>
+          )}
+          {/* The degraded local protection (the recovery work): the room
+              names it and keeps the export door — the desk's strip is under
+              the swap, and the truth may not hide with it. */}
+          {(localStatus === "degraded" ||
+            localStatus === "off" ||
+            readerReady === false) && (
+            <div
+              data-testid="zen-local"
+              className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-warning/40 bg-card/80 px-3 py-1.5 text-meta text-warning shadow-card backdrop-blur-md"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              {localStatus === "off" ? (
+                <span>{t("writing.workspace.recovery.switchedOff")}</span>
+              ) : null}
+              {localStatus === "degraded" ? (
+                <span>{t("writing.workspace.recovery.unavailable")}</span>
+              ) : null}
+              {readerReady === false ? (
+                <span>{t("writing.workspace.recovery.limit")}</span>
+              ) : null}
+              {onExport && (
+                <button
+                  type="button"
+                  onClick={onExport}
+                  className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 text-eyebrow font-semibold transition-colors hover:bg-soft ${FOCUS}`}
+                >
+                  {t("writing.workspace.recovery.export")}
+                </button>
+              )}
             </div>
           )}
         </div>

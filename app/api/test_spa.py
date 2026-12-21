@@ -306,3 +306,62 @@ async def test_without_a_build_the_api_serves_no_html(tmp_path: Path) -> None:
         response = await client.get("/")
 
     assert response.status_code == 404
+
+
+async def test_recovery_is_a_separate_document_or_a_miss(tmp_path: Path) -> None:
+    # The reader mounts only when the build carries it, and then as its own
+    # document: a missing reader asset stays a 404 instead of the shell, the
+    # page itself is no-store, and the routes precede the SPA catch-all.
+    dist = _dist(tmp_path)
+    async with _client(dist) as client:
+        # Without a reader build the suffixless page path is the SPA catch-all's
+        # own shape (the shell); a suffixed reader path must never be.
+        assert (await client.get("/recovery/index.html")).status_code == 404
+    (dist / "recovery").mkdir()
+    (dist / "recovery/index.html").write_text("reader", encoding="utf-8")
+    async with _client(dist) as client:
+        response = await client.get("/recovery/")
+        assert response.status_code == 200
+        assert response.text == "reader"
+        assert response.headers["cache-control"] == "no-store"
+        assert (await client.get("/recovery/missing")).status_code == 404
+        # The slashless address is a miss of the fixed scope: the browser
+        # lands on the scope's own document, never on a second copy.
+        slashless = await client.get("/recovery", follow_redirects=False)
+        assert slashless.status_code == 308
+        assert slashless.headers["location"] == "/recovery/"
+
+
+async def test_recovery_assets_serve_with_the_worker_mime_type_and_no_store(tmp_path: Path) -> None:
+    dist = _dist(tmp_path)
+    (dist / "recovery").mkdir()
+    (dist / "recovery/index.html").write_text("reader", encoding="utf-8")
+    (dist / "recovery/recovery-worker.js").write_text(
+        "self.addEventListener('fetch', () => {});", encoding="utf-8"
+    )
+    async with _client(dist) as client:
+        response = await client.get("/recovery/recovery-worker.js")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/javascript")
+        assert response.headers["cache-control"] == "no-store"
+
+
+async def test_recovery_refuses_traversal_encoded_traversal_nul_and_symlink_out(
+    tmp_path: Path,
+) -> None:
+    dist = _dist(tmp_path)
+    (dist / "recovery").mkdir()
+    (dist / "recovery/index.html").write_text("reader", encoding="utf-8")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret", encoding="utf-8")
+    link = dist / "recovery" / "leak"
+    link.symlink_to(secret)
+    async with _client(dist) as client:
+        # A dot segment never names a page; the encoded shape is the real
+        # attacker spelling, a NUL byte cannot name a file, and a symlink
+        # that leaves the reader directory stays a 404 — never a leak.
+        assert (await client.get("/recovery/%2e%2e/secret.txt")).status_code == 404
+        assert (await client.get("/recovery/..%2fsecret.txt")).status_code == 404
+        assert (await client.get("/recovery/leak")).status_code == 404
+        nul = await client.get("/recovery/%00")
+        assert nul.status_code == 404

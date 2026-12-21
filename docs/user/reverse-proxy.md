@@ -120,6 +120,35 @@ the page loads while creating, saving and setup fail with the same `403`. The
 lists the cases — LAN address, reverse proxy, several origins, IPv6 — and
 what to name for each.
 
+## Draft recovery and TLS
+
+Narrare keeps unsaved scene text as a deliberate local copy in the browser
+profile that wrote it — the offline draft recovery. The reader for those
+copies lives at the fixed address `/recovery/` on the same origin and is
+served by the app itself; it needs no extra proxy route. What it needs from
+the deployment is a **secure context**: a service worker can only prepare
+the reader for offline use on `https://` origins and on `http://localhost`
+/`http://127.0.0.1` (loopback). Choose the deployment accordingly:
+
+- **Loopback or trusted LAN over HTTPS** — the recovery reader prepares and
+  answers offline. Behind a TLS-terminating proxy, name the proxy origin in
+  `NARRE_ALLOWED_ORIGINS` as described above; install the certificate in
+  the operating system's or browser profile's trust store the normal way.
+  Do not launch the browser with certificate-error bypass flags — a bypassed
+  certificate defeats the origin identity the recovery is built on.
+- **Plain HTTP on a non-loopback LAN address** — the browser refuses service
+  workers there, so the offline rescue cannot prepare and `/recovery/`
+  answers only while the server is reachable. Nothing pretends otherwise:
+  the reader names the limit when it is opened, and the editor offers an
+  immediate text export beside it. Use a trusted HTTPS proxy (or loopback
+  access) if offline recovery matters on that device.
+
+Two honest boundaries hold on every deployment. The local copies belong to
+one browser profile on one device: another person at the same browser can
+read them, and clearing the browser's site data removes them. And recovery
+never crosses origins, profiles or devices — a draft written on one machine
+is not visible on another, no matter how the proxy is set up.
+
 ## A separate warning about model endpoints
 
 A proxy in front of Narrare does not change the rule for a model endpoint

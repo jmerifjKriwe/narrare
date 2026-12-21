@@ -1,8 +1,11 @@
 import { availableParallelism } from "node:os";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
+import { build } from "vite";
 
 // The explicit extension: Vite's native config loader, the planned default,
 // cannot resolve an extensionless local import.
@@ -29,6 +32,119 @@ const apiPort = Number(process.env.NARRE_E2E_API_PORT ?? "8000");
 // revalidates; `just dev-web` leaves it unset and keeps Vite's fast reloads.
 const e2eNoHttpCache = process.env.NARRE_E2E_NO_HTTP_CACHE === "1";
 
+// Both servers deliver identical standalone bytes. Each worker script owns
+// its entire generation, so even a cold start needs no secondary requests.
+// The reader's copy speaks the catalogs: recoveryBuild inlines the sorted
+// writing catalogs' recovery keys for every registry locale, and the
+// reader picks the language the editor stored for this profile.
+function recoveryBuild(): Plugin {
+  const entry = join(shell, "../app/capabilities/writing/web/recovery");
+  const prefix = "writing.workspace.recovery.";
+  function catalogs() {
+    const registry = JSON.parse(
+      readFileSync(join(shell, "../i18n/registry/locales.json"), "utf8"),
+    ) as { locales: string[] };
+    const out: Record<string, Record<string, string>> = {};
+    let keys: string[] | null = null;
+    for (const code of registry.locales) {
+      const catalog = JSON.parse(
+        readFileSync(join(shell, "../app/capabilities/writing/web/i18n/" + code + ".json"), "utf8"),
+      ) as Record<string, string>;
+      const slice: Record<string, string> = {};
+      for (const key of Object.keys(catalog).sort()) {
+        if (key.startsWith(prefix)) slice[key.slice(prefix.length)] = catalog[key] as string;
+      }
+      const names = Object.keys(slice);
+      if (!names.length) throw new Error("No recovery keys in the " + code + " catalog");
+      if (keys === null) keys = names;
+      else if (names.join("|") !== keys.join("|")) {
+        throw new Error("Recovery keys differ between catalogs (" + code + ")");
+      }
+      out[code] = slice;
+    }
+    return { locales: out, source: registry.locales[0] as string };
+  }
+  async function bundle() {
+    const result = await build({
+      configFile: false,
+      root: entry,
+      logLevel: "silent",
+      build: {
+        write: false,
+        lib: { entry: join(entry, "reader.js"), formats: ["iife"], name: "Reader" },
+      },
+    });
+    const output = Array.isArray(result) ? result[0] : result;
+    const script = output && "output" in output && output.output.find(item => item.type === "chunk");
+    if (!script || script.type !== "chunk") throw new Error("Missing recovery reader");
+    const source = (name: string) => readFileSync(join(entry, name), "utf8");
+    const table = catalogs();
+    const data = "const READER_CATALOGS = " + JSON.stringify(table.locales) + ";\n" +
+      "const READER_SOURCE = " + JSON.stringify(table.source) + ";";
+    const html = source("index.html")
+      .replace("/* styles */", () => source("reader.css"))
+      .replace("/* catalogs */", () => data.replaceAll("</script", "<\\/script>"))
+      .replace("/* reader */", () => script.code.replaceAll("</script", "<\\/script>"));
+    const worker = source("worker.js").replace('/* document */ ""', () => JSON.stringify(html));
+    return new Map([["index.html", html], ["recovery-worker.js", worker]]);
+  }
+  // One nested build at a time: two /recovery/ requests racing share the
+  // same single-flight promise.
+  let files: Map<string, string> | undefined;
+  let building: Promise<Map<string, string>> | undefined;
+  function bundleOnce(): Promise<Map<string, string>> {
+    if (files) return Promise.resolve(files);
+    building ??= bundle().then(map => {
+      files = map;
+      building = undefined;
+      return map;
+    });
+    // A rejected nested build must not poison the cache: the next request
+    // builds again instead of awaiting the dead promise forever.
+    building.catch(() => {
+      building = undefined;
+    });
+    return building;
+  }
+  return {
+    name: "recovery",
+    async generateBundle() {
+      for (const [name, source] of await bundleOnce()) {
+        this.emitFile({ type: "asset", fileName: "recovery/" + name, source });
+      }
+    },
+    configureServer(server) {
+      server.watcher.on("change", file => {
+        if (file.startsWith(join(entry, ".."))) files = undefined;
+      });
+      server.middlewares.use("/recovery", async (req, res, next) => {
+        try {
+          const rest = req.url ?? "/";
+          const queryAt = rest.indexOf("?");
+          const query = queryAt >= 0 ? rest.slice(queryAt) : "";
+          if (rest === "" || rest.startsWith("?")) {
+            // /recovery without the slash is a miss of the fixed scope:
+            // 308 to it, query preserved.
+            res.statusCode = 308;
+            res.setHeader("Location", "/recovery/" + (query === "?" ? "" : query));
+            res.end();
+            return;
+          }
+          const path = rest === "/" ? "index.html" : rest.slice(1).split("?")[0] as string;
+          const body = (await bundleOnce()).get(path);
+          res.setHeader("Cache-Control", "no-store");
+          if (!body) res.statusCode = 404;
+          else res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8");
+          res.end(body);
+        } catch (error) {
+          files = undefined;
+          next(error);
+        }
+      });
+    },
+  };
+}
+
 // One origin in the browser, as before: /api is forwarded to the FastAPI
 // process. In production FastAPI serves the built files itself, so this proxy
 // exists only while developing.
@@ -36,16 +152,16 @@ export default defineConfig({
   // Per-port cache dir: two Vite instances on different worktrees (different
   // ports) must not share one optimise-deps cache, or they corrupt it.
   cacheDir: `node_modules/.vite-${webPort}`,
-  plugins: [react()],
+  plugins: [recoveryBuild(), react()],
   // Component tests live beside the components they drive, in the capability
   // folders outside web/; the default include (this directory only) would
   // never collect them. The jsdom environment stays a per-file decision —
   // the docblock in each test file — so lib tests keep node semantics.
   test: {
     // One isolated worker per file, but only a share of the machine at once:
-    // CI caps at two (T5); a local run claims half the available parallelism
-    // so the runner's main process and foreign work keep the other half
-    // (#1072). NARRE_WEB_TEST_WORKERS lowers the cap. See
+    // CI caps at two (T5); a local run claims half the machine's available
+    // parallelism so the runner's main process and foreign work keep the
+    // other half (#1072). NARRE_WEB_TEST_WORKERS lowers the cap. See
     // docs/superpowers/plans/2026-11-22-web-unit-flakes.md.
     maxWorkers: testWorkers(process.env, availableParallelism()),
     unstubGlobals: true,

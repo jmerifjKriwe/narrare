@@ -126,6 +126,7 @@ import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
 import type { RestoreFailure } from "./VersionHistory";
+import { useReader, useCleanup } from "./recoveryPrepare";
 import { useAutosave } from "./useAutosave";
 import {
   clearDeskFocus,
@@ -472,7 +473,14 @@ export function WorkspacePage() {
     // stamp be adopted (#896). The undo's epoch is what lets the same scene
     // id re-initialize without a selection change.
     `${zen ? "zen" : "desk"}:${sceneEpoch}`,
+    // The registration carries the writer's own names for the offline
+    // reader's card; read at open time, never an effect dependency.
+    { book: novel.data?.title, scene: activeEntry?.scene.title },
   );
+
+  const ready = useReader(novel.isSuccess);
+  const retryCleanup = useCleanup();
+
   // The continuation lives beside the autosave (Task 16): one ghost for the
   // active scene, retired on a switch. The ghost is never an unsaved edit —
   // it stands outside the document until Tab accepts, and the acceptance
@@ -1252,6 +1260,23 @@ export function WorkspacePage() {
   // G4 — the writer's own words win over the proposal, a running stream
   // aborts with it), the autosave owns the wire. The zen room's editor and
   // the workspace's editor feed the same door.
+  /** Immediate text export (the degraded face's first door): the exact
+   *  in-memory text the editor holds, as UTF-8 bytes, without touching any
+   *  server or the local draft store. */
+  function exportSceneText() {
+    const body = autosave.currentText() ?? activeEntry?.scene.body ?? "";
+    const blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `szene-${activeEntry?.scene.id ?? "entwurf"}.txt`;
+    anchor.click();
+    anchor.remove();
+    // The download takes the bytes first; the URL dies after a beat, as the
+    // reader's own export hands them out.
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  }
+
   function handleBodyChange(body: string) {
     continuation.dismiss();
     // The writer's own words win over a standing sink proposal too (§8.5.2
@@ -1265,8 +1290,47 @@ export function WorkspacePage() {
     autosave.schedule(body);
   }
 
+
   return (
     <>
+      {/* The recovery strip is the degraded face (workspace-states 479–509's
+          ribbon: the amber dot, the honest line, the doors beside it). A
+          healthy writer sees none of it — typing never raises or flips an
+          announcement; the note is the only live region and it stays hidden
+          until the truth changes. */}
+      {!zen && activeEntry &&
+        (ready === false || autosave.localStatus === "degraded" || autosave.localStatus === "off") && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-center gap-x-3 border-b border-border bg-panel px-2 py-1 text-meta text-foreground"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+            {autosave.localStatus === "off" ? t("writing.workspace.recovery.switchedOff") : null}
+            {autosave.localStatus === "degraded" ? t("writing.workspace.recovery.unavailable") : null}
+            {ready === false ? t("writing.workspace.recovery.limit") : null}
+          </span>
+          <a className="underline" href="/recovery/" target="_blank" rel="noopener">
+            {t("writing.workspace.recovery.readerLink")} · /recovery/
+          </a>
+          <button
+            type="button"
+            onClick={exportSceneText}
+            className="min-h-6 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 transition-colors hover:bg-soft"
+          >
+            {t("writing.workspace.recovery.export")}
+          </button>
+          {retryCleanup && (
+            <button
+              type="button"
+              onClick={retryCleanup}
+              className="min-h-6 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 font-medium transition-colors hover:bg-soft"
+            >
+              {t("writing.workspace.recovery.cleanup")} {t("writing.workspace.recovery.retry")}
+            </button>
+          )}
+        </div>
+      )}
       {zen && activeEntry !== null ? (
         /* The zen room (Task 18) — mounted OVER the workspace: the columns
            yield (one live editor at a time — two would double the ghost's
@@ -1285,6 +1349,9 @@ export function WorkspacePage() {
           status={autosave.status}
           conflict={autosave.conflict}
           onOverwrite={() => void autosave.overwrite()}
+          localStatus={autosave.localStatus}
+          readerReady={ready}
+          onExport={exportSceneText}
           onSplit={handleSplit}
           {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
         />
