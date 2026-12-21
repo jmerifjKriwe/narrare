@@ -36,6 +36,16 @@ The screenshots and demo-film workflows stop opening bot pull requests. Both com
 - No artifact/external hosting of assets.
 - No Playwright/browser E2E for this change: the proof is the post-merge dispatch (exactly one direct commit per run, no bot PR, no release-PR rewrite afterwards).
 
-## Open item
+## Ruleset change (applied)
 
-The release-please App's numeric App ID (the ruleset bypass actor needs it; private apps are not API-readable). The owner reads it from GitHub Settings -> Developer settings -> GitHub Apps -> narrare-release-please. It blocks only the live verification after merge, not the implementation.
+Applied to ruleset 18702224 on `main` on 2026-12-21 via the API, and verified by
+a `GET` of the ruleset afterwards:
+
+- `required_approving_review_count`: 0 (was 1).
+- `dismiss_stale_reviews_on_push`: true (was false).
+- Bypass actors: the repository admin role and the release-please App
+  (Integration 5465757), both `bypass_mode: always`.
+- Unchanged: `require_last_push_approval`,
+  `require_extra_approval_for_unattributed_changes`, review-thread resolution,
+  the two required checks (`ci-required`, `release-gates-required`), and
+  `merge` as the only merge method.
