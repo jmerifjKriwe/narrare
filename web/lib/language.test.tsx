@@ -304,6 +304,38 @@ describe("the pre-setup contract — the mirror stands until the row can hold it
     await waitFor(() => expect(activeLocale()).toBe("de"));
     expect(readPreSetupLocale()).toBe("de");
   });
+
+  it("a refusal settling while the page unloads leaves the clicked mirror standing", async () => {
+    storePreSetupLocale("de");
+    render(<LanguageSwitcher variant="welcome" preSetup />);
+    await waitFor(() => expect(activeLocale()).toBe("de"));
+
+    let rejectWrite: (error: Error) => void = () => {};
+    api.PATCH.mockImplementationOnce(
+      () =>
+        new Promise<ReturnType<typeof reply.patch<"/api/settings", 409>>>(
+          (_resolve, reject) => {
+            rejectWrite = reject;
+          },
+        ),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    await waitFor(() => expect(activeLocale()).toBe("en"));
+    expect(readPreSetupLocale()).toBe("en");
+
+    // Navigation aborts the write still in flight; its refusal settles on
+    // the dying page. Restoring the prior mirror into storage there would
+    // lose the choice the click already recorded — the next page boots
+    // from storage, not from this page's unwind.
+    window.dispatchEvent(new Event("pagehide"));
+    try {
+      rejectWrite(new Error("aborted"));
+      await waitFor(() => expect(activeLocale()).toBe("de"));
+      expect(readPreSetupLocale()).toBe("en");
+    } finally {
+      window.dispatchEvent(new Event("pageshow"));
+    }
+  });
 });
 
 describe("the post-setup contract — the row is the record, no mirror", () => {
