@@ -6,10 +6,12 @@ deterministic output with no review value (spec:
 docs/superpowers/specs/2026-12-20-media-direct-push-design.md). This module is
 the whole publish step those workflows now call. It commits the staged assets
 with the caller's message (the workflow only stages), fetches ``main`` from
-the push URL, refuses to overwrite a newer capture, rebases onto ``main``,
-turns a no-op capture into a trailer-advancing empty commit, pushes
-``HEAD:main`` and, when the push is rejected because ``main`` moved,
-repeats fetch through push up to ``--retries`` times, each on a fresh fetch.
+the push URL (completing the shallow checkout the workflows create first),
+refuses to overwrite a newer capture, rebases onto ``main``, reports a
+capture main already records, turns a moved-base no-op capture into a
+trailer-advancing empty commit, pushes ``HEAD:main`` and, when the push is
+rejected because ``main`` moved, repeats fetch through push up to
+``--retries`` times, each on a fresh fetch.
 
 The stale guard reads the ``Captured-from`` trailer of main's last commit
 touching the pushed paths. Main wins when its capture base is a strict
@@ -17,7 +19,11 @@ descendant of ours — a newer capture run got there first — and the run exits
 0 with a stdout notice instead of pushing. An equal trailer is *not*
 superseded: the run reaches the identical-tree step, which exits 0 as
 "already current", or advances the trailer with ``--allow-empty`` when the
-capture base moved but no byte did. (Empty commits change no path, so they
+capture base moved but no byte did. The workflows' steady state exits even
+earlier: nothing staged, main still at the captured commit and an identical
+tree mean the run is already current before the guard runs, so a scheduled
+no-op never stacks an empty commit — and a retry never stacks a second one.
+(Empty commits change no path, so they
 never shadow the last real capture in a later ``git log -- <paths>``; the
 comparison point stays the last content capture, the only commit an
 overwrite could destroy.)
@@ -104,7 +110,7 @@ def _require(runner: Runner, args: Sequence[str], root: Path) -> subprocess.Comp
 def parse_captured_from(message: str) -> str | None:
     """The ``Captured-from`` trailer's commit id in ``message``, or None.
 
-    The workflows append the trailer as the commit's second ``-m``; it is
+    The workflows pass the trailer inside their single ``--message``; it is
     matched case-insensitively on its own line and the first occurrence wins.
     """
     match = CAPTURED_FROM.search(message)
@@ -174,7 +180,8 @@ def push(
     """Commit, guard, rebase, push; 0 on success or a superseded run, 1 on failure.
 
     Returns 0 after a push, and 0 with a stdout notice when a newer capture
-    on main won or the trailer is already current. Returns 1 when a git call
+    on main won, when the run is already current, or when the trailer is
+    already current. Returns 1 when a git call
     fails, when the rebase conflicts (it is aborted first) or when the push
     is still rejected after ``retries`` retries on fresh fetches. Raises
     ``ValueError`` for malformed arguments, before any git call.
@@ -203,6 +210,44 @@ def push(
         return 1
 
 
+def _fetch_main(runner: Runner, push_url: str, root: Path) -> None:
+    """Fetch ``main`` from the push URL, completing a shallow checkout first.
+
+    The workflows check out without ``fetch-depth``, so the repository can
+    be a depth-1 clone whose history lacks the commits the stale guard
+    compares — ``merge-base --is-ancestor`` would fail with exit 128 on
+    the first steady-state run after a capture landed. ``--unshallow``
+    completes the history once; a complete clone keeps the plain fetch.
+    """
+    shallow = _require(runner, ["rev-parse", "--is-shallow-repository"], root)
+    if (shallow.stdout or "").strip() == "true":
+        _require(runner, ["fetch", "--unshallow", push_url, "main"], root)
+        return
+    _require(runner, ["fetch", push_url, "main"], root)
+
+
+def _already_current(runner: Runner, *, capture_base: str, root: Path) -> bool:
+    """True when main is still at the capture base with an identical tree.
+
+    The caller asks only for an unchanged, locally clean checkout: nothing
+    sits ahead of ``FETCH_HEAD`` and the two trees agree. The workflows'
+    steady state after a landed capture looks exactly like this, and the
+    run must report it instead of stacking a trailer-advancing empty
+    commit on every scheduled run.
+    """
+    tip = _require(runner, ["rev-parse", "FETCH_HEAD"], root).stdout.strip()
+    if tip.lower() != capture_base.lower():
+        return False
+    ahead = _require(runner, ["rev-list", "--count", "FETCH_HEAD..HEAD"], root)
+    if (ahead.stdout or "0").strip() != "0":
+        return False
+    identical = _run(runner, ["diff", "--quiet", "FETCH_HEAD", "HEAD"], root)
+    if identical.returncode not in (0, 1):
+        detail = f"git diff --quiet FETCH_HEAD HEAD failed ({identical.returncode})"
+        raise RuntimeError(f"{detail}: {_stderr(identical)}")
+    return identical.returncode == 0
+
+
 def _push(
     runner: Runner,
     *,
@@ -226,14 +271,21 @@ def _push(
         _require(runner, ["commit", "-m", message], root)
         committed = True
     for attempt in range(retries + 1):
-        # Step 2: read main from the push URL itself, not from origin.
-        _require(runner, ["fetch", push_url, "main"], root)
-        # Step 3: the stale guard — a newer capture on main wins.
+        # Step 2: read main from the push URL itself, not from origin; a
+        # shallow checkout is completed first.
+        _fetch_main(runner, push_url, root)
+        # Step 3: the workflow's steady state — main is still at the commit
+        # this run captured from, nothing local is ahead of it and the
+        # trees agree: already current, push nothing.
+        if not committed and _already_current(runner, capture_base=capture_base, root=root):
+            print(f"{NOTICE_PREFIX} main already records this capture; nothing pushed")
+            return 0
+        # Step 4: the stale guard — a newer capture on main wins.
         latest = latest_capture("FETCH_HEAD", paths, root=root, runner=runner)
         if is_superseded(capture_base, latest, root=root, runner=runner):
             print(f"{NOTICE_PREFIX} main holds a newer capture; nothing pushed")
             return 0
-        # Step 4: rebase onto fetched main. A conflict aborts the rebase and
+        # Step 5: rebase onto fetched main. A conflict aborts the rebase and
         # fails the run; it is never resolved by hand or by force.
         rebased = _run(runner, ["rebase", "FETCH_HEAD"], root)
         if rebased.returncode != 0:
@@ -243,7 +295,7 @@ def _push(
                 file=sys.stderr,
             )
             return 1
-        # Step 5: when the capture reproduced main's bytes exactly, advance
+        # Step 6: when the capture reproduced main's bytes exactly, advance
         # only the trailer or bow out — never push a duplicate tree.
         tree_diff = _run(runner, ["diff", "--quiet", "FETCH_HEAD", "HEAD"], root)
         if tree_diff.returncode not in (0, 1):
@@ -268,8 +320,13 @@ def _push(
                     # Exactly our own no-op commit sits on main's tip: undo
                     # it and let the empty commit take its place.
                     _require(runner, ["reset", "--soft", "FETCH_HEAD"], root)
-            _require(runner, ["commit", "--allow-empty", "-m", message], root)
-        # Step 6: the plain push. A rejection is retried on a fresh fetch and
+            # A retry lands here with the identical empty commit already on
+            # HEAD (git stores the message with one trailing newline):
+            # committing again would stack one duplicate per rejected push.
+            head_body = _require(runner, ["log", "-1", "--format=%B", "HEAD"], root).stdout
+            if head_body.rstrip("\n") != message.rstrip("\n"):
+                _require(runner, ["commit", "--allow-empty", "-m", message], root)
+        # Step 7: the plain push. A rejection is retried on a fresh fetch and
         # never resolved with force.
         pushed = _run(runner, ["push", push_url, "HEAD:main"], root)
         if pushed.returncode == 0:

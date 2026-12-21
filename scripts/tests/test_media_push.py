@@ -471,6 +471,157 @@ def test_nothing_staged_skips_commit(
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
 
 
+# --- the workflow-shaped no-op and shallow checkouts --------------------------
+
+
+def test_workflow_shaped_noop_exits_zero_without_pushing(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The steady state after a capture landed: nothing to do, push nothing.
+
+    The workflows call with ``--capture-base`` set to the checkout tip.
+    Once the first media push has landed, main's tip is that media commit,
+    nothing is staged and the tree is identical: the run is already
+    current and must exit 0 without the empty commit the trailer advance
+    would otherwise stack on main at every scheduled run.
+    """
+    work, remote, _writer = repos
+    base = _rev(work)
+    tip = _push_first_capture(work, base)
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(tip),
+        capture_base=tip,
+        paths=("assets",),
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert _rev(remote, "main") == tip
+    assert not any(argv[1] == "push" for argv in calls)
+    assert not any(argv[1] == "commit" for argv in calls)
+    assert "nothing pushed" in capsys.readouterr().out
+
+
+def test_shallow_steady_state_exits_zero_after_unshallowing(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A depth-1 workflow checkout survives the landed steady state.
+
+    The workflows check out without ``fetch-depth``, so the second media
+    run works from a clone holding only main's tip - exactly the commits
+    the stale guard must compare. The fetch step has to complete the
+    history first (``--unshallow``); without it the guard's ``merge-base``
+    dies on commits it cannot name and every steady-state run exits 1.
+    """
+    work, remote, _writer = repos
+    base = _rev(work)
+    tip = _push_first_capture(work, base)
+    # A workflow checkout after the first media push landed: depth 1 at
+    # the media commit itself, nothing staged.
+    shallow = work.parent / "shallow"
+    # file:// is the point: --depth is ignored on a local-path clone, and
+    # the fixture wants the real depth-1 checkout the workflows run on.
+    _git(work.parent, "clone", "--depth", "1", f"file://{remote}", str(shallow))
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(tip),
+        capture_base=tip,
+        paths=("assets",),
+        root=shallow,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1:5] == ["fetch", "--unshallow", str(remote), "main"] for argv in calls)
+    assert not any(argv[1] == "push" for argv in calls)
+    assert _rev(remote, "main") == tip
+    assert "nothing pushed" in capsys.readouterr().out
+
+
+def test_shallow_checkout_survives_a_moved_main(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stale guard evaluates on the completed history, not the shallow cut.
+
+    Main moved since the capture (an unrelated commit landed), so the
+    guard really compares commits: the depth-1 clone must have grown the
+    history to name them, and the trailer-advancing push must still run.
+    """
+    work, remote, writer = repos
+    base = _rev(work)
+    tip = _push_first_capture(work, base)
+    shallow = work.parent / "shallow"
+    # file:// is the point: --depth is ignored on a local-path clone, and
+    # the fixture wants the real depth-1 checkout the workflows run on.
+    _git(work.parent, "clone", "--depth", "1", f"file://{remote}", str(shallow))
+    _configure(shallow)
+    _advance_remote(writer, "docs moved after the capture")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(tip),
+        capture_base=tip,
+        paths=("assets",),
+        root=shallow,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1:5] == ["fetch", "--unshallow", str(remote), "main"] for argv in calls)
+    tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
+    assert f"Captured-from: {tip}" in tip_body
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+
+
+def test_a_retry_does_not_stack_a_second_empty_commit(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    # Nothing staged, tree identical, capture base moved: the run heads
+    # for the trailer-advancing empty commit.
+    _git(work, "commit", "--allow-empty", "-m", "docs: the capture base moved")
+    moved = _rev(work)
+    calls: list[list[str]] = []
+    advanced = False
+    advanced_to = ""
+
+    def hook(argv: list[str]) -> None:
+        nonlocal advanced, advanced_to
+        # main moves right after the first fetch, so the first push is
+        # rejected and the retry re-enters the empty-commit step with the
+        # first identical commit already on HEAD.
+        if not advanced and argv[1:4] == ["fetch", str(remote), "main"]:
+            advanced = True
+            advanced_to = _advance_remote(writer, "lands during the first push attempt")
+
+    code = push(
+        push_url=str(remote),
+        message=_message(moved),
+        capture_base=moved,
+        paths=("assets",),
+        root=work,
+        runner=_recording_runner(calls, hook),
+    )
+
+    assert code == 0
+    on_top = _git(remote, "log", "--format=%s", f"{advanced_to}..main").stdout.splitlines()
+    # Our local moved-base commit rides along on the rebase; the empty
+    # commit with the media message exists exactly once, despite the retry.
+    assert on_top == [MEDIA_MESSAGE, "docs: the capture base moved"]
+    tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
+    assert f"Captured-from: {moved}" in tip_body
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+
+
 # --- the CLI the workflows call -------------------------------------------------
 
 
