@@ -564,11 +564,16 @@ def test_capture_keeps_the_document_fonts_ready_wait_before_each_shot() -> None:
 
 
 def test_screenshot_workflow_keeps_the_strict_staged_diff_gate() -> None:
+    # The strict staged-diff gate and the no-op exit live in scripts/media_push
+    # (pinned by scripts/tests/test_media_push.py); the workflow's contract is
+    # whole-directory staging and the hand-off with its capture base and both
+    # paths.
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert "git add assets/screenshots docs/screenshots/README.md" in workflow
-    assert "git diff --cached --quiet" in workflow
-    # The gate exits clean on an empty staged diff — no pixel comparison here.
-    assert 'echo "no screenshot changes; nothing to do"' in workflow
+    assert "git add assets/screenshots docs/screenshots\n" in workflow
+    assert "python3 -m scripts.media_push" in workflow
+    assert "--capture-base" in workflow
+    assert "--paths assets/screenshots" in workflow
+    assert "--paths docs/screenshots" in workflow
 
 
 def test_no_pixel_tolerance_or_alignment_helper_is_introduced() -> None:
