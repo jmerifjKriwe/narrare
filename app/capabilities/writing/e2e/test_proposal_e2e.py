@@ -12,6 +12,7 @@ The fake provider is the one permitted boundary fake (rule 2); everything
 else is the real browser, API and Postgres. Faces clear the axe floor.
 """
 
+import re
 from typing import TYPE_CHECKING
 
 import httpx
@@ -43,6 +44,9 @@ PARA_3 = "Das Kabel lag frei unter dem gefrorenen Schutt."
 SEED_BODY = "\n\n".join([PARA_1, PARA_2, PARA_3])
 
 ACCEPT = t("writing.workspace.proposals.accept")
+# The per-hunk buttons carry an aria-label that opens with the visible word,
+# so the accessible name is matched by prefix, never exactly.
+ACCEPT_NAME = re.compile("^" + re.escape(ACCEPT))
 GENERATE = t("writing.workspace.proposals.generate")
 EMPTY_HINT = t("writing.workspace.proposals.emptyHint")
 HUNK_ACCEPTED = t("writing.workspace.proposals.hunkAccepted")
@@ -105,7 +109,7 @@ def test_rewrite_accept_per_hunk_then_stale_refusal(page: Page, installed: Stack
     # Accept hunks 1 and 2 — explicitly, one by one. No accept-all exists.
     for index in (0, 1):
         card = cards.nth(index)
-        card.get_by_role("button", name=ACCEPT).click()
+        card.get_by_role("button", name=ACCEPT_NAME).click()
         expect(card.get_by_text(HUNK_ACCEPTED)).to_be_visible(timeout=15_000)
 
     # Reload: both replacements are in the row, the third paragraph is not.
@@ -130,7 +134,7 @@ def test_rewrite_accept_per_hunk_then_stale_refusal(page: Page, installed: Stack
     # Accepting the pending third hunk now refuses stale — the scene stays
     # byte-identical to the edit, and the panel wears the stale face.
     expect(page.get_by_test_id("proposal-hunk-card")).to_have_count(3, timeout=10_000)
-    page.get_by_test_id("proposal-hunk-card").nth(2).get_by_role("button", name=ACCEPT).click()
+    page.get_by_test_id("proposal-hunk-card").nth(2).get_by_role("button", name=ACCEPT_NAME).click()
     panel = page.get_by_test_id("proposals-panel")
     expect(page.get_by_test_id("proposal-stale")).to_be_visible(timeout=15_000)
     assert _stored_body(scene_id) == edited
