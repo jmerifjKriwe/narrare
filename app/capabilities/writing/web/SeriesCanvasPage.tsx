@@ -120,9 +120,11 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const canon = useSeriesCanonQuery(detail.id);
   const [canonChoice, setCanonChoice] = useState<"demote" | "delete">("demote");
   const [demoteTargetId, setDemoteTargetId] = useState(detail.volumes?.[0]?.id ?? "");
-  const [deleteBlocked, setDeleteBlocked] = useState<{ count: number; targetOnly: boolean } | null>(
-    null,
-  );
+  const [deleteBlocked, setDeleteBlocked] = useState<{
+    count: number;
+    targetOnly: boolean;
+    targetTitle?: string | undefined;
+  } | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
   const trimmedTitle = title.trim();
@@ -197,7 +199,10 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
             blockers !== undefined &&
             blockers.length > 0 &&
             blockers.every((row) => row.novel_id === targetId);
-          setDeleteBlocked({ count, targetOnly });
+          const targetTitle = targetOnly
+            ? (detail.volumes ?? []).find((volume) => volume.id === targetId)?.title
+            : undefined;
+          setDeleteBlocked({ count, targetOnly, targetTitle });
         } else if (canonCount > 0) {
           // A bare delete met canon this detail did not show: refetch so
           // the demote-or-delete choice appears in this same dialog.
@@ -440,8 +445,11 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
           )}
           {deleteBlocked !== null && (
             <p role="alert" data-testid="series-delete-blocked" className="mt-3 text-meta text-danger">
-              {deleteBlocked.targetOnly
-                ? t("writing.series.delete.blockedTarget", { count: deleteBlocked.count })
+              {deleteBlocked.targetOnly && deleteBlocked.targetTitle
+                ? t("writing.series.delete.blockedTarget", {
+                    count: deleteBlocked.count,
+                    title: deleteBlocked.targetTitle,
+                  })
                 : t("writing.series.delete.blocked", { count: deleteBlocked.count })}
             </p>
           )}
