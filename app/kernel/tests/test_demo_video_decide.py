@@ -496,7 +496,11 @@ def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     script = publish["run"]
     assert "set -euo pipefail" in script
     assert "git add assets/video" in script
-    assert "Captured-from: $capture_head" in script
+    # The trailer must be its own column-0 line in the shell script: the
+    # parser (scripts/media_push.py parse_captured_from) matches it anchored
+    # with MULTILINE, so a re-indented continuation would silently stop
+    # matching and degrade the stale guard.
+    assert 'Captured-from: $capture_head"' in script.split("\n")
     assert '--message "$message"' in script
     assert '--capture-base "$capture_head"' in script
     assert "--paths assets/video" in script
