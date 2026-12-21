@@ -263,8 +263,9 @@ jobs:
           Captured-from: $CAPTURE_BASE"
           # media_push commits the staged films, fetches main, refuses to
           # overwrite a newer capture (stale guard), rebases onto main
-          # (conflict: abort), pushes HEAD:main and retries on rejection -
-          # never with force. Every landing render also records its base in
+          # (a record-only conflict resolves with the capture base; any
+          # other conflict aborts), pushes HEAD:main and retries on rejection
+          # - never with force. Every landing render also records its base in
           # assets/video/.captured-from: a scheduled no-op at a recorded
           # base exits 0 without pushing, and a base that moved while no
           # byte did pushes only that record commit. Exit 1 fails this

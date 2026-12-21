@@ -34,8 +34,9 @@ of it - main already records this capture - so a scheduled no-op pushes
 nothing and stays loop-free.
 
 Nothing here forces anything: a rejected push is retried, a conflicting
-rebase is aborted and the run fails with exit 1, and the two
-exit-0-without-push outcomes print a notice instead. The commit never passes
+rebase is aborted and the run fails with exit 1, except a conflict confined
+to the record file, which resolves with this run's capture base and
+continues; the two exit-0-without-push outcomes print a notice instead. The commit never passes
 ``--no-verify``: the workflow checkout carries no hooks, and a local
 user's hooks are that user's own to run.
 
@@ -54,6 +55,7 @@ work against throwaway repositories.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv git invocations, no shell
@@ -90,8 +92,13 @@ def _stderr(completed: subprocess.CompletedProcess[str]) -> str:
     return text or f"exit code {completed.returncode}"
 
 
-def _run(runner: Runner, args: Sequence[str], root: Path) -> subprocess.CompletedProcess[str]:
+def _run(
+    runner: Runner, args: Sequence[str], root: Path, *, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """One git invocation: fixed argv, captured output, no shell."""
+    kwargs: dict[str, object] = {}
+    if env is not None:
+        kwargs["env"] = env
     return runner(
         [_git_binary(), *args],
         cwd=root,
@@ -100,6 +107,7 @@ def _run(runner: Runner, args: Sequence[str], root: Path) -> subprocess.Complete
         text=True,
         encoding="utf-8",
         errors="surrogateescape",
+        **kwargs,
     )
 
 
@@ -240,10 +248,11 @@ def push(
 
     Returns 0 after a push, and 0 with a stdout notice when a newer capture
     on main won, when the run is already current, or when the record already
-    names the capture base. Returns 1 when a git call
-    fails, when the rebase conflicts (it is aborted first) or when the push
-    is still rejected after ``retries`` retries on fresh fetches. Raises
-    ``ValueError`` for malformed arguments, before any git call.
+    names the capture base. Returns 1 when a git call fails, when the rebase
+    conflicts on anything but the record file (aborted first), when a
+    record-only conflict cannot be resolved and continued (aborted), or when
+    the push is still rejected after ``retries`` retries on fresh fetches.
+    Raises ``ValueError`` for malformed arguments, before any git call.
     """
     if not COMMIT_ID.fullmatch(capture_base):
         raise ValueError(
@@ -351,16 +360,46 @@ def _push(
         if is_superseded(capture_base, recorded, root=root, runner=runner):
             print(f"{NOTICE_PREFIX} main holds a newer capture; nothing pushed")
             return 0
-        # Step 5: rebase onto fetched main. A conflict aborts the rebase and
-        # fails the run; it is never resolved by hand or by force.
+        # Step 5: rebase onto fetched main. A conflict confined to the record
+        # file resolves with this run's capture base (the other side is a
+        # newer record-only commit); any other conflict aborts the rebase and
+        # fails the run, never resolved by hand or by force.
         rebased = _run(runner, ["rebase", "FETCH_HEAD"], root)
         if rebased.returncode != 0:
-            _run(runner, ["rebase", "--abort"], root)  # best effort: restore the branch
-            print(
-                f"{NOTICE_PREFIX} rebase onto fetched main failed; aborted: {_stderr(rebased)}",
-                file=sys.stderr,
-            )
-            return 1
+            unmerged = _run(runner, ["diff", "--name-only", "--diff-filter=U"], root)
+            conflicts = {
+                line.strip() for line in (unmerged.stdout or "").splitlines() if line.strip()
+            }
+            if unmerged.returncode == 0 and conflicts == {Path(record).as_posix()}:
+                _write_record(record, capture_base, root=root)
+                added = _run(runner, ["add", "--", record], root)
+                continue_env = os.environ.copy()
+                continue_env["GIT_EDITOR"] = "true"
+                continued = (
+                    _run(runner, ["rebase", "--continue"], root, env=continue_env)
+                    if added.returncode == 0
+                    else None
+                )
+                if continued is not None and continued.returncode == 0:
+                    print(
+                        f"{NOTICE_PREFIX} record-only rebase conflict "
+                        "resolved with this capture base"
+                    )
+                else:
+                    _run(runner, ["rebase", "--abort"], root)  # best effort: restore the branch
+                    detail = _stderr(continued if continued is not None else added)
+                    print(
+                        f"{NOTICE_PREFIX} record conflict resolution failed; aborted: {detail}",
+                        file=sys.stderr,
+                    )
+                    return 1
+            else:
+                _run(runner, ["rebase", "--abort"], root)  # best effort: restore the branch
+                print(
+                    f"{NOTICE_PREFIX} rebase onto fetched main failed; aborted: {_stderr(rebased)}",
+                    file=sys.stderr,
+                )
+                return 1
         # Step 6: when the capture reproduced main's bytes exactly, the
         # record is the whole story - bow out or write it, never push a
         # duplicate tree or an empty commit.

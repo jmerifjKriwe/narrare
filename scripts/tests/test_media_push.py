@@ -379,12 +379,106 @@ def test_retries_exhausted_returns_one(
     assert "docs: move" in _git(remote, "log", "-1", "--format=%s", "main").stdout
 
 
-def test_conflict_aborts_and_returns_one(repos: tuple[Path, Path, Path]) -> None:
+def test_a_record_only_rebase_conflict_resolves_and_publishes(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A conflict confined to the record resolves with this capture base.
+
+    Main moved from A to B while A's capture ran; A then published its
+    record-only commit on top of B (main's record now says A). The run for B
+    stages a changed frame whose record write says B: the asset merges
+    cleanly and only the record conflicts.
+    """
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    _git(work, "commit", "--allow-empty", "-m", "docs: A")
+    a = _rev(work)
+    _git(work, "commit", "--allow-empty", "-m", "docs: B")
+    b = _rev(work)
+    _git(work, "push", "origin", "main")
+    _git(writer, "pull", "--ff-only", "origin", "main")
+    (writer / "assets" / ".captured-from").write_text(f"{a}\n", encoding="utf-8")
+    _git(writer, "add", "assets/.captured-from")
+    _git(writer, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {a}")
+    _git(writer, "push", "origin", "main")
+    _git(work, "reset", "--hard", b)
+    _write_assets(work, "v2")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(b),
+        capture_base=b,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any("rebase" in argv and "--continue" in argv for argv in calls)
+    assert not any(argv[1:3] == ["rebase", "--abort"] for argv in calls)
+    assert "record-only rebase conflict resolved with this capture base" in capsys.readouterr().out
+    assert _rev(remote, "main") != b
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+
+
+def test_a_retry_resolves_a_record_only_rebase_conflict(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rejected first push retries and resolves a record-only rebase conflict."""
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    landing = _rev(work)
+    _git(work, "commit", "--allow-empty", "-m", "docs: B")
+    b = _rev(work)
+    _write_assets(work, "v2")
+    calls: list[list[str]] = []
+    advanced = False
+
+    def hook(argv: list[str]) -> None:
+        nonlocal advanced
+        if not advanced and argv[1:4] == ["fetch", str(remote), "main"]:
+            advanced = True
+            _git(writer, "pull", "--ff-only", "origin", "main")
+            (writer / "docs" / "notes.md").write_text("moved during the first push\n")
+            (writer / "assets" / ".captured-from").write_text(f"{landing}\n", encoding="utf-8")
+            _git(writer, "add", "docs/notes.md", "assets/.captured-from")
+            _git(writer, "commit", "-m", "docs: move with a new record")
+            _git(writer, "push", "origin", "main")
+
+    code = push(
+        push_url=str(remote),
+        message=_message(b),
+        capture_base=b,
+        paths=("assets",),
+        record="assets/.captured-from",
+        retries=1,
+        root=work,
+        runner=_recording_runner(calls, hook),
+    )
+
+    assert code == 0
+    assert advanced
+    assert len([argv for argv in calls if argv[1] == "push"]) == 2
+    assert any("rebase" in argv and "--continue" in argv for argv in calls)
+    assert "record-only rebase conflict resolved with this capture base" in capsys.readouterr().out
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+
+
+def test_an_asset_rebase_conflict_still_aborts(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A genuine asset conflict still aborts; the record is not involved."""
     work, remote, writer = repos
     base = _rev(work)
     _push_first_capture(work, base)
     # A concurrent capture edits the same asset on main while we work from
-    # the old tree.
+    # the old tree; the record is unchanged on both sides.
     _git(writer, "pull", "--ff-only", "origin", "main")
     (writer / "assets" / "shots.txt").write_text("theirs\n")
     _git(writer, "add", "assets/shots.txt")
@@ -407,9 +501,12 @@ def test_conflict_aborts_and_returns_one(repos: tuple[Path, Path, Path]) -> None
 
     assert code == 1
     assert any(argv[1:3] == ["rebase", "--abort"] for argv in calls)
+    assert not any("--continue" in argv for argv in calls)
     assert not (work / ".git" / "rebase-merge").exists()
     assert not (work / ".git" / "rebase-apply").exists()
+    assert "aborted" in capsys.readouterr().err
     assert _rev(remote, "main") == theirs
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
     assert _git(work, "log", "-1", "--format=%s").stdout.strip() == MEDIA_MESSAGE
     assert _git(work, "status", "--porcelain").stdout == ""
 
