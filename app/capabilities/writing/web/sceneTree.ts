@@ -47,14 +47,18 @@ export function orderedSceneEntries(
 /**
  * The last-edited scene — the hero door's resume target and the workspace's
  * default active marker, one rule in one home. Parsed instants (two ISO
- * strings with different offsets do not order as their moments do), strict
- * comparison (a tie keeps the first entry, and the entries are in position
- * order, so the choice stays deterministic).
+ * strings with different offsets do not order as their moments do), with a
+ * tie preferring the LATER entry in position order: the API carries
+ * microseconds but JS Dates truncate to milliseconds, so equal instants
+ * really mean "same millisecond". The entries are in position order, and
+ * the later position is the later write of an import (rows are created in
+ * reading order) and the more recent one in the book — so the tie-break is
+ * deterministic AND meaningful.
  */
 export function lastEditedEntry(entries: readonly SceneEntry[]): SceneEntry | null {
   let best: SceneEntry | null = null;
   for (const entry of entries) {
-    if (best === null || Date.parse(entry.scene.updated_at) > Date.parse(best.scene.updated_at)) {
+    if (best === null || Date.parse(entry.scene.updated_at) >= Date.parse(best.scene.updated_at)) {
       best = entry;
     }
   }

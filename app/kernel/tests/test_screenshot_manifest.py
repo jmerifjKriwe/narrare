@@ -13,6 +13,8 @@ from scripts.screenshot_manifest import (
     STAND_IN_DISCLOSURE,
     STAND_INS,
     Shot,
+    files_for_shots,
+    main,
     render_index,
     shots_for_paths,
     validate_shots,
@@ -333,6 +335,60 @@ def test_the_capture_clock_script_selects_only_the_transcript_shots() -> None:
         "33-entity-interview",
         "34-entity-interview-dark",
     ]
+
+
+# --- the publish step's files-for-shots mode -------------------------------
+
+
+def test_files_for_shots_lists_the_selected_frames_paths_sorted() -> None:
+    # Duplicates collapse; the order follows the paths, not the input.
+    assert files_for_shots("27-causality,25-dossiers,27-causality") == [
+        "assets/screenshots/25-dossiers.png",
+        "assets/screenshots/27-causality.png",
+    ]
+
+
+def test_files_for_shots_names_the_dark_twin_frames_too() -> None:
+    paths = files_for_shots("41-timeline,42-timeline-dark")
+    assert paths == [
+        "assets/screenshots/41-timeline.png",
+        "assets/screenshots/42-timeline-dark.png",
+    ]
+
+
+def test_files_for_shots_rejects_an_unknown_shot_name() -> None:
+    # The selection comes from the decide job against the same manifest;
+    # an unknown name is a bug and must not pass silently.
+    with pytest.raises(ValueError, match="unknown shot"):
+        files_for_shots("27-causality,00-nope")
+
+
+def test_cli_files_for_shots_prints_one_path_per_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["--files-for-shots", "22-zen,37-shelf"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "assets/screenshots/22-zen.png",
+        "assets/screenshots/37-shelf.png",
+    ]
+
+
+def test_cli_files_for_shots_refuses_an_unknown_shot_with_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--files-for-shots", "00-nope"])
+    assert excinfo.value.code == 2
+    assert "unknown shot" in capsys.readouterr().err
+
+
+def test_cli_without_a_mode_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main([])
+    assert excinfo.value.code == 2
+    assert "--files-for-shots" in capsys.readouterr().err
 
 
 def test_every_mapped_shot_name_exists_in_the_manifest() -> None:

@@ -73,14 +73,16 @@ commit messages for that footer, never a merge commit's generated body
 (GitHub writes an editable pull request title there). There is no schedule
 and no path trigger: without the footer, a push that changes what a film
 shows or only the committed films under `assets/video/` renders nothing, so
-merging the film PR cannot re-render forever. A commit that changes what a
-film shows (the recipes in `docs/demos/` name the filmed surfaces) carries
-the footer; after merge the workflow renders and opens an advisory pull
-request with the re-rendered films — pushing onto an already-open film PR's
-branch instead of dropping the render. Re-record by hand with
+the direct media commit that lands the films cannot re-render forever. A
+commit that changes what a film shows (the recipes in `docs/demos/` name the
+filmed surfaces) carries the footer; after merge the workflow renders and
+commits the re-rendered films straight to `main` with
+`scripts/media_push.py` — no pull request, and the films are deliberately
+reviewed nowhere (a newer capture on `main` wins the stale guard). Re-record
+by hand with
 `just demo-video` when you are iterating on a package locally. The writing
 film's footer shows the same not-yet-available AI Assistant state; it is the
-real UI at capture time. Review a regeneration by watching the film and
+real UI at capture time. Inspect a regeneration by watching the film and
 reading its review sheets: the run uploads one `demo-sheets-<recipe>`
 artifact per film, and the render log prints the sheet directory and the
 timing table. The workflow is advisory and never a required check; the

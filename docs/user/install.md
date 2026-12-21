@@ -19,7 +19,7 @@ Every path needs one secret and one writable directory:
 ```bash
 # Generate the key once. It encrypts the provider keys you store in the app —
 # in the setup wizard or under Settings → AI rules. A new key makes the old
-# ones unreadable, so keep it with your backups.
+# ones unreadable, so keep it separately in a password manager.
 docker run --rm --entrypoint /app/.venv/bin/python \
   ghcr.io/jmerifjkriwe/narrare:latest \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -84,9 +84,10 @@ record the digest of the image built from their tag and gated before
 publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
 set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
-With the defaults, open <http://localhost:8000>. Two volumes
-are created: `pgdata` holds the database, `backups` holds the dump taken before
-every schema upgrade. Both belong to you — a copy of them is a complete backup.
+With the defaults, open <http://localhost:8000>. Compose creates three volumes:
+`pgdata` holds the database, `backups` holds pre-upgrade dumps and
+`models` is a replaceable cache: download the embedding models again if
+it is lost. See [Backups](#backups) for recovery after a host failure.
 
 ### Trusted LAN access
 
@@ -136,14 +137,13 @@ Three rows means Narrare can start. If Narrare is told to start against a
 server that cannot provide them, it refuses at startup and names the missing
 extension; it does not run half-configured.
 
+Put the database password and original secret key in the protected
+[env file](#upgrading) shown below, using the same database settings.
+
 ```bash
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
-  -e NARRE_DB_HOST=192.168.1.10 \
-  -e NARRE_DB_NAME=narrare \
-  -e NARRE_DB_USER=narrare \
-  -e NARRE_DB_PASSWORD='…' \
-  -e NARRE_SECRET_KEY='…' \
+  --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
@@ -318,8 +318,8 @@ Pulling a new image alone leaves older Compose files and their all-interface
 bindings in place. Download the updated `docker-compose.release.yml` and
 reapply any [proxy changes](reverse-proxy.md) before running the commands below.
 
-The application migrates its own schema at startup, and before it applies any
-revision it writes a `pg_dump` into `/backups`. Nothing else is required:
+Take a [backup](#backups) first. At startup Narrare migrates its schema.
+With pending revisions and existing tables it first dumps to `/backups`:
 
 ```bash
 docker compose -f docker-compose.release.yml pull
@@ -328,18 +328,25 @@ docker compose -f docker-compose.release.yml up -d
 
 A single container is **recreated, not restarted**: `docker restart` keeps the
 old image and its environment, so it does not upgrade. Pull, remove and run it
-again with your settings. This example publishes only on loopback:
+again with your settings in a private env file (mode 600). Keep a protected
+[backup](#backups) of these settings. This example publishes only on loopback:
+
+```dotenv
+# /srv/narrare/narrare.env — docker run --env-file takes each line literally:
+# KEY=value, no quotes around values, no shell expansion.
+NARRE_DB_HOST=192.168.1.10
+NARRE_DB_NAME=narrare
+NARRE_DB_USER=narrare
+NARRE_DB_PASSWORD=…
+NARRE_SECRET_KEY=…
+```
 
 ```bash
 docker pull ghcr.io/jmerifjkriwe/narrare:latest
 docker rm -f narrare
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
-  -e NARRE_DB_HOST=… \
-  -e NARRE_DB_NAME=narrare \
-  -e NARRE_DB_USER=narrare \
-  -e NARRE_DB_PASSWORD='…' \
-  -e NARRE_SECRET_KEY='…' \
+  --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
@@ -356,40 +363,217 @@ switch, naming both variables.
 Two things to know:
 
 - **Take your own copy first.** The automatic dump runs only when there are
-  pending revisions and the database already holds tables; it is a safety net,
-  not a backup plan.
+  pending revisions and the database already holds tables; it is a safety net
+  tied to upgrades. Months without migrations mean months without a new
+  automatic dump.
 - **A failed dump stops the upgrade.** If `pg_dump` cannot write (a wrong
   owner on `/backups`, a full disk), Narrare refuses to migrate and says which
   path failed. That is deliberate: an upgrade without a restorable copy is the
   one thing this application will not do silently.
 
+## Backups
+
+If the host and all its volumes disappear, only your off-host copies
+survive. `pgdata` alone is not a backup. Keep these separately:
+
+- A daily logical dump of the database. Writes since its snapshot are
+  missing after a total loss. Take more frequent dumps if a day is too much.
+- An encrypted copy of `docker-compose.release.yml`, your settings, image
+  digest and any overrides. Protect `.env` and single-container env files
+  like passwords: they may contain database and provider credentials.
+  Omit secrets from the configuration archive and record how to restore
+  them. Restrict live env files to the owner (mode 600).
+- The original Fernet key (`NARRE_SECRET_KEY`) in a password manager
+  independent of the host and dump storage. A new key cannot decrypt
+  stored provider keys. Native keychain entries never enter the dump;
+  on a new host [re-enter those provider keys](troubleshooting.md#the-secret-key-is-missing-changed-or-lost)
+  in **Settings → AI rules**.
+
+### Daily copy
+
+This Linux example uses the release Compose project, its default database
+and user (`narrare`), and the local socket inside its PostgreSQL 17
+container. Schedule this Bash script daily from the installation directory.
+Create a private `/srv/narrare/daily` directory first and mount a protected
+off-host share at `/mnt/narrare-backup`. Check that it is the intended
+share and monitor the job's exit status and free space.
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+medium=/mnt/narrare-backup
+mountpoint -q "$medium"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+localdir=$(mktemp -d /srv/narrare/daily/"$stamp".XXXXXXXX)
+remote=$(mktemp -d "$medium/$stamp".XXXXXXXX)
+docker compose -f docker-compose.release.yml exec -T postgres \
+  pg_dump --format=custom --no-owner -U narrare -d narrare > "$localdir/book.dump"
+cp "$localdir/book.dump" "$remote/book.partial"
+cmp "$localdir/book.dump" "$remote/book.partial"
+mv "$remote/book.partial" "$remote/book.dump"
+echo "$remote/book.dump"
+```
+
+The directory records the UTC **start** of the dump. Use only the published
+file on the share. A failed dump can leave an incomplete local file;
+fix the error and rerun. Rotate only after a successful copy
+and byte comparison. Keep the last restore-tested copy separately, protected
+from deletion by the backup job. Periodically run [Restoring](#restoring)
+on an isolated server and decline promotion. Record the archive and result;
+retire older copies manually only once a newer copy passes that drill.
+`pg_restore --list` checks the table of contents; truncated data can pass.
+
 ## Restoring
 
-The compose install keeps the dumps in a named volume, the single container in
-the directory you mounted. Either way the file is a `pg_dump` custom archive:
+Use a trusted archive and an **empty, separate database**. The script below
+works with the daily PostgreSQL 17 archive and the release PostgreSQL 17
+server and clients. It reads the exact host file you pass, including a
+copy on the mounted share. The automatic pre-upgrade archives live
+separately in the app's `/backups` mount. For those, extract the chosen
+file to protected storage and check client and schema compatibility first
+(see below).
+
+1. On a replacement host, restore the Compose file and rebuild its protected
+   `.env` **before any Compose command**. Restore the original key, credentials,
+   port, bind address and origins. Pin `NARRE_IMAGE` to the original release
+   digest. Use a clean shell without overriding environment variables.
+   The script brings up only Postgres, which creates the default empty
+   `narrare` on a new volume. On an existing host, confirm the project,
+   service and database names first.
+2. Stop write access from all other clients and prevent reconnects. The
+   script stops the app before creating a unique target. For a lossless
+   move, stop the app first with `docker compose -f docker-compose.release.yml stop app`
+   and run the daily script again while writes remain stopped.
+3. In the installation directory prepare a private `recovery.env` (mode
+   600) with just `NARRE_SECRET_KEY` and its original value on one
+   `NAME=value` line. `docker run --env-file` takes literal values; use no
+   quotes or Compose interpolation. Have the pinned image available locally.
+   Save this as `restore.sh` and run it in a private terminal, for example
+   `bash restore.sh /mnt/narrare-backup/20261219T120000Z.ABCD1234/book.dump "$image"`
+   with `image` set to the full `repository@sha256:…` reference. The SQL displays private writing.
 
 ```bash
-# compose: narrare_backups is the volume the file declares
-docker run --rm -v narrare_backups:/backups:ro --entrypoint ls \
-  ghcr.io/jmerifjkriwe/narrare:latest -l /backups
-# single container: the path you passed to -v
-ls /srv/narrare/backups        # narrare-20261106T180300123456.dump
+#!/usr/bin/env bash
+set -euo pipefail
+archive=${1:?supply the absolute archive path}
+image=${2:?supply the pinned Narrare image}
+test -s "$archive"
+dc() { docker compose -f docker-compose.release.yml "$@"; }
+db() { dc exec -T postgres "$@"; }
+dc up -d --wait --no-recreate postgres
+dc stop app
+id=$(cat /proc/sys/kernel/random/uuid)
+target=restore_${id//-/}
+old=previous_${id//-/}
+echo "Archive: $archive   Target: $target   Previous: $old"
+db createdb -U narrare -T template0 "$target" </dev/null
+db pg_restore --exit-on-error --single-transaction --no-owner \
+  -U narrare -d "$target" < "$archive"
+
+query() {
+  db psql -X -v ON_ERROR_STOP=1 -U narrare -d "$target" -qAt \
+    -c "BEGIN READ ONLY; $1; COMMIT" </dev/null
+}
+query 'SELECT n.title, c.title, s.body FROM novels n
+       LEFT JOIN chapters c ON c.novel_id=n.id
+       LEFT JOIN scenes s ON s.chapter_id=c.id
+       ORDER BY n.id, c.position, s.position'
+pending=$(query "SELECT count(*) FROM jobs WHERE status IN ('queued','running')")
+if [[ $pending != 0 ]]; then echo "Review pending jobs"; exit 1; fi
+
+query "SELECT api_key FROM llm_providers WHERE api_key <> ''
+       UNION ALL SELECT api_key FROM embedding_profiles WHERE api_key <> ''" |
+  docker run --rm -i --pull never --network none --env-file recovery.env \
+    --entrypoint /app/.venv/bin/python "$image" -c '
+import os, sys
+from cryptography.fernet import Fernet
+try:
+    box = Fernet(os.environ["NARRE_SECRET_KEY"].encode())
+    found = False
+    for line in sys.stdin.buffer:
+        box.decrypt(line.strip()).decode()
+        found = True
+except Exception:
+    sys.exit("Decryption failed")
+print("Decryption passed" if found else "No ciphertext to test")
+'
+echo "Check freshness, text and key status. Type promote to switch:"
+read -r answer
+[[ $answer == promote ]] || exit 1
+db psql -X -v ON_ERROR_STOP=1 -U narrare -d postgres \
+  -c "ALTER DATABASE narrare RENAME TO $old; ALTER DATABASE $target RENAME TO narrare;"
 ```
 
-`pg_restore` needs to reach the database, and the image carries version 18 of
-it (new enough for every server from 16 up). Run it from the image, on the
-network your database is on, with the backups mounted read-only:
+**Before typing `promote`**, check the dump's freshness against your
+last edits, the book and chapter titles and the actual scene prose.
+Check for successful decryption of the restored provider keys. The offline
+interpreter starts no app and contacts no provider. Empty key fields can
+mean keychain storage or a profile without a key. Accept “No ciphertext
+to test” only if you expected no encrypted keys. Recover native keys
+separately. Remove the temporary key file securely after use.
 
-```bash
-docker run --rm --network narrare_default \
-  -v narrare_backups:/backups:ro \
-  --entrypoint pg_restore ghcr.io/jmerifjkriwe/narrare:latest \
-  --clean --no-owner \
-  --dbname='postgresql://narrare:PASSWORD@postgres:5432/narrare' \
-  /backups/narrare-20261106T180300123456.dump
-```
+A non-zero exit stops the script. Creation must succeed before restore;
+a restore error rolls back the transaction. Queued or running jobs block
+promotion: startup can retry them and send text to a provider. Review
+them offline with your database administrator. Use a snapshot from after
+approved work finished, or keep the app stopped until a safe recovery is
+agreed. Never start the app to test a restore. On any mismatch
+decline promotion. Keep the previous connection and old database
+authoritative. If writes resume there, take a fresh dump and repeat into
+another empty database before switching.
 
-`--clean` replaces what the dump contains, so restore into the database you
-mean to overwrite. `narrare_default` is the compose project's network; for a
-single container, use the network your PostgreSQL is on and its container name
-or host.
+Both renames run in one transaction. If the connection breaks during the
+switch, check the printed names in `pg_database` before doing anything
+else. After confirmed success, keep the previous database and run
+`docker compose -f docker-compose.release.yml up -d app`. On a confirmed
+pre-switch failure you can restart the unchanged app on the original
+database; on a fresh host leave it stopped. Never switch back blindly
+after new writes: take a fresh dump of the database now in use and
+reconcile changes first.
+
+### Your own PostgreSQL server
+
+For a single container, use the same scripts with these substitutions:
+
+- Resolve the **effective** connection first: `NARRE_DATABASE_URL` overrides
+  the individual settings. Use a clean client shell with `PGHOST`, `PGPORT`,
+  `PGUSER`, `PGSSLMODE` and any required CA or client certificates matching
+  that connection. Use a protected `PGPASSFILE` (mode 600) covering the
+  source, maintenance and scratch databases. Keep passwords out of URLs
+  and arguments. Confirm the server identity and database before proceeding.
+- Run the tools on that client. Remove the Compose prefix from `pg_dump`,
+  replace both shell functions with `db() { "$@"; }` and omit `dc up`.
+  Stop all other writers and prevent reconnects, including from the old
+  host. For an existing app replace `dc stop app` with `docker stop narrare`;
+  abort on failure. On a replacement app host with no container, omit
+  that step only after confirming the old app cannot reconnect.
+- Choose a maintenance database on the same server, distinct from both
+  databases being renamed. If the app uses `postgres`, have the DBA provide
+  another database, say `maintenance`. Ensure `CONNECT` and `PGPASSFILE`
+  coverage for it. Add the option as in `createdb --maintenance-db=maintenance`
+  for scratch creation and change the final `psql` from `-d postgres` to
+  `-d maintenance`. A session cannot rename its current database.
+- Substitute your role for every `-U narrare` and your app database for
+  `-d narrare` and both literal `narrare` names in the rename statement.
+  Use simple lowercase identifiers that are not reserved words. The role
+  needs read access, database ownership, `CREATEDB` and permission to
+  create the required extensions.
+- On a replacement database server, check `pg_database` from maintenance.
+  Only if the original name is confirmed absent, create an empty database
+  for the first rename. Insert this before scratch creation, for example
+  `createdb --maintenance-db=maintenance -U narrare -T template0 books`
+  for an app using `books`. Substitute your names here too. Stop on any
+  error. Leave an existing database untouched until the switch.
+- Only after verified promotion, use `docker start narrare` for the
+  existing container if its connection still matches. For a lost container
+  or changed endpoint, rename any stopped container still using the name,
+  then use the [single-container](#your-own-database) `docker run` command
+  with the restored protected `--env-file` (check the URL
+  override), original mounts and network settings, and the pinned
+  `repository@sha256:…` image in place of `latest`.
+- Match the tools to the archive and server. In particular, `pg_restore`
+  18 can emit `SET transaction_timeout` which PostgreSQL 16 refuses.
+  For a 16 server take daily dumps and restore with 16 clients. Test any
+  different combination separately; older schemas may also need different
+  read-only queries. Stop on incompatibility.

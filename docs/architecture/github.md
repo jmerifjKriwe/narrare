@@ -1,6 +1,6 @@
 # The GitHub surface — a map
 
-**Status:** as configured on 2026-12-12 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
+**Status:** as configured on 2026-12-21 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
 
 What lives here: `.github/workflows/` (the workflows), `.github/actions/` (the
 composite setup and the `release-pr` detector), `.github/dependabot.yml`, the
@@ -11,17 +11,17 @@ why each piece is shaped the way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
-| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
+| `ci.yml` | `pull_request` (unfiltered), `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's required checks |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is one of the ruleset's required checks; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
-| `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
+| `release-please.yml` | `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
 | `scorecard.yml` | `schedule` (weekly, Sunday 07:11 UTC), `push: main`, `branch_protection_rule`, `workflow_dispatch` | `analysis`, `notify-failure` (open, update or close the `ci/scorecard` issue on push and weekly runs) | no — advisory |
 | `pins.yml` | `schedule` (monthly, 1st 08:23 UTC), `workflow_dispatch` | `check` | no — advisory; reports through the [`ci/tool-pins` issue](#dependabot) |
 | `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz`, `notify-failure` (open, update or close the `ci/fuzz` issue on weekly runs) | no — advisory |
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
-| `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images, open or defer to an update PR), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (open the update PR on a new branch, or push onto an already-open film PR's branch instead of dropping the render), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
+| `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
+| `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (collect the films and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
 | `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
@@ -63,6 +63,37 @@ human gate is the release-PR approval and the tag push, not a reviewer here.
 `notify-failure` reports the result per tag: a run that does not go green opens
 or comments on a `ci/publish` issue titled with the tag, a green run for that
 same tag closes it, and a cancelled run is silent.
+
+`screenshots.yml` and `demo-videos.yml` publish by direct push, not through a
+pull request (2026-12-20, [media direct-push design](../superpowers/specs/2026-12-20-media-direct-push-design.md),
+decisions 1 and 2). Each publish job leaves only its own output in the
+worktree — `assets/screenshots` plus `docs/screenshots`, or `assets/video` —
+and `scripts/media_push.py` publishes it with a `Captured-from` trailer
+naming the revision that produced the assets — for the films `github.sha`,
+the render checkout's commit, never the publish checkout, which is `main` —
+fetches `main` and refuses to overwrite a newer capture (main's last recorded
+capture wins, and the run exits 0 with a notice). It builds the publication
+directly on fetched main: the publication stages exactly what the capture
+owns - the worktree's changes and deletions under the family paths, its
+brand-new files, the selected frames passed as `--assert` (the decide
+selection on a push; nothing on a dispatch or schedule, whose checkout is
+`main`) and the record - so an unselected frame keeps fetched main's version
+instead of being reverted to the run's older checkout bytes, main-side files
+the capture never had are left alone, and a rebase with its conflicts does
+not exist. It pushes `HEAD:main` and repeats the
+fetch-to-push sequence up to three times when the push is rejected. Nothing
+forces: a rejected push is retried, and a no-op capture or render publishes
+only the family's `.captured-from` record commit when the capture base moved
+but no byte did (a change to no frame or film, and only that record commit
+when nothing else moved either), and nothing at all once the record already
+names the capture. The push carries the release-please App token
+because that App is the ruleset's bypass actor; the payload is generated,
+deterministic output with no review value, so the assets are deliberately
+reviewed nowhere. A media-only push then costs nothing downstream:
+`ci.yml` and `release-please.yml` ignore `assets/**` and `docs/screenshots/**`
+under `push: main` only — never under `pull_request`, whose required checks
+must report — so no CI run and no release-PR rewrite follows, while
+`scorecard.yml` stays unfiltered (whole-tree by design, and cheap).
 
 `_lint.yml`, `_test.yml` and `_e2e.yml` declare no trigger of their own
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
@@ -127,8 +158,9 @@ Three named, deliberate shapes a reader should not "fix":
 
 ## `ci-required` and `release-gates-required` — the required-check aggregators
 
-The ruleset requires `ci-required` and `release-gates-required`, so moving a
-gate between workflows edits the ruleset once and then stays put. `ci-required`
+The ruleset requires `ci-required`, `release-gates-required` and — since
+2026-12-21 — the `SonarCloud Code Analysis` check, so moving a gate between
+workflows edits the ruleset once and then stays put. `ci-required`
 covers the PR/push/dispatch work; a release PR still owes the dependency
 review there, while every other heavy gate is a skip and the release gates
 live in `release-gates.yml`. The two workflows share the
@@ -193,13 +225,26 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Element | State |
 | --- | --- |
-| Required status checks | `ci-required` and `release-gates-required`, strict (branches must be up to date) |
+| Required status checks | `ci-required`, `release-gates-required` and `SonarCloud Code Analysis` (added 2026-12-21), strict (branches must be up to date). Consequence: the SonarCloud check is ci.yml's `sonar` job, and its `if` skips the release PR, Dependabot-authored PRs and fork PRs (no `SONAR_TOKEN` on forks), so those PRs never receive the status and merge only through the admin bypass — the release PR always does |
 | Merge methods | `merge` only — squash and rebase are off |
-| `pull_request` | 1 approval; `require_last_push_approval`; `dismiss_stale_reviews_on_push: false`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
+| `pull_request` | 0 approvals (1 until 2026-12-20); `require_last_push_approval: false` (true until 2026-12-21); `dismiss_stale_reviews_on_push: true`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
 | `copilot_code_review`, `code_quality` | kept |
 | `non_fast_forward`, `deletion` | kept |
-| Bypass actor: repository admin | **kept** — the owner escape hatch. GitHub forbids self-approval; without the bypass the solo owner could not merge their own PR. Documented in the design spec, not a general gate |
-| Bypass actor: the Dependabot integration (actor 29110) | **removed** — automated content merges like any other PR: a human approves, the owner merges |
+| Bypass actor: repository admin | **kept** — the owner escape hatch, now a fallback rather than the ordinary path: with 0 required approvals an ordinary PR merges on the required checks and the review-thread resolution. Documented in the design spec, not a general gate |
+| Bypass actor: the release-please App (Integration 5465757) | **added 2026-12-20** — its token pushes the screenshots and demo films straight to `main` (media direct-push design, decision 2). Deliberate accepted risk: a workflow holding that secret can rewrite `main` unchecked; accepted because the App is least-privilege (contents, pull requests and issues on this repository) and already authored the release PR |
+| Bypass actor: the Dependabot integration (actor 29110) | **removed** — automated content merges like any other PR: green required checks, then the owner merges |
+
+The 2026-12-20 change (media direct-push design, decision 2) dropped the
+approval count from 1 to 0 and turned stale-review dismissal on. With a single
+collaborator the 1-approval rule was satisfiable only by admin-bypass merges,
+which skip every rule at once — the weakest outcome available. 0 approvals lets
+an ordinary PR merge on the required checks and the review-thread
+resolution instead; stale dismissal closes the rewrite-plus-stale-approval gap
+if a second developer ever arrives, so a force-push invalidates earlier
+approvals rather than carrying them past the gates. An owner edit on
+2026-12-21 then turned `require_last_push_approval` off and added
+`SonarCloud Code Analysis` as a third required check;
+`require_extra_approval_for_unattributed_changes` stays as it was.
 
 ## Repository settings
 
@@ -209,7 +254,7 @@ exits 2; an unknown changed file path still fails open to every suite.
 | `sha_pinning_required` | `true` — the SHA pins this directory carries stop being convention and become enforced |
 | `delete_branch_on_merge` | `false` |
 | `allow_auto_merge` | `false` |
-| "Allow GitHub Actions to create and approve pull requests" | off — why the release PR is authored by a GitHub App token and needs a human approval |
+| "Allow GitHub Actions to create and approve pull requests" | off — why the release PR is authored by a GitHub App token and approved by a human: that approval is what starts the release container gates, and since 2026-12-20 it is a release-process step rather than a ruleset requirement |
 | Secret scanning: `secret_scanning_non_provider_patterns`, `secret_scanning_validity_checks` | **`disabled`**, and not by choice. The repository is public and user-owned; GitHub offers both as Secret Protection features to organisation-owned repositories on Team/Enterprise. A repository PATCH answers 200 and leaves both `disabled` (re-probed 2026-11-05, issue #596), so no setting on this repository can turn them on, and non-provider patterns and validity checks are not running. Trigger: the repository moves under an organisation with Secret Protection, or GitHub makes the features repository-scoped |
 
 ## Sourcery — the review bot
@@ -225,7 +270,8 @@ dashboard, not in a repository file. Current state:
 - Draft PRs: off. Review profile: Balanced. Base branch: `main`. Labels
   allowlist: empty.
 - "Let Sourcery approve pull requests": **off** — a bot approval would
-  satisfy the 1-approval rule for foreign PRs too.
+  satisfy the release PR's review gate for foreign PRs too, and before
+  2026-12-20 it would also have satisfied the ruleset's 1-approval rule.
 - The "Sourcery review" check is advisory: it names no context in either
   aggregator, so it never blocks a merge. The dependency review is what
   blocks a pull request; CodeQL — advisory like Sourcery — feeds the

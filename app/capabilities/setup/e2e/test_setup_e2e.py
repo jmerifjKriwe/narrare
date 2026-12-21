@@ -554,8 +554,14 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
 
     # The pre-setup switcher: English applies at once; the row cannot hold
     # it yet (409), the mirror keeps it across a refresh — nothing installed.
-    page.get_by_role("radio", name="English").click()
+    # Await the write's structural 409 before reloading: a refresh that
+    # aborts the write still in flight settles on the dying page.
+    with page.expect_response(
+        lambda r: r.request.method == "PATCH" and "/api/settings" in r.url
+    ) as write:
+        page.get_by_role("radio", name="English").click()
     expect(page.get_by_role("heading", name="Step in. Your unwritten work awaits.")).to_be_visible()
+    assert write.value.status == 409
     page.reload()
     expect(page.get_by_role("heading", name="Step in. Your unwritten work awaits.")).to_be_visible()
     # The English face reads the German archive's English display title; the

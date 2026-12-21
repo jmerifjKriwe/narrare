@@ -225,10 +225,31 @@ type LocaleLayer = {
 
 let localeLayers: LocaleLayer[] = [];
 
+// A navigation aborts the write still in flight, and its refusal then
+// settles on a page being torn down. Restoring the prior mirror into
+// storage there would lose the choice the click already recorded — the
+// next page boots from storage, not from this page's unwind — so a
+// settle's mirror restore skips storage while the page unloads.
+// `pageshow` clears it for a bfcache restore.
+let pageUnloading = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    pageUnloading = true;
+  });
+  window.addEventListener("pageshow", () => {
+    pageUnloading = false;
+  });
+}
+
+function restorePreSetupMirror(locale: Locale | null): void {
+  if (!pageUnloading) storePreSetupLocale(locale);
+}
+
 // The test bed's reset must forget the choice seam's bookkeeping too, or a
 // write one case left in flight could reveal a floor in the next.
 registerCatalogReset(() => {
   localeLayers = [];
+  pageUnloading = false;
 });
 
 function liveLayer(status: LocaleLayerStatus): boolean {
@@ -320,7 +341,7 @@ function revealLocaleFloor(): void {
   if (floor === undefined) return;
   for (const entry of floor.moved) queryClient.setQueryData(entry.key, entry.prior);
   applyLocale(floor.previous);
-  storePreSetupLocale(floor.priorMirror);
+  restorePreSetupMirror(floor.priorMirror);
   localeLayers = [];
 }
 
@@ -380,7 +401,7 @@ function revealLocaleLayer(backing: LocaleLayer): void {
   if (index < 0) return;
   for (const entry of backing.moved) queryClient.setQueryData(entry.key, entry.patched);
   applyLocale(backing.next);
-  storePreSetupLocale(backing.mirror);
+  restorePreSetupMirror(backing.mirror);
   localeLayers = localeLayers.slice(0, index + 1);
   if (backing.status !== "landed") return;
   localeLayers = [];

@@ -4,9 +4,18 @@ name: CI
 # starts no second run of this workflow, so an ordinary pull request carries
 # one run, not one full run plus a wall of skips.
 on:
+  # Unfiltered on purpose: a path-filtered pull request skips the whole run,
+  # and the required `ci-required` check would never report, stalling the PR.
   pull_request:
+  # Bot pushes from the screenshots and demo-videos workflows touch only
+  # `assets/**` and `docs/screenshots/**`; nothing in that set changes what
+  # these gates test, so a post-merge media push owes no run. The ignore lives
+  # under `push` only - never under `pull_request`.
   push:
     branches: [main]
+    paths-ignore:
+      - 'assets/**'
+      - 'docs/screenshots/**'
   workflow_dispatch:
 
 concurrency:

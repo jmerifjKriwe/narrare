@@ -25,14 +25,20 @@ paths and line numbers plus a direct answer, never a plan or a code change.
 
 ## Verify
 
-`just check` (fast) · `just test-file <path>` (inner loop) · `just test-e2e-file <path>`
-(one browser test). Follow [TESTING.md#local-feedback](TESTING.md#local-feedback) for the
-targeted local checks and the E2E proof the change owes; PR CI owns the broad
-required checks. `just verify` is an optional full local gate with affected E2E
-selection, and `just verify all` includes every E2E suite. Submit product code
-and test infrastructure changes through a PR. Direct pushes are reserved for
-documentation-only changes (`python3 scripts/affected.py --docs-only --worktree`
-prints `true`). A gate counts only when its output was read.
+`just check` (fast) · `just test-file <path>` (inner loop) ·
+`just test-e2e-local <node>…` (the bounded E2E proof path). Follow
+[TESTING.md#local-feedback](TESTING.md#local-feedback) for the targeted local
+checks and the E2E proof the change owes; PR CI owns the broad required checks
+and runs every E2E suite a change owes. `just test-e2e-local` runs exactly the
+named proof nodes under a five-minute wall clock and is the standard local
+path for bounded work; `just test-e2e-file <path>` stays the inner loop for a
+single path. `just verify affected` is the explicit full local choice, and
+`just verify all` includes every E2E suite. A standalone targeted green run
+may resolve an open mandatory path after the bounded command times out, but
+it is never a green full suite. Submit product code and test infrastructure
+changes through a PR. Direct pushes are reserved for documentation-only
+changes (`python3 scripts/affected.py --docs-only --worktree` prints `true`).
+A gate counts only when its output was read.
 
 `just --list` is the whole command surface, no hidden gates.
 - Heavy gates run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows holder and queue. Gated: `just verify` (every scope), full `just test-e2e`, `just check`, `just test-frontend`, full `just test`/`test-cov`/`test-package-cov`, standalone `just typecheck`, `build`. If the slot wait times out (exit 75), report blocked — never run a gated command directly.
@@ -133,7 +139,9 @@ decided before the first dispatch, by the product surface it touches:
   that changes no surface. One task: one implementer,
   one independent review of the whole diff, no design doc, no plan, no gap ledger, no epic
   issue. The capability's existing E2E leg must run green; if it does not cover the
-  change, the change is Lane A.
+  change, the change is Lane A. Local review evidence names the explicit tested
+  paths and marks partial or not-run results as such — a vague "tests pass" is
+  not evidence.
 
 Lane B holds only while all of this holds: one capability folder (several for a
 pure test-only change, see below), at most 15
@@ -210,5 +218,5 @@ claims a benefit it lacks. A commit whose content is the plan may name the phase
 
 **Demo films** regenerate only on request. A commit that changes what a film shows (the
 recipes in `docs/demos/` name the filmed surfaces) adds the footer `Demo videos: regenerate`;
-after merge the workflow renders and opens the film PR. Without that footer the films stay
-as committed.
+after merge the workflow renders and pushes the film straight to `main` — no PR. Without
+that footer the films stay as committed.

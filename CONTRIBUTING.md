@@ -1,11 +1,20 @@
 # Contributing to Narrare
 
+[![Nightly](https://github.com/jmerifjKriwe/narrare/actions/workflows/nightly.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/nightly.yml)
+[![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jmerifjKriwe_narrare&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jmerifjKriwe_narrare)
+
 Thanks for your interest in contributing! **Narrare** is an AI-powered creative
 writing environment — local-first, fully customizable, and MIT-licensed. We
 welcome contributions of all kinds: bug reports, features, documentation, and
 more.
 
 ## Getting Started
+
+Narrare uses Python 3.14, FastAPI, async SQLAlchemy and PostgreSQL with pgvector
+on the backend, and React, Vite, TanStack Router, TipTap and Tailwind on the frontend.
+See the [changelog](CHANGELOG.md) for release history and [testing guide](TESTING.md)
+for the browser, API and database tests behind each capability.
 
 Requirements and setup commands — Owner:
 [docs/dev/QUICKSTART.md#requirements](docs/dev/QUICKSTART.md#requirements) and
@@ -27,8 +36,10 @@ commit**: the commits land on `main` unchanged, commit references stay
 valid, and release-please sees every conventional commit. A pull request
 that does not meet the standard (typical for drive-by contributions) is
 **squashed**, with a conventional-commit title that becomes the changelog
-entry. Auto-merge is off: a green PR waits for a human approval. Direct pushes to `main` are
-fine for documentation-only changes (`*.md`); everything else goes through
+entry. Auto-merge is off: a green PR waits for a human to merge it. Direct pushes to
+`main` are fine for documentation-only changes (`*.md`), and the
+`Screenshots` and `Demo videos` workflows push their generated assets
+directly (see [Before You PR](#before-you-pr)). Everything else goes through
 a pull request, because only CI runs the E2E and the web build before the
 merge.
 
@@ -179,7 +190,14 @@ change ships as two files in **one commit** — the model change and its revisio
 
 Before requesting review, follow the
 [targeted local workflow](TESTING.md#local-feedback), including the E2E proof
-the change owes. Use a pull request for product code and test infrastructure
+the change owes. Run that proof path bounded: `just test-e2e-local <node>…`
+under its five-minute budget (with `NARRE_E2E_ATTACH` set it refuses with exit
+2; the attached workflow uses `just test-e2e-file <node>`). Name the exact
+paths you ran in the PR's Verification table and mark partial or not-run
+results as such; after a timeout a standalone targeted green run may resolve
+an open mandatory path,
+but it is not a green full suite. `just verify affected` remains the explicit
+full local choice. Use a pull request for product code and test infrastructure
 changes. Required PR checks cover the full Python and web suites, the build,
 and the affected E2E suites on code PRs. Maintainers may push documentation-only
 changes directly, because the push workflow on `main` does not run browser
@@ -196,51 +214,9 @@ branch push without a PR does not run CI. Bypassing a hook (`--no-verify`) is
 forbidden. A new hook type reaches an existing clone through
 `pre-commit install --install-hooks` once.
 
-**The README's images.** On a fresh checkout, `uv run playwright install chromium`
-once — `just dev-setup` installs the Python package, not the browser itself. Then
-`just screenshots` boots the same stack the E2E suites use, loads the bundled
-demo novel, captures every master frame listed in
-`scripts/screenshot_manifest.py` into `assets/screenshots/`, and regenerates the
-collection index at [docs/screenshots/README.md](docs/screenshots/README.md). Run
-it when a surface a frame shows has changed: the asset tests pin the image paths,
-captions and dimensions, but they cannot prove the pixels still show the current UI.
-Two captures produce identical bytes here. Fonts are bundled under
-`web/public/fonts` — the UI sans, the brand serif and IBM Plex Mono — and the ⌘
-mark is an SVG, so a capture does not read the machine's font packages. Whether a
-runner renders the same bytes is what the `Screenshots` workflow answers: it
-regenerates the masters, and a run that changes no frame opens no PR.
-
-The same recipe runs as the `Screenshots` workflow. Every push to `main` starts
-its short `decide` job, which skips capture unless a UI-relevant path changed
-(`web/` or `app/capabilities/*/web/` — except the files under those prefixes
-that cannot change a frame: test and spec files, the `web/lib/test/` helpers,
-typecheck-only config and non-English catalogs — `i18n/en.json`,
-`scripts/screenshots.py` or `scripts/screenshot_manifest.py`) or a commit
-footer overrides the decision. The decide range widens to the last successful
-run of this workflow when that commit is an ancestor of the pushed commit, so
-a UI change in a push displaced by a newer queued push still triggers capture.
-A change to a path a frame shows recaptures only that frame's shot or shots; a
-shared or unmapped UI path recaptures every frame, and the index is always
-complete.
-Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture every
-frame from `main`: a dispatch from a feature branch still checks out `main`,
-so the update pull request proposes only frames and the index against
-`main`, never feature-branch commits. A push instead captures the commit
-that triggered it — the commit the decide job selected shots against — so a
-newer `main` commit that renames or removes a shot cannot break that
-selection; the run log notes the captured commit alongside the triggering
-event, ref and commit. When a run changes a frame or the index it opens a
-pull request; if a screenshot update pull request is already open, the run
-stacks a normal commit carrying the newest captures onto that PR's branch
-(fast-forward, never a force push) instead of opening a duplicate, so a
-frame captured while the PR was pending is never discarded. The workflow is
-advisory and never a required check. The footer `Screenshots: regenerate`
-forces a run; `Screenshots: skip` suppresses one
-unless a UI path changed too. Footers are read from the pushed commits, never
-from a merge commit's generated body, so a pull request title cannot trigger a
-capture. The workspace frames show the AI Assistant dock as not yet
-available; that is the real UI and stays visible in the captures — never
-crop it out to imply a feature the app does not have.
+**The README's images.** When a screen changes, follow the
+[screenshot guide](docs/dev/SCREENSHOTS.md) to refresh the affected images and
+check the [gallery](docs/screenshots/README.md).
 
 **The demo films.** `just demo-video` captures and renders one recipe from
 `docs/demos/` into `assets/video/`; it boots the same real stack as the
@@ -254,12 +230,14 @@ job (`scripts/demo_video_decide.py`) scans the pushed commit messages for
 that footer, never a merge commit's generated body. A commit that changes
 what a film shows (the recipes in `docs/demos/` name the filmed surfaces)
 should carry the footer; without it the films stay as committed, so a push
-that touches only film paths — including the merge of the film PR itself —
-renders nothing. Each recipe renders in its own matrix job; the publish job
-collects the films, opens a pull request when one changed, and pushes onto an
-already-open demo-video update PR instead of dropping the render. Review the
-films against the `demo-sheets-<recipe>` artifacts (and the timing tables in
-the render logs) before merging.
+that touches only film paths — including the direct media commit that lands
+the films themselves — renders nothing. Each recipe renders in its own matrix
+job; the publish job collects the films and commits them straight to `main`
+the same way the screenshots do — no pull request, and no review before they
+land: the films are deliberately reviewed nowhere. The
+`demo-sheets-<recipe>` artifacts (and the timing tables in the render logs)
+are how to inspect a film after the fact, and how to review a manual
+`just demo-video` run before you commit its output.
 
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
@@ -282,12 +260,16 @@ history.
    AI-touching changes, complete the **UX review** section; delete it otherwise.
 3. **PR checklist:**
    - [ ] `just check` passes (lint + types)
-   - [ ] Tests pass (`just test`, `just test-frontend`, and the capability E2E)
+   - [ ] Tests pass (`just test`, `just test-frontend`) and the capability E2E
+     proof ran (`just test-e2e-local <node>…`; partial or not-run paths named)
    - [ ] Conventional commit, and a real `User-visible:` line for `feat`, `fix`,
      `perf` and `docs` (development-only work uses a hidden type)
    - [ ] No bypass of the hooks was used for any commit
 4. CI runs on every PR and on every push to `main`: lint and types, the
-   integration tests and the web build. The E2E runs on the PR — in parallel
+   integration tests and the web build. A push that touches only `assets/**`
+   and `docs/screenshots/**` is the one exception — `ci.yml` and
+   `release-please.yml` ignore those paths on `push: main`, so a media commit
+   runs neither. The E2E runs on the PR — in parallel
    per capability behind one `e2e` check, for the capabilities the change
    touches: all of them when a shared surface moved (`SHARED` in
    `scripts/affected.py` names the set); the `settings` smoke for a CI-only

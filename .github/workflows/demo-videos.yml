@@ -1,20 +1,28 @@
 name: Demo videos
 
-# Regenerates the README's demo films from the real app and opens a pull
-# request when they changed — but only on request. Runs on manual dispatch
-# (an explicit request: every recipe renders) and on every push to main,
-# where a push regenerates only when one of its non-merge commits carries
-# the `Demo videos: regenerate` footer; every other push, including one
-# that changes only the committed films under assets/video/, renders
-# nothing, so merging the film PR cannot re-render forever. The decision
+# Regenerates the README's demo films from the real app and pushes them
+# straight to main when they changed - but only on request. Runs on manual
+# dispatch (an explicit request: every recipe renders) and on every push to
+# main, where a push regenerates only when one of its non-merge commits
+# carries the `Demo videos: regenerate` footer; every other push, including
+# one that changes only the committed films under assets/video/, renders
+# nothing, so a direct media push cannot re-render forever. The decision
 # itself lives in `scripts/demo_video_decide.py`: it reads complete git
 # output and ignores merge-commit bodies (GitHub writes an editable pull
 # request title there). Each recipe renders in its own matrix job and
 # uploads the film plus its review sheets; the publish job collects the
-# films, opens the update PR, and pushes onto an already-open one instead
-# of dropping the render. This workflow is not a required check: a flaky
-# film render must never block a merge, and the renderer itself stays
-# gated by the required `video-check` job in ci.yml.
+# films and commits them to main.
+#
+# There is no pull request: the payload is generated, deterministic output
+# with no review value, so the films are deliberately reviewed nowhere, and
+# `scripts/media_push.py` commits them to main directly (a newer capture on
+# main wins the stale guard; the push never forces). Pushing to main needs
+# the release-please App token below, whose App is the main ruleset's bypass
+# actor - a deliberate, owner-accepted risk recorded in the spec
+# (docs/superpowers/specs/2026-12-20-media-direct-push-design.md, decision 2).
+# This workflow is not a required check: a flaky film render must never
+# block a merge, and the renderer itself stays gated by the required
+# `video-check` job in ci.yml.
 
 on:
   workflow_dispatch:
@@ -188,132 +196,104 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
     steps:
+      # Least privilege lives in the App definition (contents, pull requests,
+      # issues: read & write); the token here is scoped to this repository and
+      # to contents write at the call site. The App is the main ruleset's
+      # bypass actor: the direct push at the end of this job needs it.
+      - name: Mint the publish App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_PRIVATE_KEY }}
+          permission-contents: write
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Publication always bases its update branch on main, even for a
-          # manual dispatch from a feature branch (whose code rendered the
-          # films as a preview): the PR then proposes only the films. When
-          # an update PR is already open, the step below fetches and
-          # adopts its branch instead.
+          # Publication always sits on main, even for a manual dispatch
+          # from a feature branch (whose code rendered the films as a
+          # preview): the push then carries only the films. The capture
+          # output is copied into this checkout; the capture base is
+          # CAPTURE_BASE below, the revision the render jobs used, never
+          # this checkout's HEAD.
           ref: main
       - name: Collect the rendered films
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: demo-video-*
           path: incoming
-      - name: Open pull request if films changed
+      - name: Push regenerated films to main
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
           RECIPES: ${{ needs.decide.outputs.recipes }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The revision that produced the films: the render jobs checked out
+          # github.sha (a push renders the pushed commit, a dispatch the
+          # dispatched ref's head). The trailer names it and the stale guard
+          # compares it - never this checkout's HEAD, which is main, so a
+          # retried older render is still seen as older. A
+          # dispatch from a feature branch is a deliberate preview
+          # publication whose base is the feature commit: the guard cannot
+          # order it against main, and last-writer-wins applies among
+          # previews.
+          CAPTURE_BASE: ${{ github.sha }}
         run: |
           set -euo pipefail
           IFS=',' read -ra recipe_ids <<< "$RECIPES"
-          branch="chore/demo-videos-${RUN_ID}"
-          pr_number=""
-          expected_sha=""
-          # An already-open update PR must not swallow an explicit render
-          # request: its branch is adopted, so the freshly rendered films
-          # land there. A failed lookup, a missing head branch, a failed
-          # fetch, checkout or push fails the job (set -e) - never silently.
-          pending=$(python3 -m scripts.demo_video_pr --repository "$REPOSITORY")
-          fail_lookup() {
-            local detail=${pending//$'\n'/ }
-            echo "::error::Demo-video PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number>)"
-            exit 1
-          }
-          case "$pending" in
-            pending=none)
-              ;;
-            pending=*[!0-9]*|pending=)
-              fail_lookup
-              ;;
-            pending=[1-9]*)
-              pr_number="${pending#pending=}"
-              pr_branch=$(gh pr view "$pr_number" --repo "$REPOSITORY" --json headRefName --jq .headRefName)
-              if [ -z "$pr_branch" ]; then
-                echo "::error::PR #$pr_number names no head branch to adopt"
-                exit 1
-              fi
-              # The checkout above ran with persist-credentials: false, so
-              # the fetch carries the token itself, like the push below.
-              git fetch --no-tags \
-                "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" \
-                "refs/heads/${pr_branch}:refs/remotes/origin/${pr_branch}"
-              # The tip the lease below expects: the fetched one, so a foreign
-              # move of the branch after this fetch still stays rejected.
-              expected_sha=$(git rev-parse "origin/${pr_branch}")
-              git checkout -B "$pr_branch" "origin/${pr_branch}"
-              branch="$pr_branch"
-              ;;
-            *)
-              fail_lookup
-              ;;
-          esac
-          # The run comment, as one guarded function: a retry whose push
-          # landed on the adopted branch but whose comment failed reaches
-          # the empty-diff exit below and must still restore the link, and
-          # a repeated post must never duplicate it. Idempotent by run URL,
-          # read paginated so a long comment history cannot hide the answer.
-          post_run_comment() {
-            local bodies
-            bodies=$(gh api --paginate "repos/${REPOSITORY}/issues/${pr_number}/comments" --jq '.[].body')
-            case "$bodies" in
-              *"$RUN_URL"*)
-                echo "PR #$pr_number already carries a comment for run ${RUN_URL}"
-                return 0
-                ;;
-            esac
-            gh pr comment "$pr_number" --repo "$REPOSITORY" \
-              --body "Freshly rendered films from run ${RUN_URL} were pushed onto this branch. Review them against that run's demo-sheets-<recipe> artifacts — they supersede the sheets from the earlier run."
-          }
-          if [ -z "$pr_number" ]; then
-            git checkout -b "$branch"
-          fi
+          assert_args=()
           for recipe_id in "${recipe_ids[@]}"; do
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
+            # Each recipe owns exactly its film and its suggestions file:
+            # assert both, so a run whose checkout predates an earlier
+            # publication cannot revert that publication's fresher recipe
+            # films to this checkout's stale bytes.
+            assert_args+=(
+              "--assert" "assets/video/${recipe_id}.mp4"
+              "--assert" "assets/video/${recipe_id}.suggestions.json"
+            )
           done
+          # No staging: the films sit in the worktree and media_push builds
+          # the publication from them.
+          # The bot identity and the credential helper are set only at the
+          # publish: the token reaches git through the helper's environment
+          # (checkout runs with persist-credentials: false), never the URL
+          # or argv. Single quotes are the point: the helper's own shell
+          # expands the token when git asks, not this script.
+          push_url="https://github.com/${REPOSITORY}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/video
-          if git diff --cached --quiet; then
-            if [ -n "$pr_number" ]; then
-              post_run_comment
-            fi
-            echo "no film changes; nothing to do"
-            exit 0
-          fi
-          # No `Demo videos: regenerate` footer: the merge back to main must
-          # not retrigger this workflow.
-          git commit -m "chore(demo-videos): regenerate demo films"
-          # The push travels by token URL, which no configured remote maps,
-          # so the lease must name the expected tip explicitly: an implicit
-          # lease reads "ref missing" here and would reject every push onto
-          # the existing adopt branch. The create path keeps the bare form —
-          # its branch cannot exist on the remote yet.
-          lease="--force-with-lease"
-          if [ -n "$expected_sha" ]; then
-            lease="--force-with-lease=refs/heads/${branch}:${expected_sha}"
-          fi
-          git push "$lease" "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
-          if [ -z "$pr_number" ]; then
-            gh pr create \
-              --repo "$REPOSITORY" \
-              --base main \
-              --head "$branch" \
-              --title "Regenerated demo videos" \
-              --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
-          else
-            post_run_comment
-            echo "pushed the rendered films onto the open update PR #$pr_number ($branch)"
-          fi
+          # shellcheck disable=SC2016
+          git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
+          # No `Demo videos: regenerate` footer: the push to main must not
+          # retrigger this workflow.
+          message="chore(demo-videos): regenerate demo films
+
+          Captured-from: $CAPTURE_BASE"
+          # media_push builds the publication on fetched main from the films
+          # in the worktree: it stages exactly what this render owns - each
+          # recipe's film and suggestions file, asserted per recipe in the
+          # loop above, plus the worktree's other changes and the record - so
+          # an earlier publication's fresher recipe films are not reverted by
+          # a run whose checkout predates them, and main-side files the
+          # render never had are left alone. It fetches main, refuses to
+          # overwrite a newer capture (stale guard), pushes HEAD:main and
+          # retries on rejection - never with force. Every landing render
+          # also records its base in assets/video/.captured-from: a
+          # scheduled no-op at a recorded base exits 0 without pushing, and
+          # a base that moved while no byte did publishes only that record.
+          # Exit 1 fails this step; on a push it reports through the
+          # ci/demo-videos issue below, while a dispatch failure stays in
+          # this run's log.
+          python3 -m scripts.media_push \
+            --push-url "$push_url" \
+            --message "$message" \
+            --capture-base "$CAPTURE_BASE" \
+            --record assets/video/.captured-from \
+            --paths assets/video \
+            "${assert_args[@]}"
 
   # A red demo-videos run must not be discoverable only by scrolling through
   # Actions: one open issue labeled `ci/demo-videos` carries the failed run,
