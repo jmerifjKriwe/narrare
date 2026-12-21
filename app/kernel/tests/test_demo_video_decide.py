@@ -515,6 +515,12 @@ def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     assert "--record assets/video/.captured-from" in script
     assert "--paths assets/video" in script
     assert "--paths assets/screenshots" not in script
+    # Each recipe asserts exactly its film and its suggestions file, so a
+    # run whose checkout predates an earlier publication cannot revert that
+    # publication's fresher recipe films.
+    assert '"--assert" "assets/video/${recipe_id}.mp4"' in script
+    assert '"--assert" "assets/video/${recipe_id}.suggestions.json"' in script
+    assert '"${assert_args[@]}"' in script
     # The token reaches git through the credential helper's environment,
     # never the push URL or argv, and the job never calls gh. The step
     # consumes the App token minted in this job - the ruleset's bypass

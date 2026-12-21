@@ -242,9 +242,18 @@ jobs:
         run: |
           set -euo pipefail
           IFS=',' read -ra recipe_ids <<< "$RECIPES"
+          assert_args=()
           for recipe_id in "${recipe_ids[@]}"; do
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
+            # Each recipe owns exactly its film and its suggestions file:
+            # assert both, so a run whose checkout predates an earlier
+            # publication cannot revert that publication's fresher recipe
+            # films to this checkout's stale bytes.
+            assert_args+=(
+              "--assert" "assets/video/${recipe_id}.mp4"
+              "--assert" "assets/video/${recipe_id}.suggestions.json"
+            )
           done
           # No staging: the films sit in the worktree and media_push builds
           # the publication from them.
@@ -263,10 +272,13 @@ jobs:
           message="chore(demo-videos): regenerate demo films
 
           Captured-from: $CAPTURE_BASE"
-          # media_push builds the publication on fetched main from the
-          # films in the worktree: assets/video is replaced wholesale, so the
-          # publication always asserts the full render, and main-side files
-          # the render never had are left alone. It fetches main, refuses to
+          # media_push builds the publication on fetched main from the films
+          # in the worktree: it stages exactly what this render owns - each
+          # recipe's film and suggestions file, asserted per recipe in the
+          # loop above, plus the worktree's other changes and the record - so
+          # an earlier publication's fresher recipe films are not reverted by
+          # a run whose checkout predates them, and main-side files the
+          # render never had are left alone. It fetches main, refuses to
           # overwrite a newer capture (stale guard), pushes HEAD:main and
           # retries on rejection - never with force. Every landing render
           # also records its base in assets/video/.captured-from: a
@@ -280,7 +292,8 @@ jobs:
             --message "$message" \
             --capture-base "$CAPTURE_BASE" \
             --record assets/video/.captured-from \
-            --paths assets/video
+            --paths assets/video \
+            "${assert_args[@]}"
 
   # A red demo-videos run must not be discoverable only by scrolling through
   # Actions: one open issue labeled `ci/demo-videos` carries the failed run,

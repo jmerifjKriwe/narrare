@@ -11,15 +11,22 @@ overwrite a newer capture, builds the publication on top of fetched ``main``,
 pushes ``HEAD:main`` and, when the push is rejected because ``main`` moved,
 repeats fetch through push up to ``--retries`` times, each on a fresh fetch.
 
-The publication is built, not rebased. The capture's output is authoritative
-for its paths: the publication replaces the family paths with the capture's
-output on top of fetched main, so it always asserts the full capture, and
-main-side files the capture never had are left alone. Committing only what
+The publication is built, not rebased. It stages exactly what this capture
+owns - the worktree's changes and deletions under the family paths, the
+brand-new files, the frames the caller asserts with ``--assert`` (a partial
+capture's selected frames, staged whether or not their bytes differ from the
+checkout) and the record - and leaves fetched main's bytes for everything
+else in place: an unselected frame keeps main's version even when the run's
+older checkout holds a stale byte for it, and main-side files the capture
+never had are left alone. Two races shaped this. Committing only what
 differed from its own checkout used to lose a frame whenever a concurrent
 publication had already landed a different byte for a path this run's capture
-reproduced unchanged: the stale byte stayed on main while the record claimed
-this capture. Replacing the family wholesale cannot lose it, and a rebase -
-with its conflicts - does not exist at all.
+reproduced unchanged - the stale byte stayed on main while the record claimed
+this capture - and replacing the whole family instead used to revert the
+frames a queued earlier publication had landed fresher bytes for, because a
+partial capture's unselected worktree frames are its checkout's old bytes.
+Asserting the capture's own selection closes both, and a rebase - with its
+conflicts - does not exist at all.
 
 Every capture family records its base in a record file (``--record``, a
 repository-relative path inside one of the ``--paths`` trees; the workflows
@@ -287,35 +294,106 @@ def _drop_index(index: Path) -> None:
     index.unlink(missing_ok=True)
 
 
+def _worktree_changes(runner: Runner, paths: Sequence[str], root: Path) -> set[str]:
+    """Paths under ``paths`` whose worktree bytes differ from the checkout.
+
+    ``git diff --name-only`` lists modifications and deletions; untracked
+    files are invisible to it, and ``_worktree_files`` minus
+    ``_checkout_files`` supplies those. ``-z`` and a split on NUL keep a
+    filename with an odd character intact.
+    """
+    listed = _require(runner, ["diff", "--name-only", "-z", "HEAD", "--", *paths], root)
+    return {name for name in (listed.stdout or "").split("\0") if name}
+
+
+def _capture_assert_set(
+    runner: Runner,
+    *,
+    root: Path,
+    record: str,
+    paths: Sequence[str],
+    asserts: Sequence[str],
+) -> set[str]:
+    """What this capture owns, computed against the untouched checkout.
+
+    The union of the worktree's changes under the paths (modifications and
+    deletions against ``HEAD``), the brand-new untracked files under the
+    paths, the caller's ``--assert`` selection and the record. A retry must
+    not recompute this: the publication's ``reset --hard`` has moved HEAD
+    onto the publication commit by then, and a diff against that would find
+    nothing left to assert.
+    """
+    return (
+        _worktree_changes(runner, paths, root)
+        | (_worktree_files(paths, root) - _checkout_files(runner, paths, root))
+        | set(asserts)
+        | {record}
+    )
+
+
 def _publication_tree(
     runner: Runner,
     *,
     root: Path,
     record: str,
     capture_base: str,
-    paths: Sequence[str],
+    capture_set: set[str],
+    asserts: Sequence[str],
     index: Path,
 ) -> str:
-    """Write the record, stage the family in a throwaway index, return its tree.
+    """Write the record, stage the capture's assert set, return its tree.
 
-    The index starts as fetched main's tree, so every path outside the family
-    stays exactly as main has it - including a main-side file the capture
-    never had. Then each family path is replaced with the worktree's content:
-    a file the checkout tracks or the worktree holds is added from the
-    worktree, and one the capture no longer produced is dropped.
+    The publication asserts exactly what this capture owns - the files it
+    changed or removed plus its selected frames, whether or not their bytes
+    differ from the checkout - and leaves fetched main's versions of
+    everything else in place. The index starts as fetched main's tree, so a
+    path outside the assert set keeps main's bytes: an unselected frame, a
+    main-only file. Each name of the set (``capture_set`` plus the caller's
+    ``asserts``) is staged from the worktree; a name the worktree lost is
+    dropped from the index - a deletion the capture made - and an explicitly
+    asserted name must exist: ``update-index --add`` on a file missing from
+    the worktree fails the run instead of silently removing main's file.
     """
     _write_record(record, capture_base, root=root)
-    family = _checkout_files(runner, paths, root) | _worktree_files(paths, root)
+    assert_set = capture_set | set(asserts)
     env = os.environ.copy()
     env["GIT_INDEX_FILE"] = str(index)
     env["GIT_WORK_TREE"] = str(root)
     _require(runner, ["read-tree", "FETCH_HEAD"], root, env=env)
-    for name in sorted(family):
-        if (root / name).is_file():
-            _require(runner, ["update-index", "--add", "--", name], root, env=env)
-        else:
+    for name in sorted(assert_set):
+        if name not in asserts and not (root / name).is_file():
+            # A deletion the capture made: the file is gone from the
+            # worktree, so the index loses it too.
             _require(runner, ["update-index", "--force-remove", "--", name], root, env=env)
+            continue
+        _require(runner, ["update-index", "--add", "--", name], root, env=env)
     return _require(runner, ["write-tree"], root, env=env).stdout.strip()
+
+
+def _checked_path(value: str, flag: str, trees: Sequence[str]) -> str:
+    """Validate one repository-relative path option; return its posix form.
+
+    A path option must not be empty, start with a dash (which git would read
+    as an option), be absolute or escape through ``..``, and it must sit
+    inside one of the ``--paths`` trees - equal to the tree or under
+    ``tree/`` - so a crafted value can neither become a git option nor stage
+    a file outside the family.
+    """
+    if not value or value.startswith("-") or Path(value).is_absolute():
+        raise ValueError(
+            f"{flag} must be a repository-relative path and not a git option, got {value!r}"
+        )
+    if ".." in Path(value).parts:
+        raise ValueError(f"{flag} must not contain '..' path components, got {value!r}")
+    normalized = Path(value).as_posix()
+    if not any(
+        normalized == tree.rstrip("/") or normalized.startswith(tree.rstrip("/") + "/")
+        for tree in trees
+    ):
+        raise ValueError(
+            f"{flag} must sit inside one of the --paths trees, got {value!r} for {list(trees)!r}"
+        )
+    return normalized
 
 
 def push(
@@ -325,6 +403,7 @@ def push(
     capture_base: str,
     record: str,
     paths: Sequence[str],
+    assert_paths: Sequence[str] = (),
     retries: int = 3,
     root: Path = Path(),
     runner: Runner | None = None,
@@ -335,7 +414,10 @@ def push(
     on main won or when main already records this capture. Returns 1 when a
     git call fails or when the push is still rejected after ``retries``
     retries on fresh fetches. Raises ``ValueError`` for malformed arguments,
-    before any git call.
+    before any git call. ``assert_paths`` names the files this capture owns
+    beyond its worktree diff - a partial capture's selected frames, staged
+    whether or not their bytes differ from the checkout - and is validated
+    like ``record``.
     """
     if not COMMIT_ID.fullmatch(capture_base):
         raise ValueError(
@@ -343,21 +425,8 @@ def push(
         )
     if not push_url or push_url.startswith("-"):
         raise ValueError(f"--push-url must be a URL or path, not a git option, got {push_url!r}")
-    if not record or record.startswith("-") or Path(record).is_absolute():
-        raise ValueError(
-            f"--record must be a repository-relative path and not a git option, got {record!r}"
-        )
-    record_path = Path(record)
-    if ".." in record_path.parts:
-        raise ValueError(f"--record must not contain '..' path components, got {record!r}")
-    normalized = record_path.as_posix()
-    if not any(
-        normalized == path.rstrip("/") or normalized.startswith(path.rstrip("/") + "/")
-        for path in paths
-    ):
-        raise ValueError(
-            f"--record must sit inside one of the --paths trees, got {record!r} for {list(paths)!r}"
-        )
+    record = _checked_path(record, "--record", paths)
+    assert_set = sorted({_checked_path(value, "--assert", paths) for value in assert_paths})
     if retries < 0:
         raise ValueError(f"--retries must be 0 or greater, got {retries}")
     run: Runner = runner if runner is not None else subprocess.run
@@ -369,6 +438,7 @@ def push(
             capture_base=capture_base,
             record=record,
             paths=paths,
+            assert_paths=assert_set,
             retries=retries,
             root=root,
         )
@@ -401,11 +471,13 @@ def _push(
     capture_base: str,
     record: str,
     paths: Sequence[str],
+    assert_paths: Sequence[str],
     retries: int,
     root: Path,
 ) -> int:
     """The fetch-guard-build-push loop; ``push`` owns validation and error mapping."""
     index = root / ".git" / INDEX_NAME
+    capture_set: set[str] | None = None
     try:
         for attempt in range(retries + 1):
             # Step 1: read main from the push URL itself, not from origin; a
@@ -440,16 +512,26 @@ def _push(
             if is_superseded(capture_base, recorded, root=root, runner=runner):
                 print(f"{NOTICE_PREFIX} main holds a newer capture; nothing pushed")
                 return 0
-            # Step 4: build the publication on fetched main - the record, the
-            # family replaced wholesale with the capture's output - and commit
-            # it there. The detached checkout follows; the push stays plain.
+            # Step 4: build the publication on fetched main - the capture's
+            # assert set, the record included - and commit it there. The
+            # detached checkout follows; the push stays plain.
             _drop_index(index)
+            if capture_set is None:
+                # Computed once, from the untouched capture checkout: step
+                # 4's reset --hard moves HEAD onto the publication commit,
+                # so a retry recomputing against HEAD would find nothing
+                # left to assert and silently bow out while main still
+                # lacks the capture.
+                capture_set = _capture_assert_set(
+                    runner, root=root, record=record, paths=paths, asserts=assert_paths
+                )
             tree = _publication_tree(
                 runner,
                 root=root,
                 record=record,
                 capture_base=capture_base,
-                paths=paths,
+                capture_set=capture_set,
+                asserts=assert_paths,
                 index=index,
             )
             head_tree = _require(runner, ["rev-parse", "FETCH_HEAD^{tree}"], root).stdout.strip()
@@ -511,6 +593,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="path the capture owns; repeat for more",
     )
     parser.add_argument(
+        "--assert",
+        action="append",
+        dest="assert_paths",
+        default=[],
+        metavar="PATH",
+        help=(
+            "repository-relative file this capture asserts, inside one of the --paths "
+            "trees; repeat for more (a partial capture passes its selected frames, staged "
+            "whether or not their bytes differ from the checkout)"
+        ),
+    )
+    parser.add_argument(
         "--retries", type=int, default=3, help="retries after the first push attempt (default: 3)"
     )
     args = parser.parse_args(argv)
@@ -521,6 +615,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             capture_base=args.capture_base,
             record=args.record,
             paths=args.paths,
+            assert_paths=args.assert_paths,
             retries=args.retries,
         )
     except ValueError as error:

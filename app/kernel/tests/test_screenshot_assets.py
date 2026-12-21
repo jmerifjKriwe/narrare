@@ -565,13 +565,20 @@ def test_capture_keeps_the_document_fonts_ready_wait_before_each_shot() -> None:
 
 def test_screenshot_workflow_hands_the_capture_output_to_media_push() -> None:
     # The publication lives in scripts/media_push: it builds the commit on
-    # fetched main from the capture output in the worktree, replacing the
-    # family paths wholesale (pinned by scripts/tests/test_media_push.py).
+    # fetched main from the capture output in the worktree, staging exactly
+    # what the capture owns (pinned by scripts/tests/test_media_push.py).
     # The workflow stages nothing - the worktree is the publication's input -
-    # and hands over its capture base, record file and both paths.
+    # and hands over its capture base, record file, both paths and, on a
+    # push, one --assert per selected frame, built by the manifest CLI; a
+    # dispatch or schedule captures every frame from main and passes none.
     workflow = WORKFLOW.read_text(encoding="utf-8")
     assert "git add" not in workflow
     assert "python3 -m scripts.media_push" in workflow
+    assert "python3 -m scripts.screenshot_manifest --files-for-shots" in workflow
+    # Each path travels as its own argv through the (possibly empty) array.
+    assert "assert_args=()" in workflow
+    assert '"${assert_args[@]}"' in workflow
+    assert "--assert" in workflow
     assert "--capture-base" in workflow
     assert "--record docs/screenshots/.captured-from" in workflow
     assert "--paths assets/screenshots" in workflow

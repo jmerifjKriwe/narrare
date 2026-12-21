@@ -73,10 +73,14 @@ naming the revision that produced the assets — for the films `github.sha`,
 the render checkout's commit, never the publish checkout, which is `main` —
 fetches `main` and refuses to overwrite a newer capture (main's last recorded
 capture wins, and the run exits 0 with a notice). It builds the publication
-directly on fetched main: the capture's family paths are replaced wholesale
-with the capture's output, so the publication always asserts the full
-capture, main-side files the capture never had are left alone, and a rebase
-with its conflicts does not exist. It pushes `HEAD:main` and repeats the
+directly on fetched main: the publication stages exactly what the capture
+owns - the worktree's changes and deletions under the family paths, its
+brand-new files, the selected frames passed as `--assert` (the decide
+selection on a push; nothing on a dispatch or schedule, whose checkout is
+`main`) and the record - so an unselected frame keeps fetched main's version
+instead of being reverted to the run's older checkout bytes, main-side files
+the capture never had are left alone, and a rebase with its conflicts does
+not exist. It pushes `HEAD:main` and repeats the
 fetch-to-push sequence up to three times when the push is rejected. Nothing
 forces: a rejected push is retried, and a no-op capture or render publishes
 only the family's `.captured-from` record commit when the capture base moved

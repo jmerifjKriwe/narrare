@@ -19,7 +19,9 @@ under an old URL.
 
 from __future__ import annotations
 
+import argparse
 import re
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -623,6 +625,24 @@ def selection_is_full(shots: str) -> bool:
     return selected == {shot.name for shot in SHOTS}
 
 
+def files_for_shots(selection: str) -> list[str]:
+    """The repository paths a comma-separated shot selection owns, sorted.
+
+    The screenshots publish step builds its ``media_push --assert`` arguments
+    from this: one path per selected master frame, so a partial capture
+    asserts exactly the frames it produced and fetched main keeps its own
+    bytes for every unselected frame. Each name must exist in the manifest -
+    the selection comes from the decide job against the same manifest - so an
+    unknown name is a bug and raises.
+    """
+    names = {name.strip() for name in selection.split(",") if name.strip()}
+    by_name = {shot.name: shot for shot in SHOTS}
+    unknown = sorted(names - by_name.keys())
+    if unknown:
+        raise ValueError(f"unknown shot name {unknown[0]!r} (of {', '.join(unknown)})")
+    return sorted(f"assets/screenshots/{by_name[name].filename}" for name in names)
+
+
 def validate_shots(shots: Sequence[Shot]) -> None:
     """Reject a manifest the capture and index cannot honour."""
     seen: set[str] = set()
@@ -675,3 +695,32 @@ def render_index(shots: Sequence[Shot]) -> str:
                 )
             )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """The module's CLI: print the paths a shot selection owns, one per line."""
+    parser = argparse.ArgumentParser(
+        prog="scripts.screenshot_manifest",
+        description="Print the repository paths a shot selection owns.",
+    )
+    parser.add_argument(
+        "--files-for-shots",
+        metavar="SHOTS",
+        help=(
+            'comma-separated shot names; prints one "assets/screenshots/<file>" path '
+            "per line, sorted"
+        ),
+    )
+    args = parser.parse_args(argv)
+    if args.files_for_shots is None:
+        parser.error("nothing to do: pass --files-for-shots")
+    try:
+        for path in files_for_shots(args.files_for_shots):
+            print(path)
+    except ValueError as error:
+        parser.error(str(error))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

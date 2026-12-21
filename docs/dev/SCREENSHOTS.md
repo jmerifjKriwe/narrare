@@ -50,10 +50,13 @@ review value — the images are deliberately reviewed nowhere. The helper
 stamps the capture commit as a `Captured-from` trailer, fetches `main`,
 refuses to overwrite a newer capture (main's last recorded capture wins, and
 the run ends with a notice instead of pushing), and builds the publication
-directly on fetched main: the capture's paths (`assets/screenshots`,
-`docs/screenshots`) are replaced wholesale with the worktree's output, so
-the publication always asserts the full capture while main-side files the
-capture never had are left alone — there is no rebase and no conflict. It
+directly on fetched main: the publication stages exactly what the capture
+owns — the worktree's changes and deletions under `assets/screenshots` and
+`docs/screenshots`, its brand-new files, the selected frames (passed as
+`--assert`, one per frame the decide selection covered) and the record — so
+an unselected frame keeps fetched main's version rather than being reverted
+to this run's older checkout bytes, main-side files the capture never had
+are left alone, and there is no rebase and no conflict. It
 pushes `HEAD:main` and retries up to three times when `main` moved; it never
 force-pushes. Every landing capture also records its base in
 `docs/screenshots/.captured-from`, the record the stale guard reads: a

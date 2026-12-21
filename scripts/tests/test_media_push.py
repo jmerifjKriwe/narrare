@@ -294,14 +294,16 @@ def test_push_publishes_the_worktree_and_pushes(
 def test_publication_carries_frames_that_match_the_checkout(
     repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """THE regression: a frame the newer capture reproduced unchanged is asserted.
+    """THE wave-5 regression, carried through the ``--assert`` flag.
 
     Main holds A's stale frame X1 from an older-base capture (record A1). The
     run at newer base B1 is a push based on A, not on A1: its checkout still
     holds X0, so the capture's X0 matches its checkout while main's X is X1.
-    The capture also changes Y to Y1. A publication that carried only Y would
-    keep main's stale X1; the publication must replace the family paths with
-    the capture's output - X0 and Y1 - and record B1.
+    The capture also changes Y to Y1. The workflow passes its selected frames
+    as ``--assert``, so the publication stages X0 even though it does not
+    differ from the checkout - a diff-only staging would keep main's stale
+    X1 while the record claimed B1. The publication carries X0 and Y1 and
+    records B1.
     """
     work, remote, _writer = repos
     # The seed commit A carries the pre-capture frame X0.
@@ -324,8 +326,8 @@ def test_publication_carries_frames_that_match_the_checkout(
     b1 = _rev(work)
     assert b1 != a1
     assert (work / "assets" / "shots.txt").read_text(encoding="utf-8") == "X0\n"
-    # The capture at B1 writes X0 (identical to its checkout, so the old
-    # staging would collapse it) and the changed frame Y1.
+    # The capture at B1 writes X0 (identical to its checkout, so only the
+    # selection puts it in the assert set) and the changed frame Y1.
     (work / "assets" / "shots.txt").write_text("X0\n")
     (work / "assets" / "promo.txt").write_text("Y1\n")
     calls: list[list[str]] = []
@@ -336,6 +338,7 @@ def test_publication_carries_frames_that_match_the_checkout(
         capture_base=b1,
         paths=("assets",),
         record="assets/.captured-from",
+        assert_paths=("assets/shots.txt",),
         root=work,
         runner=_recording_runner(calls),
     )
@@ -349,6 +352,218 @@ def test_publication_carries_frames_that_match_the_checkout(
     body = _git(remote, "log", "-1", "--format=%B", "main").stdout
     assert body.count(f"Captured-from: {b1}") == 1
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_partial_capture_keeps_mains_unselected_frames(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """THE regression: a partial capture must not revert main's fresher frames.
+
+    An older-base capture (record A) landed refreshed bytes for both frames
+    on main. The run at descendant base B checked out A - its worktree still
+    holds the frames' pre-capture bytes - and regenerates only its selected
+    frame. A publication that replaced the whole family reverted main's
+    refreshed unselected frame to the stale checkout bytes while the record
+    claimed the newer base B; the publication must stage only the assert set
+    - the capture's changes plus its selected frames - and keep fetched
+    main's bytes for the unselected frame exactly.
+    """
+    work, remote, _writer = repos
+    # Seed commit A carries both frames at their pre-capture bytes.
+    assets = work / "assets"
+    assets.mkdir()
+    (assets / "alpha.txt").write_text("A0\n")
+    (assets / "beta.txt").write_text("B0\n")
+    _git(work, "add", "assets")
+    _git(work, "commit", "-m", "seed: two frames")
+    _git(work, "push", "origin", "main")
+    a = _rev(work)
+    # An older-base capture (record A) lands on main and refreshes both.
+    (assets / "alpha.txt").write_text("A1\n")
+    (assets / "beta.txt").write_text("B1\n")
+    (assets / ".captured-from").write_text(f"{a}\n", encoding="utf-8")
+    _git(work, "add", "assets")
+    _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {a}")
+    _git(work, "push", "origin", "main")
+    assert _git(remote, "show", "main:assets/alpha.txt").stdout == "A1\n"
+    # The run's base B descends from A, not from the media commit: the
+    # checkout still holds the pre-capture bytes.
+    _git(work, "reset", "--hard", a)
+    _git(work, "commit", "--allow-empty", "-m", "feat: B moves the base")
+    b = _rev(work)
+    assert (work / "assets" / "alpha.txt").read_text(encoding="utf-8") == "A0\n"
+    # The partial capture regenerates only the selected beta; the unselected
+    # alpha stays at its stale checkout bytes in the worktree.
+    (work / "assets" / "beta.txt").write_text("B2\n")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(b),
+        capture_base=b,
+        paths=("assets",),
+        record="assets/.captured-from",
+        assert_paths=("assets/beta.txt",),
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1:4] == ["push", str(remote), "HEAD:main"] for argv in calls)
+    # Main's refreshed unselected frame survives byte for byte; the selected
+    # frame carries the capture's new bytes; the record claims B.
+    assert _git(remote, "show", "main:assets/alpha.txt").stdout == "A1\n"
+    assert _git(remote, "show", "main:assets/beta.txt").stdout == "B2\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_selected_frame_matching_the_checkout_is_still_asserted(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A selected frame whose bytes equal the checkout's is staged regardless.
+
+    The wave-5 race, now through the flag: the capture's selected frame
+    reproduces its checkout byte for byte, so it appears in no diff - only
+    the ``--assert`` selection puts it in the assert set. Main holds an older
+    capture's different bytes for that frame; the publication must stage the
+    worktree bytes (one ``update-index --add`` for the asserted name) so main
+    ends with what this capture owns, not with the stale byte.
+    """
+    work, remote, _writer = repos
+    # Seed commit A carries the frame F0.
+    assets = work / "assets"
+    assets.mkdir()
+    (assets / "frame.txt").write_text("F0\n")
+    _git(work, "add", "assets/frame.txt")
+    _git(work, "commit", "-m", "seed: the frame F0")
+    _git(work, "push", "origin", "main")
+    a = _rev(work)
+    # An older capture from A lands on main: F becomes F1, record says A.
+    (assets / "frame.txt").write_text("F1\n")
+    (assets / ".captured-from").write_text(f"{a}\n", encoding="utf-8")
+    _git(work, "add", "assets")
+    _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {a}")
+    _git(work, "push", "origin", "main")
+    assert _git(remote, "show", "main:assets/frame.txt").stdout == "F1\n"
+    # The run at B is based on A: its checkout still holds F0, and the
+    # capture reproduces it byte for byte.
+    _git(work, "reset", "--hard", a)
+    _git(work, "commit", "--allow-empty", "-m", "feat: B moves the base")
+    b = _rev(work)
+    (assets / "frame.txt").write_text("F0\n")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(b),
+        capture_base=b,
+        paths=("assets",),
+        record="assets/.captured-from",
+        assert_paths=("assets/frame.txt",),
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    adds = [argv for argv in calls if argv[1:3] == ["update-index", "--add"]]
+    assert any(argv[-1] == "assets/frame.txt" for argv in adds), calls
+    assert any(argv[1] == "push" for argv in calls)
+    # Main ends with the worktree bytes, not the older capture's stale F1.
+    assert _git(remote, "show", "main:assets/frame.txt").stdout == "F0\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_assert_paths_must_sit_inside_the_paths_trees(
+    repos: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ``--assert`` path is validated exactly like ``--record``."""
+    work, remote, _writer = repos
+    base = _rev(work)
+    calls: list[list[str]] = []
+
+    for bad in (
+        "/abs/frame.png",
+        "-leading-dash",
+        "../escape.png",
+        "assets/../escape.png",
+        "docs/screenshots/README.md",
+        "assets-evil/frame.png",
+        "",
+    ):
+        with pytest.raises(ValueError):
+            push(
+                push_url=str(remote),
+                message=_message(base),
+                capture_base=base,
+                paths=("assets",),
+                record="assets/.captured-from",
+                assert_paths=(bad,),
+                root=work,
+                runner=_recording_runner(calls),
+            )
+    # Validation runs before any git call.
+    assert calls == []
+
+    monkeypatch.chdir(work)
+    with pytest.raises(SystemExit):
+        media_push.main(
+            [
+                "--push-url",
+                str(remote),
+                "--message",
+                "m",
+                "--capture-base",
+                "a" * 40,
+                "--record",
+                "assets/.captured-from",
+                "--paths",
+                "assets",
+                "--assert",
+                "../escape.png",
+            ]
+        )
+
+
+def test_assert_file_missing_from_the_worktree_fails(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An asserted file the capture never produced fails the run.
+
+    ``update-index --add`` on a file missing from the worktree is an error
+    that ``_require`` surfaces: silently force-removing the name instead
+    would delete main's file behind a publication that claims the capture
+    owns it. The run exits 1, pushes nothing and leaves no temp index.
+    """
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    # A real change keeps the run out of the steady state; the ghost frame
+    # the worktree never held must fail the publication, not remove a file.
+    _write_assets(work, "v2")
+    main_tip = _rev(remote, "main")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(base),
+        capture_base=base,
+        paths=("assets",),
+        record="assets/.captured-from",
+        assert_paths=("assets/ghost.txt",),
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 1
+    assert not any(argv[1] == "push" for argv in calls)
+    assert "ghost.txt" in capsys.readouterr().err
+    assert _rev(remote, "main") == main_tip
     _assert_no_temp_index(work)
 
 
