@@ -1,15 +1,24 @@
 name: Release Please
 
-# One invocation, on every push to main: it maintains the release PR and, when
-# that PR is merged, tags the release and writes the GitHub Release.
+# One invocation, on every push to main the trigger accepts: it maintains the
+# release PR and, when that PR is merged, tags the release and writes the
+# GitHub Release.
 #
-# The push trigger is deliberately unfiltered. A `paths` filter on the manifest
+# The push trigger carries no `paths` filter. A `paths` filter on the manifest
 # waits for a file only this workflow writes: with PR creation off - the split
 # this file carried until 2026-10-25 - nothing ever bumped the manifest, so the
 # workflow could not run at all and had been silent since 2026-10-17. A filter
 # is unreliable on big pushes as well: GitHub skips a path-filtered run when the
 # diff holds more than 3,000 files and the matches fall outside the first 3,000
 # it lists, which is what the 5,937-file v2 rewrite did on 2026-10-22.
+#
+# A `paths-ignore` was added later for the media bot pushes, which touch only
+# `assets/**` and `docs/screenshots/**`. That list can never hide the manifest
+# or a version copy: release-please is the only writer of those files, and no
+# media commit stages them, so skipping a media-only push is safe and the
+# 3,000-file skip above cannot recur for one. A skip also self-heals: this
+# workflow runs on every other push to main, and the next code push
+# re-evaluates the manifest.
 #
 # The release PR carries every version copy, because the version is one fact and
 # release-please is its only writer: `pyproject.toml` and `app/kernel/version.py`
@@ -31,6 +40,11 @@ name: Release Please
 on:
   push:
     branches: [main]
+    # Media bot pushes touch only these paths; see the header for why this
+    # ignore cannot hide the manifest or reopen the 3,000-file skip.
+    paths-ignore:
+      - 'assets/**'
+      - 'docs/screenshots/**'
   workflow_dispatch:
 
 concurrency:
