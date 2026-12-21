@@ -43,18 +43,23 @@ that triggered it — the commit the decide job selected shots against — so a
 newer `main` commit that renames or removes a shot cannot break that
 selection; the run log notes the captured commit alongside the triggering
 event, ref and commit. When a run changes a frame or the index, the job
-commits them straight to `main` with `scripts/media_push.py`: no pull
-request is opened and nothing waits for a merge, because the payload is
-generated, deterministic output with no review value — the images are
-deliberately reviewed nowhere. The helper stamps the capture commit as a
-`Captured-from` trailer, fetches `main`, refuses to overwrite a newer
-capture (main's last recorded capture wins, and the run ends with
-a notice instead of pushing), rebases onto `main`, and retries up to three
-times when `main` moved; it never force-pushes. Every landing capture also
-records its base in `docs/screenshots/.captured-from`, the record the
-stale guard reads: a scheduled no-op at a recorded base pushes nothing, and
-a capture base that moved while no frame did pushes only that record commit,
-which changes no frame. The workflow is
+leaves the capture output in the worktree and `scripts/media_push.py`
+publishes it straight to `main`: no pull request is opened and nothing waits
+for a merge, because the payload is generated, deterministic output with no
+review value — the images are deliberately reviewed nowhere. The helper
+stamps the capture commit as a `Captured-from` trailer, fetches `main`,
+refuses to overwrite a newer capture (main's last recorded capture wins, and
+the run ends with a notice instead of pushing), and builds the publication
+directly on fetched main: the capture's paths (`assets/screenshots`,
+`docs/screenshots`) are replaced wholesale with the worktree's output, so
+the publication always asserts the full capture while main-side files the
+capture never had are left alone — there is no rebase and no conflict. It
+pushes `HEAD:main` and retries up to three times when `main` moved; it never
+force-pushes. Every landing capture also records its base in
+`docs/screenshots/.captured-from`, the record the stale guard reads: a
+scheduled no-op at a recorded base pushes nothing, and a capture base that
+moved while no frame did publishes only that record commit, which changes no
+frame. The workflow is
 advisory and never a required check. The footer `Screenshots: regenerate`
 forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never

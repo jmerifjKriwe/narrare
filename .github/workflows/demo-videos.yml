@@ -212,11 +212,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Publication always commits on top of main, even for a manual
-          # dispatch from a feature branch (whose code rendered the films as
-          # a preview): the push then carries only the films. This checkout
-          # only stages - the capture base is CAPTURE_BASE below, the
-          # revision the render jobs used, never this checkout's HEAD.
+          # Publication always sits on main, even for a manual dispatch
+          # from a feature branch (whose code rendered the films as a
+          # preview): the push then carries only the films. The capture
+          # output is copied into this checkout; the capture base is
+          # CAPTURE_BASE below, the revision the render jobs used, never
+          # this checkout's HEAD.
           ref: main
       - name: Collect the rendered films
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -231,8 +232,8 @@ jobs:
           # The revision that produced the films: the render jobs checked out
           # github.sha (a push renders the pushed commit, a dispatch the
           # dispatched ref's head). The trailer names it and the stale guard
-          # compares it - never this checkout's HEAD, which is main and only
-          # stages, so a retried older render is still seen as older. A
+          # compares it - never this checkout's HEAD, which is main, so a
+          # retried older render is still seen as older. A
           # dispatch from a feature branch is a deliberate preview
           # publication whose base is the feature commit: the guard cannot
           # order it against main, and last-writer-wins applies among
@@ -245,7 +246,8 @@ jobs:
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
             cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
           done
-          git add assets/video
+          # No staging: the films sit in the worktree and media_push builds
+          # the publication from them.
           # The bot identity and the credential helper are set only at the
           # publish: the token reaches git through the helper's environment
           # (checkout runs with persist-credentials: false), never the URL
@@ -261,16 +263,18 @@ jobs:
           message="chore(demo-videos): regenerate demo films
 
           Captured-from: $CAPTURE_BASE"
-          # media_push commits the staged films, fetches main, refuses to
-          # overwrite a newer capture (stale guard), rebases onto main
-          # (a record-only conflict resolves with the capture base; any
-          # other conflict aborts), pushes HEAD:main and retries on rejection
-          # - never with force. Every landing render also records its base in
-          # assets/video/.captured-from: a scheduled no-op at a recorded
-          # base exits 0 without pushing, and a base that moved while no
-          # byte did pushes only that record commit. Exit 1 fails this
-          # step; on a push it reports through the ci/demo-videos issue
-          # below, while a dispatch failure stays in this run's log.
+          # media_push builds the publication on fetched main from the
+          # films in the worktree: assets/video is replaced wholesale, so the
+          # publication always asserts the full render, and main-side files
+          # the render never had are left alone. It fetches main, refuses to
+          # overwrite a newer capture (stale guard), pushes HEAD:main and
+          # retries on rejection - never with force. Every landing render
+          # also records its base in assets/video/.captured-from: a
+          # scheduled no-op at a recorded base exits 0 without pushing, and
+          # a base that moved while no byte did publishes only that record.
+          # Exit 1 fails this step; on a push it reports through the
+          # ci/demo-videos issue below, while a dispatch failure stays in
+          # this run's log.
           python3 -m scripts.media_push \
             --push-url "$push_url" \
             --message "$message" \

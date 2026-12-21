@@ -1,12 +1,12 @@
 """The media direct-push helper, driven against real throwaway repositories.
 
 ``scripts/media_push.py`` owns the whole publish step of the screenshots and
-demo-film workflows: commit the staged assets, fetch main, stale guard,
-rebase, record commit, push, retry. The tests build real
+demo-film workflows: fetch main, stale guard, build the publication from the
+capture output left in the worktree, push, retry. The tests build real
 bare remotes and work clones in ``tmp_path`` and drive the module through its
 ``runner`` seam with a recording wrapper around ``subprocess.run`` — real git
 executes every command, nothing about git's behavior is stubbed, and the
-recorded argv list makes the commit/fetch/rebase/push sequence observable.
+recorded argv list makes the fetch/guard/build/push sequence observable.
 The wrapper refuses force flags and ``--no-verify`` outright, so no
 arrangement of the module under test can push history away or skip hooks,
 and a post-fetch hook simulates the one thing a test cannot schedule
@@ -61,6 +61,13 @@ def _rev(root: Path, rev: str = "HEAD") -> str:
     return _git(root, "rev-parse", rev).stdout.strip()
 
 
+def _assert_no_temp_index(root: Path) -> None:
+    """The throwaway index never survives the run."""
+    assert not (root / ".git" / "media-push-index").exists(), (
+        "the throwaway media-push-index was left behind"
+    )
+
+
 def _recording_runner(
     calls: list[list[str]],
     hook: Callable[[list[str]], None] | None = None,
@@ -110,11 +117,14 @@ def repos(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def _write_assets(work: Path, content: str) -> None:
-    """Stage one regenerated asset under the ``assets`` path the tests push."""
+    """Leave one regenerated frame in the worktree, as the capture does.
+
+    Nothing is staged: ``media_push`` publishes the capture output straight
+    from the worktree.
+    """
     assets = work / "assets"
     assets.mkdir(exist_ok=True)
     (assets / "shots.txt").write_text(f"{content}\n")
-    _git(work, "add", "assets/shots.txt")
 
 
 def _message(trailer: str) -> str:
@@ -125,12 +135,12 @@ def _message(trailer: str) -> str:
 def _push_first_capture(work: Path, base: str) -> str:
     """One capture round on main: assets v1 committed from ``base``, pushed.
 
-    Mirrors the helper's own landing shape: the content commit carries the
-    family's record file, so main's tip is also the record's last touch.
+    Mirrors a landed publication: the commit carries the family's record
+    file, so main's tip is also the record's last touch.
     """
     _write_assets(work, "v1")
     (work / "assets" / ".captured-from").write_text(f"{base}\n", encoding="utf-8")
-    _git(work, "add", "assets/.captured-from")
+    _git(work, "add", "assets/.captured-from", "assets/shots.txt")
     _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {base}")
     _git(work, "push", "origin", "main")
     return _rev(work)
@@ -206,8 +216,8 @@ def test_is_superseded_false_when_the_trailer_is_already_current(
 ) -> None:
     repo, (_oldest, _middle, newest) = linear
 
-    # An equal trailer means the run is the current one; the identical-tree
-    # step reports that, the guard does not call it superseded.
+    # An equal record means the run is the current one; the publication step
+    # reports it as already current, the guard does not call it superseded.
     assert is_superseded(newest, newest, root=repo) is False
 
 
@@ -242,7 +252,7 @@ def test_is_superseded_false_when_main_records_an_unresolvable_commit(
 # --- the push loop ------------------------------------------------------------
 
 
-def test_push_commits_staged_changes_and_pushes(
+def test_push_publishes_the_worktree_and_pushes(
     repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     work, remote, _writer = repos
@@ -262,14 +272,180 @@ def test_push_commits_staged_changes_and_pushes(
     )
 
     assert code == 0
-    assert any(argv[1:4] == ["commit", "-m", _message(base)] for argv in calls)
+    # The publication is committed on fetched main, never a staged commit.
+    assert not any(argv[1] == "commit" for argv in calls)
+    commits = [argv for argv in calls if argv[1] == "commit-tree"]
+    assert len(commits) == 1
+    assert commits[0][3:5] == ["-p", "FETCH_HEAD"]
+    assert commits[0][5:7] == ["-m", _message(base)]
+    assert not any("--allow-empty" in argv for argv in calls)
     assert any(argv[1] == "fetch" for argv in calls)
     assert any(argv[1:4] == ["push", str(remote), "HEAD:main"] for argv in calls)
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
     tip_subject = _git(remote, "log", "-1", "--format=%s", "main").stdout.strip()
     assert tip_subject == MEDIA_MESSAGE
     tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
     assert f"Captured-from: {base}" in tip_body
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_publication_carries_frames_that_match_the_checkout(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """THE regression: a frame the newer capture reproduced unchanged is asserted.
+
+    Main holds A's stale frame X1 from an older-base capture (record A1). The
+    run at newer base B1 is a push based on A, not on A1: its checkout still
+    holds X0, so the capture's X0 matches its checkout while main's X is X1.
+    The capture also changes Y to Y1. A publication that carried only Y would
+    keep main's stale X1; the publication must replace the family paths with
+    the capture's output - X0 and Y1 - and record B1.
+    """
+    work, remote, _writer = repos
+    # The seed commit A carries the pre-capture frame X0.
+    assets = work / "assets"
+    assets.mkdir()
+    (assets / "shots.txt").write_text("X0\n")
+    _git(work, "add", "assets/shots.txt")
+    _git(work, "commit", "-m", "seed: the frame X0")
+    _git(work, "push", "origin", "main")
+    a = _rev(work)
+    # An older capture from A lands on main: X becomes X1, record says A.
+    a1 = _push_first_capture(work, a)
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v1\n"
+    # The push at B1 is based on A, not on the media commit A1, so its
+    # checkout still holds X0; the UI reverted and the capture reproduces it.
+    _git(work, "reset", "--hard", a)
+    (work / "docs" / "notes.md").write_text("B1: the UI reverted\n")
+    _git(work, "add", "docs/notes.md")
+    _git(work, "commit", "-m", "feat: the UI reverted")
+    b1 = _rev(work)
+    assert b1 != a1
+    assert (work / "assets" / "shots.txt").read_text(encoding="utf-8") == "X0\n"
+    # The capture at B1 writes X0 (identical to its checkout, so the old
+    # staging would collapse it) and the changed frame Y1.
+    (work / "assets" / "shots.txt").write_text("X0\n")
+    (work / "assets" / "promo.txt").write_text("Y1\n")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(b1),
+        capture_base=b1,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1:4] == ["push", str(remote), "HEAD:main"] for argv in calls)
+    # Main now carries the full capture: X0, not the stale X1, plus Y1.
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "X0\n"
+    assert _git(remote, "show", "main:assets/promo.txt").stdout == "Y1\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b1
+    body = _git(remote, "log", "-1", "--format=%B", "main").stdout
+    assert body.count(f"Captured-from: {b1}") == 1
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_main_only_files_are_preserved(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A family file only fetched main has survives the publication unchanged."""
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    # Main gains a family file the checkout never saw.
+    _git(writer, "pull", "--ff-only", "origin", "main")
+    (writer / "assets" / "main-only.txt").write_text("theirs\n")
+    _git(writer, "add", "assets/main-only.txt")
+    _git(writer, "commit", "-m", "chore(screenshots): a family file only on main")
+    _git(writer, "push", "origin", "main")
+    _write_assets(work, "v2")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(base),
+        capture_base=base,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1] == "push" for argv in calls)
+    assert _git(remote, "show", "main:assets/main-only.txt").stdout == "theirs\n"
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_frames_removed_by_the_capture_are_removed(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A family file the capture no longer produces is removed from main."""
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    # The capture produced no frame for shots.txt: the worktree lost it.
+    (work / "assets" / "shots.txt").unlink()
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(base),
+        capture_base=base,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1] == "push" for argv in calls)
+    listed = _git(remote, "ls-tree", "-r", "--name-only", "main", "--", "assets").stdout.split()
+    assert listed == ["assets/.captured-from"]
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_untracked_new_frames_are_published(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A brand-new file the capture wrote into the worktree lands on main."""
+    work, remote, _writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    # Main's bytes are reproduced and the record is at the tip: the fast
+    # path must still see the brand-new untracked frame and publish it.
+    (work / "assets" / "brand-new.txt").write_text("new frame\n")
+    calls: list[list[str]] = []
+
+    code = push(
+        push_url=str(remote),
+        message=_message(base),
+        capture_base=base,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls),
+    )
+
+    assert code == 0
+    assert any(argv[1] == "push" for argv in calls)
+    assert _git(remote, "show", "main:assets/brand-new.txt").stdout == "new frame\n"
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v1\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
+    assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 def test_superseded_capture_exits_zero_without_push(
@@ -287,7 +463,7 @@ def test_superseded_capture_exits_zero_without_push(
     _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {newer_base}")
     _git(work, "push", "origin", "main")
     main_tip = _rev(remote, "main")
-    # our run, captured from the older base and staged for publishing.
+    # our run, captured from the older base, left its output in the worktree.
     _write_assets(work, "our-run")
     calls: list[list[str]] = []
 
@@ -306,6 +482,7 @@ def test_superseded_capture_exits_zero_without_push(
     assert any(argv[1:4] == ["fetch", str(remote), "main"] for argv in calls)
     assert not any(argv[1] == "push" for argv in calls)
     assert "nothing pushed" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 def test_push_retries_after_remote_moved(
@@ -344,6 +521,56 @@ def test_push_retries_after_remote_moved(
     assert subjects[0] == MEDIA_MESSAGE
     assert subjects[1] == "docs: lands during the first push attempt"
     assert "retrying" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_retry_rebuilds_on_the_moved_main(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The retry builds on the fresh fetch: main's moved non-family content stays.
+
+    A rejected push where main moved with a non-family change is retried from
+    a fresh fetch; the second publication is rebuilt on the moved main, so
+    main keeps its new non-family content next to the capture's output.
+    """
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    _write_assets(work, "v2")
+    calls: list[list[str]] = []
+    advanced = False
+    advanced_to = ""
+
+    def hook(argv: list[str]) -> None:
+        nonlocal advanced, advanced_to
+        if not advanced and argv[1:4] == ["fetch", str(remote), "main"]:
+            advanced = True
+            advanced_to = _advance_remote(writer, "lands during the first push attempt")
+
+    code = push(
+        push_url=str(remote),
+        message=_message(base),
+        capture_base=base,
+        paths=("assets",),
+        record="assets/.captured-from",
+        root=work,
+        runner=_recording_runner(calls, hook),
+    )
+
+    assert code == 0
+    assert advanced
+    assert len([argv for argv in calls if argv[1] == "fetch"]) == 2
+    assert len([argv for argv in calls if argv[1] == "push"]) == 2
+    assert len([argv for argv in calls if argv[1] == "commit-tree"]) == 2
+    # Main keeps the moved main's non-family change and carries the capture.
+    notes = _git(remote, "show", "main:docs/notes.md").stdout
+    assert notes == "lands during the first push attempt\n"
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
+    subjects = _git(remote, "log", "--format=%s", f"{advanced_to}..main").stdout.splitlines()
+    assert subjects == [MEDIA_MESSAGE]
+    assert "retrying" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 def test_retries_exhausted_returns_one(
@@ -377,152 +604,22 @@ def test_retries_exhausted_returns_one(
     assert len([argv for argv in calls if argv[1] == "push"]) == 2
     assert "giving up" in capsys.readouterr().err
     assert "docs: move" in _git(remote, "log", "-1", "--format=%s", "main").stdout
-
-
-def test_a_record_only_rebase_conflict_resolves_and_publishes(
-    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A conflict confined to the record resolves with this capture base.
-
-    Main moved from A to B while A's capture ran; A then published its
-    record-only commit on top of B (main's record now says A). The run for B
-    stages a changed frame whose record write says B: the asset merges
-    cleanly and only the record conflicts.
-    """
-    work, remote, writer = repos
-    base = _rev(work)
-    _push_first_capture(work, base)
-    _git(work, "commit", "--allow-empty", "-m", "docs: A")
-    a = _rev(work)
-    _git(work, "commit", "--allow-empty", "-m", "docs: B")
-    b = _rev(work)
-    _git(work, "push", "origin", "main")
-    _git(writer, "pull", "--ff-only", "origin", "main")
-    (writer / "assets" / ".captured-from").write_text(f"{a}\n", encoding="utf-8")
-    _git(writer, "add", "assets/.captured-from")
-    _git(writer, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {a}")
-    _git(writer, "push", "origin", "main")
-    _git(work, "reset", "--hard", b)
-    _write_assets(work, "v2")
-    calls: list[list[str]] = []
-
-    code = push(
-        push_url=str(remote),
-        message=_message(b),
-        capture_base=b,
-        paths=("assets",),
-        record="assets/.captured-from",
-        root=work,
-        runner=_recording_runner(calls),
-    )
-
-    assert code == 0
-    assert any("rebase" in argv and "--continue" in argv for argv in calls)
-    assert not any(argv[1:3] == ["rebase", "--abort"] for argv in calls)
-    assert "record-only rebase conflict resolved with this capture base" in capsys.readouterr().out
-    assert _rev(remote, "main") != b
-    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
-    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
-
-
-def test_a_retry_resolves_a_record_only_rebase_conflict(
-    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A rejected first push retries and resolves a record-only rebase conflict."""
-    work, remote, writer = repos
-    base = _rev(work)
-    _push_first_capture(work, base)
-    landing = _rev(work)
-    _git(work, "commit", "--allow-empty", "-m", "docs: B")
-    b = _rev(work)
-    _write_assets(work, "v2")
-    calls: list[list[str]] = []
-    advanced = False
-
-    def hook(argv: list[str]) -> None:
-        nonlocal advanced
-        if not advanced and argv[1:4] == ["fetch", str(remote), "main"]:
-            advanced = True
-            _git(writer, "pull", "--ff-only", "origin", "main")
-            (writer / "docs" / "notes.md").write_text("moved during the first push\n")
-            (writer / "assets" / ".captured-from").write_text(f"{landing}\n", encoding="utf-8")
-            _git(writer, "add", "docs/notes.md", "assets/.captured-from")
-            _git(writer, "commit", "-m", "docs: move with a new record")
-            _git(writer, "push", "origin", "main")
-
-    code = push(
-        push_url=str(remote),
-        message=_message(b),
-        capture_base=b,
-        paths=("assets",),
-        record="assets/.captured-from",
-        retries=1,
-        root=work,
-        runner=_recording_runner(calls, hook),
-    )
-
-    assert code == 0
-    assert advanced
-    assert len([argv for argv in calls if argv[1] == "push"]) == 2
-    assert any("rebase" in argv and "--continue" in argv for argv in calls)
-    assert "record-only rebase conflict resolved with this capture base" in capsys.readouterr().out
-    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == b
-    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
-
-
-def test_an_asset_rebase_conflict_still_aborts(
-    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A genuine asset conflict still aborts; the record is not involved."""
-    work, remote, writer = repos
-    base = _rev(work)
-    _push_first_capture(work, base)
-    # A concurrent capture edits the same asset on main while we work from
-    # the old tree; the record is unchanged on both sides.
-    _git(writer, "pull", "--ff-only", "origin", "main")
-    (writer / "assets" / "shots.txt").write_text("theirs\n")
-    _git(writer, "add", "assets/shots.txt")
-    _git(writer, "commit", "-m", "chore(screenshots): concurrent capture")
-    _git(writer, "push", "origin", "main")
-    theirs = _rev(remote, "main")
-    _write_assets(work, "ours")
-    calls: list[list[str]] = []
-
-    code = push(
-        push_url=str(remote),
-        message=_message(base),
-        capture_base=base,
-        paths=("assets",),
-        record="assets/.captured-from",
-        retries=0,
-        root=work,
-        runner=_recording_runner(calls),
-    )
-
-    assert code == 1
-    assert any(argv[1:3] == ["rebase", "--abort"] for argv in calls)
-    assert not any("--continue" in argv for argv in calls)
-    assert not (work / ".git" / "rebase-merge").exists()
-    assert not (work / ".git" / "rebase-apply").exists()
-    assert "aborted" in capsys.readouterr().err
-    assert _rev(remote, "main") == theirs
-    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == base
-    assert _git(work, "log", "-1", "--format=%s").stdout.strip() == MEDIA_MESSAGE
-    assert _git(work, "status", "--porcelain").stdout == ""
+    _assert_no_temp_index(work)
 
 
 def test_identical_tree_writes_the_record(repos: tuple[Path, Path, Path]) -> None:
-    """A staged regeneration that reproduces main's bytes records its base.
+    """A capture that reproduces main's bytes from a newer base records it.
 
     Main's last landing predates the record file (the migration window this
     helper meets on its first run against an old-world main), and the run
-    regenerates byte-identical assets from a newer base. The content commit
-    carries the record as its only real change: the bytes do not move, and
-    no empty commit is pushed.
+    regenerates byte-identical assets from a newer base. The publication
+    differs from main only by the record: the bytes do not move, and no empty
+    commit is pushed.
     """
     work, remote, _writer = repos
     base = _rev(work)
     _write_assets(work, "v1")
+    _git(work, "add", "assets/shots.txt")
     _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {base}")
     _git(work, "push", "origin", "main")
     # Our run started from a newer base and regenerated byte-identical assets.
@@ -551,11 +648,10 @@ def test_identical_tree_writes_the_record(repos: tuple[Path, Path, Path]) -> Non
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == moved
     changed = _git(remote, "diff", "--name-only", "main^", "main").stdout.split()
     assert changed == ["assets/.captured-from"]
-    commits = [argv for argv in calls if argv[1] == "commit"]
-    assert len(commits) == 1
+    assert len([argv for argv in calls if argv[1] == "commit-tree"]) == 1
+    assert not any(argv[1] == "commit" for argv in calls)
     assert not any("--allow-empty" in argv for argv in calls)
-    first_fetch = next(index for index, argv in enumerate(calls) if argv[1] == "fetch")
-    assert calls.index(commits[0]) < first_fetch
+    _assert_no_temp_index(work)
 
 
 def test_identical_tree_with_current_record_exits_zero(
@@ -579,18 +675,19 @@ def test_identical_tree_with_current_record_exits_zero(
     assert code == 0
     assert _rev(remote, "main") == main_tip
     assert not any(argv[1] == "push" for argv in calls)
-    assert not any(argv[1] == "commit" for argv in calls)
+    assert not any(argv[1] in ("commit", "commit-tree") for argv in calls)
     assert "nothing pushed" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
-def test_nothing_staged_writes_only_the_record_commit(
+def test_noop_at_a_moved_base_writes_only_the_record_commit(
     repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A no-op capture at a moved base publishes the record as the whole change."""
     work, remote, _writer = repos
     base = _rev(work)
     _push_first_capture(work, base)
-    # A newer capture base exists locally, but nothing is staged: the commit
-    # is skipped, and guard, rebase and the record commit still run.
+    # A newer capture base exists locally, no frame changed.
     _git(work, "commit", "--allow-empty", "-m", "docs: the capture base moved")
     moved = _rev(work)
     calls: list[list[str]] = []
@@ -606,8 +703,9 @@ def test_nothing_staged_writes_only_the_record_commit(
     )
 
     assert code == 0
-    commits = [argv for argv in calls if argv[1] == "commit"]
+    commits = [argv for argv in calls if argv[1] == "commit-tree"]
     assert len(commits) == 1
+    assert not any(argv[1] == "commit" for argv in calls)
     assert not any("--allow-empty" in argv for argv in calls)
     first_fetch = next(index for index, argv in enumerate(calls) if argv[1] == "fetch")
     assert calls.index(commits[0]) > first_fetch
@@ -620,6 +718,7 @@ def test_nothing_staged_writes_only_the_record_commit(
     assert changed == ["assets/.captured-from"]
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == moved
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 # --- the workflow-shaped no-op and shallow checkouts --------------------------
@@ -631,9 +730,9 @@ def test_workflow_shaped_noop_exits_zero_without_pushing(
     """The steady state after a capture landed: nothing to do, push nothing.
 
     The workflows call with ``--capture-base`` set to the checkout tip.
-    Once the first media push has landed, main's tip is the record commit -
-    the commit that carries the family's ``.captured-from`` record - nothing
-    is staged and nothing sits ahead of main: the run is already current and
+    Once the first media push has landed, main's tip is the publication that
+    carries the family's ``.captured-from`` record, the worktree reproduces
+    main's frames and nothing new exists: the run is already current and
     must exit 0 without pushing, on this tick and on every tick after it.
     """
     work, remote, _writer = repos
@@ -654,8 +753,9 @@ def test_workflow_shaped_noop_exits_zero_without_pushing(
     assert code == 0
     assert _rev(remote, "main") == tip
     assert not any(argv[1] == "push" for argv in calls)
-    assert not any(argv[1] == "commit" for argv in calls)
+    assert not any(argv[1] in ("commit", "commit-tree") for argv in calls)
     assert "nothing pushed" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 def test_shallow_steady_state_exits_zero_after_unshallowing(
@@ -673,7 +773,7 @@ def test_shallow_steady_state_exits_zero_after_unshallowing(
     base = _rev(work)
     tip = _push_first_capture(work, base)
     # A workflow checkout after the first media push landed: depth 1 at
-    # the media commit itself, nothing staged.
+    # the media commit itself.
     shallow = work.parent / "shallow"
     # file:// is the point: --depth is ignored on a local-path clone, and
     # the fixture wants the real depth-1 checkout the workflows run on.
@@ -695,6 +795,7 @@ def test_shallow_steady_state_exits_zero_after_unshallowing(
     assert not any(argv[1] == "push" for argv in calls)
     assert _rev(remote, "main") == tip
     assert "nothing pushed" in capsys.readouterr().out
+    _assert_no_temp_index(shallow)
 
 
 def test_shallow_checkout_survives_a_moved_main(
@@ -731,7 +832,9 @@ def test_shallow_checkout_survives_a_moved_main(
     assert any(argv[1:5] == ["fetch", "--unshallow", str(remote), "main"] for argv in calls)
     tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
     assert f"Captured-from: {tip}" in tip_body
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == tip
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(shallow)
 
 
 def test_a_retry_leaves_exactly_one_record_commit(
@@ -740,7 +843,7 @@ def test_a_retry_leaves_exactly_one_record_commit(
     work, remote, writer = repos
     base = _rev(work)
     _push_first_capture(work, base)
-    # Nothing staged, tree identical, capture base moved: the run heads
+    # Nothing changed in the worktree, the capture base moved: the run heads
     # for the record commit.
     _git(work, "commit", "--allow-empty", "-m", "docs: the capture base moved")
     moved = _rev(work)
@@ -751,8 +854,7 @@ def test_a_retry_leaves_exactly_one_record_commit(
     def hook(argv: list[str]) -> None:
         nonlocal advanced, advanced_to
         # main moves right after the first fetch, so the first push is
-        # rejected and the retry re-enters the record step with the first
-        # record commit already on HEAD.
+        # rejected and the retry rebuilds the publication on the moved main.
         if not advanced and argv[1:4] == ["fetch", str(remote), "main"]:
             advanced = True
             advanced_to = _advance_remote(writer, "lands during the first push attempt")
@@ -769,9 +871,9 @@ def test_a_retry_leaves_exactly_one_record_commit(
 
     assert code == 0
     on_top = _git(remote, "log", "--format=%s", f"{advanced_to}..main").stdout.splitlines()
-    # Our local moved-base commit rides along on the rebase; the record
-    # commit with the media message exists exactly once, despite the retry.
-    assert on_top == [MEDIA_MESSAGE, "docs: the capture base moved"]
+    # The record commit with the media message exists exactly once, despite
+    # the retry, and the local checkout's commits never reach main.
+    assert on_top == [MEDIA_MESSAGE]
     tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
     assert f"Captured-from: {moved}" in tip_body
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == moved
@@ -781,6 +883,111 @@ def test_a_retry_leaves_exactly_one_record_commit(
     changed = _git(remote, "diff", "--name-only", "main^", "main").stdout.split()
     assert changed == ["assets/.captured-from"]
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(work)
+
+
+def test_temp_index_is_removed_after_every_outcome(
+    repos: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The throwaway index never survives - no-op, superseded, success or failure."""
+    work, remote, writer = repos
+    base = _rev(work)
+    _push_first_capture(work, base)
+    index = work / ".git" / "media-push-index"
+
+    # Fast-path no-op: no index is created.
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(base),
+            capture_base=base,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=work,
+            runner=_recording_runner([]),
+        )
+        == 0
+    )
+    assert not index.exists()
+
+    # A superseded run leaves none: the worktree carries stale bytes.
+    _advance_remote(writer, "code moved, frames did not")
+    c = _rev(writer)
+    _write_assets(work, "stale")
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(c),
+            capture_base=c,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=writer,
+            runner=_recording_runner([]),
+        )
+        == 0
+    )
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(base),
+            capture_base=base,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=work,
+            runner=_recording_runner([]),
+        )
+        == 0
+    )
+    assert "main holds a newer capture" in capsys.readouterr().out
+    assert not index.exists()
+
+    # A real publication uses the throwaway index and removes it afterwards.
+    _write_assets(work, "v2")
+    seen: list[bool] = []
+
+    def hook(argv: list[str]) -> None:
+        if len(argv) > 1 and argv[1] == "write-tree":
+            seen.append(index.exists())
+
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(c),
+            capture_base=c,
+            paths=("assets",),
+            record="assets/.captured-from",
+            root=work,
+            runner=_recording_runner([], hook),
+        )
+        == 0
+    )
+    assert seen == [True]
+    assert not index.exists()
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+    assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == c
+
+    # Exhausted retries fail the run and still remove the index.
+    _write_assets(work, "v3")
+
+    def keep_moving(argv: list[str]) -> None:
+        if argv[1:4] == ["fetch", str(remote), "main"]:
+            _advance_remote(writer, "keeps moving")
+
+    assert (
+        push(
+            push_url=str(remote),
+            message=_message(c),
+            capture_base=c,
+            paths=("assets",),
+            record="assets/.captured-from",
+            retries=0,
+            root=work,
+            runner=_recording_runner([], keep_moving),
+        )
+        == 1
+    )
+    assert not index.exists()
+    capsys.readouterr()
 
 
 # --- the record file ----------------------------------------------------------
@@ -792,16 +999,16 @@ def test_unchanged_newer_capture_blocks_an_older_retry(
     """The F2 regression: a retried older run cannot overwrite a newer no-op.
 
     A capture landed at ``A``; main moved and a no-op capture at ``C``
-    validated main's bytes and recorded ``C``; then the older run - staged
-    with different bytes rendered at ``B`` - is retried. The no-op changed
-    no asset byte, so only the record can tell the guard that ``C`` got
-    there first; the retry must bow out and the remote stay unchanged.
+    validated main's bytes and recorded ``C``; then the older run - carrying
+    different bytes rendered at ``B`` in its worktree - is retried. The no-op
+    changed no asset byte, so only the record can tell the guard that ``C``
+    got there first; the retry must bow out and the remote stay unchanged.
     """
     work, remote, writer = repos
     base = _rev(work)
     _push_first_capture(work, base)
-    # The failed run at B: main moved, its bytes are staged, the push never
-    # landed.
+    # The failed run at B: main moved, its bytes are left in the worktree,
+    # the push never landed.
     _advance_remote(writer, "the capture base moved")
     _git(work, "pull", "--ff-only", "origin", "main")
     b = _rev(work)
@@ -843,6 +1050,7 @@ def test_unchanged_newer_capture_blocks_an_older_retry(
     assert _rev(remote, "main") == main_tip
     assert _git(remote, "show", "main:assets/shots.txt").stdout == "v1\n"
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == c
+    _assert_no_temp_index(work)
 
 
 def test_steady_state_ticks_push_nothing(
@@ -876,8 +1084,9 @@ def test_steady_state_ticks_push_nothing(
         assert code == 0
         assert _rev(remote, "main") == tip
         assert not any(argv[1] == "push" for argv in calls)
-        assert not any(argv[1] == "commit" for argv in calls)
+        assert not any(argv[1] in ("commit", "commit-tree") for argv in calls)
         assert "nothing pushed" in capsys.readouterr().out
+        _assert_no_temp_index(work)
 
 
 def test_noop_at_a_new_base_writes_one_record_commit(
@@ -916,8 +1125,9 @@ def test_noop_at_a_new_base_writes_one_record_commit(
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == advanced
     tip_body = _git(remote, "log", "-1", "--format=%B", "main").stdout
     assert f"Captured-from: {advanced}" in tip_body
-    commits = [argv for argv in calls if argv[1] == "commit"]
+    commits = [argv for argv in calls if argv[1] == "commit-tree"]
     assert len(commits) == 1
+    assert not any(argv[1] == "commit" for argv in calls)
     first_fetch = next(index for index, argv in enumerate(calls) if argv[1] == "fetch")
     assert calls.index(commits[0]) > first_fetch
     assert not any("--allow-empty" in argv for argv in calls)
@@ -939,6 +1149,7 @@ def test_noop_at_a_new_base_writes_one_record_commit(
     assert _rev(remote, "main") == record_tip
     assert not any(argv[1] == "push" for argv in second_calls)
     assert "nothing pushed" in capsys.readouterr().out
+    _assert_no_temp_index(work)
 
 
 def test_record_falls_back_to_the_trailer_when_main_has_none(
@@ -953,6 +1164,7 @@ def test_record_falls_back_to_the_trailer_when_main_has_none(
     work, remote, _writer = repos
     base = _rev(work)
     _write_assets(work, "v1")
+    _git(work, "add", "assets/shots.txt")
     _git(work, "commit", "-m", MEDIA_MESSAGE, "-m", f"Captured-from: {base}")
     _git(work, "push", "origin", "main")
     landing = _rev(work)
@@ -976,6 +1188,7 @@ def test_record_falls_back_to_the_trailer_when_main_has_none(
     assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
     # The first record: main's last validated capture is machine-readable.
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == landing
+    _assert_no_temp_index(work)
 
 
 def test_foreign_capture_base_publishes_instead_of_crashing(
@@ -1012,6 +1225,7 @@ def test_foreign_capture_base_publishes_instead_of_crashing(
     assert f"Captured-from: {foreign}" in tip_body
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == foreign
     assert _git(remote, "show", "main:assets/shots.txt").stdout == "preview\n"
+    _assert_no_temp_index(work)
 
 
 def test_foreign_record_does_not_block_a_later_main_publish(
@@ -1058,6 +1272,7 @@ def test_foreign_record_does_not_block_a_later_main_publish(
     assert f"Captured-from: {main_tip}" in tip_body
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == main_tip
     assert _git(remote, "show", "main:assets/shots.txt").stdout == "v3\n"
+    _assert_no_temp_index(work)
 
 
 def test_shallow_publish_with_a_foreign_record_still_succeeds(
@@ -1090,7 +1305,6 @@ def test_shallow_publish_with_a_foreign_record_still_succeeds(
     assets = shallow / "assets"
     assets.mkdir(exist_ok=True)
     (assets / "shots.txt").write_text("after preview\n")
-    _git(shallow, "add", "assets/shots.txt")
     calls: list[list[str]] = []
 
     code = push(
@@ -1109,6 +1323,7 @@ def test_shallow_publish_with_a_foreign_record_still_succeeds(
     assert _git(remote, "show", "main:assets/.captured-from").stdout.strip() == main_tip
     assert _git(remote, "show", "main:assets/shots.txt").stdout == "after preview\n"
     assert "media-push: pushed HEAD:main" in capsys.readouterr().out
+    _assert_no_temp_index(shallow)
 
 
 # --- the CLI the workflows call -------------------------------------------------
@@ -1142,6 +1357,8 @@ def test_cli_accepts_the_documented_flags(
 
     assert code == 0
     assert MEDIA_MESSAGE in _git(remote, "log", "-1", "--format=%s", "main").stdout
+    assert _git(remote, "show", "main:assets/shots.txt").stdout == "v2\n"
+    _assert_no_temp_index(work)
 
 
 def test_cli_refuses_a_capture_base_that_is_not_a_full_commit_id(

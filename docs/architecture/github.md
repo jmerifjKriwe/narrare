@@ -66,20 +66,23 @@ same tag closes it, and a cancelled run is silent.
 
 `screenshots.yml` and `demo-videos.yml` publish by direct push, not through a
 pull request (2026-12-20, [media direct-push design](../superpowers/specs/2026-12-20-media-direct-push-design.md),
-decisions 1 and 2). Each publish job stages only its own output —
-`assets/screenshots` plus `docs/screenshots`, or `assets/video` — and
-`scripts/media_push.py` commits it with a `Captured-from` trailer naming the
-revision that produced the assets — for the films `github.sha`, the render
-checkout's commit, never the publish checkout, which is `main` and only
-stages — fetches `main`, refuses to overwrite a newer capture (main's last
-recorded capture wins, and the run exits 0 with a notice),
-rebases onto `main`, pushes `HEAD:main` and repeats the fetch-to-push sequence
-up to three times when the push is rejected. Nothing forces: a rejected push is
-retried, a conflicting rebase aborts the run, and a no-op capture or render
-stages nothing and exits 0 — pushing only the family's `.captured-from`
-record commit when the capture base moved but no byte did (a change to no
-frame or film), and nothing at all once the record already names the
-capture. The push carries the release-please App token
+decisions 1 and 2). Each publish job leaves only its own output in the
+worktree — `assets/screenshots` plus `docs/screenshots`, or `assets/video` —
+and `scripts/media_push.py` publishes it with a `Captured-from` trailer
+naming the revision that produced the assets — for the films `github.sha`,
+the render checkout's commit, never the publish checkout, which is `main` —
+fetches `main` and refuses to overwrite a newer capture (main's last recorded
+capture wins, and the run exits 0 with a notice). It builds the publication
+directly on fetched main: the capture's family paths are replaced wholesale
+with the capture's output, so the publication always asserts the full
+capture, main-side files the capture never had are left alone, and a rebase
+with its conflicts does not exist. It pushes `HEAD:main` and repeats the
+fetch-to-push sequence up to three times when the push is rejected. Nothing
+forces: a rejected push is retried, and a no-op capture or render publishes
+only the family's `.captured-from` record commit when the capture base moved
+but no byte did (a change to no frame or film, and only that record commit
+when nothing else moved either), and nothing at all once the record already
+names the capture. The push carries the release-please App token
 because that App is the ruleset's bypass actor; the payload is generated,
 deterministic output with no review value, so the assets are deliberately
 reviewed nowhere. A media-only push then costs nothing downstream:

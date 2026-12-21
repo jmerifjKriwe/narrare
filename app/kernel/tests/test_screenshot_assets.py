@@ -563,13 +563,14 @@ def test_capture_keeps_the_document_fonts_ready_wait_before_each_shot() -> None:
     assert "_assert_pinned_fonts" not in source
 
 
-def test_screenshot_workflow_keeps_the_strict_staged_diff_gate() -> None:
-    # The strict staged-diff gate and the no-op exit live in scripts/media_push
-    # (pinned by scripts/tests/test_media_push.py); the workflow's contract is
-    # whole-directory staging and the hand-off with its capture base and both
-    # paths.
+def test_screenshot_workflow_hands_the_capture_output_to_media_push() -> None:
+    # The publication lives in scripts/media_push: it builds the commit on
+    # fetched main from the capture output in the worktree, replacing the
+    # family paths wholesale (pinned by scripts/tests/test_media_push.py).
+    # The workflow stages nothing - the worktree is the publication's input -
+    # and hands over its capture base, record file and both paths.
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert "git add assets/screenshots docs/screenshots\n" in workflow
+    assert "git add" not in workflow
     assert "python3 -m scripts.media_push" in workflow
     assert "--capture-base" in workflow
     assert "--record docs/screenshots/.captured-from" in workflow

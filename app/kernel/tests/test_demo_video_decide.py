@@ -480,10 +480,12 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
 
 def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     # The payload is generated, deterministic output with no review value:
-    # the publish step stages the films and hands them to scripts/media_push,
-    # which commits, refuses to overwrite a newer capture, rebases and
-    # pushes HEAD:main - never with force. There is no PR, no branch, no
-    # lookup and no lease, and the App token is the ruleset bypass actor.
+    # the publish step copies the films into the worktree and hands them to
+    # scripts/media_push, which stages nothing in the checkout's index -
+    # it builds the publication on fetched main - refuses to overwrite a
+    # newer capture and pushes HEAD:main, never with force. There is no PR,
+    # no branch, no lookup and no lease, and the App token is the ruleset
+    # bypass actor.
     workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     steps: list[dict[str, Any]] = workflow["jobs"]["publish"]["steps"]
     app = next(s for s in steps if s.get("id") == "app")
@@ -495,16 +497,16 @@ def test_demo_videos_publish_pushes_the_films_directly_to_main() -> None:
     publish = next(s for s in steps if "scripts.media_push" in str(s.get("run")))
     script = publish["run"]
     assert "set -euo pipefail" in script
-    assert "git add assets/video" in script
+    # Nothing is staged: media_push publishes the films from the worktree.
+    assert "git add" not in script
     # The trailer must be its own column-0 line in the shell script: the
     # parser (scripts/media_push.py parse_captured_from) matches it anchored
     # with MULTILINE, so a re-indented continuation would silently stop
     # matching and degrade the stale guard. It names CAPTURE_BASE - the
     # revision that produced the films (the render checkout's commit, for a
     # push the pushed commit, for a dispatch the selected ref's head) - never
-    # this checkout's HEAD, which is main and only stages; a base read from
-    # the publish checkout would let a retried older render overwrite newer
-    # films.
+    # this checkout's HEAD, which is main; a base read from the publish
+    # checkout would let a retried older render overwrite newer films.
     assert 'Captured-from: $CAPTURE_BASE"' in script.split("\n")
     assert '--message "$message"' in script
     assert '--capture-base "$CAPTURE_BASE"' in script

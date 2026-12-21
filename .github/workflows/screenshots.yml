@@ -185,7 +185,8 @@ jobs:
           # The capture checkout commit: stamped on the bot commit as its
           # Captured-from trailer and the stale guard's comparison point.
           capture_head=$(git rev-parse HEAD)
-          git add assets/screenshots docs/screenshots
+          # No staging: the capture output sits in the worktree and
+          # media_push builds the publication from it.
           # The bot identity and the credential helper are set only at the
           # publish: the token reaches git through the helper's environment
           # (checkout runs with persist-credentials: false), never the URL
@@ -201,15 +202,18 @@ jobs:
           message="chore(screenshots): regenerate README images
 
           Captured-from: $capture_head"
-          # media_push commits the staged assets, fetches main, refuses to
-          # overwrite a newer capture (stale guard), rebases onto main
-          # (a record-only conflict resolves with the capture base; any
-          # other conflict aborts), pushes HEAD:main and retries on rejection
-          # - never with force. Every landing capture also records its base in
+          # media_push builds the publication on fetched main from the
+          # capture output in the worktree: the family paths
+          # (assets/screenshots, docs/screenshots) are replaced wholesale, so
+          # the publication always asserts the full capture, and main-side
+          # files the capture never had are left alone. It fetches main,
+          # refuses to overwrite a newer capture (stale guard), pushes
+          # HEAD:main and retries on rejection - never with force. Every
+          # landing capture also records its base in
           # docs/screenshots/.captured-from: a scheduled no-op at a recorded
           # base exits 0 without pushing, and a capture base that moved
-          # while no byte did pushes only that record commit. Exit 1 fails
-          # this step; on a push or schedule it reports through the
+          # while no byte did publishes only that record. Exit 1 fails this
+          # step; on a push or schedule it reports through the
           # ci/screenshots issue below, while a dispatch failure stays in
           # this run's log.
           python3 -m scripts.media_push \
