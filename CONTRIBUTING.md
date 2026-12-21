@@ -27,8 +27,10 @@ commit**: the commits land on `main` unchanged, commit references stay
 valid, and release-please sees every conventional commit. A pull request
 that does not meet the standard (typical for drive-by contributions) is
 **squashed**, with a conventional-commit title that becomes the changelog
-entry. Auto-merge is off: a green PR waits for a human approval. Direct pushes to `main` are
-fine for documentation-only changes (`*.md`); everything else goes through
+entry. Auto-merge is off: a green PR waits for a human to merge it. Direct pushes to
+`main` are fine for documentation-only changes (`*.md`), and the
+`Screenshots` and `Demo videos` workflows push their generated assets
+directly (see [Before You PR](#before-you-pr)). Everything else goes through
 a pull request, because only CI runs the E2E and the web build before the
 merge.
 
@@ -215,7 +217,8 @@ Two captures produce identical bytes here. Fonts are bundled under
 `web/public/fonts` — the UI sans, the brand serif and IBM Plex Mono — and the ⌘
 mark is an SVG, so a capture does not read the machine's font packages. Whether a
 runner renders the same bytes is what the `Screenshots` workflow answers: it
-regenerates the masters, and a run that changes no frame opens no PR.
+regenerates the masters and commits the changed frames straight to `main`; a
+run that changes no frame commits nothing.
 
 The same recipe runs as the `Screenshots` workflow. Every push to `main` starts
 its short `decide` job, which skips capture unless a UI-relevant path changed
@@ -231,16 +234,20 @@ shared or unmapped UI path recaptures every frame, and the index is always
 complete.
 Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture every
 frame from `main`: a dispatch from a feature branch still checks out `main`,
-so the update pull request proposes only frames and the index against
-`main`, never feature-branch commits. A push instead captures the commit
-that triggered it — the commit the decide job selected shots against — so a
+so the commit carries only frames and the index captured against `main`,
+never feature-branch commits. A push instead captures the commit that
+triggered it — the commit the decide job selected shots against — so a
 newer `main` commit that renames or removes a shot cannot break that
 selection; the run log notes the captured commit alongside the triggering
-event, ref and commit. When a run changes a frame or the index it opens a
-pull request; if a screenshot update pull request is already open, the run
-stacks a normal commit carrying the newest captures onto that PR's branch
-(fast-forward, never a force push) instead of opening a duplicate, so a
-frame captured while the PR was pending is never discarded. The workflow is
+event, ref and commit. When a run changes a frame or the index, the job
+commits them straight to `main` with `scripts/media_push.py`: no pull
+request is opened and nothing waits for a merge, because the payload is
+generated, deterministic output with no review value — the images are
+deliberately reviewed nowhere. The helper stamps the capture commit as a
+`Captured-from` trailer, fetches `main`, refuses to overwrite a newer
+capture (main's last commit touching those paths wins, and the run ends with
+a notice instead of pushing), rebases onto `main`, and retries up to three
+times when `main` moved; it never force-pushes. The workflow is
 advisory and never a required check. The footer `Screenshots: regenerate`
 forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never
@@ -261,12 +268,14 @@ job (`scripts/demo_video_decide.py`) scans the pushed commit messages for
 that footer, never a merge commit's generated body. A commit that changes
 what a film shows (the recipes in `docs/demos/` name the filmed surfaces)
 should carry the footer; without it the films stay as committed, so a push
-that touches only film paths — including the merge of the film PR itself —
-renders nothing. Each recipe renders in its own matrix job; the publish job
-collects the films, opens a pull request when one changed, and pushes onto an
-already-open demo-video update PR instead of dropping the render. Review the
-films against the `demo-sheets-<recipe>` artifacts (and the timing tables in
-the render logs) before merging.
+that touches only film paths — including the direct media commit that lands
+the films themselves — renders nothing. Each recipe renders in its own matrix
+job; the publish job collects the films and commits them straight to `main`
+the same way the screenshots do — no pull request, and no review before they
+land: the films are deliberately reviewed nowhere. The
+`demo-sheets-<recipe>` artifacts (and the timing tables in the render logs)
+are how to inspect a film after the fact, and how to review a manual
+`just demo-video` run before you commit its output.
 
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
@@ -295,7 +304,10 @@ history.
      `perf` and `docs` (development-only work uses a hidden type)
    - [ ] No bypass of the hooks was used for any commit
 4. CI runs on every PR and on every push to `main`: lint and types, the
-   integration tests and the web build. The E2E runs on the PR — in parallel
+   integration tests and the web build. A push that touches only `assets/**`
+   and `docs/screenshots/**` is the one exception — `ci.yml` and
+   `release-please.yml` ignore those paths on `push: main`, so a media commit
+   runs neither. The E2E runs on the PR — in parallel
    per capability behind one `e2e` check, for the capabilities the change
    touches: all of them when a shared surface moved (`SHARED` in
    `scripts/affected.py` names the set); the `settings` smoke for a CI-only

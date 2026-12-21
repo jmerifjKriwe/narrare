@@ -218,5 +218,5 @@ claims a benefit it lacks. A commit whose content is the plan may name the phase
 
 **Demo films** regenerate only on request. A commit that changes what a film shows (the
 recipes in `docs/demos/` name the filmed surfaces) adds the footer `Demo videos: regenerate`;
-after merge the workflow renders and opens the film PR. Without that footer the films stay
-as committed.
+after merge the workflow renders and pushes the film straight to `main` — no PR. Without
+that footer the films stay as committed.

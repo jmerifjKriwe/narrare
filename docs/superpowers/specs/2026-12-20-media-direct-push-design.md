@@ -5,13 +5,12 @@ Status: approved in planning chat; owner decisions recorded below
 
 ## Intent
 
-The screenshots and demo-film workflows stop opening bot pull requests. Both commit their generated assets straight to `main` with a GitHub App token that the main ruleset allows to bypass branch protection. Two adjacent CI frictions are fixed in the same change: the release pull request no longer runs CodeQL, and media-only pushes no longer retrigger post-merge workflows.
+The screenshots and demo-film workflows stop opening bot pull requests. Both commit their generated assets straight to `main` with a GitHub App token that the main ruleset allows to bypass branch protection. One adjacent CI friction is fixed in the same change: media-only pushes no longer retrigger post-merge workflows. (A second, skipping CodeQL on the release PR, was planned here and reversed before implementation; decision 3 records both.)
 
 ## Why
 
 - Bot PRs (the churn behind #1390/#1391 and the weekly screenshot PRs) cost a manual merge each run although their payload is generated, deterministic output with no review value.
 - The capture runs (full app stack, Playwright, Remotion) belong on hosted runners; local regeneration was rejected by the owner as too much local setup ("C ist eine schlechte Loesung, weil das sehr aufwaendige actions sind").
-- The release PR diff is version-copy only; its CodeQL run (~2 min wall clock per rewrite, 363 rewrites so far) proves nothing.
 - The 1-approval ruleset requirement cannot be satisfied by any human: the owner is the only collaborator. It is satisfied today only by admin bypass merges that skip every rule at once, which is the weakest possible outcome.
 
 ## Decisions (owner, 2026-12-20 chat)
@@ -21,21 +20,21 @@ The screenshots and demo-film workflows stop opening bot pull requests. Both com
    - `required_approving_review_count` -> 0: ordinary PRs merge on green required checks instead of a blanket admin bypass. Review-thread resolution and the two required aggregators stay.
    - `dismiss_stale_reviews_on_push` -> true: if a second developer ever arrives, a rewrite invalidates stale approvals instead of riding them past the gates.
    - release-please App added as bypass actor (`bypass_mode: always`): a token of this App can push to `main` past the ruleset. Deliberate accepted risk: a compromised workflow holding the App secret can rewrite `main` unchecked. Accepted because the App is least-privilege (contents/pull-requests/issues on this repository) and already holds that role for release-please.
-3. **CodeQL skips the release PR** (version-copy-only diff). `main`, the weekly schedule and PR scanning are unchanged; CodeQL is advisory and names no required check.
+3. **CodeQL skips the release PR** — made 2026-12-20 on the argument that the release PR diff is version-copy only and its CodeQL run (~2 min wall clock per rewrite, 363 rewrites so far) proves nothing. **Reversed by the owner on 2026-12-21 before implementation:** `.github/workflows/codeql.yml` keeps its `pull_request` trigger unfiltered on purpose — Scorecard's SAST check counts a merged PR as checked only when its head carries a completed CodeQL run (alert #10), so skipping release PRs would chronically cost score points. `codeql.yml` is not changed by this design; release PRs keep their analysis.
 
 ## Behavior
 
 - `screenshots.yml` and `demo-videos.yml` end in a direct publish: stage the regenerated assets, then `scripts/media_push.py` commits them (same message convention, `Captured-from` trailer preserved), fetches `main`, runs the stale guard (a newer capture on main wins; exit 0 with a notice instead of overwriting), rebases onto `main` (conflict: abort, exit 1), adds the trailer-advancing empty commit only when the tree is unchanged but the capture base moved, pushes `HEAD:main`, and retries fetch/guard/rebase/push up to 3 times on rejection. Never force-push. The issue-fallback reporting (`ci/screenshots`, `ci/demo-videos`) stays.
-- Concurrency groups `screenshots-main` / `demo-videos-main`, `cancel-in-progress: false`: a queued media run must not fight itself.
+- Concurrency groups `screenshots` / `demo-videos`, `cancel-in-progress: false`: a queued media run must not fight itself.
 - `ci.yml` and `release-please.yml` add `paths-ignore: ['assets/**', 'docs/screenshots/**']` to their `push: main` trigger only (never to `pull_request`), so a media commit causes no release-PR rewrite and no CI run. `scorecard.yml` stays unfiltered (cheap, whole-tree by design). The release-please.yml header records why the old 3000-files path-filter skip cannot recur for media-only pushes: they can never touch the manifest, and a large code diff still matches the trigger.
-- `codeql.yml` gains a release-pr gate job (same composite action as `release-gates.yml`) and skips `analyze` when the PR is a release PR.
+- `codeql.yml` is unchanged: release PRs keep their unfiltered `pull_request` analysis (decision 3 was reversed), so the media-only push filter is the only post-merge saving.
 - The PR-lookup helpers become obsolete: `scripts/demo_video_pr.py` and, once its last consumer is gone, `scripts/screenshots_pr.py` are removed with their tests.
 
 ## Non-goals
 
 - No change to media trigger rules (UI-path filter, `Screenshots: regenerate`/`Demo videos: regenerate` footers, weekly schedule).
 - No artifact/external hosting of assets.
-- No Playwright/browser E2E for this change: the proof is the post-merge dispatch (exactly one direct commit per run, no bot PR, no release-PR rewrite afterwards; CodeQL silent on the next release-PR rewrite).
+- No Playwright/browser E2E for this change: the proof is the post-merge dispatch (exactly one direct commit per run, no bot PR, no release-PR rewrite afterwards).
 
 ## Open item
 
