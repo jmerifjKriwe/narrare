@@ -8,7 +8,7 @@
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@shell/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@shell/lib/api/client")>();
@@ -56,6 +56,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 afterEach(() => {
+  cleanup();
   queryClient.clear();
   vi.clearAllMocks();
 });
