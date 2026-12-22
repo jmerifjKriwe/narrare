@@ -119,7 +119,11 @@ jobs:
         run: uv export --locked --format requirements-txt --output-file /tmp/requirements.txt
       - name: pip-audit
         # --strict: a dependency pip-audit cannot collect must not exit 0.
-        run: uvx pip-audit==2.10.1 --strict -r /tmp/requirements.txt
+        # --ignore-vuln: CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) hits pillow
+        # <= 13.0.0 with no fixed release yet; 13.0.0 is the newest and every
+        # version is affected, so no pin dodges it. Drop the ignore when
+        # pillow > 13.0.0 lands in uv.lock.
+        run: uvx pip-audit==2.10.1 --strict --ignore-vuln CVE-2026-137940 -r /tmp/requirements.txt
       - name: pnpm audit
         # No --prod: the dev tree is part of the lock a developer installs,
         # and an advisory against one of its packages is still news.
