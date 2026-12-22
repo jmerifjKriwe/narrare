@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import http.client
 import http.server
+import re
 import shutil
 import socket
 import ssl
@@ -297,6 +298,14 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
     upstream_port = 0
 
     def _forward(self) -> None:
+        # A header name or value carrying CR or LF splits responses. Both
+        # sides are validated — what the client sent and what the upstream
+        # answered — and refused with a FIXED 400 that echoes nothing;
+        # status lines are written from fixed strings alone.
+        for name, value in self.headers.items():
+            if _HEADER_INJECTION.search(name) or _HEADER_INJECTION.search(value):
+                self.send_error(400, "bad header")
+                return
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = self.rfile.read(length) if length else None
         upstream = http.client.HTTPConnection("127.0.0.1", self.upstream_port, timeout=60)
@@ -312,7 +321,11 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
             return
         upstream.close()
         try:
-            self.send_response(response.status, response.reason)
+            for key, value in response.getheaders():
+                if _HEADER_INJECTION.search(key) or _HEADER_INJECTION.search(value):
+                    self.send_error(400, "bad upstream header")
+                    return
+            self.send_response(response.status)
             for key, value in response.getheaders():
                 if key.lower() in (
                     "transfer-encoding",
@@ -337,14 +350,26 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
         pass
 
 
+_HEADER_INJECTION = re.compile("[\r\n]")
+
+
+def _tls_context(cert_dir: Path) -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # The library default already refuses TLS 1.0/1.1 on this OpenSSL, and
+    # the pin makes it explicit: no call path negotiates below TLS 1.2
+    # (CodeQL py/insecure-protocol). The test trust never needs older TLS,
+    # and Chromium does not use it.
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert_dir / "cert.pem", cert_dir / "key.pem")
+    return context
+
+
 def _serve_proxy(port: int, *, tls: bool, upstream: int, cert_dir: Path):
     _free_port(port)
     handler = type("Bound", (_Proxy,), {"upstream_port": upstream})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     if tls:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(cert_dir / "cert.pem", cert_dir / "key.pem")
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        server.socket = _tls_context(cert_dir).wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -557,3 +582,64 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
         stack.stop_api()
         if stack.web:
             stack.web.terminate()
+
+
+def test_the_delivery_proxy_refuses_header_injection(tmp_path: Path) -> None:
+    """A header name or value carrying CR or LF splits responses: the LAN
+    proxy validates both sides — what the client sent and what the upstream
+    answered — and refuses with a fixed 400, echoing nothing (CodeQL
+    py/http-response-splitting)."""
+    import socket
+
+    class Echo(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            evil = self.headers.get("X-Evil", "")
+            body = b"upstream"
+            self.send_response(200)
+            self.send_header("X-Evil-Seen", evil)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    _free_port(8947)
+    upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 8947), Echo)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    proxy = _serve_proxy(8946, tls=False, upstream=8947, cert_dir=tmp_path)
+    try:
+        # The folded line keeps the newline inside ONE header value — the
+        # raw spelling a split attempt would use.
+        with socket.create_connection(("127.0.0.1", 8946), timeout=10) as client:
+            client.sendall(
+                b"GET / HTTP/1.1\r\n"
+                b"Host: " + LAN_HOST.encode() + b"\r\n"
+                b"X-Evil: a\n\tinjected-marker\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            response = b""
+            while True:
+                part = client.recv(4096)
+                if not part:
+                    break
+                response += part
+        first_line = response.split(b"\r\n", 1)[0]
+        assert b"400" in first_line, response[:200]
+        assert b"injected-marker" not in response, response[:200]
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        upstream.shutdown()
+        upstream.server_close()
+
+
+def test_the_delivery_tls_context_keeps_the_library_minimum(tmp_path: Path) -> None:
+    """The proxy's TLS context never negotiates below TLS 1.2 (CodeQL
+    py/insecure-protocol): the test trust never needs TLS 1.0/1.1 and
+    Chromium does not use it."""
+    cert_dir = tmp_path / "cert"
+    cert_dir.mkdir()
+    _certificate(cert_dir)
+    context = _tls_context(cert_dir)
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
