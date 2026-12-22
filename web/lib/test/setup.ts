@@ -1,3 +1,6 @@
+import { afterEach } from "vitest";
+import { cleanup } from "@testing-library/react";
+
 import { preloadCatalogs } from "./catalogs";
 
 // jsdom implements no scrolling, and a dependency calls window.scrollTo while
@@ -13,3 +16,7 @@ if (typeof window !== "undefined") {
 // starts preloaded so no test accidentally proves the fallback it is not
 // testing.
 preloadCatalogs();
+
+// RTL's automatic cleanup is inert without Vitest globals, so it is
+// registered explicitly here and must not be deleted as redundant.
+afterEach(cleanup);
