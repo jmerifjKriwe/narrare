@@ -2014,6 +2014,10 @@ def test_the_reader_owns_the_protection_switch(
         context.close()
 
 
+@pytest.mark.skipif(
+    ATTACH,
+    reason="the sandboxed app boots only over the Vite dev server's null-origin CORS",
+)
 def test_zen_names_the_degraded_local_protection(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2024,14 +2028,30 @@ def test_zen_names_the_degraded_local_protection(
         tmp_path / "zen-blocked",
         locale="de-DE",
     )
-    context.add_init_script(
-        "indexedDB.open = () => { throw new DOMException('refused', 'InvalidStateError'); }"
-    )
     page = context.pages[0]
-    _open(page, novel)
-    page.get_by_role("textbox", name=PROSE).click()
+    # The refused store is REAL: the app in a sandboxed iframe — an opaque
+    # origin, whose IndexedDB Chromium denies for true. The parent is a page
+    # on the app's own origin: Chromium refuses a loopback iframe under a
+    # non-local parent outright (local network access checks), so about:blank
+    # would never even navigate. The child still lacks the same-origin flag —
+    # that is the refusal under test.
+    page.goto(f"{BASE}/recovery/")
+    page.evaluate(
+        "src => {"
+        "  const frame = document.createElement('iframe');"
+        "  frame.setAttribute('sandbox', 'allow-scripts allow-forms');"
+        "  frame.style.width = '1280px';"
+        "  frame.style.height = '900px';"
+        "  frame.src = src;"
+        "  document.body.append(frame);"
+        "}",
+        f"{BASE}/novels/{novel}",
+    )
+    frame = page.frame_locator("iframe")
+    expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
+    frame.get_by_role("textbox", name=PROSE).click()
     page.keyboard.press("F9")
-    bar = page.locator("header.fixed")
+    bar = frame.locator("header.fixed")
     expect(bar).to_contain_text(t("writing.workspace.recovery.unavailable"))
     expect(bar.get_by_role("button", name=t("writing.workspace.recovery.export"))).to_be_visible()
     page.keyboard.press("Escape")

@@ -42,12 +42,26 @@ function announce(next: Formality): void {
 /** A choice made in the UI, applied immediately and remembered locally. */
 export function applyFormality(next: Formality): void {
   announce(next);
-  if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, next);
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+  } catch {
+    /* A blocked store costs the memory, never the register on screen. A
+       denied store throws on the bare read (an opaque origin's accessor
+       throws before any method runs — `typeof` cannot guard that), and a
+       missing store throws ReferenceError; both are catchable. */
+  }
 }
 
 /** The stored choice, read once at boot; an unknown value keeps the default. */
 export function adoptStoredFormality(): void {
-  if (typeof localStorage === "undefined") return;
-  const stored = localStorage.getItem(STORAGE_KEY);
+  let stored: string | null;
+  try {
+    stored = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    // A denied store — an opaque origin, a hardened browser — keeps the
+    // default register. The boot reads this before anything renders: a
+    // throw here would white-screen the whole app (#1519's Zen face).
+    return;
+  }
   if (isFormality(stored)) announce(stored);
 }

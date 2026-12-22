@@ -665,6 +665,7 @@
   "writing.workspace.recovery.draftVersion": "Draft",
   "writing.workspace.recovery.drift": "Draft changed. Select again.",
   "writing.workspace.recovery.export": "Export scene text",
+  "writing.workspace.recovery.exportFilename": "scene",
   "writing.workspace.recovery.groupNote": "Identical text across sessions.",
   "writing.workspace.recovery.keep": "Keep",
   "writing.workspace.recovery.limit": "Offline recovery unavailable. Check HTTPS or localhost and local storage.",

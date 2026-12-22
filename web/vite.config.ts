@@ -32,69 +32,109 @@ const apiPort = Number(process.env.NARRE_E2E_API_PORT ?? "8000");
 // revalidates; `just dev-web` leaves it unset and keeps Vite's fast reloads.
 const e2eNoHttpCache = process.env.NARRE_E2E_NO_HTTP_CACHE === "1";
 
+// While the dev server runs, an accepted `Origin: null` is a door a stranger
+// can walk through: any website open in the developer's browser could embed
+// the dev-served source in a sandboxed frame and read it, and the proxied
+// /api GET would answer it the same way. Only the Zen-face E2E proof has a
+// legitimate reader behind that marker — its REAL refused store lives in a
+// sandboxed iframe whose requests carry `Origin: null` — so the E2E stack
+// sets this flag when it spawns the dev server; an ordinary `just dev`
+// keeps Vite's localhost-only default.
+const e2eNullOrigin = process.env.NARRE_E2E_NULL_ORIGIN === "1";
+
 // Both servers deliver identical standalone bytes. Each worker script owns
 // its entire generation, so even a cold start needs no secondary requests.
+const recoveryEntry = join(shell, "../app/capabilities/writing/web/recovery");
+const recoveryPrefix = "writing.workspace.recovery.";
+
+/** The recovery slice of every registry locale's writing catalog — sorted,
+ *  key-identical across languages — plus the source locale's static copy
+ *  for the document's fallback paint. */
+function recoveryCatalogs(): {
+  locales: Record<string, Record<string, string>>;
+  source: string;
+  copy: { readerTitle: string; readerIntro: string };
+} {
+  const registry = JSON.parse(
+    readFileSync(join(shell, "../i18n/registry/locales.json"), "utf8"),
+  ) as { locales: string[] };
+  const out: Record<string, Record<string, string>> = {};
+  let keys: string[] | null = null;
+  let copy: { readerTitle: string; readerIntro: string } | null = null;
+  const [source] = registry.locales;
+  if (!source) throw new Error("The locale registry is empty");
+  for (const code of registry.locales) {
+    const catalog = JSON.parse(
+      readFileSync(join(shell, "../app/capabilities/writing/web/i18n/" + code + ".json"), "utf8"),
+    ) as Record<string, string>;
+    const slice: Record<string, string> = {};
+    for (const key of Object.keys(catalog).sort()) {
+      if (key.startsWith(recoveryPrefix)) slice[key.slice(recoveryPrefix.length)] = catalog[key] as string;
+    }
+    const names = Object.keys(slice);
+    if (!names.length) throw new Error("No recovery keys in the " + code + " catalog");
+    if (keys === null) keys = names;
+    else if (names.join("|") !== keys.join("|")) {
+      throw new Error("Recovery keys differ between catalogs (" + code + ")");
+    }
+    out[code] = slice;
+    if (code === source) {
+      if (slice.readerTitle === undefined || slice.readerIntro === undefined) {
+        throw new Error("The " + code + " catalog lacks the reader's static copy");
+      }
+      copy = { readerTitle: slice.readerTitle, readerIntro: slice.readerIntro };
+    }
+  }
+  if (!copy) throw new Error("The registry's source locale holds no recovery slice");
+  return { locales: out, source, copy };
+}
+
+/** The recovery document's one build — the built bytes the dev middleware
+ *  serves and the release bundles. Exported for the unit test that pins the
+ *  built source: no hardcoded copy, every locale's slice inlined. */
+export async function recoveryBundle(): Promise<Map<string, string>> {
+  const entry = recoveryEntry;
+  const result = await build({
+    configFile: false,
+    root: entry,
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: { entry: join(entry, "reader.js"), formats: ["iife"], name: "Reader" },
+    },
+  });
+  const output = Array.isArray(result) ? result[0] : result;
+  const script = output && "output" in output && output.output.find(item => item.type === "chunk");
+  if (!script || script.type !== "chunk") throw new Error("Missing recovery reader");
+  const source = (name: string) => readFileSync(join(entry, name), "utf8");
+  const table = recoveryCatalogs();
+  const data = "const READER_CATALOGS = " + JSON.stringify(table.locales) + ";\n" +
+    "const READER_SOURCE = " + JSON.stringify(table.source) + ";";
+  // The static fallback paint is the source catalog's own text — no
+  // hardcoded copy in the HTML; the boot re-renders it in the chosen
+  // language.
+  const html = source("index.html")
+    .replace("/* styles */", () => source("reader.css"))
+    .replace("<!-- title -->", () => table.copy.readerTitle)
+    .replace("<!-- intro -->", () => table.copy.readerIntro)
+    .replace("/* catalogs */", () => data.replaceAll("</script", "<\\/script>"))
+    .replace("/* reader */", () => script.code.replaceAll("</script", "<\\/script>"));
+  const worker = source("worker.js").replace('/* document */ ""', () => JSON.stringify(html));
+  return new Map([["index.html", html], ["recovery-worker.js", worker]]);
+}
+
 // The reader's copy speaks the catalogs: recoveryBuild inlines the sorted
 // writing catalogs' recovery keys for every registry locale, and the
 // reader picks the language the editor stored for this profile.
 function recoveryBuild(): Plugin {
-  const entry = join(shell, "../app/capabilities/writing/web/recovery");
-  const prefix = "writing.workspace.recovery.";
-  function catalogs() {
-    const registry = JSON.parse(
-      readFileSync(join(shell, "../i18n/registry/locales.json"), "utf8"),
-    ) as { locales: string[] };
-    const out: Record<string, Record<string, string>> = {};
-    let keys: string[] | null = null;
-    for (const code of registry.locales) {
-      const catalog = JSON.parse(
-        readFileSync(join(shell, "../app/capabilities/writing/web/i18n/" + code + ".json"), "utf8"),
-      ) as Record<string, string>;
-      const slice: Record<string, string> = {};
-      for (const key of Object.keys(catalog).sort()) {
-        if (key.startsWith(prefix)) slice[key.slice(prefix.length)] = catalog[key] as string;
-      }
-      const names = Object.keys(slice);
-      if (!names.length) throw new Error("No recovery keys in the " + code + " catalog");
-      if (keys === null) keys = names;
-      else if (names.join("|") !== keys.join("|")) {
-        throw new Error("Recovery keys differ between catalogs (" + code + ")");
-      }
-      out[code] = slice;
-    }
-    return { locales: out, source: registry.locales[0] as string };
-  }
-  async function bundle() {
-    const result = await build({
-      configFile: false,
-      root: entry,
-      logLevel: "silent",
-      build: {
-        write: false,
-        lib: { entry: join(entry, "reader.js"), formats: ["iife"], name: "Reader" },
-      },
-    });
-    const output = Array.isArray(result) ? result[0] : result;
-    const script = output && "output" in output && output.output.find(item => item.type === "chunk");
-    if (!script || script.type !== "chunk") throw new Error("Missing recovery reader");
-    const source = (name: string) => readFileSync(join(entry, name), "utf8");
-    const table = catalogs();
-    const data = "const READER_CATALOGS = " + JSON.stringify(table.locales) + ";\n" +
-      "const READER_SOURCE = " + JSON.stringify(table.source) + ";";
-    const html = source("index.html")
-      .replace("/* styles */", () => source("reader.css"))
-      .replace("/* catalogs */", () => data.replaceAll("</script", "<\\/script>"))
-      .replace("/* reader */", () => script.code.replaceAll("</script", "<\\/script>"));
-    const worker = source("worker.js").replace('/* document */ ""', () => JSON.stringify(html));
-    return new Map([["index.html", html], ["recovery-worker.js", worker]]);
-  }
+  const entry = recoveryEntry;
   // One nested build at a time: two /recovery/ requests racing share the
   // same single-flight promise.
   let files: Map<string, string> | undefined;
   let building: Promise<Map<string, string>> | undefined;
   function bundleOnce(): Promise<Map<string, string>> {
     if (files) return Promise.resolve(files);
-    building ??= bundle().then(map => {
+    building ??= recoveryBundle().then(map => {
       files = map;
       building = undefined;
       return map;
@@ -148,6 +188,25 @@ function recoveryBuild(): Plugin {
 // One origin in the browser, as before: /api is forwarded to the FastAPI
 // process. In production FastAPI serves the built files itself, so this proxy
 // exists only while developing.
+// The dev server's CORS origin: loopback spellings always, the spec's opaque
+// `null` marker only under the flag above. Accepted unconditionally the
+// marker is the exposure named there — for as long as `just dev` runs, any
+// website could read the dev-served source and the proxied /api GET answers
+// from a sandboxed frame. Confined to E2E it stays a test's tool: the
+// Zen-face proof's REAL refused store loads the app inside a sandboxed
+// iframe — an opaque origin, whose requests carry `Origin: null` — and
+// without an ACAO the dev server's module graph never loads there and the
+// page stays blank. Production is untouched (FastAPI serves the build) and
+// the app's requests carry no credentials.
+// Exported for the unit test that pins both faces: an ordinary `just dev`
+// must refuse null.
+export function devCorsOrigin(acceptNull: boolean): RegExp {
+  const loopback = String.raw`https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?`;
+  return new RegExp(`^(?:${loopback}${acceptNull ? "|null" : ""})$`);
+}
+
+const corsOrigin = devCorsOrigin(e2eNullOrigin);
+
 export default defineConfig({
   // Per-port cache dir: two Vite instances on different worktrees (different
   // ports) must not share one optimise-deps cache, or they corrupt it.
@@ -202,6 +261,7 @@ export default defineConfig({
     // started.
     port: webPort,
     strictPort: true,
+    cors: { origin: corsOrigin },
     proxy: { "/api": `http://127.0.0.1:${apiPort}` },
     // No-store while the E2E stack runs: the browser must never revalidate the
     // dev graph (see the flag's comment above).

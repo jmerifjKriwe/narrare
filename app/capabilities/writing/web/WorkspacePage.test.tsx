@@ -3613,3 +3613,35 @@ it("offers immediate export and the fixed recovery address when this browser lac
   expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
   expect(within(strip).getByRole("button", { name: "Szenentext exportieren" })).toBeTruthy();
 });
+
+it("names the exported file in the reader's own language", async () => {
+  // The export door composes the file name from the active language's
+  // catalog at click time (writing.workspace.recovery.exportFilename) —
+  // proven here for two languages on the real strip.
+  const downloads: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    },
+  );
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = vi.fn(() => "blob:test") as typeof URL.createObjectURL;
+  URL.revokeObjectURL = vi.fn(() => undefined) as typeof URL.revokeObjectURL;
+  try {
+    await renderWorkspace();
+    const link = await screen.findByRole("link", { name: /Entwürfe retten/ }, { timeout: COLD_READY_TIMEOUT_MS });
+    const strip = link.closest("[role='status']") as HTMLElement;
+    const door = within(strip).getByRole("button", { name: "Szenentext exportieren" });
+    fireEvent.click(door);
+    expect(downloads).toEqual(["szene-s12.txt"]);
+    await act(async () => { applyLocale("en"); });
+    fireEvent.click(door);
+    expect(downloads).toEqual(["szene-s12.txt", "scene-s12.txt"]);
+  } finally {
+    await act(async () => { applyLocale("de"); });
+    click.mockRestore();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  }
+});

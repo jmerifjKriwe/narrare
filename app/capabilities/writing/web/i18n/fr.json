@@ -665,6 +665,7 @@
   "writing.workspace.recovery.draftVersion": "Brouillon",
   "writing.workspace.recovery.drift": "Brouillon modifié. Sélectionnez à nouveau.",
   "writing.workspace.recovery.export": "Exporter le texte de la scène",
+  "writing.workspace.recovery.exportFilename": "scene",
   "writing.workspace.recovery.groupNote": "Texte identique sur plusieurs sessions.",
   "writing.workspace.recovery.keep": "Conserver",
   "writing.workspace.recovery.limit": "Récupération hors connexion indisponible. Vérifiez HTTPS ou localhost et le stockage local.",

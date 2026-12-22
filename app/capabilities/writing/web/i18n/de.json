@@ -665,6 +665,7 @@
   "writing.workspace.recovery.draftVersion": "Entwurf",
   "writing.workspace.recovery.drift": "Entwurf geändert. Bitte neu auswählen.",
   "writing.workspace.recovery.export": "Szenentext exportieren",
+  "writing.workspace.recovery.exportFilename": "szene",
   "writing.workspace.recovery.groupNote": "Identischer Text in mehreren Sitzungen.",
   "writing.workspace.recovery.keep": "Behalten",
   "writing.workspace.recovery.limit": "Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.",

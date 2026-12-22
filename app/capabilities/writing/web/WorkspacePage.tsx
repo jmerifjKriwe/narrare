@@ -1269,7 +1269,7 @@ export function WorkspacePage() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `szene-${activeEntry?.scene.id ?? "entwurf"}.txt`;
+    anchor.download = `${t("writing.workspace.recovery.exportFilename")}-${activeEntry?.scene.id}.txt`;
     anchor.click();
     anchor.remove();
     // The download takes the bytes first; the URL dies after a beat, as the

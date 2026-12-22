@@ -175,14 +175,31 @@ export function useAutosave(
     }
   }
   const capture = useRef<DraftCapture | null>(null);
+  // The session's capture, kept beyond the document's retirement: cleanup
+  // retries must run through the OWNING capture so its failure set is
+  // resolved on success.
+  const captureLog = useRef<Map<string, DraftCapture>>(new Map());
   const latest = useRef<string | null>(null);
   const snapshot = useRef<DraftSnapshot | null>(null);
   const edit = useRef(0);
+  // documentKey and policyTick are deliberate re-run keys, not values the
+  // body reads — an epoch change (zen swap, undo re-init) retires the old
+  // document's capture with it, and the protection switch (a storage
+  // event away) re-opens it.
+  const documentKeyRef = useRef(documentKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: documentKey and policyTick are deliberate re-run keys, not values the body reads — an epoch change (zen swap, undo re-init) retires the old document's capture with it, and the protection switch (a storage event away) re-opens it.
   useEffect(() => {
     let retired = false;
-    latest.current = null;
-    snapshot.current = null;
+    // The export text is cleared only when the DOCUMENT changes — a
+    // policy flip (the reader's switch) keeps the unsaved words
+    // exportable, and the recaptured pending restores them when the
+    // protection returns.
+    const documentChanged = documentKeyRef.current !== documentKey;
+    documentKeyRef.current = documentKey;
+    if (documentChanged) {
+      latest.current = null;
+      snapshot.current = null;
+    }
     setLocalStatus("pending");
     if (sceneId && novelId) {
       const timeout = setTimeout(() => setLocalStatus("degraded"), 1000);
@@ -204,6 +221,7 @@ export function useAutosave(
         }
         const local = createDraftCapture(session, setLocalStatus);
         capture.current = local;
+        captureLog.current.set(session.sessionId, local);
         if (pending.current !== null) {
           snapshot.current = local.change(pending.current, stamp.current.version);
           // The recaptured text is the export's truth: exportSceneText must
@@ -293,7 +311,14 @@ export function useAutosave(
       const local = writer ?? capture.current;
       if (covered && local) {
         void local.acknowledge(covered).then(ok => {
-          if (!ok) queueCleanup(() => acknowledgeDraft(covered));
+          if (ok) return;
+          // The retry runs through the OWNING capture so its failure set
+          // is resolved on success — a direct store retry would succeed
+          // while the editor stayed degraded forever.
+          queueCleanup(() => {
+            const owner = captureLog.current.get(covered.sessionId);
+            return owner ? owner.acknowledge(covered) : acknowledgeDraft(covered);
+          });
         });
       }
       if (retired) return "stale";
@@ -380,7 +405,16 @@ export function useAutosave(
     const local = capture.current;
     const discarded = snapshot.current;
     if (local && discarded) void local.discard(discarded).then(ok => {
-      if (!ok) queueCleanup(() => discardDraft(discarded));
+      if (!ok) {
+        queueCleanup(async () => {
+          // The owner first — its failure set clears on success — but a
+          // torn-down capture declines every discard forever: teardown
+          // follows discard on the leave path, so the store answers the
+          // retry instead. The dropped draft must not survive in storage.
+          const owner = captureLog.current.get(discarded.sessionId);
+          return (owner ? await owner.discard(discarded) : false) || discardDraft(discarded);
+        });
+      }
     });
     latest.current = null;
     snapshot.current = null;

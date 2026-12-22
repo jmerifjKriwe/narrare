@@ -9,11 +9,13 @@
 </head>
 <body>
 <!-- The note sits outside the main: while a confirmation holds the main
-     inert, the note is the one element still announced. -->
+     inert, the note is the one element still announced. The heading and
+     intro are empty here — the build inlines the source catalog's text and
+     the boot overwrites it with the chosen language's. -->
 <p id="reader-note" class="reader__note" role="status" hidden></p>
 <main class="reader">
-<h1 id="reader-heading" class="reader__title">Rettung der Entwürfe</h1>
-<p id="reader-intro" class="reader__intro">Bewusst in diesem Browser-Profil aufgehobene Entwürfe, zum Lesen und Exportieren. Der Server wird nicht kontaktiert.</p>
+<h1 id="reader-heading" class="reader__title"><!-- title --></h1>
+<p id="reader-intro" class="reader__intro"><!-- intro --></p>
 <section id="reader-list" class="reader__list"></section>
 </main>
 <script>/* catalogs */
