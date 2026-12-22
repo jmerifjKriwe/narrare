@@ -6764,12 +6764,19 @@ export interface components {
          *     ``null`` clears the label back to the honest unset. The service reads
          *     ``model_fields_set`` to tell a carried change from a missing one; the
          *     lengths are the schema's one refusal.
+         *
+         *     ``preserve_replaced`` is the recovery apply's one opt-in: truthy on a body
+         *     write that replaces text, the write keeps the replaced text as a
+         *     manual version in its own transaction; absent, null and false write
+         *     no version — an ordinary PUT stays an ordinary write.
          */
         SceneUpdate: {
             /** Body */
             body?: string | null;
             /** Expected Version */
             expected_version?: string | null;
+            /** Preserve Replaced */
+            preserve_replaced?: boolean | null;
             /** Setting */
             setting?: string | null;
             /** Story Time */

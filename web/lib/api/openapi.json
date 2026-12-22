@@ -8370,7 +8370,7 @@
         "type": "object"
       },
       "SceneUpdate": {
-        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.",
+        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.\n\n``preserve_replaced`` is the recovery apply's one opt-in: truthy on a body\nwrite that replaces text, the write keeps the replaced text as a\nmanual version in its own transaction; absent, null and false write\nno version — an ordinary PUT stays an ordinary write.",
         "properties": {
           "body": {
             "anyOf": [
@@ -8394,6 +8394,17 @@
               }
             ],
             "title": "Expected Version"
+          },
+          "preserve_replaced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preserve Replaced"
           },
           "setting": {
             "anyOf": [

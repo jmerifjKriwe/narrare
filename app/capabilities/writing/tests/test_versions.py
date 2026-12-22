@@ -1032,3 +1032,94 @@ async def test_restore_without_expected_version_writes_over_concurrent_body() ->
         assert history[0]["restored_from_version_id"] == version["id"]
         assert (await _detail(client, scene["id"], history[1]["id"]))["text"] == BRAVO
         assert history[2]["id"] == version["id"]
+
+
+async def test_the_recovery_apply_preserves_the_replaced_text() -> None:
+    """The recovery apply is an opt-in body write (preserve_replaced): the
+    replaced text keeps its version in the same transaction — the
+    snapshot-first contract the design promises the recovery reader."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        stamp = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body_version"]
+        response = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": BRAVO, "expected_version": stamp, "preserve_replaced": True},
+        )
+        assert response.status_code == 200, response.text
+        history = await _history(client, scene["id"])
+        alpha_hash = hashlib.sha256(ALPHA.encode()).hexdigest()
+        preserved = [row for row in history if row["content_hash"] == alpha_hash]
+        assert preserved, history
+        assert preserved[0]["kind"] == "manual"
+        detail = await _detail(client, scene["id"], preserved[0]["id"])
+        assert detail["text"] == ALPHA
+        assert response.json()["body"] == BRAVO
+
+
+async def test_a_conflicted_recovery_apply_writes_nothing() -> None:
+    """A moved stamp refuses the recovery apply whole: no text, no version
+    row — the CAS writes nothing, the preservation writes nothing."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": BRAVO, "expected_version": "moved-stamp", "preserve_replaced": True},
+        )
+        assert response.status_code == 409
+        assert (await _history(client, scene["id"])) == []
+        body = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body"]
+        assert body == ALPHA
+
+
+async def test_an_ordinary_body_write_writes_no_version_row() -> None:
+    """The same body write without the opt-in stays the autosave's
+    ordinary write: no version row — the preservation is the recovery
+    apply's explicit choice, never a side effect of every body write."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.put(f"/api/writing/scenes/{scene['id']}", json={"body": BRAVO})
+        assert response.status_code == 200, response.text
+        assert (await _history(client, scene["id"])) == []
+        assert response.json()["body"] == BRAVO
+
+
+async def test_the_opt_in_writes_no_version_for_an_unchanged_body() -> None:
+    """The opt-in preserves a replaced text: a body write that stores the
+    identical text replaces nothing and writes no version row of the
+    body onto itself."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": ALPHA, "preserve_replaced": True},
+        )
+        assert response.status_code == 200, response.text
+        assert (await _history(client, scene["id"])) == []
+        assert response.json()["body"] == ALPHA
+
+
+async def test_the_opt_in_deduplicates_the_already_latest_replaced_text() -> None:
+    """The replaced text keeps one version: when the outgoing body is
+    already the latest snapshot — the restore pattern's fresh row — the
+    opt-in writes no second row of the same text."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        gamma = "Gamma lands over bravo."
+        first = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": BRAVO, "preserve_replaced": True},
+        )
+        assert first.status_code == 200, first.text
+        # The snapshot makes BRAVO the latest manual row while BRAVO is
+        # also the stored body the next apply replaces.
+        await _snapshot(client, scene["id"])
+        second = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": gamma, "preserve_replaced": True},
+        )
+        assert second.status_code == 200, second.text
+        history = await _history(client, scene["id"])
+        assert [row["kind"] for row in history] == ["manual", "manual"]
+        assert (await _detail(client, scene["id"], history[0]["id"]))["text"] == BRAVO
+        assert (await _detail(client, scene["id"], history[1]["id"]))["text"] == ALPHA
+        assert second.json()["body"] == gamma

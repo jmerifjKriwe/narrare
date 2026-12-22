@@ -2363,3 +2363,177 @@ def test_the_reader_follows_the_stored_language(
         assert (reader.locator("#reader-intro").text_content() or "").strip() == intro_text
         assert (reader.locator("#reader-list").text_content() or "").strip() == empty
     context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+def test_recovery_apply_names_a_failed_cleanup(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """When the apply's local cleanup refuses after the landed server
+    write, the reader names THAT failure — never „identical text" — and
+    refreshes the cards from the store's truth for a fresh selection."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    one = call("openDraftSession", novel, scene)
+    two = call("openDraftSession", novel, scene)
+    for session, at in ((one, 1), (two, 2)):
+        assert call(
+            "writeDraft",
+            dict(session, sequence=1, text="Geteilter Text.", baseRevision="rev", capturedAt=at),
+        )
+    reader = context.new_page()
+    reader.goto(f"{BASE}/recovery/")
+    card = reader.locator("article")
+    expect(card).to_have_count(1)
+    expect(card.locator(".draft__sessions")).to_contain_text("2")
+    card.get_by_role("button", name="Mit dem Server vergleichen").click()
+    expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+
+    held: list[Route] = []
+
+    def gate(route: Route) -> None:
+        if route.request.method == "PUT":
+            held.append(route)
+        else:
+            route.continue_()
+
+    reader.route("**/api/writing/scenes/*", gate)
+    card.get_by_role("button", name="Übernehmen").click()
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        reader.wait_for_timeout(100)
+    assert held, "the apply never went out"
+    # While the apply waits on the wire, one stored row changes underneath
+    # through the writer's own door — a newer draft the store really
+    # holds, never a raw row mutation into a state the writer cannot
+    # write. The guarded cleanup will refuse — the landed write stays,
+    # the store keeps both rows, and the reader must NAME that, not
+    # „identical“.
+    assert call("writeDraft", dict(one, sequence=2, text="Der Zwischenstand.", capturedAt=2))
+    held[0].continue_()
+    # The apply's wire contract: the recovery apply opts in — the replaced
+    # text keeps its version in the write's own transaction server-side.
+    apply_body = json.loads(held[0].request.post_data or "{}")
+    assert apply_body["preserve_replaced"] is True
+    expect(reader.locator("#reader-note")).to_contain_text("das lokale Aufräumen scheiterte")
+    # The cards refreshed from the store's truth: the changed row is its
+    # own card now, both texts remain reviewable.
+    expect(reader.locator("article")).to_have_count(2)
+    # The failure re-render never strands keyboard focus on <body>: the
+    # reader moves it to the refreshed selection's first text.
+    assert reader.evaluate("document.activeElement && document.activeElement.tagName") == "PRE"
+    assert _stored_body(scene) == "Geteilter Text."
+    # The landed apply preserved the replaced server text: the history,
+    # read through the real API, holds exactly one manual row and its
+    # stored text is the text the apply replaced.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        history = client.get(f"/api/writing/scenes/{scene}/versions")
+        history.raise_for_status()
+        rows = history.json()
+    assert [row["kind"] for row in rows] == ["manual"]
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        preserved = client.get(f"/api/writing/scenes/{scene}/versions/{rows[0]['id']}")
+        preserved.raise_for_status()
+    assert preserved.json()["text"] == "Die gespeicherte Fassung."
+    context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+def test_a_stale_reader_never_applies_a_discarded_draft(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """After another reader discards the card's drafts, this reader's
+    guarded apply is refused with the refresh note — the watermark alone
+    cannot vouch for a selection whose rows are already gone."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call("openDraftSession", novel, scene)
+    assert call(
+        "writeDraft",
+        dict(session, sequence=1, text="Der geteilte Entwurf.", baseRevision="rev", capturedAt=1),
+    )
+    reader_a = context.new_page()
+    reader_a.goto(f"{BASE}/recovery/")
+    reader_b = context.new_page()
+    reader_b.goto(f"{BASE}/recovery/")
+    for reader in (reader_a, reader_b):
+        expect(reader.locator("article")).to_have_count(1)
+    # Reader A discards; reader B's card is now stale.
+    reader_a.get_by_role("button", name="Verwerfen").click()
+    expect(reader_a.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    card_b = reader_b.locator("article")
+    card_b.get_by_role("button", name="Mit dem Server vergleichen").click()
+    expect(card_b.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+    card_b.get_by_role("button", name="Übernehmen").click()
+    # The refusal names the refresh; the server keeps its text and the
+    # draft survives for a fresh selection.
+    expect(reader_b.locator("#reader-note")).to_contain_text("Bitte neu auswählen")
+    assert _stored_body(scene) == "Die gespeicherte Fassung."
+    expect(reader_b.locator("article")).to_have_count(1)
+    context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+def test_a_stale_reader_names_an_already_removed_draft(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """After another reader discarded the card's drafts, this reader's
+    discard door is refused — the already-removed note names the removal
+    that already happened, the refresh drops the stale card and focus
+    lands on the heading, never stranded on the removed button."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call("openDraftSession", novel, scene)
+    assert call(
+        "writeDraft",
+        dict(session, sequence=1, text="Der geteilte Entwurf.", baseRevision="rev", capturedAt=1),
+    )
+    reader_a = context.new_page()
+    reader_a.goto(f"{BASE}/recovery/")
+    reader_b = context.new_page()
+    reader_b.goto(f"{BASE}/recovery/")
+    for reader in (reader_a, reader_b):
+        expect(reader.locator("article")).to_have_count(1)
+    # Reader A discards; reader B's card is stale before its own door.
+    reader_a.get_by_role("button", name="Verwerfen").click()
+    expect(reader_a.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    # Reader B's discard meets the store's refusal: every selected row is
+    # already gone, so the note names the removal that happened — not a
+    # failed discard — and the refresh re-renders the store's truth.
+    reader_b.get_by_role("button", name="Verwerfen").click()
+    expect(reader_b.locator("#reader-note")).to_contain_text("Entwurf bereits entfernt")
+    expect(reader_b.locator("article")).to_have_count(0)
+    # The empty list hands focus to the heading — nothing is stranded on
+    # the removed button.
+    expect(reader_b.locator("#reader-heading")).to_be_focused()
+    context.close()

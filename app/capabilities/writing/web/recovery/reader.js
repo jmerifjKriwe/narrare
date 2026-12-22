@@ -81,16 +81,21 @@ async function withDatabase(operation) {
   }
 }
 
-function readWriters(db, sessionIds) {
+/** The guarded apply re-reads the selection in ONE transaction: the stored
+ *  rows and the writers as they are right now — a discard in another
+ *  reader makes a stale card refuse before anything is written. */
+function readSelection(db, sessionIds) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("writers", "readonly");
-    const out = {};
+    const tx = db.transaction(["drafts", "writers"], "readonly");
+    const drafts = {};
+    const writers = {};
     for (const id of sessionIds) {
-      const request = tx.objectStore("writers").get(id);
-      request.onsuccess = () => { out[id] = request.result; };
-      request.onerror = () => reject(request.error);
+      const d = tx.objectStore("drafts").get(id);
+      const w = tx.objectStore("writers").get(id);
+      d.onsuccess = () => { drafts[id] = d.result; };
+      w.onsuccess = () => { writers[id] = w.result; };
     }
-    tx.oncomplete = () => resolve(out);
+    tx.oncomplete = () => resolve({ drafts, writers });
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -121,6 +126,16 @@ function focusAfterRemoval() {
   const next = list.querySelectorAll(".draft")[0];
   const target = next ? next.querySelector("pre") : heading;
   if (target) target.focus();
+}
+
+/** The store's truth for a refused selection: a group discard that finds
+ *  every selected row already gone is not a failed cleanup — the removal
+ *  already happened. All checks precede any delete, so a refusal over an
+ *  empty selection names exactly that. */
+async function selectionAlreadyGone(rows) {
+  const ids = new Set(rows.map((row) => row.sessionId));
+  const drafts = await listDrafts();
+  return !drafts.some((draft) => ids.has(draft.sessionId));
 }
 
 function nameOf(row) {
@@ -163,10 +178,16 @@ function card(row, group) {
   discardButton.addEventListener("click", async () => {
     discardButton.disabled = true;
     try {
-      // The store refuses a drifted selection with false — the card and
-      // its copies stay exactly as they were.
+      // The store refuses a drifted or partly-removed selection with
+      // false — every check precedes any delete, so the store's truth is
+      // untouched and the cards re-render from it. A refusal because a
+      // selected row is already gone is not a failed discard: the
+      // removal already happened, and the note names that.
       if (await removeGroup(group.rows) === false) {
-        show(COPY.discardFailed, "error");
+        const gone = await selectionAlreadyGone(group.rows);
+        show(gone ? COPY.alreadyRemoved : COPY.discardFailed, gone ? "warning" : "error");
+        render(await listDrafts());
+        focusAfterRemoval();
         return;
       }
       group.rows.forEach((item) => group.items.get(item.sessionId)?.remove());
@@ -265,8 +286,19 @@ async function compare(group, row) {
     // came back between compare and apply must not be overwritten silently.
     let stale = false;
     try {
-      const writers = await withDatabase((db) => readWriters(db, group.rows.map((item) => item.sessionId)));
-      stale = group.rows.some((item) => writers[item.sessionId]?.watermark !== item.sequence);
+      const selection = await withDatabase((db) =>
+        readSelection(db, group.rows.map((item) => item.sessionId)));
+      stale = group.rows.some((item) => {
+        const stored = selection.drafts[item.sessionId];
+        const writer = selection.writers[item.sessionId];
+        return (
+          !stored ||
+          stored.sequence !== item.sequence ||
+          stored.text !== item.text ||
+          !writer ||
+          writer.watermark !== item.sequence
+        );
+      });
     } catch {
       stale = true;
     }
@@ -282,8 +314,8 @@ async function compare(group, row) {
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(
           server.version === null || server.version === undefined
-            ? { body: row.text }
-            : { body: row.text, expected_version: server.version },
+            ? { body: row.text, preserve_replaced: true }
+            : { body: row.text, expected_version: server.version, preserve_replaced: true },
         ),
       });
       landed = response.ok;
@@ -298,8 +330,20 @@ async function compare(group, row) {
     try {
       if (await removeGroup(group.rows) === false) {
         // The server holds the applied text; the local copy could not be
-        // retired. The next compare reads it as equal and suppresses it.
-        show(COPY.sameText, "warning");
+        // retired. Refresh the cards from the store's truth — the group
+        // re-renders for a fresh selection, the copy stays reviewable.
+        // The retry door is the refreshed card's own discard, and the
+        // store's group contract refuses any newer draft (sequence drift)
+        // before it deletes — a retry cannot remove newer text. A refusal
+        // because a selected row is already gone is no failed cleanup:
+        // the removal already happened, and the note names that.
+        if (await selectionAlreadyGone(group.rows)) {
+          show(COPY.alreadyRemoved, "warning");
+        } else {
+          show(COPY.cleanupFailed, "error");
+        }
+        render(await listDrafts());
+        focusAfterRemoval();
         return;
       }
       group.rows.forEach((item) => group.items.get(item.sessionId)?.remove());
@@ -307,7 +351,13 @@ async function compare(group, row) {
       if (!list.querySelector(".draft")) render([]);
       focusAfterRemoval();
     } catch {
-      show(COPY.sameText, "warning");
+      show(COPY.cleanupFailed, "error");
+      // The refresh itself must not escape the handler: a store that
+      // throws again leaves the note standing over the cards as they are.
+      try {
+        render(await listDrafts());
+      } catch {}
+      focusAfterRemoval();
     }
   });
   diff.append(applyButton);

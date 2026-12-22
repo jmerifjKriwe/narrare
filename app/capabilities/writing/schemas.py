@@ -307,10 +307,21 @@ class SceneUpdate(BaseModel):
     ``null`` clears the label back to the honest unset. The service reads
     ``model_fields_set`` to tell a carried change from a missing one; the
     lengths are the schema's one refusal.
+
+    ``preserve_replaced`` is the recovery apply's one opt-in: truthy on a body
+    write that replaces text, the write keeps the replaced text as a
+    manual version in its own transaction; absent, null and false write
+    no version — an ordinary PUT stays an ordinary write.
     """
 
     title: str | None = Field(default=None, max_length=200)
     body: str | None = None
+    # The recovery reader's apply names the moment: the replaced text keeps
+    # its version in the write's own transaction (the restore pattern).
+    # Optional like ``expected_version`` — absent, null and false write no
+    # version; only an explicit true opts in.
+    preserve_replaced: bool | None = None
+
     setting: str | None = Field(default=None, max_length=200)
     story_time: str | None = Field(default=None, max_length=200)
     # The prose's stamp the writer's document was initialized from (the

@@ -228,6 +228,14 @@ class SceneMixin(WritingServiceBase):
         refused with a 409. Absent is the explicit overwrite, the conflict
         face's own door and the metadata PUTs' unchanged contract.
 
+        A body write that opts in — a truthy ``preserve_replaced``; None
+        and False alike decline — appends the replaced text as a manual
+        version in the same transaction, under the same compare-and-swap:
+        a moved stamp refuses before anything is written. A body that
+        does not change writes no version, and a replaced text already
+        the latest snapshot deduplicates (the restore pattern's fresh
+        row).
+
         Return the scene with its word count and prose stamp; raise
         NotFoundError if it is absent or another user's.
         """
@@ -257,6 +265,12 @@ class SceneMixin(WritingServiceBase):
         if new_body is not None:
             old_words, new_words = await self.scenes.count_words(old_body or "", new_body)
             delta = new_words - old_words
+        if changes.preserve_replaced and new_body is not None and new_body != old_body:
+            # The recovery apply names the moment: the replaced text keeps
+            # its version in the caller's transaction (the restore
+            # pattern's preserved snapshot), deduplicated only when it is
+            # already the latest manual snapshot.
+            await self.append_scene_version(scene, kind="manual")
         scene = await self.scenes.save(scene, updates, novel_id)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
