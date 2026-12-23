@@ -7,28 +7,30 @@ still answers; a corrupted worker script never activates (the refusal names
 itself); a real second generation swaps in and serves different bytes; the
 LAN shapes hold — untrusted HTTPS refused without any certificate bypass,
 trusted HTTPS accepted with a profile-local certutil trust in a temporary
-browser HOME, insecure LAN HTTP naming the limit. The LAN hostname resolves
+browser HOME, insecure LAN HTTP naming the limit. Each LAN face is served
+by the application itself: the same uvicorn command the stack runs, started
+twice more (one TLS listener, one plain) from the stack's own environment —
+no test-side code parses or writes HTTP headers. The LAN hostname resolves
 only inside the test browser; machine trust stays untouched.
 
 Each part skips with an explicit reason when its prerequisite is absent:
-no build output, or no vendored certutil. Handmade browser contexts use
-locale de-DE.
+no build output, no vendored certutil, or no openssl. Handmade browser
+contexts use locale de-DE.
 """
 
 from __future__ import annotations
 
-import http.client
-import http.server
-import re
+import os
 import shutil
+import signal
 import socket
-import ssl
 import subprocess
+import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
 import pytest
 
@@ -40,7 +42,14 @@ from app.capabilities.writing.e2e.helpers import (
     delete_novel,
     write_scene,
 )
-from app.kernel.testing.stack import API_URL, acquire_stack
+from app.kernel.testing.e2e_guard import (
+    RUN_ID_ENV,
+    RUN_OWNER_ENV,
+    ProcessRecord,
+    forget_process,
+    record_process,
+)
+from app.kernel.testing.stack import acquire_stack
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -291,87 +300,185 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
             server.should_exit = True
 
 
-class _Proxy(http.server.BaseHTTPRequestHandler):
-    """One hop: TLS (or plain) terminates here, everything goes upstream."""
-
-    protocol_version = "HTTP/1.1"
-    upstream_port = 0
-
-    def _forward(self) -> None:
-        # A header name or value carrying CR or LF splits responses. Both
-        # sides are validated — what the client sent and what the upstream
-        # answered — and refused with a FIXED 400 that echoes nothing;
-        # status lines are written from fixed strings alone.
-        for name, value in self.headers.items():
-            if _HEADER_INJECTION.search(name) or _HEADER_INJECTION.search(value):
-                self.send_error(400, "bad header")
-                return
-        length = int(self.headers.get("Content-Length", 0) or 0)
-        body = self.rfile.read(length) if length else None
-        upstream = http.client.HTTPConnection("127.0.0.1", self.upstream_port, timeout=60)
-        headers = {k: v for k, v in self.headers.items() if k.lower() != "host"}
-        headers["Host"] = LAN_HOST
-        try:
-            upstream.request(self.command, self.path, body=body, headers=headers)
-            response = upstream.getresponse()
-            data = response.read()
-        except Exception as error:  # the proxy reports, not crashes
-            upstream.close()
-            self.send_error(502, str(error))
-            return
-        upstream.close()
-        try:
-            for key, value in response.getheaders():
-                if _HEADER_INJECTION.search(key) or _HEADER_INJECTION.search(value):
-                    self.send_error(400, "bad upstream header")
-                    return
-            self.send_response(response.status)
-            for key, value in response.getheaders():
-                if key.lower() in (
-                    "transfer-encoding",
-                    "content-length",
-                    "connection",
-                    "keep-alive",
-                ):
-                    continue
-                self.send_header(key, value)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-        except BrokenPipeError:
-            # The browser hung up mid-answer — nothing to report anywhere.
-            pass
-
-    # http.server's own contract names these attributes; the linter's
-    # mixedCase rule does not know that.
-    do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_OPTIONS = _forward  # noqa: N815
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
+def _skip_without_openssl() -> str | None:
+    if shutil.which("openssl") is None:
+        return "openssl is not on PATH: no test certificate for the LAN listener (needed: openssl)"
+    return None
 
 
-_HEADER_INJECTION = re.compile("[\r\n]")
+_LISTENER_GRACE = 15.0
+"""The shutdown grace one LAN listener's process group gets, SIGTERM before
+SIGKILL — the stack's own shutdown contract, so no listener stays on 8443
+or 8081."""
+
+_LISTENER_BOOT_BUDGET = 180.0
+"""How long one LAN listener may take to answer: the stack's own boot budget
+for the same application (`_wait_for`'s default in app/kernel/testing/stack.py)
+— the LAN listener is that application, started twice more."""
 
 
-def _tls_context(cert_dir: Path) -> ssl.SSLContext:
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    # The library default already refuses TLS 1.0/1.1 on this OpenSSL, and
-    # the pin makes it explicit: no call path negotiates below TLS 1.2
-    # (CodeQL py/insecure-protocol). The test trust never needs older TLS,
-    # and Chromium does not use it.
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert_dir / "cert.pem", cert_dir / "key.pem")
-    return context
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
-def _serve_proxy(port: int, *, tls: bool, upstream: int, cert_dir: Path):
-    _free_port(port)
-    handler = type("Bound", (_Proxy,), {"upstream_port": upstream})
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
-    if tls:
-        server.socket = _tls_context(cert_dir).wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
+def _listener_log(process: subprocess.Popen[bytes]) -> str:
+    """Whatever the listener wrote, read back from the object that holds the
+    open file — the stack's own log-reading shape (app/kernel/testing/stack.py,
+    ``_read_log``), so a failure message carries the child's last words."""
+    log_file = getattr(process, "_log_file", None)
+    if log_file is None:
+        return ""
+    try:
+        log_file.flush()
+        log_file.seek(0)
+        return log_file.read().decode(errors="replace")
+    except OSError, ValueError:
+        return ""
+
+
+def _record_listener(stack: Stack, process: subprocess.Popen[bytes], port: int) -> None:
+    """Register one LAN listener with the machine guard, the way the stack
+    registers its own API (app/kernel/testing/stack.py, ``_spawn_api``): the
+    run identity comes from the stack's environment under the public
+    RUN_ID_ENV / RUN_OWNER_ENV constants, the child leads its own group, and
+    kind and marker name what the reaper verifies on a uvicorn command line
+    (``record_ownership``: run id in a member's environment, marker and port
+    on its cmdline for kind ``api``). Without a run identity the listener
+    proceeds unregistered, as the stack does; a registration failure ends the
+    process before the error re-raises."""
+    run_id = stack.environment.get(RUN_ID_ENV, "").strip()
+    owner_raw = stack.environment.get(RUN_OWNER_ENV, "").strip()
+    try:
+        owner_pid = int(owner_raw)
+    except ValueError:
+        return
+    if not run_id or owner_pid <= 0:
+        return
+    # Set before the registration: a failed or half-written registration is
+    # still forgotten once the process has ended.
+    process._record_run_id = run_id  # type: ignore[attr-defined]
+    try:
+        record_process(
+            ProcessRecord(
+                run_id=run_id,
+                owner_pid=owner_pid,
+                pid=process.pid,
+                pgid=process.pid,
+                port=port,
+                kind="api",
+                marker="uvicorn",
+            )
+        )
+    except BaseException:
+        # Cleanup must never mask the registration failure itself.
+        with suppress(Exception):
+            _end_listener(process)
+        raise
+
+
+def _serve_app(
+    stack: Stack, port: int, *, cert_dir: Path | None, log_dir: Path
+) -> subprocess.Popen[bytes]:
+    """The application itself as a LAN listener: the same uvicorn command the
+    stack spawns, on its own port with the stack's own environment (same
+    database, secret, allowed origins with the LAN host, NARRE_WEB_DIST) —
+    with uvicorn's TLS when a certificate is given, plain otherwise. No test
+    code parses or writes HTTP headers: the listener receives the browser's
+    own Host header, and OriginGuard drops the port itself. The child leads
+    its own process group, writes its output to a file under ``log_dir`` and
+    is recorded with the machine guard; the process returns once its listener
+    answers. Every failure path — a child that exits early, one that never
+    answers — ends the process group and forgets the record before the error
+    raises, with the child's log tail in the message."""
+    command = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app.api.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+    ]
+    if cert_dir is not None:
+        command += [
+            "--ssl-certfile",
+            str(cert_dir / "cert.pem"),
+            "--ssl-keyfile",
+            str(cert_dir / "key.pem"),
+        ]
+    log_file = (log_dir / f"lan-{port}.log").open("w+b")
+    process = subprocess.Popen(  # noqa: S603  fixed argument list, this interpreter
+        command,
+        cwd=REPO,
+        env=stack.environment,
+        start_new_session=True,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+    )
+    process._log_file = log_file  # type: ignore[attr-defined]
+    _record_listener(stack, process, port)
+    try:
+        deadline = time.monotonic() + _LISTENER_BOOT_BUDGET
+        while True:
+            if process.poll() is not None:
+                output = _listener_log(process)
+                raise RuntimeError(
+                    f"the LAN listener on {port} exited {process.returncode}:\n{output[-2000:]}"
+                )
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    return process
+            except OSError:
+                if time.monotonic() > deadline:
+                    output = _listener_log(process)
+                    raise RuntimeError(
+                        f"the LAN listener on {port} never answered within "
+                        f"{_LISTENER_BOOT_BUDGET:g} s:\n{output[-2000:]}"
+                    ) from None
+                time.sleep(0.1)
+    except BaseException:
+        # A listener that never became ready must not outlive this run —
+        # neither on a raised readiness timeout nor on a cancelled job: end
+        # the group (and forget its record) before the error spreads. The
+        # orphan reaper can only act on what the registry still names.
+        with suppress(Exception):
+            _end_listener(process)
+        raise
+
+
+def _end_listener(process: subprocess.Popen[bytes]) -> None:
+    """End one LAN listener's whole process group and wait for the exit:
+    SIGTERM, then SIGKILL when the group outlives the grace — the port falls
+    silent, not just the leader. Once the process has ended, its machine
+    guard record is forgotten: the registry never names a listener that is
+    gone."""
+    pgid = process.pid  # start_new_session=True: the child leads its own group
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGTERM)
+    deadline = time.monotonic() + _LISTENER_GRACE
+    while _group_alive(pgid) and time.monotonic() < deadline:
+        process.poll()  # reap a dead leader, or the zombie keeps the group
+        time.sleep(0.1)
+    if _group_alive(pgid):
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, signal.SIGKILL)
+        deadline = time.monotonic() + _LISTENER_GRACE
+        while _group_alive(pgid) and time.monotonic() < deadline:
+            process.poll()
+            time.sleep(0.1)
+    if process.poll() is None:
+        process.wait(timeout=_LISTENER_GRACE)
+    run_id = getattr(process, "_record_run_id", None)
+    if run_id:
+        forget_process(run_id, process.pid)
+    log_file = getattr(process, "_log_file", None)
+    if log_file is not None:
+        log_file.close()
 
 
 def _certificate(cert_dir: Path) -> None:
@@ -453,7 +560,9 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
     """One LAN hostname, three honest faces, all on the built reader:
     untrusted HTTPS is refused with no bypass; profile-local certutil trust
     in a temporary HOME lets the app and the offline reader work; insecure
-    HTTP names the limit. The hostname resolves only inside the test
+    HTTP names the limit. The HTTPS and HTTP faces are the application
+    itself — uvicorn's own TLS on one port, its plain listener on another —
+    never a test-side proxy. The hostname resolves only inside the test
     browser, and machine trust stays untouched."""
     skip_build = _skip_without_build()
     if skip_build:
@@ -461,6 +570,9 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
     skip_nss = _skip_without_certutil()
     if skip_nss:
         pytest.skip(skip_nss)
+    skip_openssl = _skip_without_openssl()
+    if skip_openssl:
+        pytest.skip(skip_openssl)
     from playwright.sync_api import Error as BrowserError
     from playwright.sync_api import sync_playwright
 
@@ -471,13 +583,16 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
     stack = _lan_stack()
     rules = "MAP " + LAN_HOST + " 127.0.0.1:" + str(TLS_PORT)
     plain_rules = "MAP " + LAN_HOST + " 127.0.0.1:" + str(HTTP_PORT)
-    tls_server = None
-    plain_server = None
+    tls_listener: subprocess.Popen[bytes] | None = None
+    plain_listener: subprocess.Popen[bytes] | None = None
     try:
-        api_port = urlparse(API_URL).port
-        assert api_port is not None, "the API URL carries no port"
-        tls_server = _serve_proxy(TLS_PORT, tls=True, upstream=api_port, cert_dir=cert_dir)
-        plain_server = _serve_proxy(HTTP_PORT, tls=False, upstream=api_port, cert_dir=cert_dir)
+        # The ports must be ours alone: a stale listener from an earlier run
+        # would be the one thing the readiness probe cannot tell from the
+        # application.
+        _free_port(TLS_PORT)
+        _free_port(HTTP_PORT)
+        tls_listener = _serve_app(stack, TLS_PORT, cert_dir=cert_dir, log_dir=work)
+        plain_listener = _serve_app(stack, HTTP_PORT, cert_dir=None, log_dir=work)
 
         def lan_interactions() -> None:
             with sync_playwright() as playwright:
@@ -573,73 +688,9 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
 
         _run_without_loop(lan_interactions)
     finally:
-        if plain_server is not None:
-            plain_server.shutdown()
-            plain_server.server_close()
-        if tls_server is not None:
-            tls_server.shutdown()
-            tls_server.server_close()
+        for listener in (plain_listener, tls_listener):
+            if listener is not None:
+                _end_listener(listener)
         stack.stop_api()
         if stack.web:
             stack.web.terminate()
-
-
-def test_the_delivery_proxy_refuses_header_injection(tmp_path: Path) -> None:
-    """A header name or value carrying CR or LF splits responses: the LAN
-    proxy validates both sides — what the client sent and what the upstream
-    answered — and refuses with a fixed 400, echoing nothing (CodeQL
-    py/http-response-splitting)."""
-    import socket
-
-    class Echo(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            evil = self.headers.get("X-Evil", "")
-            body = b"upstream"
-            self.send_response(200)
-            self.send_header("X-Evil-Seen", evil)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format: str, *args: object) -> None:
-            pass
-
-    _free_port(8947)
-    upstream = http.server.ThreadingHTTPServer(("127.0.0.1", 8947), Echo)
-    threading.Thread(target=upstream.serve_forever, daemon=True).start()
-    proxy = _serve_proxy(8946, tls=False, upstream=8947, cert_dir=tmp_path)
-    try:
-        # The folded line keeps the newline inside ONE header value — the
-        # raw spelling a split attempt would use.
-        with socket.create_connection(("127.0.0.1", 8946), timeout=10) as client:
-            client.sendall(
-                b"GET / HTTP/1.1\r\n"
-                b"Host: " + LAN_HOST.encode() + b"\r\n"
-                b"X-Evil: a\n\tinjected-marker\r\n"
-                b"Connection: close\r\n\r\n"
-            )
-            response = b""
-            while True:
-                part = client.recv(4096)
-                if not part:
-                    break
-                response += part
-        first_line = response.split(b"\r\n", 1)[0]
-        assert b"400" in first_line, response[:200]
-        assert b"injected-marker" not in response, response[:200]
-    finally:
-        proxy.shutdown()
-        proxy.server_close()
-        upstream.shutdown()
-        upstream.server_close()
-
-
-def test_the_delivery_tls_context_keeps_the_library_minimum(tmp_path: Path) -> None:
-    """The proxy's TLS context never negotiates below TLS 1.2 (CodeQL
-    py/insecure-protocol): the test trust never needs TLS 1.0/1.1 and
-    Chromium does not use it."""
-    cert_dir = tmp_path / "cert"
-    cert_dir.mkdir()
-    _certificate(cert_dir)
-    context = _tls_context(cert_dir)
-    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2

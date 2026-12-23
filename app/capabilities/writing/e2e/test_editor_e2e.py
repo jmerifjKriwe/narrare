@@ -21,7 +21,16 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from playwright.sync_api import BrowserType, Dialog, FloatRect, Locator, Page, Route, expect
+from playwright.sync_api import (
+    BrowserContext,
+    BrowserType,
+    Dialog,
+    FloatRect,
+    Locator,
+    Page,
+    Route,
+    expect,
+)
 
 from app.capabilities.writing.e2e.helpers import (
     await_stored_body,
@@ -59,6 +68,16 @@ def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
 
 
 CONFLICT_NOTE = t("writing.workspace.foot.conflict")
+
+# The one reason every node that imports the draft store module over the Vite
+# dev server skips under an attached instance — named once, so the wording
+# cannot drift apart between the nodes.
+ATTACH_SKIP_DRAFT_STORE = "the node imports the draft store module over the Vite dev server"
+# The Zen and strip nodes boot the app inside a sandboxed iframe — an opaque
+# origin, which only the dev server's null-origin CORS lets load at all.
+ATTACH_SKIP_SANDBOXED_APP = (
+    "the sandboxed app boots only over the Vite dev server's null-origin CORS"
+)
 
 
 def _stored_body(scene_id: str) -> str:
@@ -1227,7 +1246,7 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
     )
 
 
-@pytest.mark.skipif(ATTACH, reason="Draft module contract requires the Vite development server")
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_draft_store_transactions(page: Page, stack: Stack) -> None:
     """Independent tabs share the real store; late operations must respect cleanup."""
     sibling = page.context.new_page()
@@ -1467,62 +1486,7 @@ def test_recovery_restart(
         context.close()
 
 
-def test_recovery_compare_and_conflict_guard(
-    browser_type: BrowserType, installed: Stack, tmp_path: Path
-) -> None:
-    """The compare is the reader's guarded door: a differing draft applies
-    only through the explicit choice, carrying the fresh revision the compare
-    just saw; a server that moved again refuses with 409 and both versions
-    survive; the landed apply consumes exactly the applied group."""
-    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
-    profile = tmp_path / "profile"
-    context = browser_type.launch_persistent_context(profile, locale="de-DE")
-    page = context.pages[0]
-    _open(page, novel)
-    _recovery_ready(page)
-    page.get_by_role("textbox", name=PROSE).click()
-    page.keyboard.press("End")  # type at the end, not where the click landed
-    context.set_offline(True)
-    page.keyboard.insert_text("Der Entwurf, den niemand gespeichert hat.")
-    page.wait_for_timeout(700)
-    _kill(page)
-    context.close()
-    assert _stored_body(scene) == "Die gespeicherte Fassung."
-    context = browser_type.launch_persistent_context(profile, locale="de-DE")
-    try:
-        reader = context.pages[0]
-        reader.goto(f"{BASE}/recovery/")
-        card = reader.locator("article")
-        expect(card).to_have_count(1)
-        card.get_by_role("button", name="Mit dem Server vergleichen").click()
-        apply = card.get_by_role("button", name="Übernehmen")
-        expect(apply).to_be_visible()
-        expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
-
-        def moved(route: Route) -> None:
-            if route.request.method == "PUT":
-                route.fulfill(status=409, json={"detail": "moved"})
-            else:
-                route.continue_()
-
-        reader.route("**/api/writing/scenes/*", moved)
-        apply.click()
-        expect(reader.locator("#reader-note")).to_contain_text("abgelehnt")
-        expect(card).to_have_count(1)
-        assert _stored_body(scene) == "Die gespeicherte Fassung."
-        reader.unroute("**/api/writing/scenes/*")
-        apply.click()
-        # The applied body is the draft's whole text: the editor's saved
-        # prefix followed by the typed sentence — the reader never merges.
-        await_stored_body(
-            scene, "Die gespeicherte Fassung.Der Entwurf, den niemand gespeichert hat."
-        )
-        expect(card).to_have_count(0)
-        expect(reader.locator("#reader-list")).to_contain_text("Keine Entwürfe")
-    finally:
-        context.close()
-
-
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_compare_equal_and_deleted_states(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -1678,6 +1642,7 @@ def test_the_recovery_reader_face_clears_the_axe_floor(
         context.close()
 
 
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_two_tabs_and_a_delayed_save(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -1775,6 +1740,7 @@ def test_recovery_two_tabs_and_a_delayed_save(
         context.close()
 
 
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_group_removal_is_atomic_and_keeps_live_writers(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -1854,66 +1820,85 @@ def test_recovery_group_removal_is_atomic_and_keeps_live_writers(
     context.close()
 
 
-def test_recovery_compare_names_a_live_server_when_the_book_check_fails(
+@pytest.mark.skipif(
+    ATTACH,
+    reason=(
+        "under NARRE_E2E_ATTACH the stack owns no API process: the real outage"
+        " needs stack.stop_api(), and an attached stack cannot stop what it"
+        " does not own"
+    ),
+)
+def test_recovery_compares_name_a_real_outage(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
-    """A deleted scene names the deleted book only when the book itself
-    answers 404; a refusal or an outage names the comparison as impossible —
-    the draft is never treated as orphaned on a maybe."""
-    novel2, gone_scene = _seed_scene(title="Weg", body="Alter Stand.")
+    """The compare's failure is a real outage — the API stopped, nothing
+    simulated: the reader names the comparison impossible and keeps every
+    draft, orphaning nothing on a network error."""
+    novel, _scene = _seed_scene(body="Die gespeicherte Fassung.")
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
     page = context.pages[0]
-    _open(page, novel2)
+    _open(page, novel)
     _recovery_ready(page)
-    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
-    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
-
-    def call(name: str, *args: object) -> Any:
-        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
-
-    session = call("openDraftSession", novel2, gone_scene)
-    call(
-        "writeDraft",
-        dict(
-            session,
-            sequence=1,
-            text="Der Entwurf der gelöschten Szene.",
-            baseRevision="rev",
-            capturedAt=123,
-        ),
-    )
+    page.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    page.keyboard.insert_text("Der verlorene Entwurf.")
+    page.wait_for_timeout(700)
     _kill(page)
     context.close()
-    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
-        removed = api.delete(f"/api/writing/scenes/{gone_scene}")
-        removed.raise_for_status()
+    stack = installed
+    stack.stop_api()
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
     try:
         reader = context.pages[0]
         reader.goto(f"{BASE}/recovery/")
         card = reader.locator("article")
         expect(card).to_have_count(1)
-
-        def refusing(route: Route) -> None:
-            if route.request.url.endswith(f"/api/writing/novels/{novel2}"):
-                route.fulfill(status=500, json={"detail": "down"})
-            else:
-                route.continue_()
-
-        reader.route("**/api/writing/novels/*", refusing)
         card.get_by_role("button", name="Mit dem Server vergleichen").click()
         expect(reader.locator("#reader-note")).to_contain_text("Der Vergleich ist nicht möglich")
+        expect(card).to_have_count(1)
     finally:
         context.close()
+        stack.start_api()
 
 
+def _open_sandboxed_app(
+    browser_type: BrowserType, profile: Path, target: str
+) -> tuple[BrowserContext, Page]:
+    """The app inside a sandboxed iframe — an opaque origin, whose IndexedDB
+    Chromium denies for real, no substituted storage API anywhere. The parent
+    is a page on the app's own origin ({BASE}/recovery/): Chromium refuses a
+    loopback iframe under a non-local parent outright (local network access
+    checks), so about:blank would never even navigate. The child still lacks
+    the same-origin flag — that is the refusal under test. Both callers get
+    the context and the parent page; the app runs in the context's one
+    iframe."""
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    page.goto(f"{BASE}/recovery/")
+    page.evaluate(
+        "src => {"
+        "  const frame = document.createElement('iframe');"
+        "  frame.setAttribute('sandbox', 'allow-scripts allow-forms');"
+        "  frame.style.width = '1280px';"
+        "  frame.style.height = '900px';"
+        "  frame.src = src;"
+        "  document.body.append(frame);"
+        "}",
+        target,
+    )
+    return context, page
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_SANDBOXED_APP)
 def test_the_recovery_strip_serves_the_degraded_face(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
     """The recovery strip is the degraded face only: a healthy writer sees
     none of it — typing never raises or flips it — and a refused store
-    raises it with the honest text and styled doors."""
+    raises it with the honest text and styled doors. The refusal is real:
+    the app at an opaque origin (the sandboxed frame), the way the Zen node
+    proves it — never a replaced indexedDB.open."""
     novel, _scene = _seed_scene()
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
@@ -1928,27 +1913,28 @@ def test_the_recovery_strip_serves_the_degraded_face(
     expect(link).to_have_count(0)
     context.close()
 
-    blocked = tmp_path / "blocked"
-    context = browser_type.launch_persistent_context(
-        blocked,
-        locale="de-DE",
+    context, page = _open_sandboxed_app(
+        browser_type, tmp_path / "blocked", f"{BASE}/novels/{novel}"
     )
-    context.add_init_script(
-        "indexedDB.open = () => { throw new DOMException('refused', 'InvalidStateError'); }"
-    )
-    page = context.pages[0]
-    _open(page, novel)
-    strip_text = page.locator("div[role='status']")
-    # The reader readiness check settles on its own clock (the prepare
-    # promise times out before it reports false) — wait for it.
-    expect(strip_text).to_contain_text(t("writing.workspace.recovery.unavailable"), timeout=20000)
-    expect(
-        page.get_by_role("link", name=t("writing.workspace.recovery.readerLink"))
-    ).to_be_visible()
-    export = page.get_by_role("button", name=t("writing.workspace.recovery.export"))
-    expect(export).to_be_visible()
-    assert "rounded" in (export.get_attribute("class") or "")
-    context.close()
+    try:
+        frame = page.frame_locator("iframe")
+        expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
+        strip_text = frame.locator("div[role='status']")
+        # "unavailable" is the session-open refusal: the opaque-origin frame
+        # cannot open a draft session, and useAutosave renders the degraded
+        # face only once that attempt has failed — wait for the app to make
+        # the attempt and name it.
+        expect(strip_text).to_contain_text(
+            t("writing.workspace.recovery.unavailable"), timeout=20000
+        )
+        expect(
+            frame.get_by_role("link", name=t("writing.workspace.recovery.readerLink"))
+        ).to_be_visible()
+        export = frame.get_by_role("button", name=t("writing.workspace.recovery.export"))
+        expect(export).to_be_visible()
+        assert "rounded" in (export.get_attribute("class") or "")
+    finally:
+        context.close()
 
 
 def test_the_reader_owns_the_protection_switch(
@@ -2014,48 +2000,29 @@ def test_the_reader_owns_the_protection_switch(
         context.close()
 
 
-@pytest.mark.skipif(
-    ATTACH,
-    reason="the sandboxed app boots only over the Vite dev server's null-origin CORS",
-)
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_SANDBOXED_APP)
 def test_zen_names_the_degraded_local_protection(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
     """Zen hides the desk's strip but never the truth: the room's floating
     bar names degraded local protection and keeps the export door."""
     novel, _scene = _seed_scene()
-    context = browser_type.launch_persistent_context(
-        tmp_path / "zen-blocked",
-        locale="de-DE",
+    context, page = _open_sandboxed_app(
+        browser_type, tmp_path / "zen-blocked", f"{BASE}/novels/{novel}"
     )
-    page = context.pages[0]
-    # The refused store is REAL: the app in a sandboxed iframe — an opaque
-    # origin, whose IndexedDB Chromium denies for true. The parent is a page
-    # on the app's own origin: Chromium refuses a loopback iframe under a
-    # non-local parent outright (local network access checks), so about:blank
-    # would never even navigate. The child still lacks the same-origin flag —
-    # that is the refusal under test.
-    page.goto(f"{BASE}/recovery/")
-    page.evaluate(
-        "src => {"
-        "  const frame = document.createElement('iframe');"
-        "  frame.setAttribute('sandbox', 'allow-scripts allow-forms');"
-        "  frame.style.width = '1280px';"
-        "  frame.style.height = '900px';"
-        "  frame.src = src;"
-        "  document.body.append(frame);"
-        "}",
-        f"{BASE}/novels/{novel}",
-    )
-    frame = page.frame_locator("iframe")
-    expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
-    frame.get_by_role("textbox", name=PROSE).click()
-    page.keyboard.press("F9")
-    bar = frame.locator("header.fixed")
-    expect(bar).to_contain_text(t("writing.workspace.recovery.unavailable"))
-    expect(bar.get_by_role("button", name=t("writing.workspace.recovery.export"))).to_be_visible()
-    page.keyboard.press("Escape")
-    context.close()
+    try:
+        frame = page.frame_locator("iframe")
+        expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
+        frame.get_by_role("textbox", name=PROSE).click()
+        page.keyboard.press("F9")
+        bar = frame.locator("header.fixed")
+        expect(bar).to_contain_text(t("writing.workspace.recovery.unavailable"))
+        expect(
+            bar.get_by_role("button", name=t("writing.workspace.recovery.export"))
+        ).to_be_visible()
+        page.keyboard.press("Escape")
+    finally:
+        context.close()
 
 
 def test_recovery_names_full_storage_and_keeps_the_text(
@@ -2167,6 +2134,7 @@ def test_recovery_names_full_storage_and_keeps_the_text(
         context.close()
 
 
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_covers_typing_while_the_save_hangs(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2228,9 +2196,12 @@ def test_recovery_apply_meets_a_real_server_conflict(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
     """Between compare and apply the server really moves — a real PUT over
-    httpx, no route theatre: the apply carries the compare's fresh
-    expected_version, the real server answers the real 409, nothing is
-    overwritten and both texts stay reachable."""
+    httpx, no route theatre. The refused half: the apply carries the
+    compare's fresh expected_version, the real server answers the real 409,
+    nothing is overwritten and both texts stay reachable. The landed half:
+    on the explicit second choice the apply carries the fresh compare's
+    revision, the draft's whole text reaches the scene, the card is
+    consumed and the list names its empty state."""
     novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
@@ -2279,10 +2250,26 @@ def test_recovery_apply_meets_a_real_server_conflict(
         card.get_by_role("button", name="Mit dem Server vergleichen").click()
         expect(card.locator(".draft__diff")).to_contain_text("Der Server wurde inzwischen bewegt.")
         expect(card.locator(".draft__diff")).to_contain_text("Der verlorene Entwurf.")
+        # The explicit second choice: the apply carries the fresh compare's
+        # revision and lands. The landing waits on the reader itself — the
+        # card is consumed only after the server accepted the write, and the
+        # expect keeps Playwright pumping so the pass-through spy route
+        # forwards the PUT (a bare httpx poll alone would starve it).
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(card).to_have_count(0)
+        # The applied body is the draft's whole text — the editor's saved
+        # prefix followed by the typed sentence, the reader never merges.
+        assert bodies[1].get("expected_version"), bodies
+        assert bodies[1].get("body") == "Die gespeicherte Fassung.Der verlorene Entwurf.", bodies
+        await_stored_body(scene, "Die gespeicherte Fassung.Der verlorene Entwurf.")
+        expect(reader.locator("#reader-list")).to_contain_text(
+            t("writing.workspace.recovery.readerEmpty")
+        )
     finally:
         context.close()
 
 
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_the_protection_switch_round_trips(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2385,7 +2372,7 @@ def test_the_reader_follows_the_stored_language(
     context.close()
 
 
-@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_apply_names_a_failed_cleanup(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2468,7 +2455,7 @@ def test_recovery_apply_names_a_failed_cleanup(
     context.close()
 
 
-@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_a_stale_reader_never_applies_a_discarded_draft(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2513,7 +2500,7 @@ def test_a_stale_reader_never_applies_a_discarded_draft(
     context.close()
 
 
-@pytest.mark.skipif(ATTACH, reason="the draft nodes import the store over the Vite dev server")
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_a_stale_reader_names_an_already_removed_draft(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
