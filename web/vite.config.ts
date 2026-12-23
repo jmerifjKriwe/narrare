@@ -1,14 +1,12 @@
 import { availableParallelism } from "node:os";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vitest/config";
-import { build } from "vite";
 
 // The explicit extension: Vite's native config loader, the planned default,
 // cannot resolve an extensionless local import.
+import { locales, recoveryBuilds } from "./lib/generated/recovery.ts";
 import { testWorkers } from "./lib/test/workers.ts";
 
 // The shell half of the @shell alias: capabilities under
@@ -42,145 +40,86 @@ const e2eNoHttpCache = process.env.NARRE_E2E_NO_HTTP_CACHE === "1";
 // keeps Vite's localhost-only default.
 const e2eNullOrigin = process.env.NARRE_E2E_NULL_ORIGIN === "1";
 
-// Both servers deliver identical standalone bytes. Each worker script owns
-// its entire generation, so even a cold start needs no secondary requests.
-const recoveryEntry = join(shell, "../app/capabilities/writing/web/recovery");
-const recoveryPrefix = "writing.workspace.recovery.";
+// The capability recovery builds, delivered by the shell. The generated
+// table names every capability that owns a build module — the composition,
+// what is delivered, stays in the capability; this plugin owns how it is
+// delivered. The server half of that delivery lives in
+// app/api/static_delivery.py; here the dev middleware serves the same bytes
+// the release bundle emits, under each row's mount. No capability path,
+// file or catalog key is named here.
+type RecoveryRow = {
+  capability: string;
+  mount: string;
+  entry: string;
+  build: (locales: readonly string[]) => Promise<Map<string, string>>;
+};
 
-/** The recovery slice of every registry locale's writing catalog — sorted,
- *  key-identical across languages — plus the source locale's static copy
- *  for the document's fallback paint. */
-function recoveryCatalogs(): {
-  locales: Record<string, Record<string, string>>;
-  source: string;
-  copy: { readerTitle: string; readerIntro: string };
-} {
-  const registry = JSON.parse(
-    readFileSync(join(shell, "../i18n/registry/locales.json"), "utf8"),
-  ) as { locales: string[] };
-  const out: Record<string, Record<string, string>> = {};
-  let keys: string[] | null = null;
-  let copy: { readerTitle: string; readerIntro: string } | null = null;
-  const [source] = registry.locales;
-  if (!source) throw new Error("The locale registry is empty");
-  for (const code of registry.locales) {
-    const catalog = JSON.parse(
-      readFileSync(join(shell, "../app/capabilities/writing/web/i18n/" + code + ".json"), "utf8"),
-    ) as Record<string, string>;
-    const slice: Record<string, string> = {};
-    for (const key of Object.keys(catalog).sort()) {
-      if (key.startsWith(recoveryPrefix)) slice[key.slice(recoveryPrefix.length)] = catalog[key] as string;
-    }
-    const names = Object.keys(slice);
-    if (!names.length) throw new Error("No recovery keys in the " + code + " catalog");
-    if (keys === null) keys = names;
-    else if (names.join("|") !== keys.join("|")) {
-      throw new Error("Recovery keys differ between catalogs (" + code + ")");
-    }
-    out[code] = slice;
-    if (code === source) {
-      if (slice.readerTitle === undefined || slice.readerIntro === undefined) {
-        throw new Error("The " + code + " catalog lacks the reader's static copy");
-      }
-      copy = { readerTitle: slice.readerTitle, readerIntro: slice.readerIntro };
-    }
-  }
-  if (!copy) throw new Error("The registry's source locale holds no recovery slice");
-  return { locales: out, source, copy };
-}
-
-/** The recovery document's one build — the built bytes the dev middleware
- *  serves and the release bundles. Exported for the unit test that pins the
- *  built source: no hardcoded copy, every locale's slice inlined. */
-export async function recoveryBundle(): Promise<Map<string, string>> {
-  const entry = recoveryEntry;
-  const result = await build({
-    configFile: false,
-    root: entry,
-    logLevel: "silent",
-    build: {
-      write: false,
-      lib: { entry: join(entry, "reader.js"), formats: ["iife"], name: "Reader" },
-    },
-  });
-  const output = Array.isArray(result) ? result[0] : result;
-  const script = output && "output" in output && output.output.find(item => item.type === "chunk");
-  if (!script || script.type !== "chunk") throw new Error("Missing recovery reader");
-  const source = (name: string) => readFileSync(join(entry, name), "utf8");
-  const table = recoveryCatalogs();
-  const data = "const READER_CATALOGS = " + JSON.stringify(table.locales) + ";\n" +
-    "const READER_SOURCE = " + JSON.stringify(table.source) + ";";
-  // The static fallback paint is the source catalog's own text — no
-  // hardcoded copy in the HTML; the boot re-renders it in the chosen
-  // language.
-  const html = source("index.html")
-    .replace("/* styles */", () => source("reader.css"))
-    .replace("<!-- title -->", () => table.copy.readerTitle)
-    .replace("<!-- intro -->", () => table.copy.readerIntro)
-    .replace("/* catalogs */", () => data.replaceAll("</script", "<\\/script>"))
-    .replace("/* reader */", () => script.code.replaceAll("</script", "<\\/script>"));
-  const worker = source("worker.js").replace('/* document */ ""', () => JSON.stringify(html));
-  return new Map([["index.html", html], ["recovery-worker.js", worker]]);
-}
-
-// The reader's copy speaks the catalogs: recoveryBuild inlines the sorted
-// writing catalogs' recovery keys for every registry locale, and the
-// reader picks the language the editor stored for this profile.
-function recoveryBuild(): Plugin {
-  const entry = recoveryEntry;
-  // One nested build at a time: two /recovery/ requests racing share the
-  // same single-flight promise.
-  let files: Map<string, string> | undefined;
-  let building: Promise<Map<string, string>> | undefined;
-  function bundleOnce(): Promise<Map<string, string>> {
-    if (files) return Promise.resolve(files);
-    building ??= recoveryBundle().then(map => {
-      files = map;
-      building = undefined;
+// Exported for the unit test that pins both delivery faces: the dev
+// middleware and the release bundle serve the capability's own bytes. The
+// rows default to the generated table; tests pass counted stand-ins.
+export function recoveryDelivery(rows: readonly RecoveryRow[] = recoveryBuilds): Plugin {
+  const states = rows.map((row) => ({
+    row,
+    files: undefined as Map<string, string> | undefined,
+    building: undefined as Promise<Map<string, string>> | undefined,
+  }));
+  // One nested build at a time per row: racing requests share the same
+  // single-flight promise, and a rejected build must not poison the cache —
+  // the next request builds again instead of awaiting the dead promise.
+  function bundleOnce(state: (typeof states)[number]): Promise<Map<string, string>> {
+    if (state.files) return Promise.resolve(state.files);
+    state.building ??= state.row.build(locales).then(map => {
+      state.files = map;
+      state.building = undefined;
       return map;
     });
-    // A rejected nested build must not poison the cache: the next request
-    // builds again instead of awaiting the dead promise forever.
-    building.catch(() => {
-      building = undefined;
+    state.building.catch(() => {
+      state.building = undefined;
     });
-    return building;
+    return state.building;
   }
   return {
-    name: "recovery",
+    name: "recovery-delivery",
     async generateBundle() {
-      for (const [name, source] of await bundleOnce()) {
-        this.emitFile({ type: "asset", fileName: "recovery/" + name, source });
+      for (const state of states) {
+        for (const [name, source] of await bundleOnce(state)) {
+          this.emitFile({ type: "asset", fileName: state.row.mount + "/" + name, source });
+        }
       }
     },
     configureServer(server) {
       server.watcher.on("change", file => {
-        if (file.startsWith(join(entry, ".."))) files = undefined;
-      });
-      server.middlewares.use("/recovery", async (req, res, next) => {
-        try {
-          const rest = req.url ?? "/";
-          const queryAt = rest.indexOf("?");
-          const query = queryAt >= 0 ? rest.slice(queryAt) : "";
-          if (rest === "" || rest.startsWith("?")) {
-            // /recovery without the slash is a miss of the fixed scope:
-            // 308 to it, query preserved.
-            res.statusCode = 308;
-            res.setHeader("Location", "/recovery/" + (query === "?" ? "" : query));
-            res.end();
-            return;
-          }
-          const path = rest === "/" ? "index.html" : rest.slice(1).split("?")[0] as string;
-          const body = (await bundleOnce()).get(path);
-          res.setHeader("Cache-Control", "no-store");
-          if (!body) res.statusCode = 404;
-          else res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8");
-          res.end(body);
-        } catch (error) {
-          files = undefined;
-          next(error);
+        for (const state of states) {
+          if (file.startsWith(state.row.entry)) state.files = undefined;
         }
       });
+      for (const state of states) {
+        const mount = "/" + state.row.mount;
+        server.middlewares.use(mount, async (req, res, next) => {
+          try {
+            const rest = req.url ?? "/";
+            const queryAt = rest.indexOf("?");
+            const query = queryAt >= 0 ? rest.slice(queryAt) : "";
+            if (rest === "" || rest.startsWith("?")) {
+              // /<mount> without the slash is a miss of the fixed scope:
+              // 308 to it, query preserved.
+              res.statusCode = 308;
+              res.setHeader("Location", mount + "/" + (query === "?" ? "" : query));
+              res.end();
+              return;
+            }
+            const path = rest === "/" ? "index.html" : rest.slice(1).split("?")[0] as string;
+            const body = (await bundleOnce(state)).get(path);
+            res.setHeader("Cache-Control", "no-store");
+            if (!body) res.statusCode = 404;
+            else res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8");
+            res.end(body);
+          } catch (error) {
+            state.files = undefined;
+            next(error);
+          }
+        });
+      }
     },
   };
 }
@@ -211,7 +150,7 @@ export default defineConfig({
   // Per-port cache dir: two Vite instances on different worktrees (different
   // ports) must not share one optimise-deps cache, or they corrupt it.
   cacheDir: `node_modules/.vite-${webPort}`,
-  plugins: [recoveryBuild(), react()],
+  plugins: [recoveryDelivery(), react()],
   // Component tests live beside the components they drive, in the capability
   // folders outside web/; the default include (this directory only) would
   // never collect them. The jsdom environment stays a per-file decision —
