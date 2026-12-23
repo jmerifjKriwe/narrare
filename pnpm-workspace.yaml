@@ -27,4 +27,9 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
 
-overrides: {}
+# GHSA-wp8c-jm64-5g84: parse5 <8.1.1 pairs low surrogates incorrectly
+# (DoS), reached only through jsdom in the web test environment. The
+# vulnerable range is forced to the first patched release. Drop this when
+# jsdom's parse5 range no longer admits <8.1.1.
+overrides:
+  parse5@>=7.0.0 <8.1.1: "8.1.1"
