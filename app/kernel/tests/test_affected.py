@@ -857,8 +857,9 @@ def test_a_release_pr_owes_nothing_even_for_a_lockfile():
 
 
 def test_the_root_lockfile_is_not_docs_and_owes_every_suite():
-    """The local push hook only checks lock consistency and Python types; the
-    root lockfile is not documentation and owes every suite in CI."""
+    """The local push hook only checks lock consistency and Python types; on an
+    ordinary change the root lockfile is not documentation and owes every suite
+    in CI as a shared surface (a release-only PR is exempt in resolve(release=True))."""
     assert docs_only(["uv.lock"]) is False
     assert docs_only(["docs/x.md", "uv.lock"]) is False
     resolution = resolve(["uv.lock"])
