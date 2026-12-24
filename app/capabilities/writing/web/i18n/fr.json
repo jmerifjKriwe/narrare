@@ -458,8 +458,6 @@
   "writing.versions.labelPlaceholder": "Qu'est-ce que ce moment ?",
   "writing.versions.live": "Actuelle",
   "writing.versions.loading": "Chargement des versions…",
-  "writing.versions.restore": "Restaurer",
-  "writing.versions.restoreBody": "Cette version remplacera le texte actuel de la scène. Le texte précédent restera accessible dans l’historique.",
   "writing.versions.restoreConfirm": "Restaurer cette version ?",
   "writing.versions.restoreDirtyBody": "Les deux options enregistrent vos modifications et conservent le texte remplacé dans l’historique. Une version enregistrée au préalable y reste même si la restauration échoue.",
   "writing.versions.restoreFailed": "La version n'a pas pu être restaurée.",

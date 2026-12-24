@@ -458,8 +458,6 @@
   "writing.versions.labelPlaceholder": "What is this moment?",
   "writing.versions.live": "Live",
   "writing.versions.loading": "Loading versions…",
-  "writing.versions.restore": "Restore",
-  "writing.versions.restoreBody": "This version will replace the current scene text. You can recover the previous text from history.",
   "writing.versions.restoreConfirm": "Restore this version?",
   "writing.versions.restoreDirtyBody": "Both options save your edits and keep the replaced text in history. If you save a version first, it stays in history even if the restore fails.",
   "writing.versions.restoreFailed": "The version could not be restored.",

@@ -458,8 +458,6 @@
   "writing.versions.labelPlaceholder": "Was ist dieser Moment?",
   "writing.versions.live": "Live",
   "writing.versions.loading": "Versionen werden geladen…",
-  "writing.versions.restore": "Wiederherstellen",
-  "writing.versions.restoreBody": "Diese Version ersetzt den aktuellen Szenentext. Der bisherige Text bleibt im Versionsverlauf verfügbar.",
   "writing.versions.restoreConfirm": "Diese Version wiederherstellen?",
   "writing.versions.restoreDirtyBody": "Beide Optionen speichern deine Änderungen und bewahren den ersetzten Text im Versionsverlauf. Speicherst du vorab eine Version, bleibt sie auch dann erhalten, wenn die Wiederherstellung scheitert.",
   "writing.versions.restoreFailed": "Die Version konnte nicht wiederhergestellt werden.",

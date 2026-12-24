@@ -22,9 +22,11 @@ from app.capabilities.writing.e2e.helpers import (
     create_novel,
     delete_scene,
     patch_scene,
+    set_ai_disabled,
     workspace_url,
     write_scene,
 )
+from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import API_URL
 from app.kernel.testing.texts import t
 
@@ -157,6 +159,40 @@ def test_restore_and_recover_autosaved_text(installed: Stack, page: Page) -> Non
     await_stored_body_containing(scene_id, bravo)
     _open(page, novel_id)
     expect(prose).to_have_text(bravo)
+
+
+def test_restore_runs_with_ai_switched_off_and_survives_a_reload(
+    installed: Stack, page: Page
+) -> None:
+    novel_id, scene_id = _seed_scene()
+    set_ai_disabled(True)
+    _open(page, novel_id)
+    _open_history(page)
+    page.get_by_test_id("version-snapshot").click()
+    rows = page.get_by_test_id("version-row")
+    expect(rows).to_have_count(1)
+
+    # Leave a clean edited state so the confirmation takes the clean-case text.
+    _type_at_end(page, " Bravo follows.")
+    await_stored_body_containing(scene_id, f"{ALPHA} Bravo follows.")
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+
+    door = rows.get_by_test_id("version-restore-door")
+    expect(door).to_have_accessible_name(t("writing.restore-scene-version.title"))
+    door.click()
+    confirm = page.get_by_test_id("version-restore-confirm")
+    expect(confirm).to_contain_text(t("writing.restore-scene-version.purpose"))
+    assert_accessible(page)
+    page.get_by_test_id("version-restore-confirm-button").click()
+
+    prose = page.get_by_role("textbox", name=PROSE)
+    expect(prose).to_have_text(ALPHA)
+
+    _open(page, novel_id)
+    expect(page.get_by_role("textbox", name=PROSE)).to_have_text(ALPHA)
+    _open_history(page)
+    expect(page.get_by_test_id("version-row").first).to_be_visible()
+    assert_accessible(page)
 
 
 def test_snapshot_immediately_after_typing_flushes_first(installed: Stack, page: Page) -> None:

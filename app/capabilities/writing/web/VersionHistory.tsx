@@ -21,6 +21,7 @@
 import type { Scene } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
+import { operationById } from "@shell/lib/operations";
 import { FOCUS } from "@shell/ui/card";
 import { useState } from "react";
 
@@ -115,6 +116,7 @@ export function VersionHistory({
   beginWrite: () => number;
 }) {
   const t = useTranslation();
+  const restoreOperation = operationById("writing.restore-scene-version");
   const versions = useSceneVersionsQuery(sceneId);
   const snapshot = useSnapshotSceneVersion(sceneId);
   const restore = useRestoreSceneVersion(sceneId, chapterId, novelId);
@@ -268,7 +270,7 @@ export function VersionHistory({
           <p className="mt-1 text-meta text-muted">
             {pendingRestore.dirty
               ? t("writing.versions.restoreDirtyBody")
-              : t("writing.versions.restoreBody")}
+              : t(restoreOperation.purposeKey)}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {pendingRestore.dirty ? (
@@ -300,7 +302,7 @@ export function VersionHistory({
                 disabled={busy}
                 className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
               >
-                {t("writing.versions.restore")}
+                {t(restoreOperation.titleKey)}
               </button>
             )}
             <button
@@ -369,7 +371,7 @@ export function VersionHistory({
                   <button
                     type="button"
                     data-testid="version-restore-door"
-                    aria-label={t("writing.versions.restore")}
+                    aria-label={t(restoreOperation.titleKey)}
                     disabled={busy}
                     onClick={() => {
                       // A new user action: a fresh stamp clears both
@@ -380,7 +382,7 @@ export function VersionHistory({
                     }}
                     className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
                   >
-                    {t("writing.versions.restore")}
+                    {t(restoreOperation.titleKey)}
                   </button>
                 )}
               </li>
