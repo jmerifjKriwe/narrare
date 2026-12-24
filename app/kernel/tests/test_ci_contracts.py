@@ -817,8 +817,8 @@ _NO_JOBS: list[list[dict[str, Any]]] = [[]]
             "schedule",
             [_workflow_run(106, "abc123", "failure")],
             [
-                [_job("audit", "success")]
-                + [_job(f"suite-{index}", "success") for index in range(99)],
+                [_job("gate", "success"), _job("audit", "success")]
+                + [_job(f"suite-{index}", "success") for index in range(98)],
                 [_job("e2e-overflow", "failure")],
             ],
             "true",
@@ -885,7 +885,10 @@ def test_the_nightly_audit_is_not_filtered_while_the_expensive_jobs_keep_the_gat
     for job_id in ("lint-types", "tests", "frontend", "build", "container", "e2e-suites"):
         condition = str(workflow["jobs"][job_id]["if"])
         assert "needs.gate.outputs.proceed == 'true'" in condition, job_id
-    assert "needs.audit.result" in str(workflow["jobs"]["nightly-result"]["if"])
+    assert str(workflow["jobs"]["nightly-result"]["if"]) == (
+        "always() && github.event_name == 'schedule' && (needs.gate.result != 'success' "
+        "|| needs.gate.outputs.proceed == 'true' || needs.audit.result != 'skipped')"
+    )
 
     result = workflow["jobs"]["nightly-result"]
     needs = result["needs"]
@@ -935,6 +938,12 @@ def test_a_red_audit_on_an_unchanged_main_is_the_only_reported_failure(tmp_path:
     assert "failed=true" in output
     assert "Not green jobs: audit (failure)" in output
     assert "tests (skipped)" not in output
+
+
+def test_a_green_audit_on_an_unchanged_main_reports_no_failures(tmp_path: Path) -> None:
+    output = _run_nightly_result(tmp_path, proceed="false", audit="success", tests="skipped")
+    assert "failed=false" in output and "Not green jobs" not in output
+    assert "close_comment=Nightly green:" in output
 
 
 def test_a_skipped_expensive_job_is_still_red_when_the_run_owes_the_suite(tmp_path: Path) -> None:

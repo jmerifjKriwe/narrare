@@ -63,8 +63,7 @@ jobs:
           fi
           # gh api prefixes nothing: a relative path without repos/<owner>/<repo>
           # resolves to api.github.com/actions/... and answers 404.
-          # Only completed runs count: our own in-progress run must not
-          # answer. A run whose only red job is audit still tested the rest.
+          # Newest completed run only; a red audit alone still tested the rest.
           run=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?event=schedule&status=completed&per_page=1" --jq '.workflow_runs[0] | "\(.head_sha // "") \(.id // "") \(.conclusion // "")"')
           read -r last run_id conclusion <<< "$run"
           healthy=false
@@ -72,8 +71,7 @@ jobs:
             if [ "$conclusion" = success ]; then
               healthy=true
             else
-              # gh applies --jq per page; sum both counts. Positive proof
-              # the suite ran: the gate job must have concluded success.
+              # Sum per-page counts; healthy needs gate success and no other failure.
               ok=$(gh api --paginate "repos/$GH_REPO/actions/runs/$run_id/jobs?per_page=100" --jq '"\([.jobs[] | select(.name == "gate" and .conclusion == "success")] | length) \([.jobs[] | select(.name != "audit") | select(.conclusion != "success" and .conclusion != "skipped")] | length)"' | awk '{g += $1; f += $2} END {print (g > 0 && f == 0) ? 1 : 0}')
               if [ "$ok" = 1 ]; then
                 healthy=true
@@ -117,8 +115,7 @@ jobs:
   # PR to ride in on either — and that is the only case this sweep exists
   # for. One export with one pip audit, plus two pnpm audits — root and
   # video; the package name in the report says which side a finding is on.
-  # It runs on every nightly event, unchanged main included: only this run
-  # carries a newly published advisory. It reddens the nightly, not the PRs.
+  # It runs every nightly event, unchanged main too, and reddens the nightly.
   audit:
     needs: gate
     runs-on: ubuntu-latest
@@ -322,9 +319,8 @@ jobs:
   nightly-result:
     needs: [gate, audit, lint-types, tests, frontend, build, container, e2e-suites]
     if: >-
-      always() && github.event_name == 'schedule'
-      && (needs.gate.result != 'success' || needs.gate.outputs.proceed == 'true'
-      || (needs.audit.result != 'success' && needs.audit.result != 'skipped'))
+      always() && github.event_name == 'schedule' && (needs.gate.result != 'success' ||
+      needs.gate.outputs.proceed == 'true' || needs.audit.result != 'skipped')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -350,8 +346,7 @@ jobs:
         run: |
           failed=""
           note() {
-            # On unchanged main (proceed=false) skipped expensive jobs are
-            # expected; elsewhere a skipped job is a broken handoff.
+            # Expected expensive skips on unchanged main; otherwise skipped is red.
             if [ "$2" = skipped ] && [ "$PROCEED" = false ]; then
               return
             fi
