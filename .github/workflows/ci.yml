@@ -63,7 +63,7 @@ jobs:
       contents: read
     with:
       python-version: "3.14"
-      pnpm-version: "11.5.2"
+      pnpm-version: "11.29.1"
       docs_only: ${{ needs.changes.outputs.docs_only == 'true' }}
 
   # Which E2E suites a change owes, resolved by scripts/affected.py — one

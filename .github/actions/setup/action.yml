@@ -14,7 +14,7 @@ inputs:
       pnpm version for pnpm/action-setup. Must match package.json's
       `packageManager` field: pnpm/action-setup v6 rejects a mismatch.
     required: false
-    default: "11.5.2"
+    default: "11.29.1"
   just-version:
     description: just version for extractions/setup-just.
     required: false
