@@ -1217,6 +1217,11 @@ def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     with page.expect_response(_is_scene_put) as refused_put:
         page.keyboard.press("F9")
     assert refused_put.value.status == 500
+    # The response headers land before useAutosave parses the error body and
+    # sets the failed status; WorkspacePage decides to refuse the zen entry
+    # only after that status. Wait for the editor's failed-save face first.
+    expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=15_000)
+    expect(page.get_by_text(t("writing.workspace.foot.retry"))).to_be_visible()
     expect(page.get_by_test_id("zen-mode")).to_have_count(0)
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible()
     expect(page.get_by_test_id("sink-accept")).to_be_visible()
@@ -1226,6 +1231,11 @@ def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     prose.click()
     page.keyboard.press("Escape")
     expect(prose.get_by_test_id("sink-ghost")).to_have_count(0)
+    # Repeat the refusal's consequences after the row read and cleanup: a
+    # regression entering zen late cannot hide behind the earlier snapshot.
+    expect(page.get_by_test_id("zen-mode")).to_have_count(0)
+    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+    assert _scene_body(scene_id) == body
 
 
 def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, installed: Stack) -> None:
@@ -1298,6 +1308,11 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
     with page.expect_response(_is_scene_put) as refused_put:
         continue_button.click()
     assert refused_put.value.status == 500
+    # The response headers land before useAutosave parses the error body and
+    # sets the failed status; the save-first continuation decides only after
+    # that status. Wait for the editor's failed-save face first.
+    expect(page.get_by_text(t("writing.workspace.foot.failed"))).to_be_visible(timeout=15_000)
+    expect(page.get_by_text(t("writing.workspace.foot.retry"))).to_be_visible()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible()
     expect(page.get_by_test_id("ghost-preview")).to_have_count(0)
     assert continues == []
@@ -1308,6 +1323,12 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
     prose.click()
     page.keyboard.press("Escape")
     expect(prose.get_by_test_id("sink-ghost")).to_have_count(0)
+    # Repeat the refusal's consequences after the row read and cleanup: a
+    # regression starting the continuation late cannot hide behind the
+    # earlier snapshot.
+    expect(page.get_by_test_id("ghost-preview")).to_have_count(0)
+    assert continues == []
+    assert _scene_body(scene_id) == body
 
 
 def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> None:
