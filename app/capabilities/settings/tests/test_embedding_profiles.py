@@ -12,6 +12,7 @@ re-embed is the user's own next click.
 """
 
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1134,3 +1135,62 @@ async def test_the_malformed_probe_and_activation_422s_are_declared(
         for item in response.json()["detail"]:
             assert set(item) <= {"loc", "msg", "type", "input", "ctx"}
             assert "input" in item
+
+
+async def _dead_commit(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("the commit failed")
+
+
+def _profile(key: str) -> EmbeddingProfileCreate:
+    return EmbeddingProfileCreate(name="W", base_url=REMOTE, api_key=key, model="m")
+
+
+async def test_keychain_embedding_create_replace_and_rollback(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    async with Session() as session:
+        service = EmbeddingService(session, LOCAL_USER_ID)
+        created = await service.create(_profile(PRIOR_KEY))
+        assert created.api_key == "" and load_key(created.id, "") == PRIOR_KEY
+        updated, _ = await service.update(created.id, EmbeddingProfileUpdate(api_key=NEW_KEY))
+        assert updated.api_key == "" and updated.api_key_hint == NEW_KEY[-4:]
+    assert load_key(created.id, "") == NEW_KEY
+    assert list(memory_keyring.entries.values()) == [NEW_KEY]
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await EmbeddingService(session, LOCAL_USER_ID).create(_profile("sk-test-fail-9999"))
+        assert list(memory_keyring.entries.values()) == [NEW_KEY]
+        assert len((await session.scalars(select(EmbeddingProfile))).all()) == 1
+    assert "sk-test-fail-9999" not in caplog.text and "sk-test-fail-9999" not in str(raised.value)
+
+
+async def test_fernet_embedding_create_and_replace_failures_leave_state_unchanged(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await EmbeddingService(session, LOCAL_USER_ID).create(_profile(PRIOR_KEY))
+        assert (await session.scalars(select(EmbeddingProfile))).all() == []
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(_profile(PRIOR_KEY))
+        profile_id, original_column = created.id, created.api_key
+    assert original_column and load_key(profile_id, original_column) == PRIOR_KEY
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await EmbeddingService(session, LOCAL_USER_ID).update(
+                profile_id, EmbeddingProfileUpdate(api_key=NEW_KEY)
+            )
+        assert memory_keyring.entries == {}
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None and row.api_key == original_column
+        assert row.api_key_hint == PRIOR_KEY[-4:] and load_key(row.id, row.api_key) == PRIOR_KEY
+    assert all(m not in caplog.text + str(raised.value) for m in (PRIOR_KEY, NEW_KEY))

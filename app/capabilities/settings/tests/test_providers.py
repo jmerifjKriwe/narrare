@@ -9,19 +9,23 @@ could never answer, and the delete guard that names the models still pointed
 at the provider instead of a count.
 """
 
+import logging
 from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
+import keyring
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
+from keyring.backend import KeyringBackend
 from keyring.errors import KeyringError
 from sqlalchemy import func, select, text
 
 from app.api.main import app
 from app.capabilities.settings import providers_service
+from app.capabilities.settings.providers_service import ProviderService
 from app.capabilities.settings.router import router as settings_router
-from app.capabilities.settings.schemas import ProviderUpdate
+from app.capabilities.settings.schemas import ProviderCreate, ProviderUpdate
 from app.kernel.auth import LOCAL_USER_ID, current_user_id
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -35,13 +39,14 @@ from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from fastapi.routing import APIRoute
 
 pytestmark = pytest.mark.timeout(30)
 
 SECRET = "sk-test-secret"
+NEW_PROVIDER_KEY = "sk-test-neu-9876"
 REMOTE = "https://api.vendor.example/v1"
 LOCAL = "http://127.0.0.1:9/v1"
 LAN_IP = "http://192.168.1.42:8080/v1"
@@ -1809,3 +1814,98 @@ def test_the_probe_route_rides_the_user_dependency() -> None:
     )
     calls = [dependency.call for dependency in route.dependant.dependencies]
     assert current_user_id in calls
+
+
+class _MemoryKeyring(KeyringBackend):
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[service, username] = password
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def delete_password(self, service: str, username: str) -> None:
+        del self.entries[service, username]
+
+
+@pytest.fixture
+def memory_keyring(monkeypatch: pytest.MonkeyPatch) -> Iterator[_MemoryKeyring]:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    original, backend = keyring.get_keyring(), _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(original)
+
+
+async def _dead_commit(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("the commit failed")
+
+
+async def test_keychain_provider_create_fails_clean(
+    client: AsyncClient,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await ProviderService(session, LOCAL_USER_ID).create(
+                ProviderCreate(name="Neu", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+            )
+    assert not memory_keyring.entries and not (await client.get("/api/settings/providers")).json()
+    assert SECRET not in caplog.text + str(raised.value)
+
+
+async def test_keychain_provider_replace_succeeds_rolls_back_and_compensates_update(
+    client: AsyncClient,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with chat_vendor() as vendor:
+        provider_id = UUID(str((await _create(client, base_url=vendor.base_url))["id"]))
+        path = f"/api/settings/providers/{provider_id}"
+        assert load_key(provider_id, "") == SECRET
+        ok = await client.patch(path, json={"api_key": "sk-test-ok-1111"})
+        assert ok.status_code == 200 and load_key(provider_id, "") == "sk-test-ok-1111"
+        update = ProviderUpdate(api_key=NEW_PROVIDER_KEY)
+        async with Session() as session:
+            monkeypatch.setattr(session, "commit", _dead_commit)
+            with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+                await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+        assert load_key(provider_id, "") == "sk-test-ok-1111"
+        monkeypatch.setattr(ProviderRepository, "update", _dead_commit)
+        async with Session() as session:
+            with pytest.raises(RuntimeError, match="commit failed"):
+                await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+        assert load_key(provider_id, "") == "sk-test-ok-1111"
+        assert await _stored(provider_id, "api_key", "api_key_hint") == ("", "1111")
+        assert (await client.get(f"{path}/models")).status_code == 200
+        assert vendor.last["headers"]["authorization"] == "Bearer sk-test-ok-1111"
+    text = caplog.text + str(raised.value)
+    assert all(m not in text for m in (SECRET, "sk-test-ok-1111", NEW_PROVIDER_KEY, SECRET[-4:]))
+
+
+async def test_fernet_provider_create_and_replace_failures_leave_state_unchanged(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).create(
+                ProviderCreate(name="Neu", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+            )
+    assert (await client.get("/api/settings/providers")).json() == []
+    provider_id = UUID(str((await _create(client))["id"]))
+    before = await _stored(provider_id, "api_key", "api_key_hint")
+    update = ProviderUpdate(api_key=NEW_PROVIDER_KEY)
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+    assert await _stored(provider_id, "api_key", "api_key_hint") == before
+    assert load_key(provider_id, str(before[0])) == SECRET
+    assert all(m not in caplog.text + str(raised.value) for m in (SECRET, NEW_PROVIDER_KEY))
