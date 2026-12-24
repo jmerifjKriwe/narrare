@@ -24,8 +24,7 @@ on:
         description: >-
           Ref the gate checkouts run at. Callers must supply a trusted ref:
           publish.yml passes the commit its resolve job bound to the
-          release tag, release-gates.yml passes nothing (the review's own
-          merge ref).
+          release tag, release-gates.yml passes the approved PR head SHA.
           Each gate job format-allowlists the value (empty or vX.Y.Z)
           before checkout; that is a shape check, not a trust decision —
           CodeQL still tracks this input into the checkout, and the alerts
