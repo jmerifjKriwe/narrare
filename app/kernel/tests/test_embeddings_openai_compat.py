@@ -240,8 +240,19 @@ def test_an_unset_or_blank_batch_size_keeps_the_default(
 def test_a_configured_batch_size_is_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.kernel.network import endpoint_origin
+
     monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", "1")
     assert OpenAIEmbeddingSettings.from_environment().batch_size == 1
+    default = "https://api.openai.com"
+    monkeypatch.delenv("NARRE_EMBEDDING_BASE_URL", raising=False)
+    assert endpoint_origin(OpenAIEmbeddingSettings.from_environment().base_url) == default
+    for value, expected in (
+        ("", default),
+        ("http://127.0.0.1:11434/v1/", "http://127.0.0.1:11434"),
+    ):
+        monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", value)
+        assert endpoint_origin(OpenAIEmbeddingSettings.from_environment().base_url) == expected
 
 
 @pytest.mark.parametrize("value", ["0", "-4", "zwölf", "1.5"])
