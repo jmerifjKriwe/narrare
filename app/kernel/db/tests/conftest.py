@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from app.kernel.db import testsupport
 from app.kernel.db.migrate import ensure_extensions
 from app.kernel.db.testsupport import drop_every_table, ensure_database, test_database, url_for
 
@@ -30,6 +31,7 @@ def url() -> Iterator[str]:
     has created them — otherwise the first test dies with
     ``type "vector" does not exist``.
     """
+    testsupport.require_unattached("the migration gates")
     ensure_database(DATABASE)
     run(drop_every_table(url_for(DATABASE)))
     run(ensure_extensions(url_for(DATABASE)))

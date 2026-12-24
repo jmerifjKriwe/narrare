@@ -15,12 +15,14 @@ refusing a drifted or unknown-revision one by name (D3.4, D4, D6).
 
 import asyncio
 import hashlib
+import json
+import shlex
 import shutil
 import subprocess
 import sys
 import threading
 from datetime import UTC, datetime
-from os import environ, utime
+from os import environ, pathsep, utime
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -2245,30 +2247,6 @@ async def _require_matching_pg_toolchain(database_url: str) -> None:
     )
 
 
-async def _restore_dump(dump: Path, target_url: str) -> None:
-    """Restore one dump into a fresh target database, failing on any refusal."""
-    if not dump.is_file():
-        raise RuntimeError(f"expected dump is missing: {dump}")
-    server_sync = target_url.replace("+asyncpg", "").rsplit("/", 1)[0]
-    database = target_url.rsplit("/", 1)[-1]
-    result = await asyncio.to_thread(
-        subprocess.run,
-        [
-            "pg_restore",
-            "--no-owner",
-            "--exit-on-error",
-            "--dbname",
-            f"{server_sync}/{database}",
-            str(dump),
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        stderr = result.stderr.decode(errors="replace").strip()
-        raise RuntimeError(f"pg_restore failed ({result.returncode}): {stderr or 'no message'}")
-
-
 async def _restore_proof(
     database_url: str, novel_id: Any, chapter_id: Any, provider_id: Any
 ) -> dict[str, Any]:
@@ -2404,6 +2382,72 @@ def _history_config_through(tmp_path: Path, target: str) -> Config:
     return config
 
 
+VERIFY_RESTORE = (
+    Path(__file__).resolve().parents[4]
+    / ".github"
+    / "actions"
+    / "container-upgrade"
+    / "verify_restore.py"
+)
+
+
+def _require_separate_run_databases(source_url: str, *targets: str) -> None:
+    """Refuse attached or aliased scratch databases before any destructive step."""
+    testsupport.require_unattached("the upgrade restore proof")
+    source_database = make_url(source_url).database
+    if not source_database:
+        raise RuntimeError("the upgrade restore proof needs a named source database")
+    if any(not name for name in targets):
+        raise RuntimeError("the upgrade restore proof requires named scratch targets")
+    names = [source_database, *targets]
+    if len(set(names)) != len(names) or not all(
+        testsupport.is_run_database(name) for name in names
+    ):
+        raise RuntimeError(
+            "the upgrade restore proof requires distinct run-owned scratch databases: "
+            f"source {source_database!r}, targets {list(targets)!r}"
+        )
+
+
+def _helper_env(database_url: str, secret_key: str) -> dict[str, str]:
+    parsed = make_url(database_url)
+    env = dict(environ)
+    env.update(
+        {
+            "PGHOST": parsed.host or "",
+            "PGPORT": str(parsed.port or 5432),
+            "PGUSER": parsed.username or "",
+            "PGPASSWORD": parsed.password or "",
+            "NARRE_SECRET_KEY": secret_key,
+        }
+    )
+    return env
+
+
+def _run_verify_restore(
+    arguments: list[str],
+    *,
+    database_url: str,
+    secret_key: str,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    env = _helper_env(database_url, secret_key)
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(  # noqa: S603  fixed argv, trusted helper script
+        [sys.executable, str(VERIFY_RESTORE), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+async def _fresh_database(name: str) -> None:
+    await asyncio.to_thread(testsupport.drop_database, name)
+    await asyncio.to_thread(testsupport.ensure_database, name)
+
+
 async def _prove_upgrade_dump_restore(
     url: str,
     tmp_path: Path,
@@ -2419,12 +2463,21 @@ async def _prove_upgrade_dump_restore(
     The source starts at the merge of both parents (ff57b3d53f67), is seeded
     with prose on scenes and a synthetically encrypted provider value, then
     reaches the configured target through prepare_database including its
-    pre-migration dump. The dump restores into a fresh isolated target which,
-    before any app start there, must still be at the pre-upgrade revision with
-    the prepared novel, chapter, prose and decryptable value. The migrated
-    source stays at the target revision and is untouched by the restore.
-    Missing, corrupted and wrong-key probes must all fail.
+    pre-migration dump. The real verification helper restores the dump into a
+    fresh isolated target which, before any app start there, must still be at
+    the pre-upgrade revision with the prepared novel, chapter, prose and
+    decryptable value. The migrated source stays at the target revision and is
+    untouched by the restore. Missing, corrupted, wrong-key and source-mutation
+    probes run against the real PostgreSQL and the real dump archive.
     """
+    target_name = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_migrations_restore_{label}"
+    )
+    corrupt_name = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_migrations_corrupt_{label}"
+    )
+    _require_separate_run_databases(url, target_name, corrupt_name)
+
     await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     monkeypatch.setenv("NARRE_KEYRING", "off")
@@ -2460,6 +2513,31 @@ async def _prove_upgrade_dump_restore(
         await engine.dispose()
     assert load_key(provider_id, encrypted) == synthetic_plaintext
 
+    source_database = make_url(url).database
+    assert source_database is not None
+    snapshot_path = tmp_path / f"snapshot-{label}.json"
+    snapshot = await asyncio.to_thread(
+        _run_verify_restore,
+        [
+            "snapshot",
+            "--database",
+            source_database,
+            "--provider",
+            str(provider_id),
+            "--out",
+            "-",
+        ],
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert snapshot.returncode == 0, snapshot.stderr
+    assert json.loads(snapshot.stdout) == {
+        "revision": REFERENCE_PREVIOUS,
+        "api_key": encrypted,
+    }
+    snapshot_path.write_text(snapshot.stdout, encoding="utf-8")
+    snapshot_path.chmod(0o600)
+
     backup_dir = tmp_path / f"dumps-{label}"
     outcome = await prepare_database(url, backup=True, backup_dir=backup_dir, config=config)
     assert outcome.from_revision == REFERENCE_PREVIOUS
@@ -2478,23 +2556,77 @@ async def _prove_upgrade_dump_restore(
     assert source_before["api_key"] == encrypted
 
     server = url.rsplit("/", 1)[0]
-    target_name = await asyncio.to_thread(
-        testsupport.test_database, f"narrare_v2_migrations_restore_{label}"
-    )
-    corrupt_name = await asyncio.to_thread(
-        testsupport.test_database, f"narrare_v2_migrations_corrupt_{label}"
-    )
     await asyncio.to_thread(testsupport.ensure_database, target_name)
     await asyncio.to_thread(testsupport.ensure_database, corrupt_name)
     target_url = f"{server}/{target_name}"
-    corrupt_url = f"{server}/{corrupt_name}"
+    synthetic_key_file = tmp_path / f"synthetic-key-{label}.txt"
+    synthetic_key_file.write_text(synthetic_plaintext, encoding="utf-8")
+
+    def verify_args(target_database: str, dump_path: Path) -> list[str]:
+        return [
+            "verify-restore",
+            "--source-db",
+            source_database,
+            "--target-db",
+            target_database,
+            "--expected-target-revision",
+            target,
+            "--snapshot",
+            str(snapshot_path),
+            "--dump",
+            str(dump_path),
+            "--novel-id",
+            str(novel_id),
+            "--novel-title",
+            title,
+            "--chapter-id",
+            str(chapter_id),
+            "--chapter-title",
+            title,
+            "--prose",
+            body,
+            "--provider-id",
+            str(provider_id),
+            "--synthetic-key-file",
+            str(synthetic_key_file),
+        ]
+
     admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
     try:
         missing = tmp_path / f"expected-missing-{label}.dump"
-        with pytest.raises(RuntimeError, match="expected dump is missing"):
-            await _restore_dump(missing, target_url)
+        missing_result = await asyncio.to_thread(
+            _run_verify_restore,
+            verify_args(target_name, missing),
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert missing_result.returncode != 0
+        assert "expected dump is missing" in missing_result.stderr, missing_result.stderr
 
-        await _restore_dump(dump, target_url)
+        positive = await asyncio.to_thread(
+            _run_verify_restore,
+            verify_args(target_name, dump),
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert positive.returncode == 0, positive.stderr
+        assert "provider key decrypted" in positive.stdout
+        assert (
+            f"restore verified: {dump.name} restored into {target_name} at "
+            f"{REFERENCE_PREVIOUS} with book, chapter, prose and synthetic provider key"
+            in positive.stdout
+        )
+        assert f"source database unchanged at {target}" in positive.stdout
+
+        revision_result = await asyncio.to_thread(
+            _run_verify_restore,
+            ["revision", "--database", source_database],
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert revision_result.returncode == 0, revision_result.stderr
+        assert revision_result.stdout.strip() == target
+
         restored = await _restore_proof(target_url, novel_id, chapter_id, provider_id)
         assert restored["revision"] == REFERENCE_PREVIOUS
         assert restored["novel_title"] == title
@@ -2510,8 +2642,86 @@ async def _prove_upgrade_dump_restore(
 
         corrupt = tmp_path / f"corrupt-{label}.dump"
         corrupt.write_bytes(dump.read_bytes()[: int(dump.stat().st_size * 0.6)])
-        with pytest.raises(RuntimeError, match="pg_restore failed"):
-            await _restore_dump(corrupt, corrupt_url)
+        corrupt_result = await asyncio.to_thread(
+            _run_verify_restore,
+            verify_args(corrupt_name, corrupt),
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert corrupt_result.returncode != 0
+        assert "pg_restore failed" in corrupt_result.stderr, corrupt_result.stderr
+
+        await _fresh_database(corrupt_name)
+        wrong_key = Fernet.generate_key().decode()
+        wrong_key_result = await asyncio.to_thread(
+            _run_verify_restore,
+            verify_args(corrupt_name, dump),
+            database_url=url,
+            secret_key=wrong_key,
+        )
+        assert wrong_key_result.returncode != 0
+        assert "did not decrypt with the test key" in wrong_key_result.stderr, (
+            wrong_key_result.stderr
+        )
+
+        await _fresh_database(corrupt_name)
+        wrapper_dir = tmp_path / f"pg-wrapper-{label}"
+        wrapper_dir.mkdir()
+        real_pg_restore = shutil.which("pg_restore")
+        assert real_pg_restore is not None
+        mutator = tmp_path / f"mutate-source-{label}.py"
+        mutator.write_text(
+            "import asyncio\n"
+            "import os\n"
+            "import asyncpg\n"
+            "async def main():\n"
+            "    connection = await asyncpg.connect(\n"
+            "        host=os.environ['PGHOST'],\n"
+            "        port=int(os.environ['PGPORT']),\n"
+            "        user=os.environ['PGUSER'],\n"
+            "        password=os.environ['PGPASSWORD'],\n"
+            "        database=os.environ['MUTATE_SOURCE_DB'],\n"
+            "    )\n"
+            "    await connection.execute(\n"
+            "        'UPDATE llm_providers SET api_key = $1',\n"
+            "        'tampered-source-ciphertext',\n"
+            "    )\n"
+            "    await connection.close()\n"
+            "asyncio.run(main())\n",
+            encoding="utf-8",
+        )
+        wrapper = wrapper_dir / "pg_restore"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            f"{shlex.quote(sys.executable)} {shlex.quote(str(mutator))} || exit $?\n"
+            f'exec {shlex.quote(real_pg_restore)} "$@"\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        mutation_result = await asyncio.to_thread(
+            _run_verify_restore,
+            verify_args(corrupt_name, dump),
+            database_url=url,
+            secret_key=synthetic_secret_key,
+            extra_env={
+                "PATH": f"{wrapper_dir}{pathsep}{environ.get('PATH', '')}",
+                "MUTATE_SOURCE_DB": source_database,
+            },
+        )
+        assert mutation_result.returncode != 0
+        assert "source database changed during restore verification" in mutation_result.stderr, (
+            mutation_result.stderr
+        )
+
+        engine = create_async_engine(url)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("UPDATE llm_providers SET api_key = :api_key WHERE id = :id"),
+                    {"api_key": encrypted, "id": provider_id},
+                )
+        finally:
+            await engine.dispose()
 
         monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
         with pytest.raises(KeyUnavailableError):
@@ -2523,6 +2733,92 @@ async def _prove_upgrade_dump_restore(
                     await connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
         finally:
             await admin.dispose()
+
+
+async def _create_guard_sentinel(url: str) -> None:
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("CREATE TABLE IF NOT EXISTS a5_guard_sentinel (id integer)")
+            )
+    finally:
+        await engine.dispose()
+
+
+async def _guard_sentinel_exists(url: str) -> bool:
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            exists = await connection.scalar(
+                text("SELECT to_regclass('public.a5_guard_sentinel') IS NOT NULL")
+            )
+            return bool(exists)
+    finally:
+        await engine.dispose()
+
+
+async def _drop_guard_sentinel(url: str) -> None:
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP TABLE IF EXISTS a5_guard_sentinel"))
+    finally:
+        await engine.dispose()
+
+
+async def test_restore_proof_refuses_attached_mode_before_dropping_anything(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attached E2E databases are refused before any destructive setup."""
+    await _create_guard_sentinel(url)
+    try:
+        monkeypatch.setattr(
+            testsupport,
+            "_ATTACH",
+            make_url(url).set(database="attached_live_instance"),
+        )
+        with pytest.raises(RuntimeError, match="NARRE_E2E_ATTACH"):
+            await _prove_upgrade_dump_restore(
+                url,
+                tmp_path,
+                monkeypatch,
+                "unused-secret-key",
+                config=None,
+                target=REFERENCE_TARGET,
+                label="attached",
+            )
+        assert await _guard_sentinel_exists(url)
+    finally:
+        await _drop_guard_sentinel(url)
+
+
+async def test_restore_proof_refuses_aliased_targets_before_migrating(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target alias to the source database is refused before any write."""
+    await _create_guard_sentinel(url)
+    try:
+        source_name = make_url(url).database
+        assert source_name is not None
+
+        def alias_database(_prefix: str) -> str:
+            return source_name
+
+        monkeypatch.setattr(testsupport, "test_database", alias_database)
+        with pytest.raises(RuntimeError, match="distinct run-owned scratch databases"):
+            await _prove_upgrade_dump_restore(
+                url,
+                tmp_path,
+                monkeypatch,
+                "unused-secret-key",
+                config=None,
+                target=REFERENCE_TARGET,
+                label="aliased",
+            )
+        assert await _guard_sentinel_exists(url)
+    finally:
+        await _drop_guard_sentinel(url)
 
 
 async def test_upgrade_dump_restores_reference_pair_into_fresh_target(

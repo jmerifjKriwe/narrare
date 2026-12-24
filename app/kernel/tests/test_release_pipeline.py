@@ -480,7 +480,8 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
     expected = {
         CONTAINER_GATES: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
         CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
-        CONTAINER_UPGRADE: {"upgrade-app"},
+        # The upgrade action names both containers per run from its token.
+        CONTAINER_UPGRADE: {'"$app"', '"$pg"'},
     }[workflow]
     assert expected <= names, (
         f"{workflow.name}: detached app containers changed; "
@@ -1870,7 +1871,7 @@ raise SystemExit(0)
 def _install_fakes(tmp_path: Path, docker: str, curl: str) -> Path:
     """A PATH holding the ``docker`` and ``curl`` scripts a step talks to."""
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     for name, script in (("docker", docker), ("curl", curl)):
         executable = bin_dir / name
         executable.write_text(script.replace("@PYTHON@", sys.executable), encoding="utf-8")
@@ -1982,31 +1983,62 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 STATE = os.environ["FAKE_DOCKER_STATE"]
 DATABASE = os.environ["FAKE_UPGRADE_DB"]
-VOLUME = os.environ["FAKE_VOLUME_DIR"]
 SNAPSHOT = os.environ["FAKE_PRE_SNAPSHOT"]
+VOLUME_ROOT = os.environ["FAKE_VOLUME_ROOT"]
 CANDIDATE = "narrare:candidate"
-PROSE = "Der Regen fiel."
 KEY = base64.urlsafe_b64encode(b"0" * 32).decode()
-WRONG_KEY = base64.urlsafe_b64encode(b"1" * 32).decode()
 
 
-def load(path, default):
+def default_state():
+    return {
+        "key_calls": 0,
+        "env_files": [],
+        "image": "",
+        "networks": {},
+        "volumes": {},
+        "containers": {},
+        "databases": {},
+    }
+
+
+def load_state():
     try:
-        with open(path, encoding="utf-8") as handle:
+        with open(STATE, encoding="utf-8") as handle:
+            state = json.load(handle)
+    except FileNotFoundError:
+        state = {}
+    for key, value in default_state().items():
+        state.setdefault(key, value)
+    return state
+
+
+def save_state(state):
+    with open(STATE, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def load_database():
+    try:
+        with open(DATABASE, encoding="utf-8") as handle:
             return json.load(handle)
     except FileNotFoundError:
-        return default
+        return {
+            "chapter_body": "",
+            "scenes": [],
+            "has_scenes": False,
+            "provider": None,
+            "revision": "",
+        }
 
 
-def save(path, value):
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(value, handle)
+def save_database(database):
+    with open(DATABASE, "w", encoding="utf-8") as handle:
+        json.dump(database, handle)
 
 
 def option(arguments, name):
@@ -2017,274 +2049,200 @@ def option(arguments, name):
     return ""
 
 
-def env_from_file(path):
-    values = dict(os.environ)
-    if path and Path(path).is_file():
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                values[key] = value
-    return values
-
-
-def mounts(arguments):
-    result = []
+def app_volume_name(arguments):
     for index, argument in enumerate(arguments):
         if argument == "-v" and index + 1 < len(arguments):
             parts = arguments[index + 1].split(":")
-            if len(parts) >= 2:
-                result.append((parts[1], parts[0]))
-    return result
-
-
-def map_path(path, mapping):
-    for container, host in mapping:
-        if path == container or path.startswith(container.rstrip("/") + "/"):
-            return host.rstrip("/") + path[len(container.rstrip("/")) :]
-    return path
-
-
-def run_python(arguments, state):
-    script = ""
-    if "-c" in arguments:
-        index = arguments.index("-c")
-        script = arguments[index + 1]
-        extra = arguments[index + 2 :]
-    else:
-        extra = []
-    mapping = mounts(arguments)
-    extra = [map_path(argument, mapping) for argument in extra]
-    if "Fernet.generate_key" in script:
-        state["key_calls"] = state.get("key_calls", 0) + 1
-        save(STATE, state)
-        print(KEY)
-        return 0
-    if "head_revision" in script:
-        print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
-        return 0
-    if "cryptography.fernet" in script and "Path(" in script:
-        env = env_from_file(option(arguments, "--env-file"))
-        if os.environ.get("FAKE_WRONG_KEY") == "1":
-            env["NARRE_SECRET_KEY"] = WRONG_KEY
-        command = [sys.executable, "-c", script, *extra]
-        return subprocess.run(command, env=env, check=False).returncode
-    sys.stderr.write("fake docker: unexpected python script %r\\n" % script)
-    return 2
-
-
-def run_pg_restore(arguments):
-    mapping = mounts(arguments)
-    dump = ""
-    for argument in arguments:
-        if argument.startswith("/dumps/"):
-            dump = map_path(argument, mapping)
-    if not dump or not Path(dump).is_file():
-        sys.stderr.write("fake pg_restore: dump missing\\n")
-        return 1
-    if Path(dump).read_bytes()[:5] != b"PGDMP":
-        sys.stderr.write("fake pg_restore: corrupt dump\\n")
-        return 1
-    database = ""
-    for index, argument in enumerate(arguments):
-        if argument.startswith("--dbname="):
-            database = argument.split("=", 1)[1]
-        elif argument == "--dbname" and index + 1 < len(arguments):
-            database = arguments[index + 1]
-    if not database:
-        sys.stderr.write("fake pg_restore: no target database\\n")
-        return 1
-    db = load(DATABASE, default_db())
-    db.setdefault("targets", {})[database] = load(SNAPSHOT, {})
-    if os.environ.get("FAKE_MUTATE_SOURCE") == "1" and db.get("provider"):
-        db["provider"]["api_key"] = "tampered-source-ciphertext"
-    save(DATABASE, db)
-    return 0
-
-
-def default_db():
-    return {
-        "revision": "",
-        "has_scenes": False,
-        "chapter_body": "",
-        "scenes": [],
-        "provider": None,
-        "novel_id": "11111111-1111-4111-8111-111111111111",
-        "novel_title": "Upgrade",
-        "chapter_id": "22222222-2222-4222-8222-222222222222",
-        "chapter_title": "First",
-        "targets": {},
-    }
-
-
-def psql(arguments):
-    database = ""
-    sql = ""
-    index = 0
-    while index < len(arguments):
-        argument = arguments[index]
-        if argument == "-d":
-            database = arguments[index + 1]
-            index += 2
-        elif argument in ("-Atqc", "-c"):
-            sql = arguments[index + 1]
-            index += 2
-        elif argument in ("-U", "-v"):
-            index += 2
-        else:
-            index += 1
-    db = load(DATABASE, default_db())
-    if "DROP DATABASE IF EXISTS upgrade_restore_target" in sql:
-        db.setdefault("targets", {}).pop("upgrade_restore_target", None)
-        save(DATABASE, db)
-        return 0
-    if "CREATE DATABASE upgrade_restore_target" in sql:
-        db.setdefault("targets", {})["upgrade_restore_target"] = default_db()
-        save(DATABASE, db)
-        return 0
-    if database == "upgrade_restore_target":
-        record = db.get("targets", {}).get("upgrade_restore_target")
-        if record is None:
-            sys.stderr.write("fake psql: target database missing\\n")
-            return 1
-    else:
-        record = db
-    predicates = dict(re.findall(r"([a-z_]+)\\s*=\\s*'([^']*)'", sql))
-    if "version_num FROM alembic_version" in sql:
-        print(record.get("revision", ""))
-        return 0
-    if "to_regclass('public.scenes')" in sql:
-        print(1 if record.get("has_scenes") else 0)
-        return 0
-    if "SELECT api_key FROM llm_providers" in sql:
-        provider = record.get("provider")
-        if provider and provider.get("id") == predicates.get("id"):
-            print(provider.get("api_key", ""))
-        else:
-            print("")
-        return 0
-    if "FROM scenes WHERE" in sql:
-        matched = sum(
-            1
-            for scene in record.get("scenes", [])
-            if scene.get("chapter_id") == predicates.get("chapter_id")
-            and scene.get("body") == predicates.get("body")
-        )
-        print(matched)
-        return 0
-    if "FROM chapters WHERE" in sql and "body =" in sql:
-        matched = (
-            record.get("chapter_id") == predicates.get("id")
-            and record.get("chapter_body") == predicates.get("body")
-        )
-        print(1 if matched else 0)
-        return 0
-    if "FROM novels WHERE" in sql:
-        matched = (
-            record.get("novel_id") == predicates.get("id")
-            and record.get("novel_title") == predicates.get("title")
-        )
-        print(1 if matched else 0)
-        return 0
-    if "FROM chapters WHERE" in sql:
-        matched = (
-            record.get("chapter_id") == predicates.get("id")
-            and record.get("novel_id") == predicates.get("novel_id")
-            and record.get("chapter_title") == predicates.get("title")
-        )
-        print(1 if matched else 0)
-        return 0
-    sys.stderr.write("fake psql: unexpected sql %r\\n" % sql)
-    return 2
+            if len(parts) >= 2 and parts[1] == "/backups":
+                return parts[0]
+    return ""
 
 
 def start_app(arguments, state):
+    name = option(arguments, "--name")
+    if name in state["containers"]:
+        sys.stderr.write("fake docker: container %s exists\\n" % name)
+        return 1
     image = arguments[-1]
+    volume = app_volume_name(arguments)
+    state["containers"][name] = {"kind": "app", "image": image, "volume": volume}
     state["image"] = image
-    state["app"] = True
-    state.setdefault("env_files", []).append(option(arguments, "--env-file"))
-    db = load(DATABASE, default_db())
-    Path(VOLUME).mkdir(parents=True, exist_ok=True)
+    env_file = option(arguments, "--env-file")
+    if env_file:
+        state["env_files"].append(env_file)
+    database = load_database()
     if image == CANDIDATE:
         head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
-        if db.get("revision") != head:
-            save(SNAPSHOT, db)
+        if database.get("revision") != head:
+            Path(SNAPSHOT).write_text(json.dumps(database), encoding="utf-8")
             if os.environ.get("FAKE_MISSING_DUMP") != "1":
-                target = Path(VOLUME) / "narrare-fake.dump"
-                if os.environ.get("FAKE_DUMP_CORRUPT") == "1":
-                    target.write_bytes(b"NOT-A-PG-DUMP")
-                else:
-                    target.write_bytes(b"PGDMP fake pre-migration dump")
-            db["revision"] = head
+                target_dir = Path(VOLUME_ROOT) / volume
+                target_dir.mkdir(parents=True, exist_ok=True)
+                (target_dir / "narrare-fake.dump").write_bytes(b"PGDMP fake archive")
+            database["revision"] = head
     else:
-        db["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
-        db["has_scenes"] = os.environ.get("FAKE_PREVIOUS_API") == "new"
-    save(DATABASE, db)
-    save(STATE, state)
+        database["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+        database["has_scenes"] = os.environ.get("FAKE_PREVIOUS_API") == "new"
+    save_database(database)
+    save_state(state)
     print("app-container-id")
     return 0
 
 
+def start_pg(name, state):
+    if name in state["containers"]:
+        sys.stderr.write("fake docker: container %s exists\\n" % name)
+        return 1
+    state["containers"][name] = {"kind": "pg"}
+    save_state(state)
+    print("pg-container-id")
+    return 0
+
+
+def ephemeral(arguments, state):
+    if "-c" in arguments:
+        index = arguments.index("-c")
+        script = arguments[index + 1] if index + 1 < len(arguments) else ""
+        if "Fernet.generate_key" in script:
+            state["key_calls"] = state.get("key_calls", 0) + 1
+            save_state(state)
+            print(KEY)
+            return 0
+        if "head_revision" in script:
+            print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
+            return 0
+    for index, argument in enumerate(arguments):
+        if argument.endswith("/verify_restore.py"):
+            subcommand = arguments[index + 1] if index + 1 < len(arguments) else ""
+            if subcommand == "snapshot":
+                revision = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+                print(json.dumps({"revision": revision, "api_key": "fake-encrypted-provider-key"}))
+                return 0
+            if subcommand == "revision":
+                print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
+                return 0
+            if subcommand == "verify-restore":
+                if os.environ.get("FAKE_VERIFY_FAIL") == "1":
+                    sys.stderr.write("error: simulated restore verification failure\\n")
+                    return 1
+                dump = option(arguments, "--dump")
+                target = option(arguments, "--target-db")
+                previous = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+                head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
+                print("provider key decrypted")
+                print(
+                    "restore verified: %s restored into %s at %s with book, chapter, "
+                    "prose and synthetic provider key" % (Path(dump).name, target, previous)
+                )
+                print("source database unchanged at %s" % head)
+                return 0
+    sys.stderr.write("fake docker: unexpected ephemeral invocation %r\\n" % (arguments,))
+    return 2
+
+
+def exec_command(arguments, state):
+    for index, argument in enumerate(arguments):
+        if argument not in ("psql", "pg_isready") or index == 0:
+            continue
+        container = arguments[index - 1]
+        entry = state["containers"].get(container)
+        if not entry or entry.get("kind") != "pg":
+            sys.stderr.write("fake docker: no such pg container %s\\n" % container)
+            return 1
+        if argument == "pg_isready":
+            print("accepting connections")
+            return 0
+        sql = ""
+        if "-c" in arguments[index + 1 :]:
+            command_index = arguments.index("-c", index + 1)
+            if command_index + 1 < len(arguments):
+                sql = arguments[command_index + 1]
+        match = re.search(r'CREATE DATABASE "([^"]+)"', sql)
+        if match:
+            database = match.group(1)
+            if database in state["databases"]:
+                sys.stderr.write("fake docker: database %s exists\\n" % database)
+                return 1
+            state["databases"][database] = container
+            save_state(state)
+            return 0
+        match = re.search(r'DROP DATABASE IF EXISTS "([^"]+)"', sql)
+        if match:
+            state["databases"].pop(match.group(1), None)
+            save_state(state)
+            return 0
+        sys.stderr.write("fake docker: unexpected psql sql %r\\n" % sql)
+        return 2
+    return None
+
+
 def main(arguments):
-    state = load(STATE, {"image": "", "key_calls": 0})
+    calls = os.environ.get("FAKE_DOCKER_CALLS")
+    if calls:
+        with open(calls, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(arguments) + "\\n")
+    state = load_state()
     if arguments[:2] == ["network", "create"]:
-        state["network"] = True
-        save(STATE, state)
+        name = arguments[2] if len(arguments) > 2 else ""
+        if name in state["networks"]:
+            sys.stderr.write("fake docker: network %s exists\\n" % name)
+            return 1
+        state["networks"][name] = True
+        save_state(state)
         print("network-id")
         return 0
     if arguments[:2] == ["network", "rm"]:
-        state["network"] = False
-        save(STATE, state)
+        if len(arguments) > 2:
+            state["networks"].pop(arguments[2], None)
+        save_state(state)
         return 0
     if arguments[:2] == ["volume", "create"]:
-        Path(VOLUME).mkdir(parents=True, exist_ok=True)
-        state["volume"] = True
-        save(STATE, state)
-        print("volume-id")
+        name = arguments[2] if len(arguments) > 2 else ""
+        (Path(VOLUME_ROOT) / name).mkdir(parents=True, exist_ok=True)
+        state["volumes"][name] = True
+        save_state(state)
+        print(name)
         return 0
     if arguments[:2] == ["volume", "rm"]:
-        state["volume"] = False
-        shutil.rmtree(VOLUME, ignore_errors=True)
-        save(STATE, state)
+        if len(arguments) > 2:
+            state["volumes"].pop(arguments[2], None)
+            shutil.rmtree(Path(VOLUME_ROOT) / arguments[2], ignore_errors=True)
+        save_state(state)
         return 0
+    if arguments[:1] == ["run"] and "--rm" in arguments:
+        return ephemeral(arguments, state)
     if arguments[:1] == ["run"]:
-        if "--rm" in arguments:
-            entrypoint = option(arguments, "--entrypoint")
-            if "python" in entrypoint:
-                return run_python(arguments, state)
-            if "pg_restore" in entrypoint:
-                return run_pg_restore(arguments)
         name = option(arguments, "--name")
-        if name == "upgrade-pg":
-            state["pg"] = True
-            save(STATE, state)
-            print("pg-container-id")
-            return 0
-        if name == "upgrade-app":
+        if name.startswith("upgrade-pg-"):
+            return start_pg(name, state)
+        if name.startswith("upgrade-app-"):
             return start_app(arguments, state)
-    if arguments[:1] == ["exec"] and "upgrade-pg" in arguments:
-        index = arguments.index("upgrade-pg")
-        command = arguments[index + 1 :]
-        if command[:1] == ["pg_isready"]:
-            print("accepting connections")
-            return 0
-        if command[:1] == ["psql"]:
-            return psql(command[1:])
+        sys.stderr.write("fake docker: unexpected run name %r\\n" % name)
+        return 2
+    if arguments[:1] == ["exec"]:
+        result = exec_command(arguments, state)
+        if result is not None:
+            return result
     if arguments[:1] == ["cp"]:
-        destination = Path(arguments[2])
+        source, destination = arguments[1], Path(arguments[2])
+        container = source.split(":", 1)[0]
+        entry = state["containers"].get(container, {})
+        volume = entry.get("volume", "")
+        volume_dir = Path(VOLUME_ROOT) / volume if volume else None
         destination.mkdir(parents=True, exist_ok=True)
-        source = Path(VOLUME)
-        if source.is_dir():
-            for child in source.iterdir():
+        if volume_dir and volume_dir.is_dir():
+            for child in volume_dir.iterdir():
                 if child.is_file():
                     shutil.copy2(child, destination / child.name)
         return 0
     if arguments[:1] == ["rm"] and "-f" in arguments:
-        if "upgrade-app" in arguments:
-            state["app"] = False
-            state["image"] = ""
-        if "upgrade-pg" in arguments:
-            state["pg"] = False
-        save(STATE, state)
+        for name in arguments[2:]:
+            if name.startswith("-"):
+                continue
+            entry = state["containers"].pop(name, None)
+            if entry and entry.get("kind") == "app":
+                state["image"] = ""
+        save_state(state)
         return 0
     if arguments[:1] == ["logs"]:
         return 0
@@ -2316,6 +2274,14 @@ DATABASE = os.environ["FAKE_UPGRADE_DB"]
 STATE = os.environ["FAKE_DOCKER_STATE"]
 
 
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return {}
+
+
 def load():
     try:
         with open(DATABASE, encoding="utf-8") as handle:
@@ -2326,7 +2292,7 @@ def load():
             "scenes": [],
             "has_scenes": False,
             "provider": None,
-            "targets": {},
+            "revision": "",
         }
 
 
@@ -2336,15 +2302,14 @@ def save(database):
 
 
 def running_image():
-    try:
-        with open(STATE, encoding="utf-8") as handle:
-            return json.load(handle)["image"]
-    except FileNotFoundError:
-        return ""
+    return load_state().get("image", "")
 
 
 def secret_key():
-    path = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "upgrade.env"
+    files = load_state().get("env_files") or []
+    if not files:
+        raise RuntimeError("no env file recorded for the app")
+    path = Path(files[-1])
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("NARRE_SECRET_KEY="):
             return line.split("=", 1)[1].strip()
@@ -2524,47 +2489,106 @@ def _upgrade_env(
     previous_api: str,
     prose_lost: bool = False,
     missing_dump: bool = False,
-    corrupt_dump: bool = False,
-    wrong_key: bool = False,
+    verify_fail: bool = False,
     migration_pending: bool = True,
-    mutate_source: bool = False,
+    run_id: str | None = "upgrade-test",
+    github_env: Path | None = None,
+    github_env_enabled: bool = True,
     install_fakes: bool = True,
 ) -> dict[str, str]:
     """The environment the upgrade fakes and both action steps share."""
     bin_dir = tmp_path / "bin"
     if install_fakes:
         bin_dir = _install_fakes(tmp_path, _FAKE_UPGRADE_DOCKER, _FAKE_UPGRADE_CURL)
-    return {
+    env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
         "PREVIOUS": "ghcr.io/owner/repo:0.3.1",
+        "ACTION_PATH": str(CONTAINER_UPGRADE.parent),
         "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_JOB": "container-upgrade",
         "FAKE_DOCKER_STATE": str(tmp_path / "docker-state"),
         "FAKE_UPGRADE_DB": str(tmp_path / "fake-upgrade-database.json"),
-        "FAKE_VOLUME_DIR": str(tmp_path / "upgrade-backup"),
+        "FAKE_VOLUME_ROOT": str(tmp_path / "volumes"),
+        "FAKE_DOCKER_CALLS": str(tmp_path / "docker-calls"),
         "FAKE_PRE_SNAPSHOT": str(tmp_path / "fake-pre-migration.json"),
         "FAKE_PREVIOUS_API": previous_api,
         "FAKE_PROSE_LOST": "1" if prose_lost else "0",
         "FAKE_MISSING_DUMP": "1" if missing_dump else "0",
-        "FAKE_DUMP_CORRUPT": "1" if corrupt_dump else "0",
-        "FAKE_WRONG_KEY": "1" if wrong_key else "0",
-        "FAKE_MUTATE_SOURCE": "1" if mutate_source else "0",
+        "FAKE_VERIFY_FAIL": "1" if verify_fail else "0",
         "FAKE_PREVIOUS_REVISION": "dd4b8de714ac" if not migration_pending else "ff57b3d53f67",
         "FAKE_CANDIDATE_HEAD": "dd4b8de714ac",
     }
+    for inherited in (
+        "UPGRADE_RUN_KEY",
+        "UPGRADE_STATE_OWNER",
+        "GITHUB_RUN_ID",
+        "GITHUB_RUN_ATTEMPT",
+        "GITHUB_ENV",
+        "GITHUB_OUTPUT",
+    ):
+        env.pop(inherited, None)
+    if run_id is not None:
+        env["GITHUB_RUN_ID"] = run_id
+        env["GITHUB_RUN_ATTEMPT"] = "1"
+    if github_env_enabled:
+        env["GITHUB_ENV"] = str(github_env if github_env is not None else tmp_path / "github-env")
+    return env
 
 
-def _run_upgrade_step(
-    tmp_path: Path, step_name: str, env: dict[str, str]
-) -> subprocess.CompletedProcess[str]:
+def _github_env_updates(path: Path | None) -> dict[str, str]:
+    if path is None or not path.exists():
+        return {}
+    updates: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            updates[key] = value
+    return updates
+
+
+def _cleanup_env(
+    tmp_path: Path,
+    *,
+    previous_api: str = "new",
+    run_id: str | None = "upgrade-test",
+    github_env: Path | None = None,
+) -> dict[str, str]:
+    env = _upgrade_env(
+        tmp_path,
+        previous_api=previous_api,
+        run_id=run_id,
+        install_fakes=False,
+    )
+    env.update(_github_env_updates(github_env))
+    return env
+
+
+def _upgrade_step_script(step_name: str) -> str:
     action = _load_yaml(CONTAINER_UPGRADE)
     step = _step({"steps": action["runs"]["steps"]}, step_name)
     run = step.get("run")
     assert isinstance(run, str), f"the upgrade step {step_name!r} has no shell script"
+    return run
+
+
+def _run_upgrade_step(
+    tmp_path: Path,
+    step_name: str,
+    env: dict[str, str],
+    *,
+    different_parent: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    run = _upgrade_step_script(step_name)
     bash = shutil.which("bash")
     assert bash is not None, "bash is required to run the workflow step"
+    command = (
+        [bash, "-c", 'bash -c "$1"; status=$?; exit $status', "_", run]
+        if different_parent
+        else [bash, "-c", run]
+    )
     return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
-        [bash, "-c", run],
+        command,
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -2580,10 +2604,10 @@ def _run_upgrade_seed(
     previous_api: str,
     prose_lost: bool = False,
     missing_dump: bool = False,
-    corrupt_dump: bool = False,
-    wrong_key: bool = False,
+    verify_fail: bool = False,
     migration_pending: bool = True,
-    mutate_source: bool = False,
+    run_id: str | None = "upgrade-test",
+    github_env: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the upgrade step against fakes for the previous and candidate images."""
     env = _upgrade_env(
@@ -2591,10 +2615,10 @@ def _run_upgrade_seed(
         previous_api=previous_api,
         prose_lost=prose_lost,
         missing_dump=missing_dump,
-        corrupt_dump=corrupt_dump,
-        wrong_key=wrong_key,
+        verify_fail=verify_fail,
         migration_pending=migration_pending,
-        mutate_source=mutate_source,
+        run_id=run_id,
+        github_env=github_env,
     )
     return _run_upgrade_step(tmp_path, UPGRADE_SEED_STEP, env)
 
@@ -2660,75 +2684,57 @@ def test_the_upgrade_fails_when_the_expected_dump_is_missing(tmp_path: Path) -> 
     assert "restore verified" not in output, _upgrade_failure(completed)
 
 
-def test_the_upgrade_fails_when_the_expected_dump_copy_is_corrupt(tmp_path: Path) -> None:
-    completed = _run_upgrade_seed(tmp_path, previous_api="new", corrupt_dump=True)
+def test_the_upgrade_fails_when_restore_verification_fails(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", verify_fail=True)
 
     assert completed.returncode != 0, _upgrade_failure(completed)
     output = completed.stdout + completed.stderr
-    assert "could not be restored into the fresh target" in output, _upgrade_failure(completed)
-    assert "restore verified" not in output, _upgrade_failure(completed)
-
-
-def test_the_upgrade_fails_when_the_synthetic_key_cannot_decrypt(tmp_path: Path) -> None:
-    completed = _run_upgrade_seed(tmp_path, previous_api="new", wrong_key=True)
-
-    assert completed.returncode != 0, _upgrade_failure(completed)
-    output = completed.stdout + completed.stderr
-    assert "did not decrypt with the test key" in output, _upgrade_failure(completed)
-    assert "restore verified" not in output, _upgrade_failure(completed)
-
-
-def test_the_upgrade_fails_when_the_source_database_changes(tmp_path: Path) -> None:
-    completed = _run_upgrade_seed(tmp_path, previous_api="new", mutate_source=True)
-
-    assert completed.returncode != 0, _upgrade_failure(completed)
-    output = completed.stdout + completed.stderr
-    assert "source database changed during restore verification" in output, _upgrade_failure(
-        completed
-    )
+    assert "restore verification failed" in output, _upgrade_failure(completed)
     assert "restore verified" not in output, _upgrade_failure(completed)
 
 
 def test_the_upgrade_cleanup_removes_only_owned_resources(tmp_path: Path) -> None:
-    seeded = _run_upgrade_seed(tmp_path, previous_api="new")
-    assert seeded.returncode == 0, _upgrade_failure(seeded)
-    state_before = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
-    assert state_before["network"] and state_before["volume"]
-    assert state_before["app"] and state_before["pg"]
-    database_before = json.loads(
-        (tmp_path / "fake-upgrade-database.json").read_text(encoding="utf-8")
+    github_env = tmp_path / "github-env"
+    seeded = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="owned-clean", github_env=github_env
     )
-    assert "upgrade_restore_target" in database_before["targets"]
-    assert (tmp_path / "upgrade.env").exists()
-    assert list(tmp_path.glob("upgrade-*.json"))
+    assert seeded.returncode == 0, _upgrade_failure(seeded)
+    assert "UPGRADE_STATE_OWNER=" in github_env.read_text(encoding="utf-8")
+    state_before = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_before["networks"]
+    assert state_before["volumes"]
+    assert state_before["containers"]
+    assert state_before["databases"]
+    assert list(tmp_path.glob("upgrade-state-*"))
+    workdirs_before = [
+        path
+        for path in tmp_path.glob("upgrade-*")
+        if path.is_dir() and path.name != "upgrade-backup"
+    ]
+    assert workdirs_before
     unrelated_env = tmp_path / "other.env"
     unrelated_env.write_text("KEEP=1\n", encoding="utf-8")
     unrelated_json = tmp_path / "other.json"
     unrelated_json.write_text("{}\n", encoding="utf-8")
 
-    env = _upgrade_env(tmp_path, previous_api="new", install_fakes=False)
+    env = _cleanup_env(tmp_path, run_id="owned-clean", github_env=github_env)
     cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
 
     assert cleaned.returncode == 0, _upgrade_failure(cleaned)
     state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
-    assert not state_after.get("network")
-    assert not state_after.get("volume")
-    assert not state_after.get("app")
-    assert not state_after.get("pg")
-    database_after = json.loads(
-        (tmp_path / "fake-upgrade-database.json").read_text(encoding="utf-8")
-    )
-    assert "upgrade_restore_target" not in database_after.get("targets", {})
-    assert not (tmp_path / "upgrade.env").exists()
-    assert not list(tmp_path.glob("upgrade-*.json"))
-    assert not (tmp_path / "upgrade-restored-key.txt").exists()
-    assert not (tmp_path / "upgrade-synthetic-key").exists()
-    assert not (tmp_path / "upgrade-backups").exists()
+    assert state_after["networks"] == {}
+    assert state_after["volumes"] == {}
+    assert state_after["containers"] == {}
+    assert state_after["databases"] == {}
+    assert not list(tmp_path.glob("upgrade-state-*"))
+    assert not any(path.exists() for path in workdirs_before)
     assert unrelated_env.exists() and unrelated_json.exists()
 
 
 def test_the_upgrade_reports_no_dump_expected_without_a_migration(tmp_path: Path) -> None:
-    completed = _run_upgrade_seed(tmp_path, previous_api="new", migration_pending=False)
+    completed = _run_upgrade_seed(
+        tmp_path, previous_api="new", migration_pending=False, run_id="no-migration"
+    )
 
     assert completed.returncode == 0, _upgrade_failure(completed)
     output = completed.stdout + completed.stderr
@@ -2738,6 +2744,357 @@ def test_the_upgrade_reports_no_dump_expected_without_a_migration(tmp_path: Path
     assert "upgraded: chapter intact, the prose is in a scene" in output, _upgrade_failure(
         completed
     )
+    calls = (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    assert not any("verify-restore" in line for line in calls)
+
+
+def _stale_resources() -> dict[str, Any]:
+    return {
+        "networks": {"upgrade": True, "upgrade-net-stale": True},
+        "volumes": {"upgrade-backup": True, "upgrade-backup-stale": True},
+        "containers": {
+            "upgrade-app": {"kind": "app", "image": "ghcr.io/owner/repo:old", "volume": ""},
+            "upgrade-pg": {"kind": "pg"},
+            "upgrade-app-stale": {"kind": "app", "image": "old", "volume": ""},
+        },
+        "databases": {"upgrade_restore_target": "upgrade-pg"},
+    }
+
+
+def test_cleanup_without_seed_is_a_safe_noop_and_keeps_stale_resources(
+    tmp_path: Path,
+) -> None:
+    stale = _stale_resources()
+    state_path = tmp_path / "docker-state"
+    state_path.write_text(json.dumps(stale), encoding="utf-8")
+    env = _upgrade_env(tmp_path, previous_api="new", run_id="skipped", install_fakes=True)
+
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
+
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    assert "no state ownership" in cleaned.stdout, _upgrade_failure(cleaned)
+    assert json.loads(state_path.read_text(encoding="utf-8")) == stale
+    assert not (tmp_path / "docker-calls").exists()
+
+
+def test_cleanup_leaves_stale_resources_from_other_runs_untouched(tmp_path: Path) -> None:
+    stale = _stale_resources()
+    state_path = tmp_path / "docker-state"
+    state_path.write_text(json.dumps(stale), encoding="utf-8")
+    github_env = tmp_path / "github-env"
+    seeded = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="owned-stale", github_env=github_env
+    )
+    assert seeded.returncode == 0, _upgrade_failure(seeded)
+    state_before = json.loads(state_path.read_text(encoding="utf-8"))
+    assert len(state_before["networks"]) == len(stale["networks"]) + 1
+    assert len(state_before["volumes"]) == len(stale["volumes"]) + 1
+    assert len(state_before["databases"]) == len(stale["databases"]) + 1
+
+    env = _cleanup_env(tmp_path, run_id="owned-stale", github_env=github_env)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
+
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_after = json.loads(state_path.read_text(encoding="utf-8"))
+    for category in ("networks", "volumes", "containers", "databases"):
+        assert state_after[category] == stale[category], category
+
+
+def test_cleanup_after_seed_failure_removes_the_failed_run_resources(tmp_path: Path) -> None:
+    github_env = tmp_path / "github-env"
+    failed = _run_upgrade_seed(
+        tmp_path,
+        previous_api="new",
+        missing_dump=True,
+        run_id="failed-run",
+        github_env=github_env,
+    )
+    assert failed.returncode != 0, _upgrade_failure(failed)
+    assert "UPGRADE_STATE_OWNER=" in github_env.read_text(encoding="utf-8")
+    state_before = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_before["networks"] and state_before["volumes"] and state_before["containers"]
+    env = _cleanup_env(tmp_path, run_id="failed-run", github_env=github_env)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
+
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after["networks"] == {}
+    assert state_after["volumes"] == {}
+    assert state_after["containers"] == {}
+    assert state_after["databases"] == {}
+    assert not list(tmp_path.glob("upgrade-state-*"))
+
+
+def test_concurrent_upgrade_runs_use_distinct_owned_resources(tmp_path: Path) -> None:
+    github_env_a = tmp_path / "github-env-a"
+    github_env_b = tmp_path / "github-env-b"
+    first = _run_upgrade_seed(tmp_path, previous_api="new", run_id="run-a", github_env=github_env_a)
+    second = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="run-b", github_env=github_env_b
+    )
+    assert first.returncode == 0, _upgrade_failure(first)
+    assert second.returncode == 0, _upgrade_failure(second)
+    state_files = list(tmp_path.glob("upgrade-state-*"))
+    assert len(state_files) == 2
+    tokens = sorted(
+        line.split("=", 1)[1]
+        for path in state_files
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.startswith("TOKEN=")
+    )
+    assert len(tokens) == 2 and len(set(tokens)) == 2
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert {f"upgrade-net-{token}" for token in tokens} <= set(state["networks"])
+    assert {f"upgrade-backup-{token}" for token in tokens} <= set(state["volumes"])
+    assert {f"upgrade-pg-{token}" for token in tokens} <= set(state["containers"])
+    assert {f"upgrade-app-{token}" for token in tokens} <= set(state["containers"])
+    assert {f"upgrade_restore_{token}" for token in tokens} <= set(state["databases"])
+
+    env_a = _cleanup_env(tmp_path, run_id="run-a", github_env=github_env_a)
+    cleaned_a = _run_upgrade_step(tmp_path, "Clean up", env_a)
+    assert cleaned_a.returncode == 0, _upgrade_failure(cleaned_a)
+    state_after_a = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    remaining_tokens = [
+        token
+        for token in tokens
+        if f"upgrade-net-{token}" in state_after_a["networks"]
+        or f"upgrade-backup-{token}" in state_after_a["volumes"]
+        or f"upgrade-pg-{token}" in state_after_a["containers"]
+        or f"upgrade-app-{token}" in state_after_a["containers"]
+        or f"upgrade_restore_{token}" in state_after_a["databases"]
+    ]
+    assert len(remaining_tokens) == 1
+    assert len(state_after_a["networks"]) == 1
+    assert len(state_after_a["volumes"]) == 1
+    assert len(state_after_a["databases"]) == 1
+
+    env_b = _cleanup_env(tmp_path, run_id="run-b", github_env=github_env_b)
+    cleaned_b = _run_upgrade_step(tmp_path, "Clean up", env_b)
+    assert cleaned_b.returncode == 0, _upgrade_failure(cleaned_b)
+    state_after_b = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after_b["networks"] == {}
+    assert state_after_b["volumes"] == {}
+    assert state_after_b["containers"] == {}
+    assert state_after_b["databases"] == {}
+
+
+def test_colliding_seed_cleanup_leaves_owner_resources_untouched(tmp_path: Path) -> None:
+    github_env_a = tmp_path / "github-env-a"
+    github_env_b = tmp_path / "github-env-b"
+    owner = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="same-key", github_env=github_env_a
+    )
+    assert owner.returncode == 0, _upgrade_failure(owner)
+    assert "UPGRADE_STATE_OWNER=" in github_env_a.read_text(encoding="utf-8")
+    state_files = list(tmp_path.glob("upgrade-state-*"))
+    assert len(state_files) == 1
+    state_text = state_files[0].read_text(encoding="utf-8")
+    docker_state = (tmp_path / "docker-state").read_text(encoding="utf-8")
+    workdirs = sorted(
+        path.name
+        for path in tmp_path.glob("upgrade-*")
+        if path.is_dir() and path.name != "upgrade-backup"
+    )
+    assert workdirs
+
+    collider = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="same-key", github_env=github_env_b
+    )
+    assert collider.returncode != 0, _upgrade_failure(collider)
+    assert "already exists" in collider.stdout + collider.stderr, _upgrade_failure(collider)
+    assert not github_env_b.exists() or "UPGRADE_STATE_OWNER" not in github_env_b.read_text(
+        encoding="utf-8"
+    )
+    assert [path.read_text(encoding="utf-8") for path in tmp_path.glob("upgrade-state-*")] == [
+        state_text
+    ]
+    assert (tmp_path / "docker-state").read_text(encoding="utf-8") == docker_state
+    assert (
+        sorted(
+            path.name
+            for path in tmp_path.glob("upgrade-*")
+            if path.is_dir() and path.name != "upgrade-backup"
+        )
+        == workdirs
+    )
+
+    collider_env = _cleanup_env(tmp_path, run_id="same-key", github_env=github_env_b)
+    assert "UPGRADE_STATE_OWNER" not in collider_env
+    collider_cleanup = _run_upgrade_step(tmp_path, "Clean up", collider_env)
+    assert collider_cleanup.returncode == 0, _upgrade_failure(collider_cleanup)
+    assert "no state ownership" in collider_cleanup.stdout, _upgrade_failure(collider_cleanup)
+    assert [path.read_text(encoding="utf-8") for path in tmp_path.glob("upgrade-state-*")] == [
+        state_text
+    ]
+    assert (tmp_path / "docker-state").read_text(encoding="utf-8") == docker_state
+    assert all((tmp_path / name).exists() for name in workdirs)
+
+    owner_env = _cleanup_env(tmp_path, run_id="same-key", github_env=github_env_a)
+    owner_cleanup = _run_upgrade_step(tmp_path, "Clean up", owner_env)
+    assert owner_cleanup.returncode == 0, _upgrade_failure(owner_cleanup)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after["networks"] == {}
+    assert state_after["volumes"] == {}
+    assert state_after["containers"] == {}
+    assert state_after["databases"] == {}
+    assert not list(tmp_path.glob("upgrade-state-*"))
+
+
+def test_two_seeds_same_run_key_claim_state_atomically(tmp_path: Path) -> None:
+    run = _upgrade_step_script(UPGRADE_SEED_STEP)
+    bash = shutil.which("bash")
+    assert bash is not None
+    env_a = _upgrade_env(
+        tmp_path,
+        previous_api="new",
+        run_id="race-key",
+        github_env=tmp_path / "github-env-race-a",
+    )
+    env_b = _upgrade_env(
+        tmp_path,
+        previous_api="new",
+        run_id="race-key",
+        github_env=tmp_path / "github-env-race-b",
+    )
+    processes = [
+        subprocess.Popen(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+            [bash, "-c", run],
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        for env in (env_a, env_b)
+    ]
+    outputs = [process.communicate(timeout=120) for process in processes]
+    results = [
+        (process.returncode, stdout + stderr)
+        for process, (stdout, stderr) in zip(processes, outputs, strict=True)
+    ]
+    winners = [result for result in results if result[0] == 0]
+    losers = [result for result in results if result[0] != 0]
+    assert len(winners) == 1, results
+    assert len(losers) == 1, results
+    assert "already exists" in losers[0][1], results
+    assert len(list(tmp_path.glob("upgrade-state-*"))) == 1
+    workdirs = [
+        path
+        for path in tmp_path.glob("upgrade-*")
+        if path.is_dir() and path.name != "upgrade-backup"
+    ]
+    assert len(workdirs) == 1
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert len(state["networks"]) == 1
+    assert len(state["volumes"]) == 1
+    assert len(state["databases"]) == 1
+    for env_file in (tmp_path / "github-env-race-a", tmp_path / "github-env-race-b"):
+        if env_file.exists() and "UPGRADE_STATE_OWNER=" in env_file.read_text(encoding="utf-8"):
+            winner_env = env_file
+            break
+    else:
+        raise AssertionError("no winning run recorded its ownership marker")
+    winner_run_id = "race-key"
+    cleanup_env = _cleanup_env(tmp_path, run_id=winner_run_id, github_env=winner_env)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", cleanup_env)
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after["networks"] == {}
+    assert state_after["volumes"] == {}
+    assert state_after["containers"] == {}
+    assert state_after["databases"] == {}
+
+
+def test_github_run_key_ignores_parent_process(tmp_path: Path) -> None:
+    github_env = tmp_path / "github-env"
+    seeded = _run_upgrade_seed(
+        tmp_path, previous_api="new", run_id="github-identity", github_env=github_env
+    )
+    assert seeded.returncode == 0, _upgrade_failure(seeded)
+    env = _cleanup_env(tmp_path, run_id="github-identity", github_env=github_env)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env, different_parent=True)
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after["networks"] == {}
+    assert state_after["volumes"] == {}
+    assert state_after["containers"] == {}
+    assert state_after["databases"] == {}
+
+
+def test_local_run_key_includes_parent_process(tmp_path: Path) -> None:
+    github_env = tmp_path / "github-env-local"
+    seeded = _run_upgrade_seed(tmp_path, previous_api="new", run_id=None, github_env=github_env)
+    assert seeded.returncode == 0, _upgrade_failure(seeded)
+    env = _cleanup_env(tmp_path, run_id=None, github_env=github_env)
+    different = _run_upgrade_step(tmp_path, "Clean up", env, different_parent=True)
+    assert different.returncode == 0, _upgrade_failure(different)
+    assert "no resources owned" in different.stdout, _upgrade_failure(different)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_after["networks"]
+    assert state_after["volumes"]
+    assert state_after["databases"]
+
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_final = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_final["networks"] == {}
+    assert state_final["volumes"] == {}
+    assert state_final["containers"] == {}
+    assert state_final["databases"] == {}
+
+
+def test_seed_refuses_without_github_env_before_creating_resources(tmp_path: Path) -> None:
+    env = _upgrade_env(
+        tmp_path,
+        previous_api="new",
+        run_id="no-github-env",
+        github_env_enabled=False,
+    )
+    seeded = _run_upgrade_step(tmp_path, UPGRADE_SEED_STEP, env)
+
+    assert seeded.returncode != 0, _upgrade_failure(seeded)
+    assert "GITHUB_ENV is not set" in seeded.stdout + seeded.stderr, _upgrade_failure(seeded)
+    assert not list(tmp_path.glob("upgrade-state-*"))
+    assert not [
+        path
+        for path in tmp_path.glob("upgrade-*")
+        if path.is_dir() and path.name != "upgrade-backup"
+    ]
+    assert not (tmp_path / "docker-calls").exists()
+    assert not (tmp_path / "docker-state").exists()
+
+
+def test_partial_state_claim_failure_is_cleaned_after_owner_publication(
+    tmp_path: Path,
+) -> None:
+    github_env = tmp_path / "github-env-partial"
+    env = _upgrade_env(tmp_path, previous_api="new", run_id="partial-state", github_env=github_env)
+    real_chmod = shutil.which("chmod")
+    assert real_chmod is not None
+    wrapper = tmp_path / "bin" / "chmod"
+    wrapper.write_text(
+        f'#!/bin/sh\ncase "$*" in *upgrade-state-*) exit 1 ;; esac\nexec {real_chmod} "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+    seeded = _run_upgrade_step(tmp_path, UPGRADE_SEED_STEP, env)
+
+    assert seeded.returncode != 0, _upgrade_failure(seeded)
+    assert "UPGRADE_STATE_OWNER=" in github_env.read_text(encoding="utf-8")
+    assert len(list(tmp_path.glob("upgrade-state-*"))) == 1
+    assert not (tmp_path / "docker-calls").exists()
+    assert not [
+        path
+        for path in tmp_path.glob("upgrade-*")
+        if path.is_dir() and path.name != "upgrade-backup"
+    ]
+    cleanup_env = _cleanup_env(tmp_path, run_id="partial-state", github_env=github_env)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", cleanup_env)
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    assert not list(tmp_path.glob("upgrade-state-*"))
+    assert not (tmp_path / "docker-calls").exists()
 
 
 def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
@@ -2758,15 +3115,41 @@ def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
     steps = action["runs"]["steps"]
     seed = _step({"steps": steps}, UPGRADE_SEED_STEP)
     assert seed["env"]["PREVIOUS"] == "${{ inputs.previous-image }}"
+    assert seed["env"]["ACTION_PATH"] == "${{ github.action_path }}"
     assert "inputs.previous-image" in str(seed["if"])
     cleanup = _step({"steps": steps}, "Clean up")
     assert cleanup["if"] == "always()"
     seed_run = str(seed.get("run", ""))
-    assert "docker volume create upgrade-backup" in seed_run
-    assert "-v upgrade-backup:/backups" in seed_run
     cleanup_run = str(cleanup.get("run", ""))
-    assert "DROP DATABASE IF EXISTS upgrade_restore_target" in cleanup_run
-    assert "docker rm -f -v upgrade-app upgrade-pg" in cleanup_run
-    assert "docker volume rm upgrade-backup" in cleanup_run
-    assert '"$work/upgrade-setup.json"' in cleanup_run
-    assert '"$work/upgrade-provider.json"' in cleanup_run
+    assert "token=$(python3 -c 'import secrets; print(secrets.token_hex(6))')" in seed_run
+    assert "upgrade-net-$token" in seed_run
+    assert "upgrade-backup-$token" in seed_run
+    assert "upgrade-pg-$token" in seed_run
+    assert "upgrade-app-$token" in seed_run
+    assert "upgrade_restore_$token" in seed_run
+    assert 'workdir="$work/upgrade-$token"' in seed_run
+    assert "verify_restore.py" in seed_run
+    assert 'if [ -z "${GITHUB_ENV:-}" ]; then' in seed_run
+    assert "GITHUB_ENV is not set" in seed_run
+    assert "set -o noclobber" in seed_run
+    assert "UPGRADE_STATE_OWNER" in seed_run
+    assert "could not publish upgrade ownership marker to GITHUB_ENV" in seed_run
+    assert seed_run.index("set -o noclobber") < seed_run.index("UPGRADE_STATE_OWNER")
+    assert seed_run.index("UPGRADE_STATE_OWNER") < seed_run.index('chmod 600 "$state"')
+    assert '-p "$app_port:8000"' in seed_run
+    assert "db_port" not in seed_run
+    assert 'elif [ -n "${GITHUB_RUN_ID:-}" ]; then' in seed_run
+    assert 'run_source="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"' in seed_run
+    assert "UPGRADE_STATE_OWNER" in cleanup_run
+    assert 'elif [ -n "${GITHUB_RUN_ID:-}" ]; then' in cleanup_run
+    assert (
+        'run_source="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"' in cleanup_run
+    )
+    assert "state belongs to another invocation" in cleanup_run
+    assert "no resources owned by this run" in cleanup_run
+    assert "upgrade-state-$run_key" in cleanup_run
+    assert "OWN_TARGET_DB" in cleanup_run
+    assert "DROP DATABASE IF EXISTS" in cleanup_run
+    assert "$target_db" in cleanup_run
+    assert 'docker volume rm "$volume"' in cleanup_run
+    assert 'docker network rm "$network"' in cleanup_run
