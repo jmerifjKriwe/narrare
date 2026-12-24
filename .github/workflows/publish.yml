@@ -162,6 +162,10 @@ jobs:
       # gates tested even though the tag identity came from `resolve`.
       source: ${{ needs.resolve.outputs.source }}
       size: ${{ steps.size.outputs.bytes }}
+      # Registry digest of that pushed candidate: the gates name these bytes by
+      # digest, never by resolving the candidate tag again. The promotion job
+      # still reads the pushed candidate tag until a later change moves it here.
+      digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -212,6 +216,21 @@ jobs:
           docker tag narrare:candidate "$SOURCE"
           docker push "$SOURCE"
 
+      # Read the pushed digest from the registry: the gates name these bytes by
+      # digest, never by re-resolving the candidate tag.
+      - name: Read the pushed digest
+        id: digest
+        env:
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "$SOURCE" --format '{{.Manifest.Digest}}')
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::registry returned an invalid digest '$digest' for $SOURCE"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
   # The artefact gates are one reusable definition shared with
   # release-gates.yml. Sequenced behind `container`: every gate pulls
   # the digest `container` pushed, so every gate starts the same image
@@ -223,7 +242,7 @@ jobs:
       packages: read
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
-      image: ${{ needs.resolve.outputs.source }}
+      image: ${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}
       checkout-ref: ${{ needs.resolve.outputs.commit }}
       previous-mode: walk
       image-base: ${{ needs.resolve.outputs.image }}

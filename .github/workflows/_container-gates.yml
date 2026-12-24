@@ -15,9 +15,10 @@ on:
     inputs:
       image:
         description: >-
-          The full candidate image reference every gate pulls and retags
-          `narrare:candidate` (for example the `:sha-<commit>` image the
-          caller's build job pushed after its smoke).
+          The digest-pinned candidate reference every gate pulls and retags
+          `narrare:candidate`: `<repository>@sha256:<64 hex>` naming the digest
+          the caller's build job pushed after its smoke. A tag-only or missing
+          digest fails closed before any pull.
         type: string
         required: true
       checkout-ref:
@@ -96,8 +97,24 @@ jobs:
           SOURCE: ${{ inputs.image }}
         run: |
           set -euo pipefail
+          if ! [[ "$SOURCE" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image '$SOURCE' is not digest-pinned (want <repository>@sha256:<64 hex>); refusing to pull"
+            exit 1
+          fi
+          repository="${SOURCE%@*}"
+          case "${repository##*/}" in
+            *:*)
+              echo "::error::image '$SOURCE' carries a tag beside the digest; use <repository>@sha256:<64 hex>"
+              exit 1
+              ;;
+          esac
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker pull "$SOURCE"
+          pulled=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          if ! grep -qxF "$SOURCE" <<< "$pulled"; then
+            echo "::error::pulled image repo digest does not match requested digest $SOURCE"
+            exit 1
+          fi
           docker tag "$SOURCE" narrare:candidate
       - run: uv run playwright install chromium
       - name: Start the image and its database
@@ -182,8 +199,24 @@ jobs:
           SOURCE: ${{ inputs.image }}
         run: |
           set -euo pipefail
+          if ! [[ "$SOURCE" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image '$SOURCE' is not digest-pinned (want <repository>@sha256:<64 hex>); refusing to pull"
+            exit 1
+          fi
+          repository="${SOURCE%@*}"
+          case "${repository##*/}" in
+            *:*)
+              echo "::error::image '$SOURCE' carries a tag beside the digest; use <repository>@sha256:<64 hex>"
+              exit 1
+              ;;
+          esac
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker pull "$SOURCE"
+          pulled=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          if ! grep -qxF "$SOURCE" <<< "$pulled"; then
+            echo "::error::pulled image repo digest does not match requested digest $SOURCE"
+            exit 1
+          fi
           docker tag "$SOURCE" narrare:candidate
       # Only an unknown manifest means "no image for that tag". Any other
       # inspect failure — an outage in the gap, a parse error — is a
@@ -296,8 +329,24 @@ jobs:
           SOURCE: ${{ inputs.image }}
         run: |
           set -euo pipefail
+          if ! [[ "$SOURCE" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image '$SOURCE' is not digest-pinned (want <repository>@sha256:<64 hex>); refusing to pull"
+            exit 1
+          fi
+          repository="${SOURCE%@*}"
+          case "${repository##*/}" in
+            *:*)
+              echo "::error::image '$SOURCE' carries a tag beside the digest; use <repository>@sha256:<64 hex>"
+              exit 1
+              ;;
+          esac
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker pull "$SOURCE"
+          pulled=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          if ! grep -qxF "$SOURCE" <<< "$pulled"; then
+            echo "::error::pulled image repo digest does not match requested digest $SOURCE"
+            exit 1
+          fi
           docker tag "$SOURCE" narrare:candidate
       - name: A plain PostgreSQL is refused by name
         run: |

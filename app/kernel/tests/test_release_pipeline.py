@@ -42,6 +42,8 @@ INNER_GATE_JOBS = ("container-e2e", "container-upgrade", "container-external")
 DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
 HEAD_SHA = "a" * 40
 NEXT_HEAD_SHA = "b" * 40
+CANDIDATE_DIGEST = "sha256:" + "c" * 64
+OTHER_DIGEST = "sha256:" + "d" * 64
 
 
 @pytest.fixture(autouse=True)
@@ -609,7 +611,7 @@ def test_draft_visibility_write_stays_out_of_the_build_job() -> None:
     assert jobs["container"]["permissions"]["packages"] == "write"
 
 
-def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
+def test_every_gate_pulls_the_one_candidate_digest() -> None:
     workflow = _load_yaml(PUBLISH)
     jobs = workflow["jobs"]
 
@@ -625,9 +627,10 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     push = _step(container, "Push the tested image under its commit")
     assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
     assert container["outputs"]["source"] == "${{ needs.resolve.outputs.source }}"
+    assert container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
 
     # The three artefact gates live in the one reusable definition; both
-    # callers feed them the candidate their own `container` job pushed.
+    # callers feed them the digest their own `container` job pushed.
     gates = _load_yaml(CONTAINER_GATES)["jobs"]
     for job in INNER_GATE_JOBS:
         steps = _steps(gates[job])
@@ -644,24 +647,458 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
         assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
     publish_gates = jobs["container-gates"]
     assert str(publish_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
-    assert publish_gates["with"]["image"] == "${{ needs.resolve.outputs.source }}"
+    assert publish_gates["with"]["image"] == (
+        "${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}"
+    )
     assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.commit }}"
     assert publish_gates["with"]["previous-mode"] == "walk"
     assert publish_gates["with"]["image-base"] == "${{ needs.resolve.outputs.image }}"
     release_gates = _load_yaml(RELEASE_GATES)["jobs"]["container-gates"]
     assert str(release_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
-    assert release_gates["with"]["image"] == "${{ needs.container.outputs.image }}"
+    assert release_gates["with"]["image"] == (
+        "${{ needs.container.outputs.repository }}@${{ needs.container.outputs.digest }}"
+    )
     assert release_gates["with"]["previous-mode"] == "latest"
     release_container = _load_yaml(RELEASE_GATES)["jobs"]["container"]
-    assert release_container["outputs"]["image"] == "${{ steps.push.outputs.image }}"
-    push_step = _step(release_container, "Push the tested image under its commit")
-    assert push_step.get("id") == "push"
-    assert 'echo "image=$image:sha-$SHA" >> "$GITHUB_OUTPUT"' in str(push_step["run"])
+    assert release_container["outputs"]["repository"] == ("${{ steps.push.outputs.repository }}")
+    assert release_container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
+    release_push = str(_step(release_container, "Push the tested image under its commit")["run"])
+    assert 'echo "repository=$image" >> "$GITHUB_OUTPUT"' in release_push
+    assert 'echo "source=$image:sha-$SHA" >> "$GITHUB_OUTPUT"' in release_push
 
     promote = _step(jobs["publish"], "Promote the tested digest to the version tags")
     assert promote["env"]["SOURCE"] == "${{ needs.container.outputs.source }}"
 
     assert "pull_request" not in PUBLISH.read_text(encoding="utf-8")
+
+
+def _digest_fakes(
+    tmp_path: Path,
+    *,
+    manifest_digest: str = "",
+    digest_status: int = 0,
+    repo_digests: list[str] | None = None,
+    repo_digest_status: int = 0,
+) -> tuple[Path, Path, Path]:
+    """A PATH holding a ``docker`` that answers pushes, pulls and inspections."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    log = tmp_path / "docker-log"
+    log.write_text("", encoding="utf-8")
+    digests = tmp_path / "repo-digests"
+    digests.write_text("".join(f"{digest}\n" for digest in repo_digests or []), encoding="utf-8")
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        'case "${1:-}" in\n'
+        "  login)\n"
+        "    cat >/dev/null\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "  tag|push|pull)\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "  buildx)\n"
+        '    if [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
+        '      if [ "${FAKE_DIGEST_STATUS:-0}" != 0 ]; then\n'
+        "        printf 'registry unavailable\\n' >&2\n"
+        '        exit "${FAKE_DIGEST_STATUS}"\n'
+        "      fi\n"
+        "      printf '%s\\n' \"${FAKE_MANIFEST_DIGEST:-}\"\n"
+        "      exit 0\n"
+        "    fi\n"
+        "    exit 1\n"
+        "    ;;\n"
+        "  image)\n"
+        '    if [ "${2:-}" = inspect ]; then\n'
+        '      if [ "${FAKE_REPO_DIGEST_STATUS:-0}" != 0 ]; then\n'
+        "        printf 'image inspect failed\\n' >&2\n"
+        '        exit "${FAKE_REPO_DIGEST_STATUS}"\n'
+        "      fi\n"
+        '      cat "${FAKE_REPO_DIGESTS:?}"\n'
+        "      exit 0\n"
+        "    fi\n"
+        "    exit 1\n"
+        "    ;;\n"
+        "esac\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    return bin_dir, log, digests
+
+
+def _digest_env(
+    bin_dir: Path,
+    log: Path,
+    digests: Path,
+    output: Path,
+    **extra: str,
+) -> dict[str, str]:
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_OUTPUT": str(output),
+        "FAKE_DOCKER_LOG": str(log),
+        "FAKE_REPO_DIGESTS": str(digests),
+        "TOKEN": "token-123",
+        "ACTOR": "tester",
+        **extra,
+    }
+
+
+def _run_workflow_script(
+    tmp_path: Path, run: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+@pytest.mark.parametrize(
+    ("workflow_path", "push_source"),
+    [
+        (PUBLISH, f"ghcr.io/owner/repo:sha-{HEAD_SHA}"),
+        (RELEASE_GATES, None),
+    ],
+    ids=["publish", "release-gates"],
+)
+def test_the_container_job_reads_and_emits_the_pushed_digest(
+    tmp_path: Path,
+    workflow_path: Path,
+    push_source: str | None,
+) -> None:
+    container = _load_yaml(workflow_path)["jobs"]["container"]
+    assert container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
+    names = [str(step.get("name", "")) for step in _steps(container)]
+    assert names.index("Push the tested image under its commit") < names.index(
+        "Read the pushed digest"
+    )
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    assert read.get("id") == "digest"
+    script = str(read.get("run", ""))
+    assert "docker buildx imagetools inspect \"$SOURCE\" --format '{{.Manifest.Digest}}'" in script
+    assert "=~ ^sha256:[0-9a-f]{64}$" in script
+    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in script
+    if workflow_path == PUBLISH:
+        assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+        assert read["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+    else:
+        assert push.get("id") == "push"
+        assert read["env"]["SOURCE"] == "${{ steps.push.outputs.source }}"
+
+    bin_dir, log, digests = _digest_fakes(tmp_path, manifest_digest=CANDIDATE_DIGEST)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=HEAD_SHA,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    push_env = dict(env)
+    if push_source is not None:
+        push_env["SOURCE"] = push_source
+    pushed = _run_workflow_script(tmp_path, str(push["run"]), push_env)
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    pushed_outputs = _outputs(output)
+    source = push_source or pushed_outputs["source"]
+    assert source == f"ghcr.io/owner/repo:sha-{HEAD_SHA}"
+    if push_source is None:
+        assert pushed_outputs["repository"] == "ghcr.io/owner/repo"
+    read_result = _run_workflow_script(tmp_path, script, {**env, "SOURCE": source})
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    assert _outputs(output)["digest"] == CANDIDATE_DIGEST
+    calls = log.read_text(encoding="utf-8").splitlines()
+    push_index = next(index for index, call in enumerate(calls) if call.startswith("push "))
+    inspect_index = next(
+        index for index, call in enumerate(calls) if "buildx imagetools inspect" in call
+    )
+    assert push_index < inspect_index, calls
+
+
+@pytest.mark.parametrize(
+    ("manifest_digest", "digest_status"),
+    [
+        ("", 0),
+        ("sha256:abc", 0),
+        ("sha256:" + "A" * 64, 0),
+        ("sha512:" + "a" * 128, 0),
+        ("", 1),
+    ],
+    ids=["empty", "short", "uppercase", "other-algorithm", "registry-error"],
+)
+def test_the_container_digest_must_be_a_sha256_of_64_hex(
+    tmp_path: Path, manifest_digest: str, digest_status: int
+) -> None:
+    for workflow_path in (PUBLISH, RELEASE_GATES):
+        case_tmp = tmp_path / workflow_path.stem
+        case_tmp.mkdir(parents=True)
+        read = _step(_load_yaml(workflow_path)["jobs"]["container"], "Read the pushed digest")
+        bin_dir, log, digests = _digest_fakes(
+            case_tmp, manifest_digest=manifest_digest, digest_status=digest_status
+        )
+        output = case_tmp / "github-output"
+        output.write_text("", encoding="utf-8")
+        completed = _run_workflow_script(
+            case_tmp,
+            str(read.get("run", "")),
+            _digest_env(
+                bin_dir,
+                log,
+                digests,
+                output,
+                SOURCE=f"ghcr.io/owner/repo:sha-{HEAD_SHA}",
+                FAKE_MANIFEST_DIGEST=manifest_digest,
+                FAKE_DIGEST_STATUS=str(digest_status),
+            ),
+        )
+        assert completed.returncode != 0, (workflow_path.name, manifest_digest)
+        assert _outputs(output) == {}, workflow_path.name
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+@pytest.mark.parametrize(
+    "image",
+    [
+        f"ghcr.io/owner/repo:sha-{HEAD_SHA}",
+        "ghcr.io/owner/repo",
+        "ghcr.io/owner/repo@sha256:abc",
+        "ghcr.io/owner/repo@sha256:" + "A" * 64,
+        f"ghcr.io/owner/repo:1.2.3@{CANDIDATE_DIGEST}",
+        "",
+    ],
+    ids=[
+        "tag-only",
+        "repository-only",
+        "short-digest",
+        "uppercase-digest",
+        "tag-and-digest",
+        "empty",
+    ],
+)
+def test_the_gate_refuses_an_image_that_is_not_digest_pinned(
+    tmp_path: Path, job: str, image: str
+) -> None:
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
+    bin_dir, log, digests = _digest_fakes(tmp_path)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=image),
+    )
+    assert completed.returncode != 0, job
+    assert log.read_text(encoding="utf-8") == "", "the gate touched docker before validating"
+    assert "digest" in completed.stdout + completed.stderr
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+def test_the_gate_verifies_the_pulled_repo_digest(tmp_path: Path, job: str) -> None:
+    source = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    bin_dir, log, digests = _digest_fakes(
+        tmp_path,
+        repo_digests=[f"ghcr.io/other/repo@{OTHER_DIGEST}", source],
+    )
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=source),
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert calls[0] == "login ghcr.io -u tester --password-stdin"
+    assert calls[1] == f"pull {source}"
+    assert calls[2].startswith(f"image inspect {source} --format ")
+    assert calls[3] == f"tag {source} narrare:candidate"
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+@pytest.mark.parametrize(
+    "repo_digests",
+    [
+        [],
+        [f"ghcr.io/owner/repo@{OTHER_DIGEST}"],
+        [f"ghcr.io/other/repo@{CANDIDATE_DIGEST}"],
+    ],
+    ids=["no-repo-digest", "other-digest", "other-repository"],
+)
+def test_the_gate_refuses_an_image_whose_pulled_digest_differs(
+    tmp_path: Path, job: str, repo_digests: list[str]
+) -> None:
+    source = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    bin_dir, log, digests = _digest_fakes(tmp_path, repo_digests=repo_digests)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=source),
+    )
+    assert completed.returncode != 0, job
+    assert "does not match" in completed.stdout + completed.stderr
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert any(call == f"pull {source}" for call in calls)
+    assert not any(call.startswith("tag ") for call in calls), "retagged an unverified image"
+
+
+_WORKFLOW_EXPRESSION = re.compile(r"\$\{\{\s*([^}]+?)\s*\}\}")
+
+
+def _expand_expression(
+    expression: str,
+    *,
+    needs: dict[str, dict[str, str]] | None = None,
+    steps: dict[str, dict[str, str]] | None = None,
+) -> str:
+    def resolve(match: re.Match[str]) -> str:
+        body = match.group(1).strip()
+        needs_match = re.fullmatch(r"needs\.([^.]+)\.outputs\.([^.]+)", body)
+        if needs_match is not None:
+            job, key = needs_match.groups()
+            assert needs is not None and job in needs and key in needs[job], body
+            return needs[job][key]
+        step_match = re.fullmatch(r"steps\.([^.]+)\.outputs\.([^.]+)", body)
+        assert step_match is not None, f"unhandled expression {body!r}"
+        step, key = step_match.groups()
+        assert steps is not None and step in steps and key in steps[step], body
+        return steps[step][key]
+
+    expanded = _WORKFLOW_EXPRESSION.sub(resolve, expression)
+    assert "${{" not in expanded, f"unresolved expression in {expression!r}"
+    return expanded
+
+
+def _job_output(
+    workflow: dict[str, Any], job: str, key: str, steps: dict[str, dict[str, str]]
+) -> str:
+    expression = str(workflow["jobs"][job]["outputs"][key])
+    return _expand_expression(expression, steps=steps)
+
+
+def test_both_callers_compose_a_digest_pinned_gate_image(tmp_path: Path) -> None:
+    publish = _load_yaml(PUBLISH)
+    resolve_tmp = tmp_path / "publish" / "resolve"
+    resolve_tmp.mkdir(parents=True)
+    resolved, resolve_out, resolve_sha = _run_resolve(resolve_tmp)
+    assert resolved.returncode == 0, resolved.stdout + resolved.stderr
+    resolve_outputs = _outputs(resolve_out)
+    publish_container_tmp = tmp_path / "publish" / "container"
+    container = publish["jobs"]["container"]
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    bin_dir, log, digests = _digest_fakes(publish_container_tmp, manifest_digest=CANDIDATE_DIGEST)
+    output = publish_container_tmp / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=resolve_sha,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    push_source = _expand_expression(str(push["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    pushed = _run_workflow_script(
+        publish_container_tmp, str(push["run"]), {**env, "SOURCE": push_source}
+    )
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    output.write_text("", encoding="utf-8")
+    read_source = _expand_expression(str(read["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    read_result = _run_workflow_script(
+        publish_container_tmp,
+        str(read.get("run", "")),
+        {**env, "SOURCE": read_source},
+    )
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    publish_steps = {"digest": _outputs(output)}
+    publish_expr = str(publish["jobs"]["container-gates"]["with"]["image"])
+    publish_needs: dict[str, dict[str, str]] = {"resolve": resolve_outputs}
+    for key in re.findall(r"needs\.container\.outputs\.([^.}\s]+)", publish_expr):
+        publish_needs.setdefault("container", {})[key] = _job_output(
+            publish, "container", key, publish_steps
+        )
+    publish_image = _expand_expression(publish_expr, needs=publish_needs)
+
+    release = _load_yaml(RELEASE_GATES)
+    release_container_tmp = tmp_path / "release" / "container"
+    container = release["jobs"]["container"]
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    bin_dir, log, digests = _digest_fakes(release_container_tmp, manifest_digest=CANDIDATE_DIGEST)
+    output = release_container_tmp / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=HEAD_SHA,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    pushed = _run_workflow_script(release_container_tmp, str(push["run"]), env)
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    push_outputs = _outputs(output)
+    output.write_text("", encoding="utf-8")
+    read_source = _expand_expression(str(read["env"]["SOURCE"]), steps={"push": push_outputs})
+    read_result = _run_workflow_script(
+        release_container_tmp,
+        str(read.get("run", "")),
+        {**env, "SOURCE": read_source},
+    )
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    release_steps = {"push": push_outputs, "digest": _outputs(output)}
+    release_expr = str(release["jobs"]["container-gates"]["with"]["image"])
+    release_needs: dict[str, dict[str, str]] = {}
+    for key in re.findall(r"needs\.container\.outputs\.([^.}\s]+)", release_expr):
+        release_needs.setdefault("container", {})[key] = _job_output(
+            release, "container", key, release_steps
+        )
+    release_image = _expand_expression(release_expr, needs=release_needs)
+
+    expected = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    assert publish_image == expected, publish_image
+    assert release_image == expected, release_image
+
+    for job in INNER_GATE_JOBS:
+        pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+        for label, image in (("publish", publish_image), ("release-gates", release_image)):
+            case_tmp = tmp_path / "gates" / label / job
+            bin_dir, log, digests = _digest_fakes(case_tmp, repo_digests=[image])
+            output = case_tmp / "github-output"
+            output.write_text("", encoding="utf-8")
+            completed = _run_workflow_script(
+                case_tmp,
+                str(pull.get("run", "")),
+                _digest_env(bin_dir, log, digests, output, SOURCE=image),
+            )
+            assert completed.returncode == 0, (
+                label,
+                job,
+                completed.stdout + completed.stderr,
+            )
 
 
 # A gate starts the app image to prove the release boots. A run that names the
