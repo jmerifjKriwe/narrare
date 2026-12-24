@@ -4,6 +4,7 @@ import { type Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useActivityQuery, takeNovelDeletedElsewhere } from "./writingQuery";
+import { CleanupNotice } from "./CleanupNotice";
 import { useReader, useCleanup } from "./recoveryPrepare";
 import { useNovelsQuery } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
@@ -238,24 +239,7 @@ export function ShelfPage() {
     // landing interim carried retired with the chrome's arrival (row 20).
     <div className="flex min-h-full w-full flex-col selection:bg-secondary-container selection:text-secondary-container-foreground">
       <div className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-8 lg:px-8">
-        {retryCleanup && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-center gap-x-3 rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1 text-meta text-foreground"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
-              {t("writing.workspace.recovery.cleanup")}
-            </span>
-            <button
-              type="button"
-              onClick={retryCleanup}
-              className="min-h-6 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 font-medium transition-colors hover:bg-soft"
-            >
-              {t("writing.workspace.recovery.retry")}
-            </button>
-          </div>
-        )}
+        <CleanupNotice onRetry={retryCleanup} />
         {/* The title bar and the quick-metrics strip. */}
         <div className="flex flex-col justify-between gap-4 pb-1 lg:flex-row lg:items-end">
           <div>

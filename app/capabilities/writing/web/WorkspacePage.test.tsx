@@ -94,6 +94,7 @@ import { apiMock, reply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 import { catalogText, de, en } from "@shell/lib/test/catalogs";
 
+import { queueCleanup } from "./recoveryPrepare";
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
 import { requestDeskFocus, splitScenesInCache, undoSplitScenesInCache } from "./workspace";
 
@@ -3479,6 +3480,11 @@ describe("scene version restores", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" }),
     ).toBeTruthy();
+    // The editor mount runs on real timers: wait for its prose textbox
+    // before the fake timers take over.
+    const prose = await screen.findByRole("textbox", {
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
+    });
     vi.useFakeTimers();
     try {
       vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
@@ -3486,9 +3492,7 @@ describe("scene version restores", () => {
         pointerEventsCheck: 0,
         advanceTimers: vi.advanceTimersByTime.bind(vi),
       });
-      screen
-        .getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
-        .focus();
+      prose.focus();
       await user.keyboard(DRAFT_WORDS);
       expect(
         await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved")),
@@ -3644,4 +3648,73 @@ it("names the exported file in the reader's own language", async () => {
     URL.createObjectURL = originalCreate;
     URL.revokeObjectURL = originalRevoke;
   }
+});
+
+describe("the pending cleanup notice", () => {
+  /** A failed cleanup that only succeeds when the test lets it: the retry
+   *  door makes the shared failed-cleanup set empty again before leaving. */
+  function queuedFailure() {
+    let failing = true;
+    queueCleanup(async () => !failing);
+    return {
+      resolve: () => {
+        failing = false;
+      },
+    };
+  }
+
+  it("stands on its own with no active scene: the warning names the copies and the retry clears it", async () => {
+    const cleanupText = catalogText(de, "writing.workspace.recovery.cleanup");
+    const retryText = catalogText(de, "writing.workspace.recovery.retry");
+    const failure = queuedFailure();
+    chaptersAnswer = async () =>
+      reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 0, word_count: 0 }]);
+    scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
+    await renderWorkspace();
+    expect(
+      await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyChapter.title")),
+    ).toBeTruthy();
+    // No active scene and no degraded strip in the way: the cleanup notice
+    // is its own status region with its retry door.
+    const warning = await screen.findByText(cleanupText);
+    const notice = warning.closest("[role='status']") as HTMLElement;
+    expect(notice).not.toBeNull();
+    const retry = within(notice).getByRole("button", { name: retryText });
+    failure.resolve();
+    await act(async () => {
+      retry.focus();
+      fireEvent.click(retry);
+    });
+    await waitFor(() => expect(screen.queryByText(cleanupText)).toBeNull());
+  });
+
+  it("stays reachable inside the zen room and retries from there", async () => {
+    const cleanupText = catalogText(de, "writing.workspace.recovery.cleanup");
+    const retryText = catalogText(de, "writing.workspace.recovery.retry");
+    const failure = queuedFailure();
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    try {
+      await pressZenKey("F9");
+      const zen = await screen.findByTestId("zen-mode");
+      await waitFor(() => expect(within(zen).getByText(cleanupText)).toBeTruthy());
+      // One notice only, and it lives inside the room's own surface (the
+      // desk's notice unmounts while the room covers the page); the desk's
+      // degraded strip is not mounted in zen.
+      expect(screen.queryAllByText(cleanupText)).toHaveLength(1);
+      expect(within(zen).getByText(cleanupText)).toBeTruthy();
+      failure.resolve();
+      await act(async () => {
+        fireEvent.click(within(zen).getByRole("button", { name: retryText }));
+      });
+      await waitFor(() => expect(screen.queryAllByText(cleanupText)).toHaveLength(0));
+    } finally {
+      failure.resolve();
+      if (screen.queryAllByText(cleanupText).length > 0) {
+        const retry = screen.queryAllByRole("button", { name: retryText })[0];
+        if (retry) fireEvent.click(retry);
+        await waitFor(() => expect(screen.queryAllByText(cleanupText)).toHaveLength(0));
+      }
+    }
+  });
 });

@@ -28,11 +28,12 @@ function readCatalog(code: string): Record<string, string> {
   ) as Record<string, string>;
 }
 
-/** The recovery slice of one catalog: its recovery keys, sorted, with the
- *  prefix stripped. */
+/** The recovery slice of one catalog: its recovery keys, with the prefix
+ *  stripped. */
 function recoverySlice(catalog: Record<string, string>, code: string): Record<string, string> {
   const slice: Record<string, string> = {};
-  for (const key of Object.keys(catalog).sort()) {
+  // Code-unit order, never a locale: every machine builds the same bytes.
+  for (const key of Object.keys(catalog).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (key.startsWith(recoveryPrefix)) slice[key.slice(recoveryPrefix.length)] = catalog[key] as string;
   }
   if (!Object.keys(slice).length) throw new Error("No recovery keys in the " + code + " catalog");

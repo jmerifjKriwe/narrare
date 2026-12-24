@@ -53,6 +53,7 @@ import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import type { SaveStatus } from "@shell/lib/saveStatus";
 import { Icon } from "@shell/ui/icons";
 
+import { CleanupNotice } from "./CleanupNotice";
 import { todayState } from "./activity";
 import type { DraftStatus } from "./draftCapture";
 import { PromptBar } from "./PromptBar";
@@ -98,6 +99,7 @@ export function ZenMode({
   onOverwrite,
   localStatus,
   readerReady = null,
+  onRetryCleanup = null,
   onExport,
   onSplit,
   splitRequest,
@@ -138,6 +140,8 @@ export function ZenMode({
   /** The recovery reader's readiness — false raises the limit line beside
    *  the degraded face, null while the page still checks. */
   readerReady?: boolean | null;
+  /** Retry a failed local cleanup — the notice stands in the room too. */
+  onRetryCleanup?: (() => void) | null;
   /** Immediate text export of the held body (the degraded face's door). */
   onExport?: () => void;
   /** The page's confirmed split (the scene-prose/2 change) — the room's
@@ -233,6 +237,9 @@ export function ZenMode({
       data-testid="zen-mode"
       className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground"
     >
+      {/* The pending-cleanup notice stays reachable in the room: a failed
+          local cleanup is its own truth, never hidden by the zen surface. */}
+      <CleanupNotice onRetry={onRetryCleanup} />
       {/* The decorative spines — the draft's own „NARRARE · ZEN", never a
           story-specific decoration (gap row 15's removal stands). */}
       <aside

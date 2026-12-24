@@ -53,6 +53,9 @@ export type ReaderIo = {
     drafts: Record<string, RecoveryRow | undefined>;
     writers: Record<string, { watermark: number } | undefined>;
   }>;
+  /** True when a live editor holds a pending unsaved edit for the scene, or
+   *  when that cannot be established — the apply then refuses to write. */
+  readPendingEdit: (sceneId: string) => Promise<boolean>;
 };
 
 export type ReaderPage = {
@@ -282,7 +285,12 @@ function card(deps: ReaderDeps, row: RecoveryRow, group: RecoveryGroup): HTMLEle
   return article;
 }
 
-type ServerScene = { body: string; version: string | null; title: string | null };
+type ServerScene = {
+  body: string;
+  version: string | null;
+  title: string | null;
+  chapterId: string | null;
+};
 
 /** What the compare learned: the server's scene, or the reason it has none. */
 type SceneRead =
@@ -290,6 +298,17 @@ type SceneRead =
   | { kind: "book-deleted" }
   | { kind: "scene-deleted" }
   | { kind: "failed" };
+
+/** The current book of the scene's chapter: the novel id the server holds
+ *  now, or the reason there is none. */
+type ChapterRead =
+  | { kind: "novel"; novelId: string }
+  | { kind: "book-deleted" }
+  | { kind: "failed" };
+
+/** The current book's name as the server holds it now, or the reason there
+ *  is none. */
+type BookRead = { kind: "title"; title: string } | { kind: "book-deleted" } | { kind: "failed" };
 
 /** The book behind a 404 scene: its answer, or null when the check itself
  *  could not run (a refusal or an outage). */
@@ -301,29 +320,71 @@ async function readBook(bookId: string): Promise<{ ok: boolean; status: number }
   }
 }
 
-/** The compare's one read: the scene as the server holds it right now.
- *  A deleted scene or book is named only on the observed 404s — a refusal
- *  or an outage names the comparison impossible, never a maybe. */
-async function readScene(row: RecoveryRow): Promise<SceneRead> {
+/** One JSON read of the server's current context: the parsed body, or the
+ *  named refusal a 404 is. */
+async function readJson(url: string): Promise<{ kind: "data"; data: Record<string, unknown> } | { kind: "missing" } | { kind: "failed" }> {
   try {
-    const response = await fetch("/api/writing/scenes/" + encodeURIComponent(row.sceneId), { headers: { accept: "application/json" } });
-    if (response.ok) {
-      const data = await response.json();
-      return {
-        kind: "scene",
-        server: { body: String(data.body ?? ""), version: data.body_version ?? null, title: data.title ?? null },
-      };
-    }
-    if (response.status !== 404) return { kind: "failed" };
-    const book = await readBook(row.bookId);
-    if (book?.status === 404) return { kind: "book-deleted" };
-    if (book?.ok) return { kind: "scene-deleted" };
-    return { kind: "failed" };
+    const response = await fetch(url, { headers: { accept: "application/json" } });
+    if (response.status === 404) return { kind: "missing" };
+    if (!response.ok) return { kind: "failed" };
+    const data = await response.json();
+    if (typeof data !== "object" || data === null) return { kind: "failed" };
+    return { kind: "data", data: data as Record<string, unknown> };
   } catch {
     return { kind: "failed" };
   }
 }
 
+/** The compare's one read: the scene as the server holds it right now.
+ *  A deleted scene or book is named only on the observed 404s — a refusal
+ *  or an outage names the comparison impossible, never a maybe. */
+async function readScene(row: RecoveryRow): Promise<SceneRead> {
+  const read = await readJson("/api/writing/scenes/" + encodeURIComponent(row.sceneId));
+  if (read.kind === "data") {
+    const data = read.data;
+    return {
+      kind: "scene",
+      server: {
+        body: String(data.body ?? ""),
+        version: typeof data.body_version === "string" ? data.body_version : null,
+        title: typeof data.title === "string" ? data.title : null,
+        chapterId: typeof data.chapter_id === "string" ? data.chapter_id : null,
+      },
+    };
+  }
+  if (read.kind !== "missing") return { kind: "failed" };
+  const book = await readBook(row.bookId);
+  if (book?.status === 404) return { kind: "book-deleted" };
+  if (book?.ok) return { kind: "scene-deleted" };
+  return { kind: "failed" };
+}
+
+/** The chapter's current book: the server's novel id, never the draft's
+ *  remembered one. */
+async function readChapter(chapterId: string | null): Promise<ChapterRead> {
+  if (chapterId === null) return { kind: "failed" };
+  const read = await readJson("/api/writing/chapters/" + encodeURIComponent(chapterId));
+  if (read.kind === "missing") return { kind: "book-deleted" };
+  if (read.kind === "failed" || typeof read.data.novel_id !== "string") return { kind: "failed" };
+  return { kind: "novel", novelId: read.data.novel_id };
+}
+
+/** The current book's name from the server, read through the novel id the
+ *  scene's chapter names now. */
+async function readCurrentBook(novelId: string): Promise<BookRead> {
+  const read = await readJson("/api/writing/novels/" + encodeURIComponent(novelId));
+  if (read.kind === "missing") return { kind: "book-deleted" };
+  if (read.kind === "failed" || typeof read.data.title !== "string") return { kind: "failed" };
+  return { kind: "title", title: read.data.title };
+}
+
+function showCompareFailed(deps: ReaderDeps): void {
+  show(deps, navigator.onLine ? deps.copy.compareFailed! : deps.copy.offlineNote!, "error");
+}
+
+/** The compare: the scene and its current book context from the server
+ *  before any Apply is offered — a book context that cannot be read makes
+ *  the comparison impossible. */
 async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow): Promise<void> {
   show(deps, deps.copy.offlineNote!, "warning");
   const read = await readScene(row);
@@ -336,16 +397,44 @@ async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow)
     return;
   }
   if (read.kind === "failed") {
-    show(deps, navigator.onLine ? deps.copy.compareFailed! : deps.copy.offlineNote!, "error");
+    showCompareFailed(deps);
     return;
   }
-  showDiff(deps, group, row, read.server);
+  const chapter = await readChapter(read.server.chapterId);
+  if (chapter.kind === "book-deleted") {
+    show(deps, deps.copy.bookDeleted!, "error");
+    return;
+  }
+  if (chapter.kind === "failed") {
+    showCompareFailed(deps);
+    return;
+  }
+  const book = await readCurrentBook(chapter.novelId);
+  if (book.kind === "book-deleted") {
+    show(deps, deps.copy.bookDeleted!, "error");
+    return;
+  }
+  if (book.kind === "failed") {
+    showCompareFailed(deps);
+    return;
+  }
+  showDiff(deps, group, row, read.server, book.title);
+}
+
+/** The card takes the names the server holds now — the current book first,
+ *  then the scene's own current title when the answer carried one. */
+function showContext(deps: ReaderDeps, group: RecoveryGroup, server: ServerScene, bookTitle: string): void {
+  const bookName = group.card?.querySelector(".draft__book");
+  if (bookName) bookName.textContent = bookTitle;
+  if (!server.title) return;
+  const sceneName = group.card?.querySelector(".draft__scene");
+  if (sceneName) sceneName.textContent = server.title;
 }
 
 /** The two sides of the comparison on the card, then the decision: nothing
- *  to do when the texts agree, the apply door under the conflict note
- *  otherwise. The card takes the names the server holds now. */
-function showDiff(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow, server: ServerScene): void {
+ *  to do when the texts agree, the apply door under the differing-text note
+ *  otherwise. */
+function showDiff(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow, server: ServerScene, bookTitle: string): void {
   const diff = group.card?.querySelector(".draft__diff") as HTMLElement | null;
   if (!diff) return;
   diff.replaceChildren();
@@ -355,15 +444,12 @@ function showDiff(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow, serv
   const after = el("div", "draft__side", "");
   after.append(el("p", "draft__sideTitle", deps.copy.draftVersion), draftText(deps.copy.read, row.text));
   diff.append(before, after);
-  if (server.title) {
-    const sceneName = group.card?.querySelector(".draft__scene");
-    if (sceneName) sceneName.textContent = server.title;
-  }
+  showContext(deps, group, server, bookTitle);
   if (server.body === row.text) {
     show(deps, deps.copy.sameText!, "warning");
     return;
   }
-  show(deps, deps.copy.conflictNewer!, "warning");
+  show(deps, deps.copy.differs!, "warning");
   diff.append(applyButton(deps, group, row, server));
 }
 
@@ -396,14 +482,17 @@ async function selectionDrifted(deps: ReaderDeps, group: RecoveryGroup): Promise
 
 function putBody(row: RecoveryRow, server: ServerScene): Record<string, unknown> {
   return server.version === null || server.version === undefined
-    ? { body: row.text, preserve_replaced: true }
-    : { body: row.text, expected_version: server.version, preserve_replaced: true };
+    ? { body: row.text }
+    : { body: row.text, expected_version: server.version };
 }
 
+/** The recovery apply's own endpoint: POST, never the ordinary PUT. An
+ *  older server lacks the route and answers 404 before any prose changes;
+ *  any non-2xx keeps the draft and names the refusal. */
 async function putDraft(row: RecoveryRow, server: ServerScene): Promise<boolean> {
   try {
-    const response = await fetch("/api/writing/scenes/" + encodeURIComponent(row.sceneId), {
-      method: "PUT",
+    const response = await fetch("/api/writing/scenes/" + encodeURIComponent(row.sceneId) + "/recovery-apply", {
+      method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(putBody(row, server)),
     });
@@ -413,15 +502,24 @@ async function putDraft(row: RecoveryRow, server: ServerScene): Promise<boolean>
   }
 }
 
+/** Re-render the stored drafts from the store's truth after a landed apply
+ *  or a refusal. A store that throws again never escapes the handler: the
+ *  note names that the cards could not be reloaded. */
+async function refreshCards(deps: ReaderDeps): Promise<void> {
+  try {
+    render(deps, await deps.store.listDrafts());
+  } catch {
+    show(deps, deps.copy.cleanupRefreshFailed!, "error");
+  }
+}
+
 /** A landed apply's local cleanup: retire the group, or name why it could
- *  not and re-render the store's truth. The refresh itself must never
- *  escape the handler: a store that throws again leaves the note standing
- *  over the cards as they are. */
+ *  not and re-render the store's truth. */
 async function retireGroup(deps: ReaderDeps, group: RecoveryGroup): Promise<void> {
   try {
     if (await removeGroup(deps, group.rows) === false) {
       await nameCleanupRefusal(deps, group);
-      render(deps, await deps.store.listDrafts());
+      await refreshCards(deps);
       focusAfterRemoval(deps);
       return;
     }
@@ -430,7 +528,7 @@ async function retireGroup(deps: ReaderDeps, group: RecoveryGroup): Promise<void
     focusAfterRemoval(deps);
   } catch {
     show(deps, deps.copy.cleanupFailed!, "error");
-    await refreshQuietly(deps);
+    await refreshCards(deps);
     focusAfterRemoval(deps);
   }
 }
@@ -443,10 +541,28 @@ async function nameCleanupRefusal(deps: ReaderDeps, group: RecoveryGroup): Promi
   }
 }
 
-async function refreshQuietly(deps: ReaderDeps): Promise<void> {
+/** A refused apply met a moved draft: re-read the stored drafts so the
+ *  stale card/group is replaced by the store's truth and a fresh comparison
+ *  is required; a failing read keeps the card exportable and names the
+ *  storage. */
+async function refreshAfterDrift(deps: ReaderDeps): Promise<void> {
+  show(deps, deps.copy.drift!, "error");
   try {
     render(deps, await deps.store.listDrafts());
-  } catch {}
+    focusAfterRemoval(deps);
+  } catch {
+    show(deps, deps.copy.driftRefreshFailed!, "warning");
+  }
+}
+
+/** The pending-edit guard: a live editor with unsaved text (or a check that
+ *  cannot be established) refuses the apply before any request goes out. */
+async function pendingEditRefuses(deps: ReaderDeps, row: RecoveryRow): Promise<boolean> {
+  try {
+    return await deps.io.readPendingEdit(row.sceneId);
+  } catch {
+    return true;
+  }
 }
 
 async function applyDraft(
@@ -458,7 +574,12 @@ async function applyDraft(
 ): Promise<void> {
   button.disabled = true;
   if (await selectionDrifted(deps, group)) {
-    show(deps, deps.copy.drift!, "error");
+    await refreshAfterDrift(deps);
+    button.disabled = false;
+    return;
+  }
+  if (await pendingEditRefuses(deps, row)) {
+    show(deps, deps.copy.pendingEdit!, "warning");
     button.disabled = false;
     return;
   }

@@ -308,20 +308,15 @@ class SceneUpdate(BaseModel):
     ``model_fields_set`` to tell a carried change from a missing one; the
     lengths are the schema's one refusal.
 
-    ``preserve_replaced`` is the recovery apply's one opt-in: truthy on a body
-    write that replaces text, the write keeps the replaced text as a
-    manual version in its own transaction; absent, null and false write
-    no version — an ordinary PUT stays an ordinary write.
+    Unknown fields are refused, never silently dropped: the recovery apply
+    has its own endpoint (``SceneRecoveryApply``), so a marker from an
+    older client cannot pass as an ordinary write.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, max_length=200)
     body: str | None = None
-    # The recovery reader's apply names the moment: the replaced text keeps
-    # its version in the write's own transaction (the restore pattern).
-    # Optional like ``expected_version`` — absent, null and false write no
-    # version; only an explicit true opts in.
-    preserve_replaced: bool | None = None
-
     setting: str | None = Field(default=None, max_length=200)
     story_time: str | None = Field(default=None, max_length=200)
     # The prose's stamp the writer's document was initialized from (the
@@ -330,6 +325,23 @@ class SceneUpdate(BaseModel):
     # refuses as a 409 carrying the stored scene, so the stale body cannot
     # silently win. A metadata write ignores it (the stamp is the prose's),
     # and absence is the explicit overwrite the conflict face offers.
+    expected_version: str | None = Field(default=None, max_length=64)
+
+
+class SceneRecoveryApply(BaseModel):
+    """The recovery apply body: the draft's whole text replaces the stored prose.
+
+    The recovery reader's own door, separate from the ordinary PUT so an
+    older server that does not know it answers 404 before any prose changes.
+    ``expected_version`` is the prose stamp the compare read: carried, the
+    apply is a compare-and-swap against the committed body under the book
+    lock (a moved stamp answers 409 with the stored scene, writing neither
+    text nor version); absent is the explicit overwrite the conflict face
+    offers. The replaced body is preserved as a manual version in the same
+    transaction.
+    """
+
+    body: str
     expected_version: str | None = Field(default=None, max_length=64)
 
 

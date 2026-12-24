@@ -68,6 +68,151 @@ export type FlushOutcome = "clean" | "saved" | "failed" | "stale";
 
 export type { DraftStatus };
 
+/** The captures whose cleanup operations may still need their owner.
+ *
+ *  A retired capture (and the last manuscript snapshot it holds) must not be
+ *  kept forever, yet a cleanup retry has to run through the owning capture
+ *  so its failure set clears on success. This registry retains a capture
+ *  only while a cleanup operation for its session is outstanding; a retired
+ *  capture with no outstanding operation is released. */
+export class CleanupOwners {
+  readonly #captures = new Map<string, DraftCapture>();
+  readonly #outstanding = new Map<string, number>();
+  #current: DraftCapture | null = null;
+
+  /** A capture opened for the session — the current editor's own. */
+  opened(sessionId: string, capture: DraftCapture): void {
+    this.#captures.set(sessionId, capture);
+    this.#current = capture;
+  }
+
+  /** The editor's current capture changed (a new scene, the protection
+   *  re-opened, or the capture closed): no longer the current owner. */
+  current(capture: DraftCapture | null): void {
+    this.#current = capture;
+  }
+
+  /** The capture that still owns the session's cleanup, if retained. */
+  owner(sessionId: string): DraftCapture | null {
+    return this.#captures.get(sessionId) ?? null;
+  }
+
+  /** A cleanup operation for the session is outstanding; keep its owner
+   *  until the operation settles. */
+  retain(sessionId: string, capture?: DraftCapture | null): void {
+    this.#outstanding.set(sessionId, (this.#outstanding.get(sessionId) ?? 0) + 1);
+    if (capture && !this.#captures.has(sessionId)) this.#captures.set(sessionId, capture);
+  }
+
+  /** One outstanding cleanup operation resolved (or was retired with its
+   *  copies): release the capture once no operation needs it and it is no
+   *  longer the editor's current one. */
+  settled(sessionId: string): void {
+    const count = this.#outstanding.get(sessionId) ?? 0;
+    if (count > 1) {
+      this.#outstanding.set(sessionId, count - 1);
+      return;
+    }
+    this.#outstanding.delete(sessionId);
+    this.retired(sessionId);
+  }
+
+  /** The session's capture was retired: release it unless a cleanup
+   *  operation is still outstanding. */
+  retired(sessionId: string): void {
+    if (this.#outstanding.has(sessionId)) return;
+    const capture = this.#captures.get(sessionId);
+    if (capture !== undefined && capture !== this.#current) this.#captures.delete(sessionId);
+  }
+
+  /** How many captures the registry still holds (for the unit test). */
+  get retained(): number {
+    return this.#captures.size;
+  }
+}
+
+/** Whether the recovery store still holds the copy's registration: a
+ *  confirmed disable/purge moves or switches off the policy, and the copy
+ *  cannot remain. A policy read that fails leaves the retry standing. */
+async function cleanupRetired(snapshot: DraftSnapshot): Promise<boolean | null> {
+  const policy = await readDraftPolicy().catch(() => null);
+  if (policy === null) return null;
+  return !policy.enabled || policy.policyEpoch !== snapshot.policyEpoch;
+}
+
+/** A landed save's acknowledgement: through the owning capture when there is
+ *  one, with a queued retry through the same owner on a refusal. A refused
+ *  or invalidated copy is retired instead of retrying against a removed
+ *  writer forever. */
+function acknowledgeLanded(
+  owners: CleanupOwners,
+  snapshot: DraftSnapshot,
+  owner: DraftCapture | null,
+): void {
+  const first = owner ? owner.acknowledge(snapshot) : acknowledgeDraft(snapshot);
+  void first.then((ok) => {
+    if (ok) return;
+    owners.retain(snapshot.sessionId, owner);
+    queueCleanup(async () => {
+      if (await cleanupRetired(snapshot) === true) {
+        owners.settled(snapshot.sessionId);
+        return true;
+      }
+      const current = owners.owner(snapshot.sessionId);
+      const retried = current ? await current.acknowledge(snapshot) : await acknowledgeDraft(snapshot);
+      if (retried) owners.settled(snapshot.sessionId);
+      return retried;
+    });
+  });
+}
+
+/** The discard's cleanup retry: the owning capture first (its failure set
+ *  clears on success), then the store directly when the owner is gone or
+ *  stopped. A confirmed purge retires the task: the copy cannot remain. */
+function discardUnlanded(
+  owners: CleanupOwners,
+  snapshot: DraftSnapshot,
+  owner: DraftCapture | null,
+): void {
+  owners.retain(snapshot.sessionId, owner);
+  queueCleanup(async () => {
+    if (await cleanupRetired(snapshot) === true) {
+      owners.settled(snapshot.sessionId);
+      return true;
+    }
+    const current = owners.owner(snapshot.sessionId);
+    const ok = (current ? await current.discard(snapshot) : false) || (await discardDraft(snapshot));
+    if (ok) owners.settled(snapshot.sessionId);
+    return ok;
+  });
+}
+
+type PendingLockEntry = { scene: string; release: () => void };
+
+/** Let go of the pending-edit lock, if one is held. */
+function releasePendingLock(lock: { current: PendingLockEntry | null }): void {
+  const entry = lock.current;
+  if (entry === null) return;
+  lock.current = null;
+  entry.release();
+}
+
+/** Take the per-scene pending-edit lock for the pending lifetime; a
+ *  browser without the Locks API (or a refused request) simply holds none. */
+function acquirePendingLock(lock: { current: PendingLockEntry | null }, scene: string): void {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks || lock.current?.scene === scene) return;
+  releasePendingLock(lock);
+  let release!: () => void;
+  const entry: PendingLockEntry = { scene, release: () => release?.() };
+  lock.current = entry;
+  void locks.request("narrare-writing-pending:" + scene, () => new Promise<void>((resolve) => {
+    release = resolve;
+    // Released before the lock was granted: let go at once.
+    if (lock.current !== entry) resolve();
+  })).catch(() => {});
+}
+
 export interface Autosave {
   status: SaveStatus;
   /** The one question every leave guard asks (unsavedStatus). */
@@ -158,6 +303,12 @@ export function useAutosave(
     key: documentKey,
     version: bodyVersion,
   });
+  // The per-scene pending-edit Web Lock: held for the whole time a draft
+  // waits — debounce, in-flight PUT, failed save — and released exactly when
+  // pending clears (save success, explicit discard, document change). The
+  // recovery reader queries the lock of its target scene before applying and
+  // refuses while one is held; a closed tab's lock dies with the page.
+  const pendingLock = useRef<PendingLockEntry | null>(null);
   if (stamp.current.key !== documentKey) {
     stamp.current = { key: documentKey, version: bodyVersion };
     // Retire the old document's draft with its stamp: a body typed into
@@ -167,6 +318,7 @@ export function useAutosave(
     // or undo landed. The new document starts with nothing pending;
     // in-flight answers belong to the retired generation.
     pending.current = null;
+    releasePendingLock(pendingLock);
     overwriteNext.current = false;
     generation.current += 1;
     if (timer.current !== null) {
@@ -175,10 +327,10 @@ export function useAutosave(
     }
   }
   const capture = useRef<DraftCapture | null>(null);
-  // The session's capture, kept beyond the document's retirement: cleanup
-  // retries must run through the OWNING capture so its failure set is
-  // resolved on success.
-  const captureLog = useRef<Map<string, DraftCapture>>(new Map());
+  // The session's capture, retained only while a cleanup operation for it
+  // is outstanding: retries run through the OWNING capture so its failure
+  // set resolves on success, and retired clean captures are released.
+  const owners = useRef<CleanupOwners>(new CleanupOwners());
   const latest = useRef<string | null>(null);
   const snapshot = useRef<DraftSnapshot | null>(null);
   const edit = useRef(0);
@@ -190,6 +342,7 @@ export function useAutosave(
   // biome-ignore lint/correctness/useExhaustiveDependencies: documentKey and policyTick are deliberate re-run keys, not values the body reads — an epoch change (zen swap, undo re-init) retires the old document's capture with it, and the protection switch (a storage event away) re-opens it.
   useEffect(() => {
     let retired = false;
+    let openedSessionId: string | null = null;
     // The export text is cleared only when the DOCUMENT changes — a
     // policy flip (the reader's switch) keeps the unsaved words
     // exportable, and the recaptured pending restores them when the
@@ -221,7 +374,8 @@ export function useAutosave(
         }
         const local = createDraftCapture(session, setLocalStatus);
         capture.current = local;
-        captureLog.current.set(session.sessionId, local);
+        openedSessionId = session.sessionId;
+        owners.current.opened(session.sessionId, local);
         if (pending.current !== null) {
           snapshot.current = local.change(pending.current, stamp.current.version);
           // The recaptured text is the export's truth: exportSceneText must
@@ -237,7 +391,13 @@ export function useAutosave(
         retired = true;
         const previous = capture.current;
         capture.current = null;
-        if (previous) void previous.teardown();
+        owners.current.current(null);
+        if (previous) {
+          const sessionId = openedSessionId;
+          void previous.teardown().finally(() => {
+            if (sessionId !== null) owners.current.retired(sessionId);
+          });
+        }
       };
     }
   }, [documentKey, policyTick, sceneId, novelId]);
@@ -307,27 +467,29 @@ export function useAutosave(
       // writer is closed by the switch, and the closed-writer
       // acknowledgement retires exactly the landed generation. The new
       // document owns stamp, conflict face and status.
-      const covered = sent ?? (sequence === edit.current ? snapshot.current : null);
-      const local = writer ?? capture.current;
-      if (covered && local) {
-        void local.acknowledge(covered).then(ok => {
-          if (ok) return;
-          // The retry runs through the OWNING capture so its failure set
-          // is resolved on success — a direct store retry would succeed
-          // while the editor stayed degraded forever.
-          queueCleanup(() => {
-            const owner = captureLog.current.get(covered.sessionId);
-            return owner ? owner.acknowledge(covered) : acknowledgeDraft(covered);
-          });
-        });
+      const landed = sequence === edit.current;
+      const covered = sent ?? (landed ? snapshot.current : null);
+      if (covered) acknowledgeLanded(owners.current, covered, writer ?? owners.current.owner(covered.sessionId));
+      // A capture recaptured by a new session after disable/re-enable during
+      // this PUT holds the same accepted text under its own session: it is
+      // acknowledged too, never left behind as an orphan stored draft.
+      const recaptured = landed ? snapshot.current : null;
+      if (
+        recaptured !== null &&
+        recaptured !== covered &&
+        recaptured.sessionId !== covered?.sessionId &&
+        recaptured.text === body
+      ) {
+        acknowledgeLanded(owners.current, recaptured, owners.current.owner(recaptured.sessionId));
       }
       if (retired) return "stale";
       conflictRef.current = false;
       setConflict(false);
       if (data?.body_version) stamp.current.version = data.body_version;
-      if (sequence === edit.current) {
+      if (landed) {
         snapshot.current = null;
         pending.current = null;
+        releasePendingLock(pendingLock);
         setStatus("saved");
       } else {
         // A newer body is waiting: this answer saved older words, and saying
@@ -385,6 +547,8 @@ export function useAutosave(
       if (local) {
         snapshot.current = local.change(body, stamp.current.version);
       }
+      const target = id.current;
+      if (target !== null) acquirePendingLock(pendingLock, target);
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
     },
@@ -405,20 +569,12 @@ export function useAutosave(
     const local = capture.current;
     const discarded = snapshot.current;
     if (local && discarded) void local.discard(discarded).then(ok => {
-      if (!ok) {
-        queueCleanup(async () => {
-          // The owner first — its failure set clears on success — but a
-          // torn-down capture declines every discard forever: teardown
-          // follows discard on the leave path, so the store answers the
-          // retry instead. The dropped draft must not survive in storage.
-          const owner = captureLog.current.get(discarded.sessionId);
-          return (owner ? await owner.discard(discarded) : false) || discardDraft(discarded);
-        });
-      }
+      if (!ok) discardUnlanded(owners.current, discarded, local);
     });
     latest.current = null;
     snapshot.current = null;
     pending.current = null;
+    releasePendingLock(pendingLock);
     overwriteNext.current = false;
     generation.current += 1;
     if (timer.current !== null) {
@@ -472,9 +628,14 @@ export function useAutosave(
       document.removeEventListener("visibilitychange", onHidden);
       // Retire every answer still in flight first, then send the last body:
       // this flush's own attempt is captured after the bump, so it lands —
-      // the earlier ones do not.
+      // the earlier ones do not. Once that final flush settles without
+      // clearing `pending` (a failed or offline save on an unmounting
+      // editor), release the pending-edit lock: the editor that held it is
+      // gone, while a policy re-run of the capture effect keeps the hold.
       generation.current += 1;
-      void flush();
+      void flush().finally(() => {
+        if (pending.current !== null) releasePendingLock(pendingLock);
+      });
     };
   }, [flush]);
 

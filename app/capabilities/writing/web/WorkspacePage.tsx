@@ -126,6 +126,7 @@ import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
 import type { RestoreFailure } from "./VersionHistory";
+import { CleanupNotice } from "./CleanupNotice";
 import { useReader, useCleanup } from "./recoveryPrepare";
 import { useAutosave } from "./useAutosave";
 import {
@@ -1293,6 +1294,11 @@ export function WorkspacePage() {
 
   return (
     <>
+      {/* The pending-cleanup notice stands on its own: a failed local
+          cleanup must stay visible and retryable even with no active scene,
+          in the zen room, or while the reader and the protection switch say
+          something else. */}
+      {(!zen || activeEntry === null) && <CleanupNotice onRetry={retryCleanup} />}
       {/* The recovery strip is the degraded face (workspace-states 479–509's
           ribbon: the amber dot, the honest line, the doors beside it). A
           healthy writer sees none of it — typing never raises or flips an
@@ -1320,15 +1326,6 @@ export function WorkspacePage() {
           >
             {t("writing.workspace.recovery.export")}
           </button>
-          {retryCleanup && (
-            <button
-              type="button"
-              onClick={retryCleanup}
-              className="min-h-6 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 font-medium transition-colors hover:bg-soft"
-            >
-              {t("writing.workspace.recovery.cleanup")} {t("writing.workspace.recovery.retry")}
-            </button>
-          )}
         </div>
       )}
       {zen && activeEntry !== null ? (
@@ -1351,6 +1348,7 @@ export function WorkspacePage() {
           onOverwrite={() => void autosave.overwrite()}
           localStatus={autosave.localStatus}
           readerReady={ready}
+          onRetryCleanup={retryCleanup}
           onExport={exportSceneText}
           onSplit={handleSplit}
           {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}

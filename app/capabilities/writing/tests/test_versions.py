@@ -1035,15 +1035,15 @@ async def test_restore_without_expected_version_writes_over_concurrent_body() ->
 
 
 async def test_the_recovery_apply_preserves_the_replaced_text() -> None:
-    """The recovery apply is an opt-in body write (preserve_replaced): the
-    replaced text keeps its version in the same transaction — the
-    snapshot-first contract the design promises the recovery reader."""
+    """The recovery apply is its own endpoint: the replaced text keeps its
+    version in the write's own transaction — the snapshot-first contract the
+    design promises the recovery reader."""
     async with _client() as client:
         scene = await _create_scene(client)
         stamp = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body_version"]
-        response = await client.put(
-            f"/api/writing/scenes/{scene['id']}",
-            json={"body": BRAVO, "expected_version": stamp, "preserve_replaced": True},
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply",
+            json={"body": BRAVO, "expected_version": stamp},
         )
         assert response.status_code == 200, response.text
         history = await _history(client, scene["id"])
@@ -1061,9 +1061,9 @@ async def test_a_conflicted_recovery_apply_writes_nothing() -> None:
     row — the CAS writes nothing, the preservation writes nothing."""
     async with _client() as client:
         scene = await _create_scene(client)
-        response = await client.put(
-            f"/api/writing/scenes/{scene['id']}",
-            json={"body": BRAVO, "expected_version": "moved-stamp", "preserve_replaced": True},
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply",
+            json={"body": BRAVO, "expected_version": "moved-stamp"},
         )
         assert response.status_code == 409
         assert (await _history(client, scene["id"])) == []
@@ -1071,10 +1071,25 @@ async def test_a_conflicted_recovery_apply_writes_nothing() -> None:
         assert body == ALPHA
 
 
+async def test_the_recovery_apply_without_stamp_overwrites_and_preserves() -> None:
+    """Absent expected_version is the explicit overwrite the conflict face
+    offers: the apply lands and still preserves the replaced prose."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply", json={"body": BRAVO}
+        )
+        assert response.status_code == 200, response.text
+        history = await _history(client, scene["id"])
+        assert [row["kind"] for row in history] == ["manual"]
+        assert (await _detail(client, scene["id"], history[0]["id"]))["text"] == ALPHA
+        assert response.json()["body"] == BRAVO
+
+
 async def test_an_ordinary_body_write_writes_no_version_row() -> None:
-    """The same body write without the opt-in stays the autosave's
-    ordinary write: no version row — the preservation is the recovery
-    apply's explicit choice, never a side effect of every body write."""
+    """An ordinary body write stays the autosave's write: no version row —
+    the preservation belongs to the recovery apply alone, never to a side
+    effect of every body write."""
     async with _client() as client:
         scene = await _create_scene(client)
         response = await client.put(f"/api/writing/scenes/{scene['id']}", json={"body": BRAVO})
@@ -1083,39 +1098,65 @@ async def test_an_ordinary_body_write_writes_no_version_row() -> None:
         assert response.json()["body"] == BRAVO
 
 
-async def test_the_opt_in_writes_no_version_for_an_unchanged_body() -> None:
-    """The opt-in preserves a replaced text: a body write that stores the
-    identical text replaces nothing and writes no version row of the
-    body onto itself."""
+async def test_an_ordinary_put_carrying_preserve_replaced_is_refused() -> None:
+    """The old opt-in on the ordinary PUT is refused before any prose or
+    history changes — an old server's silence must never be mistaken for a
+    preserving apply."""
     async with _client() as client:
         scene = await _create_scene(client)
         response = await client.put(
             f"/api/writing/scenes/{scene['id']}",
-            json={"body": ALPHA, "preserve_replaced": True},
+            json={"body": BRAVO, "preserve_replaced": True},
+        )
+        assert 400 <= response.status_code < 500, response.text
+        assert (await _history(client, scene["id"])) == []
+        body = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body"]
+        assert body == ALPHA
+
+
+async def test_an_ordinary_put_refuses_an_unknown_field() -> None:
+    """Unknown fields on the ordinary PUT are refused, not silently dropped:
+    a marker an old client sent cannot pass as an ordinary write."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.put(
+            f"/api/writing/scenes/{scene['id']}",
+            json={"body": BRAVO, "recovery_apply": True},
+        )
+        assert 400 <= response.status_code < 500, response.text
+        body = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body"]
+        assert body == ALPHA
+
+
+async def test_the_recovery_apply_writes_no_version_for_an_unchanged_body() -> None:
+    """A recovery apply that stores the identical text replaces nothing and
+    writes no version row of the body onto itself."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply", json={"body": ALPHA}
         )
         assert response.status_code == 200, response.text
         assert (await _history(client, scene["id"])) == []
         assert response.json()["body"] == ALPHA
 
 
-async def test_the_opt_in_deduplicates_the_already_latest_replaced_text() -> None:
+async def test_the_recovery_apply_deduplicates_the_already_latest_replaced_text() -> None:
     """The replaced text keeps one version: when the outgoing body is
     already the latest snapshot — the restore pattern's fresh row — the
-    opt-in writes no second row of the same text."""
+    apply writes no second row of the same text."""
     async with _client() as client:
         scene = await _create_scene(client)
         gamma = "Gamma lands over bravo."
-        first = await client.put(
-            f"/api/writing/scenes/{scene['id']}",
-            json={"body": BRAVO, "preserve_replaced": True},
+        first = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply", json={"body": BRAVO}
         )
         assert first.status_code == 200, first.text
         # The snapshot makes BRAVO the latest manual row while BRAVO is
         # also the stored body the next apply replaces.
         await _snapshot(client, scene["id"])
-        second = await client.put(
-            f"/api/writing/scenes/{scene['id']}",
-            json={"body": gamma, "preserve_replaced": True},
+        second = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply", json={"body": gamma}
         )
         assert second.status_code == 200, second.text
         history = await _history(client, scene["id"])
@@ -1123,3 +1164,21 @@ async def test_the_opt_in_deduplicates_the_already_latest_replaced_text() -> Non
         assert (await _detail(client, scene["id"], history[0]["id"]))["text"] == BRAVO
         assert (await _detail(client, scene["id"], history[1]["id"]))["text"] == ALPHA
         assert second.json()["body"] == gamma
+
+
+async def test_the_recovery_apply_names_its_cleanup_and_activity_like_an_edit() -> None:
+    """The apply is one edit: the daily word delta and the word count follow
+    the stored body, and an absent scene is the 404 an ordinary edit
+    answers."""
+    async with _client() as client:
+        scene = await _create_scene(client)
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/recovery-apply",
+            json={"body": "Ein längerer geretteter Text mit mehr Wörtern."},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["word_count"] == 7
+        missing = await client.post(
+            f"/api/writing/scenes/{uuid4()}/recovery-apply", json={"body": BRAVO}
+        )
+        assert missing.status_code == 404

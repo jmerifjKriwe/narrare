@@ -84,6 +84,22 @@ async function readPolicy() {
   }
 }
 
+/** Whether a live editor holds a pending unsaved edit for the scene. The
+ *  editor holds the Web Lock "narrare-writing-pending:<sceneId>" while the
+ *  draft waits in its debounce, on the wire or failed in memory; a closed
+ *  tab's lock is released by the browser. An environment without the Locks
+ *  API (or a failed query) cannot establish the absence, so the apply
+ *  refuses. */
+async function readPendingEdit(sceneId) {
+  try {
+    if (!navigator.locks || typeof navigator.locks.query !== "function") return true;
+    const state = await navigator.locks.query();
+    return (state.held || []).some(lock => lock.name === "narrare-writing-pending:" + sceneId);
+  } catch {
+    return true;
+  }
+}
+
 const page = createReaderPage({
   copy: COPY,
   lang: LANG,
@@ -92,7 +108,10 @@ const page = createReaderPage({
   heading,
   main,
   store: { listDrafts, discardDraftGroup, setDraftProtection },
-  io: { readSelection: (sessionIds) => withDatabase((db) => readSelection(db, sessionIds)) },
+  io: {
+    readSelection: (sessionIds) => withDatabase((db) => readSelection(db, sessionIds)),
+    readPendingEdit,
+  },
   announcePolicyChange,
 });
 

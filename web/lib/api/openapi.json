@@ -8254,6 +8254,32 @@
         "title": "ScenePassageRead",
         "type": "object"
       },
+      "SceneRecoveryApply": {
+        "description": "The recovery apply body: the draft's whole text replaces the stored prose.\n\nThe recovery reader's own door, separate from the ordinary PUT so an\nolder server that does not know it answers 404 before any prose changes.\n``expected_version`` is the prose stamp the compare read: carried, the\napply is a compare-and-swap against the committed body under the book\nlock (a moved stamp answers 409 with the stored scene, writing neither\ntext nor version); absent is the explicit overwrite the conflict face\noffers. The replaced body is preserved as a manual version in the same\ntransaction.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "SceneRecoveryApply",
+        "type": "object"
+      },
       "SceneRestore": {
         "description": "The restore body: the flushed live prose stamp as the CAS guard.\n\n``expected_version`` is the live scene's ``body_version`` the caller\nflushed its document to (design 6.2): carried, a moved stamp refuses\nthe restore as a 409 carrying the stored scene; absent is the\nexplicit overwrite, the update door's own rule.",
         "properties": {
@@ -8370,7 +8396,8 @@
         "type": "object"
       },
       "SceneUpdate": {
-        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.\n\n``preserve_replaced`` is the recovery apply's one opt-in: truthy on a body\nwrite that replaces text, the write keeps the replaced text as a\nmanual version in its own transaction; absent, null and false write\nno version — an ordinary PUT stays an ordinary write.",
+        "additionalProperties": false,
+        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.\n\nUnknown fields are refused, never silently dropped: the recovery apply\nhas its own endpoint (``SceneRecoveryApply``), so a marker from an\nolder client cannot pass as an ordinary write.",
         "properties": {
           "body": {
             "anyOf": [
@@ -8394,17 +8421,6 @@
               }
             ],
             "title": "Expected Version"
-          },
-          "preserve_replaced": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preserve Replaced"
           },
           "setting": {
             "anyOf": [
@@ -21497,6 +21513,83 @@
           }
         },
         "summary": "Detach Scene Passage",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/recovery-apply": {
+      "post": {
+        "description": "Apply the recovery reader's draft over the stored prose.\n\nIts own endpoint, not an opt-in on the ordinary PUT: the replaced body\nis preserved as a manual version in the same transaction, a carried\n``expected_version`` that moved answers HTTP 409 with the stored scene\n(``detail.scene``) and writes nothing, and an older server that lacks\nthis route answers HTTP 404 before any prose changes. Respond with HTTP\n404 when the scene is absent or unowned.",
+        "operationId": "apply_recovery_draft_api_writing_scenes__scene_id__recovery_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRecoveryApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried expected_version on the recovery apply moved — another writer saved the prose first; detail.scene carries the stored copy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Apply Recovery Draft",
         "tags": [
           "writing"
         ]

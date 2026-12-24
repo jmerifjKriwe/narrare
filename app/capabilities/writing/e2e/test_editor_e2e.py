@@ -16,6 +16,7 @@ import json
 import re
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,8 @@ from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
+    from playwright.sync_api import CDPSession
+
     from app.kernel.testing.stack import Stack
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
@@ -2028,34 +2031,31 @@ def test_zen_names_the_degraded_local_protection(
 def test_recovery_names_full_storage_and_keeps_the_text(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
-    """With the origin's real quota packed, the reader's own storage probe
-    refuses (the strip names it), the prose keeps every word and the export
-    door still works.
-
-    Measured on this build (2026-12-21): the 900 MiB / 15 s budget ended
-    before any write was refused (928 MiB packed); behaviour at a quota
-    boundary was never observed — and the node then skips with exactly
-    that measurement. The QuotaExceededError seen in earlier attempts was
-    WebCrypto's 64 KiB getRandomValues limit, never storage; the fill
-    builds its chunks from 64 KiB pieces for that reason. The degraded
-    face itself is
-    browser-proven on a genuinely refused store
-    (test_the_recovery_strip_serves_the_degraded_face) and at unit level
-    with the injected repository (draftCapture's stalled/failed deadlines)."""
+    """With the origin's real quota bounded through the browser's own CDP
+    quota override and packed by real IndexedDB writes until a genuine
+    QuotaExceededError refuses one, a real online event re-runs the reader's
+    readiness probe: the strip names the limit, the prose keeps every word
+    and the export door hands out the exact UTF-8 bytes. A platform that
+    failed to refuse would fail the node — no packing budget, no skip."""
     novel, _scene = _seed_scene()
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    cdp: CDPSession | None = None
     try:
         page = context.pages[0]
+        # A bounded, reachable browser quota for this origin, named before
+        # the app ever touches storage (Chromium applies the override to an
+        # origin whose storage state is not yet initialised): the real
+        # storage engine enforces it, the test only names its size.
+        cdp = context.new_cdp_session(page)
+        cdp.send(  # pyright: ignore[reportUnknownMemberType]
+            "Storage.overrideQuotaForOrigin", {"origin": BASE, "quotaSize": 12 * 1024 * 1024}
+        )
         _open(page, novel)
         _recovery_ready(page)
         page.get_by_role("textbox", name=PROSE).click()
-        page.keyboard.insert_text("Der Text bleibt trotz vollem Speicher.")
-        # Fill the origin's real quota with real blobs until a write is
-        # refused — no simulated storage error anywhere. The budget caps
-        # both the total bytes and the wall clock; every chunk is random
-        # (zeros compress) and built from 64 KiB pieces, which is what
-        # getRandomValues accepts.
+        text = "Der Text bleibt trotz vollem Speicher."
+        page.keyboard.insert_text(text)
         filled = page.evaluate(
             """async () => {
               const request = indexedDB.open('narrare-quota-probe', 1);
@@ -2064,14 +2064,14 @@ def test_recovery_names_full_storage_and_keeps_the_text(
                 request.onsuccess = () => resolve(request.result);
                 request.onerror = () => reject(request.error);
               });
-              const put = (store, key, bytes) => new Promise((resolve, reject) => {
-                const tx = db.transaction(store, 'readwrite');
-                tx.objectStore(store).put(new Blob([bytes]), key);
+              const put = (key, bytes) => new Promise((resolve, reject) => {
+                const tx = db.transaction('blobs', 'readwrite');
+                // The bytes go into IndexedDB directly: Chromium stores
+                // Blob bodies outside the origin quota, plain arrays count.
+                tx.objectStore('blobs').put(bytes, key);
                 tx.oncomplete = () => resolve();
-                tx.onabort = () => reject(tx.error || new Error('quota'));
+                tx.onabort = () => reject(tx.error || new Error('aborted'));
               });
-              const budget = performance.now() + 15000;
-              let spent = 0;
               const piece = (size) => {
                 const chunk = new Uint8Array(size);
                 for (let o = 0; o < chunk.length; o += 65536) {
@@ -2079,58 +2079,51 @@ def test_recovery_names_full_storage_and_keeps_the_text(
                 }
                 return chunk;
               };
+              // Pack from large chunks down to tiny records until even a
+              // small write is refused: the quota is then exhausted for the
+              // reader's own storage probe too.
+              const phases = [[1048576, 32], [65536, 64], [4096, 64], [256, 256], [16, 512]];
+              let spent = 0;
+              let last = null;
               try {
-                const phases = [
-                  [48, 32 * 1024 * 1024],
-                  [64, 1024 * 1024],
-                  [64, 4096],
-                  [64, 512],
-                ];
-                for (const [count, size] of phases) {
+                for (let p = 0; p < phases.length; p++) {
+                  const [size, count] = phases[p];
                   for (let i = 0; i < count; i++) {
-                    if (spent >= 900 * 1024 * 1024 || performance.now() > budget) {
-                      const packed = Math.round(spent / (1024 * 1024));
-                      return 'packing-budget-spent (' + packed + ' MiB packed)';
-                    }
                     try {
-                      await put('blobs', 'chunk-' + size + '-' + i, piece(size));
+                      await put('c-' + p + '-' + i, piece(size));
                       spent += size;
                     } catch (error) {
-                      return String((error && error.name) || error);
+                      last = String((error && error.name) || error);
+                      if (p === phases.length - 1) return { refused: true, name: last, spent };
+                      break;
                     }
                   }
                 }
-                return 'never-refused (' + Math.round(spent / (1024 * 1024)) + ' MiB packed)';
+                return { refused: last !== null, name: last, spent };
               } finally {
                 try { db.close(); } catch {}
               }
             }""",
         )
-        if "Quota" not in filled:
-            # Measured platform boundary: the packing budget ended before
-            # any write was refused on this build. Delete the fill before
-            # leaving — awaited, so the context close below cannot race it.
-            page.evaluate(
-                """async () => {
-                  return await new Promise((resolve) => {
-                    const request = indexedDB.deleteDatabase('narrare-quota-probe');
-                    request.onsuccess = () => resolve('deleted');
-                    request.onblocked = () => resolve('blocked');
-                    request.onerror = () => resolve('error');
-                  });
-                }""",
-            )
-            pytest.skip("measured on this build: " + filled)
-        # The reader's own probe now genuinely refuses — the strip names it.
+        assert filled.get("refused") is True, {
+            "error": "the bounded quota never refused a real write",
+            "result": filled,
+        }
+        assert filled.get("name") == "QuotaExceededError", filled
+        # A real supported event re-runs the reader's readiness probe: the
+        # online event (offline then online) reaches useReader's refresh.
+        context.set_offline(True)
+        context.set_offline(False)
         strip = page.locator("div[role='status']")
-        expect(strip).to_contain_text(t("writing.workspace.recovery.limit"), timeout=15000)
-        expect(page.get_by_role("textbox", name=PROSE)).to_contain_text(
-            "Der Text bleibt trotz vollem Speicher."
-        )
+        expect(strip).to_contain_text(t("writing.workspace.recovery.limit"), timeout=20000)
+        expect(page.get_by_role("textbox", name=PROSE)).to_contain_text(text)
         with page.expect_download() as download:
             page.get_by_role("button", name=t("writing.workspace.recovery.export")).click()
-        assert download.value.path().read_bytes() == b"Der Text bleibt trotz vollem Speicher."
+        assert download.value.path().read_bytes() == text.encode("utf-8")
     finally:
+        if cdp is not None:
+            with suppress(Exception):
+                cdp.detach()
         context.close()
 
 
@@ -2224,15 +2217,18 @@ def test_recovery_apply_meets_a_real_server_conflict(
         card.get_by_role("button", name="Mit dem Server vergleichen").click()
         expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
         # The apply's body is observed and passed through to the real
-        # server — the 409 comes from the server, not from a stub.
+        # server — the 409 comes from the server, not from a stub. The
+        # recovery apply is its own POST route, never the ordinary PUT.
         bodies: list[dict[str, Any]] = []
+        apply_urls: list[str] = []
 
         def spy(route: Route) -> None:
-            if route.request.method == "PUT":
+            if route.request.method == "POST" and route.request.url.endswith("/recovery-apply"):
                 bodies.append(json.loads(route.request.post_data or "{}"))
+                apply_urls.append(route.request.url)
             route.continue_()
 
-        reader.route("**/api/writing/scenes/*", spy)
+        reader.route("**/api/writing/scenes/**", spy)
         with httpx.Client(base_url=API_URL, timeout=30.0) as api:
             moved = api.put(
                 f"/api/writing/scenes/{scene}", json={"body": "Der Server wurde inzwischen bewegt."}
@@ -2243,6 +2239,8 @@ def test_recovery_apply_meets_a_real_server_conflict(
             "Der Server hat die Übernahme abgelehnt"
         )
         assert bodies and bodies[0].get("expected_version"), bodies
+        assert "preserve_replaced" not in bodies[0], bodies
+        assert apply_urls[0].endswith("/recovery-apply"), apply_urls
         assert _stored_body(scene) == "Der Server wurde inzwischen bewegt."
         expect(card).to_have_count(1)
         # Both texts stay reachable: the compare again shows the moved
@@ -2373,6 +2371,88 @@ def test_the_reader_follows_the_stored_language(
 
 
 @pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_a_pending_live_edit_holds_the_reader_apply_until_the_editor_saves(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The pending-edit precondition across tabs, real browser: a live
+    editor holding an unsaved edit (its PUT delayed on the wire) holds the
+    per-scene Web Lock; the reader's apply on that scene refuses with the
+    pending-edit note and sends nothing; once the editor's save lands the
+    lock is released and a fresh comparison and the apply succeed."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        editor = context.pages[0]
+        _open(editor, novel)
+        _recovery_ready(editor)
+        editor.get_by_role("textbox", name=PROSE).click()
+        editor.keyboard.press("End")
+        context.set_offline(True)
+        editor.keyboard.insert_text("Der alte Entwurf.")
+        editor.wait_for_timeout(700)
+        _kill(editor)
+        context.close()
+
+        context = browser_type.launch_persistent_context(profile, locale="de-DE")
+        editor = context.pages[0]
+        _open(editor, novel)
+        _recovery_ready(editor)
+        reader = context.new_page()
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+
+        held: list[Route] = []
+
+        def gate(route: Route) -> None:
+            if route.request.method == "PUT":
+                held.append(route)
+            else:
+                route.continue_()
+
+        editor.route("**/api/writing/scenes/*", gate)
+        editor.get_by_role("textbox", name=PROSE).click()
+        editor.keyboard.press("End")
+        editor.keyboard.insert_text(" Der gehaltene Satz.")
+        deadline = time.monotonic() + 15
+        while not held and time.monotonic() < deadline:
+            editor.wait_for_timeout(100)
+        assert held, "the editor's save never reached the wire"
+
+        posts: list[str] = []
+
+        def watch(route: Route) -> None:
+            if route.request.method == "POST":
+                posts.append(route.request.url)
+            route.continue_()
+
+        reader.route("**/api/writing/scenes/**", watch)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(reader.locator("#reader-note")).to_contain_text(
+            "Eine ungesicherte Bearbeitung ist noch offen"
+        )
+        assert posts == [], posts
+        expect(card).to_have_count(1)
+
+        # The held save lands: the editor's pending edit clears and its lock
+        # is released; a fresh comparison and the apply now succeed.
+        held[0].continue_()
+        await_stored_body(scene, "Die gespeicherte Fassung. Der gehaltene Satz.")
+        editor.wait_for_timeout(300)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Der gehaltene Satz.")
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(card).to_have_count(0)
+        assert posts and posts[0].endswith("/recovery-apply"), posts
+        await_stored_body(scene, "Die gespeicherte Fassung.Der alte Entwurf.")
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
 def test_recovery_apply_names_a_failed_cleanup(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2409,12 +2489,12 @@ def test_recovery_apply_names_a_failed_cleanup(
     held: list[Route] = []
 
     def gate(route: Route) -> None:
-        if route.request.method == "PUT":
+        if route.request.method == "POST" and route.request.url.endswith("/recovery-apply"):
             held.append(route)
         else:
             route.continue_()
 
-    reader.route("**/api/writing/scenes/*", gate)
+    reader.route("**/api/writing/scenes/**", gate)
     card.get_by_role("button", name="Übernehmen").click()
     deadline = time.monotonic() + 10
     while not held and time.monotonic() < deadline:
@@ -2428,10 +2508,12 @@ def test_recovery_apply_names_a_failed_cleanup(
     # „identical“.
     assert call("writeDraft", dict(one, sequence=2, text="Der Zwischenstand.", capturedAt=2))
     held[0].continue_()
-    # The apply's wire contract: the recovery apply opts in — the replaced
-    # text keeps its version in the write's own transaction server-side.
+    # The apply's wire contract: the recovery apply is its own POST route —
+    # no preserve_replaced marker on an ordinary PUT — and the replaced text
+    # keeps its version in the write's own transaction server-side.
+    assert held[0].request.url.endswith("/recovery-apply"), held[0].request.url
     apply_body = json.loads(held[0].request.post_data or "{}")
-    assert apply_body["preserve_replaced"] is True
+    assert "preserve_replaced" not in apply_body, apply_body
     expect(reader.locator("#reader-note")).to_contain_text("das lokale Aufräumen scheiterte")
     # The cards refreshed from the store's truth: the changed row is its
     # own card now, both texts remain reviewable.
@@ -2492,11 +2574,15 @@ def test_a_stale_reader_never_applies_a_discarded_draft(
     card_b.get_by_role("button", name="Mit dem Server vergleichen").click()
     expect(card_b.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
     card_b.get_by_role("button", name="Übernehmen").click()
-    # The refusal names the refresh; the server keeps its text and the
-    # draft survives for a fresh selection.
+    # The refusal names the drift and re-reads the store's truth: the
+    # removed draft's stale card is replaced by the empty list, and a fresh
+    # comparison (not the stale card) is required before applying.
     expect(reader_b.locator("#reader-note")).to_contain_text("Bitte neu auswählen")
     assert _stored_body(scene) == "Die gespeicherte Fassung."
-    expect(reader_b.locator("article")).to_have_count(1)
+    expect(reader_b.locator("article")).to_have_count(0)
+    expect(reader_b.locator("#reader-list")).to_contain_text(
+        t("writing.workspace.recovery.readerEmpty")
+    )
     context.close()
 
 

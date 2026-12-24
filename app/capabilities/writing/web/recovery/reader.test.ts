@@ -32,8 +32,9 @@ const COPY = {
   groupNote: "Identischer Text in mehreren Sitzungen.",
   discard: "Verwerfen",
   compare: "Mit dem Server vergleichen",
-  conflictNewer: "Der Server kennt eine neuere Fassung — bitte unten vergleichen und entscheiden.",
+  differs: "Der Text auf dem Server weicht vom Entwurf ab — bitte unten vergleichen und entscheiden.",
   drift: "Entwurf geändert. Bitte neu auswählen.",
+  pendingEdit: "Eine ungesicherte Bearbeitung ist noch offen — bitte erst speichern oder verwerfen.",
 };
 
 const draft = (): RecoveryRow => ({
@@ -50,6 +51,7 @@ async function boot(overrides: {
   secure?: boolean;
   controlled?: boolean;
   online?: boolean;
+  heldLocks?: string[];
 } = {}) {
   vi.resetModules();
   vi.stubGlobal("READER_CATALOGS", { de: COPY });
@@ -58,6 +60,9 @@ async function boot(overrides: {
   vi.stubGlobal("navigator", {
     serviceWorker: overrides.controlled === undefined ? undefined : { controller: overrides.controlled ? {} : null },
     onLine: overrides.online ?? true,
+    locks: {
+      query: async () => ({ held: (overrides.heldLocks ?? []).map((name) => ({ name })) }),
+    },
   });
   const store = await import("../draftStore");
   if (overrides.drafts) {
@@ -178,14 +183,16 @@ describe("the boot entry", () => {
     expect(page.note.textContent).toBe(COPY.limit);
     expect(page.switchInput()).toBeNull();
 
-    const stubFetch = () => vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string }) => {
-      if (init?.method === "PUT") return { ok: true, status: 200 };
-      return { ok: true, status: 200, json: async () => ({ body: "Neuere Prosa", body_version: "v7" }) };
+    const stubFetch = () => vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return { ok: true, status: 200 };
+      if (url === "/api/writing/chapters/ch1") return { ok: true, status: 200, json: async () => ({ novel_id: "n1" }) };
+      if (url === "/api/writing/novels/n1") return { ok: true, status: 200, json: async () => ({ title: "Das Buch" }) };
+      return { ok: true, status: 200, json: async () => ({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" }) };
     }));
     const compareAndApply = async () => {
       stubFetch();
       (page.list.querySelector(".draft__actions button:last-child") as HTMLButtonElement).click();
-      await vi.waitFor(() => expect(page.note.textContent).toBe(COPY.conflictNewer));
+      await vi.waitFor(() => expect(page.note.textContent).toBe(COPY.differs));
       const applyButton = page.list.querySelector(".draft__apply") as HTMLButtonElement;
       expect(applyButton).not.toBeNull();
       applyButton.click();
@@ -211,6 +218,58 @@ describe("the boot entry", () => {
     // The same refusal when the storage itself is missing.
     vi.stubGlobal("indexedDB", undefined);
     await compareAndApply();
+  });
+
+  it("a held pending-edit lock on the scene refuses the apply before any request", async () => {
+    const page = await boot({
+      secure: true,
+      controlled: true,
+      drafts: [draft()],
+      policy: { enabled: true },
+      heldLocks: ["narrare-writing-pending:s1"],
+    });
+    // The stored selection matches the card the reader rendered: the row
+    // is really in the store, so only the pending-edit guard stands in the
+    // way of the apply.
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open("narrare-writing-drafts", 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        for (const name of ["writers", "drafts"]) db.createObjectStore(name, { keyPath: "sessionId" });
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(["writers", "drafts"], "readwrite");
+        tx.objectStore("writers").put({ sessionId: "w1", watermark: 3 });
+        tx.objectStore("drafts").put({
+          sessionId: "w1", sequence: 3, capturedAt: 1766000000000, text: "Prosa des Entwurfs", baseRevision: null,
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const fetched: Array<{ url: string; method?: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      fetched.push({ url, ...(init?.method ? { method: init.method } : {}) });
+      if (url === "/api/writing/chapters/ch1") return { ok: true, status: 200, json: async () => ({ novel_id: "n1" }) };
+      if (url === "/api/writing/novels/n1") return { ok: true, status: 200, json: async () => ({ title: "Das Buch" }) };
+      return { ok: true, status: 200, json: async () => ({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" }) };
+    }));
+    (page.list.querySelector(".draft__actions button:last-child") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(page.note.textContent).toBe(COPY.differs));
+    const applyButton = page.list.querySelector(".draft__apply") as HTMLButtonElement;
+    applyButton.click();
+    await vi.waitFor(() => expect(page.note.textContent).toBe(COPY.pendingEdit));
+    // No apply request left the reader; the draft stays, the button re-arms.
+    expect(fetched.some((call) => call.method === "POST")).toBe(false);
+    expect(page.list.querySelectorAll("article.draft")).toHaveLength(1);
+    await vi.waitFor(() => expect(applyButton.disabled).toBe(false));
   });
 
   it("under worker control and offline the note names the outage and the reader announces itself", async () => {

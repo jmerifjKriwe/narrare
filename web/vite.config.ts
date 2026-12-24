@@ -94,21 +94,34 @@ export function recoveryDelivery(rows: readonly RecoveryRow[] = recoveryBuilds):
         }
       });
       for (const state of states) {
+        // Register the row's input tree with the watcher too: the change
+        // listener alone only hears about files already watched.
+        server.watcher.add(state.row.entry);
+      }
+      for (const state of states) {
         const mount = "/" + state.row.mount;
         server.middlewares.use(mount, async (req, res, next) => {
           try {
-            const rest = req.url ?? "/";
-            const queryAt = rest.indexOf("?");
-            const query = queryAt >= 0 ? rest.slice(queryAt) : "";
-            if (rest === "" || rest.startsWith("?")) {
+            // Connect strips the mounted prefix into req.url ("/" for both
+            // /<mount> and /<mount>/, "/?keep=1" for /<mount>?keep=1) and
+            // keeps the original url aside: the original pathname tells the
+            // bare mount from its directory, the query stays preserved.
+            const original = req.originalUrl ?? req.url ?? "/";
+            const queryAt = original.indexOf("?");
+            const pathname = queryAt >= 0 ? original.slice(0, queryAt) : original;
+            const query = queryAt >= 0 ? original.slice(queryAt) : "";
+            if (pathname === mount) {
               // /<mount> without the slash is a miss of the fixed scope:
               // 308 to it, query preserved.
               res.statusCode = 308;
-              res.setHeader("Location", mount + "/" + (query === "?" ? "" : query));
+              res.setHeader("Location", mount + "/" + query);
               res.end();
               return;
             }
-            const path = rest === "/" ? "index.html" : rest.slice(1).split("?")[0] as string;
+            const rest = req.url ?? "/";
+            const restQueryAt = rest.indexOf("?");
+            const restPath = restQueryAt >= 0 ? rest.slice(0, restQueryAt) : rest;
+            const path = restPath === "/" || restPath === "" ? "index.html" : restPath.slice(1);
             const body = (await bundleOnce(state)).get(path);
             res.setHeader("Cache-Control", "no-store");
             if (!body) res.statusCode = 404;

@@ -13,9 +13,11 @@ twice more (one TLS listener, one plain) from the stack's own environment —
 no test-side code parses or writes HTTP headers. The LAN hostname resolves
 only inside the test browser; machine trust stays untouched.
 
-Each part skips with an explicit reason when its prerequisite is absent:
-no build output, no vendored certutil, or no openssl. Handmade browser
-contexts use locale de-DE.
+The build output is required, never a silent skip: a missing web/dist
+fails the nodes loudly and names `just build` (the E2E workflow builds it
+before the writing suite). The optional tool prerequisites — the vendored
+certutil, openssl — skip their node with an explicit reason. Handmade
+browser contexts use locale de-DE.
 """
 
 from __future__ import annotations
@@ -119,10 +121,15 @@ def _run_without_loop(work: Callable[[], None]) -> None:
         raise error
 
 
-def _skip_without_build() -> str | None:
+def _require_build() -> None:
+    """The built recovery delivery proves web/dist; a missing build is a
+    setup failure naming the command, never a silent skip."""
     if not (DIST / "recovery" / "index.html").is_file():
-        return "the built recovery delivery needs the build output (just build)"
-    return None
+        pytest.fail(
+            "the built recovery delivery needs web/dist — run `just build` first "
+            "(the E2E workflow builds it before the writing suite)",
+            pytrace=False,
+        )
 
 
 def _skip_without_certutil() -> str | None:
@@ -147,7 +154,9 @@ def _serve_static(dist: Path, port: int):
     app = FastAPI()
     mount(app, dist)  # static delivery only — no API process anywhere
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    threading.Thread(target=server.run, daemon=True).start()
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    server._thread = thread  # type: ignore[attr-defined]  stopped with its thread
     deadline = time.time() + 15
     while time.time() < deadline:
         try:
@@ -156,6 +165,16 @@ def _serve_static(dist: Path, port: int):
         except OSError:
             time.sleep(0.1)
     raise RuntimeError("the static server never came up")
+
+
+def _stop_static(server: uvicorn.Server) -> None:
+    """Stop one static delivery server and wait for its serving thread to
+    end: the listener is silent before this test leaves, whether the
+    assertions passed or failed."""
+    server.should_exit = True
+    thread = getattr(server, "_thread", None)
+    if thread is not None:
+        thread.join(timeout=15)
 
 
 def _wait_worker_active(page: Page, deadline_s: float = 20.0) -> None:
@@ -192,13 +211,12 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
     its install, names the refusal and leaves the previous generation
     serving; a real second generation then swaps in and serves its own
     bytes; restoring the first bytes swaps back."""
-    skip = _skip_without_build()
-    if skip:
-        pytest.skip(skip)
+    _require_build()
     from playwright.sync_api import sync_playwright
 
     port = _free_port(8941)
     server: uvicorn.Server | None = None
+    restart: uvicorn.Server | None = None
     base = "http://127.0.0.1:" + str(port)
     work = tmp_path
     profile = work / "profile"
@@ -206,6 +224,7 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
     gen_attribute_or_one = gen_attribute + " ?? '1'"
 
     def interactions() -> None:
+        nonlocal restart
         # Runs on a loop-free thread (the module's xdist note above).
         with sync_playwright() as playwright:
             context = playwright.chromium.launch_persistent_context(str(profile), locale="de-DE")
@@ -232,8 +251,8 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
 
                 # A corrupted script is the interrupted upgrade: update()
                 # refuses with a named reason and the old generation stays.
-                restart = _serve_static(DIST, port)
                 good = WORKER.read_bytes()
+                restart = _serve_static(DIST, port)
                 try:
                     WORKER.write_bytes(b"this is not a service worker script (((")
                     reason = page.evaluate(
@@ -287,8 +306,13 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
                         page.reload(wait_until="load", timeout=20000)
                         page.wait_for_timeout(200)
                 finally:
+                    # Restore the worker bytes and stop the restarted
+                    # listener unconditionally — even when an upgrade
+                    # assertion failed — and wait for it to go silent
+                    # before the context closes or the test leaves.
                     WORKER.write_bytes(good)
-                restart.should_exit = True
+                    _stop_static(restart)
+                    restart = None
             finally:
                 context.close()
 
@@ -296,8 +320,10 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
         server = _serve_static(DIST, port)
         _run_without_loop(interactions)
     finally:
+        if restart is not None:
+            _stop_static(restart)
         if server is not None:
-            server.should_exit = True
+            _stop_static(server)
 
 
 def _skip_without_openssl() -> str | None:
@@ -564,9 +590,7 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
     itself — uvicorn's own TLS on one port, its plain listener on another —
     never a test-side proxy. The hostname resolves only inside the test
     browser, and machine trust stays untouched."""
-    skip_build = _skip_without_build()
-    if skip_build:
-        pytest.skip(skip_build)
+    _require_build()
     skip_nss = _skip_without_certutil()
     if skip_nss:
         pytest.skip(skip_nss)

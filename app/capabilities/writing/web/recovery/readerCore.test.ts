@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The recovery reader's core, on the injected page: the grouping, the exact
- * UTF-8 export bytes, the card's discard and compare decisions, and the
- * protection switch — the outcomes a reader user can observe, with the
- * store and the guarded selection read as the doubles the boot entry
+ * UTF-8 export bytes, the card's discard and compare decisions, the current
+ * book context, the pending-edit precondition and the protection switch —
+ * the outcomes a reader user can observe, with the store, the guarded
+ * selection read and the pending-edit check as the doubles the boot entry
  * (reader.js) injects. Needs jsdom for the DOM, Blob and focus.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,11 +17,12 @@ const COPY: Record<string, string> = {
   apply: "Übernehmen",
   applyFailed: "Der Server hat die Übernahme abgelehnt — der Entwurf bleibt erhalten.",
   bookDeleted: "Das Buch wurde auf dem Server gelöscht. Eine Neuanlage erfolgt nicht automatisch.",
-  cleanupFailed: "Die Übernahme ist gelandet — das lokale Aufräumen scheiterte. Die Karten zeigen den aktuellen Stand.",
+  cleanupFailed: "Die Übernahme ist gelandet — das lokale Aufräumen scheiterte.",
+  cleanupRefreshFailed: "Die Übernahme ist gelandet, aber die Karten ließen sich nicht neu laden — bitte erneut versuchen.",
   compare: "Mit dem Server vergleichen",
   compareFailed: "Der Vergleich ist nicht möglich — der Server ist nicht erreichbar.",
   confirmDisable: "Löschen und deaktivieren",
-  conflictNewer: "Der Server kennt eine neuere Fassung — bitte unten vergleichen und entscheiden.",
+  differs: "Der Text auf dem Server weicht vom Entwurf ab — bitte unten vergleichen und entscheiden.",
   currentVersion: "Gespeicherte Fassung",
   disable: "Alle lokalen Entwürfe löschen und Sicherung ausschalten?",
   discard: "Verwerfen",
@@ -28,9 +30,11 @@ const COPY: Record<string, string> = {
   discardGroup: "Gruppe verwerfen",
   draftVersion: "Entwurf",
   drift: "Entwurf geändert. Bitte neu auswählen.",
+  driftRefreshFailed: "Der Entwurf wurde geändert, aber der lokale Speicher antwortet nicht — bitte erneut versuchen; der Entwurf bleibt exportierbar.",
   groupNote: "Identischer Text in mehreren Sitzungen.",
   keep: "Behalten",
   offlineNote: "Der Server ist nicht erreichbar. Prüfen Sie Verbindung und Basisversion erst wieder online.",
+  pendingEdit: "Eine ungesicherte Bearbeitung ist noch offen — bitte erst speichern oder verwerfen.",
   policy: "Entwürfe lokal sichern",
   purgeFailed: "Das Löschen der Kopien ist fehlgeschlagen — die Kopien bleiben erhalten.",
   read: "Entwurf lesen",
@@ -79,6 +83,7 @@ function mount(overrides: {
   };
   const io = {
     readSelection: vi.fn(async () => ({ drafts: {}, writers: {} })),
+    readPendingEdit: vi.fn(async () => false),
     ...overrides.io,
   };
   const announcePolicyChange = vi.fn();
@@ -298,7 +303,23 @@ describe("the discard doors", () => {
 
 describe("the compare decisions", () => {
   const sceneUrl = "/api/writing/scenes/s1";
+  const chapterUrl = "/api/writing/chapters/ch1";
+  const novelUrl = "/api/writing/novels/n1";
   const compareButton = () => buttonOf(cards()[0]!, ".draft__actions button:last-child");
+
+  /** The context the server holds now for a live scene: the chapter names
+   *  its current novel, the novel carries its name. A test overrides either
+   *  answer through the handler's branch. */
+  function serveScene(
+    handler: (url: string) => unknown,
+    options: { chapter?: Record<string, unknown>; novel?: Record<string, unknown> } = {},
+  ) {
+    return serve((url) => {
+      if (url === chapterUrl) return okJson(options.chapter ?? { novel_id: "n1" });
+      if (url === novelUrl) return okJson(options.novel ?? { title: "Das Buch" });
+      return handler(url);
+    });
+  }
 
   beforeEach(() => {
     vi.stubGlobal("navigator", { onLine: true });
@@ -311,12 +332,15 @@ describe("the compare decisions", () => {
   it("identical text answers same — nothing to apply, both sides shown", async () => {
     const { page } = mount();
     page.render([draft()]);
-    serve((url) => {
-      expect(url).toBe(sceneUrl);
-      return okJson({ body: "Prosa des Entwurfs", body_version: "v7", title: "Neu benannt" });
+    const fetched: string[] = [];
+    serveScene((url) => {
+      fetched.push(url);
+      return okJson({ body: "Prosa des Entwurfs", body_version: "v7", title: "Neu benannt", chapter_id: "ch1" });
     });
     compareButton().click();
     await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.sameText, tone: "warning" }));
+    // The compare establishes the scene and its current book before any apply.
+    expect(fetched).toEqual([sceneUrl]);
     const diff = cards()[0]!.querySelector(".draft__diff") as HTMLElement;
     expect(diff.hidden).toBe(false);
     expect(diff.querySelectorAll("pre")[0]!.textContent).toBe("Prosa des Entwurfs");
@@ -327,12 +351,63 @@ describe("the compare decisions", () => {
     expect(diff.querySelector(".draft__apply")).toBeNull();
   });
 
-  it("a different server body offers the apply door under the conflict note", async () => {
+  it("a renamed book and scene take the server's current names before the apply is offered", async () => {
     const { page } = mount();
     page.render([draft()]);
-    serve(() => okJson({ body: "Neuere Prosa", body_version: "v7" }));
+    serveScene(
+      (url) => {
+        expect(url).toBe(sceneUrl);
+        return okJson({ body: "Neuere Prosa", body_version: "v7", title: "Der neue Szenentitel", chapter_id: "ch1" });
+      },
+      { novel: { title: "Umbenanntes Buch" } },
+    );
     compareButton().click();
-    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.conflictNewer, tone: "warning" }));
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.differs, tone: "warning" }));
+    // The card shows the current book and scene the server named — never
+    // the draft's remembered titles.
+    expect(cards()[0]!.querySelector(".draft__book")!.textContent).toBe("Umbenanntes Buch");
+    expect(cards()[0]!.querySelector(".draft__scene")!.textContent).toBe("Der neue Szenentitel");
+    expect(cards()[0]!.querySelector(".draft__apply")).not.toBeNull();
+  });
+
+  it("an unreadable book context makes the comparison impossible — no apply, draft kept", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serveScene((url) => {
+      expect(url).toBe(sceneUrl);
+      return okJson({ body: "Neuere Prosa", body_version: "v7", title: "Die Szene", chapter_id: "ch1" });
+    }, { novel: {} });
+    // A chapter whose novel read answers 500: no apply door is offered.
+    serve((url) => {
+      if (url === chapterUrl) return okJson({ novel_id: "n1" });
+      if (url === novelUrl) return status(500);
+      return okJson({ body: "Neuere Prosa", body_version: "v7", title: "Die Szene", chapter_id: "ch1" });
+    });
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.compareFailed, tone: "error" }));
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
+    expect((cards()[0]!.querySelector(".draft__diff") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("a chapter that names no novel is the same impossible comparison", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serve((url) => {
+      if (url === sceneUrl) return okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" });
+      return okJson({});
+    });
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.compareFailed, tone: "error" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
+  });
+
+  it("a different server body offers the apply door under the differing note", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serveScene(() => okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" }));
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.differs, tone: "warning" }));
     expect(cards()[0]!.querySelector(".draft__apply")).not.toBeNull();
     const sides = [...cards()[0]!.querySelectorAll(".draft__sideTitle")];
     expect(sides.map((side) => side.textContent)).toEqual([COPY.currentVersion, COPY.draftVersion]);
@@ -354,6 +429,19 @@ describe("the compare decisions", () => {
     serve(() => status(404));
     compareButton().click();
     await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.bookDeleted, tone: "error" }));
+  });
+
+  it("a deleted book behind the scene's chapter is named", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serve((url) => {
+      if (url === sceneUrl) return okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" });
+      if (url === chapterUrl) return status(404);
+      return okJson({ title: "Das Buch" });
+    });
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.bookDeleted, tone: "error" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
   });
 
   it("a refusal during the book check names the impossible comparison — never a maybe", async () => {
@@ -388,7 +476,9 @@ describe("the compare decisions", () => {
 });
 
 describe("the guarded apply", () => {
-  const sceneUrl = "/api/writing/scenes/s1";
+  const recoveryUrl = "/api/writing/scenes/s1/recovery-apply";
+  const chapterUrl = "/api/writing/chapters/ch1";
+  const novelUrl = "/api/writing/novels/n1";
   const freshSelection = () =>
     vi.fn(async () => ({
       drafts: { w1: { sequence: 3, text: "Prosa des Entwurfs" } },
@@ -396,33 +486,41 @@ describe("the guarded apply", () => {
     }));
   const compareAndOfferApply = () => {
     buttonOf(cards()[0]!, ".draft__actions button:last-child").click();
-    return vi.waitFor(() => expect(shown().text).toBe(COPY.conflictNewer));
+    return vi.waitFor(() => expect(shown().text).toBe(COPY.differs));
   };
-  type PutInit = { method?: string; body?: string };
+  type CallInit = { method?: string; body?: string };
 
-  /** The conflict page the apply runs from: the compare answered a newer
-   *  server body, the PUT lands where the test says, the bytes are counted. */
+  /** The conflict page the apply runs from: the compare answered a different
+   *  server body and its book context, the recovery-apply lands where the
+   *  test says, the bytes are counted. Only a POST is the apply — the reads
+   *  are the compare's own GETs. */
   /** The selection double's answer type is the store's shape; the mock's
    *  literals stay loose — the factory reads only the fields it names. */
   type SelectionDouble = (sessionIds: readonly string[]) => Promise<unknown>;
   async function applyPage(overrides: {
     io?: SelectionDouble;
+    pendingEdit?: () => Promise<boolean>;
     store?: Record<string, unknown>;
     scene?: Record<string, unknown>;
     putAnswer?: { ok: boolean; status: number };
     putThrows?: boolean;
   } = {}) {
     const harness = mount({
-      io: { readSelection: overrides.io ?? freshSelection() },
+      io: {
+        readSelection: overrides.io ?? freshSelection(),
+        ...(overrides.pendingEdit ? { readPendingEdit: overrides.pendingEdit } : {}),
+      },
       ...(overrides.store ? { store: overrides.store } : {}),
     });
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: PutInit) => {
-      if (init?.method === "PUT") {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: CallInit) => {
+      if (init?.method === "POST") {
         harness.putCalls.push({ url, body: JSON.parse(init.body!) });
         if (overrides.putThrows) throw new Error("down");
         return overrides.putAnswer ?? { ok: true, status: 200 };
       }
-      return okJson(overrides.scene ?? { body: "Neuere Prosa", body_version: "v7" });
+      if (url === chapterUrl) return okJson({ novel_id: "n1" });
+      if (url === novelUrl) return okJson({ title: "Das Buch" });
+      return okJson({ chapter_id: "ch1", ...(overrides.scene ?? { body: "Neuere Prosa", body_version: "v7" }) });
     }));
     harness.page.render([draft()]);
     await compareAndOfferApply();
@@ -437,15 +535,15 @@ describe("the guarded apply", () => {
     vi.unstubAllGlobals();
   });
 
-  it("an unchanged selection puts the draft with the served version, then retires the group", async () => {
+  it("an unchanged selection sends the recovery apply with the served version, then retires the group", async () => {
     const { putCalls, store } = await applyPage();
     const row = draft();
     buttonOf(cards()[0]!, ".draft__apply").click();
     await vi.waitFor(() => expect(store.discardDraftGroup).toHaveBeenCalledWith([row]));
     expect(putCalls).toEqual([
       {
-        url: sceneUrl,
-        body: { body: "Prosa des Entwurfs", expected_version: "v7", preserve_replaced: true },
+        url: recoveryUrl,
+        body: { body: "Prosa des Entwurfs", expected_version: "v7" },
       },
     ]);
     await vi.waitFor(() => expect(cards()).toHaveLength(0));
@@ -453,23 +551,67 @@ describe("the guarded apply", () => {
     expect(document.activeElement).toBe(document.querySelector("#reader-heading"));
   });
 
-  it("a server without a version asks preserve_replaced alone", async () => {
-    const { putCalls } = await applyPage({ scene: { body: "Neuere Prosa" } });
+  it("a server without a version sends the draft body alone — the new route, never the ordinary PUT", async () => {
+    const { putCalls } = await applyPage({ scene: { body: "Neuere Prosa", chapter_id: "ch1" } });
     buttonOf(cards()[0]!, ".draft__apply").click();
     await vi.waitFor(() => expect(putCalls).toHaveLength(1));
-    expect(putCalls[0]!.body).toEqual({ body: "Prosa des Entwurfs", preserve_replaced: true });
+    expect(putCalls[0]!.url).toBe(recoveryUrl);
+    expect(putCalls[0]!.body).toEqual({ body: "Prosa des Entwurfs" });
   });
 
-  it("a draft that moved between compare and apply refuses before any write", async () => {
+  it("an old server without the recovery route (404) keeps the draft and names the refusal", async () => {
+    const { store, putCalls } = await applyPage({ putAnswer: { ok: false, status: 404 } });
+    buttonOf(cards()[0]!, ".draft__apply").click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.applyFailed, tone: "error" }));
+    // The request went to the new route only; nothing was retired.
+    expect(putCalls).toHaveLength(1);
+    expect(putCalls[0]!.url).toBe(recoveryUrl);
+    expect(store.discardDraftGroup).not.toHaveBeenCalled();
+    expect(cards()).toHaveLength(1);
+    await vi.waitFor(() => expect(buttonOf(cards()[0]!, ".draft__apply").disabled).toBe(false));
+  });
+
+  it("a draft that moved between compare and apply refuses, re-renders the store's truth and needs a fresh compare", async () => {
+    const moved = draft({ sequence: 4, text: "Andere Prosa" });
     const { putCalls } = await applyPage({
       io: async () => ({
         drafts: { w1: { sequence: 4, text: "Andere Prosa" } },
         writers: { w1: { watermark: 4 } },
       }),
+      store: { listDrafts: vi.fn(async () => [moved]) },
     });
     buttonOf(cards()[0]!, ".draft__apply").click();
     await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.drift, tone: "error" }));
     expect(putCalls).toEqual([]);
+    // The stale card/group was replaced by the store's truth: no diff, no
+    // apply door — a fresh comparison is required before applying.
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.querySelector("pre.draft__text")!.textContent).toBe("Andere Prosa");
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
+    expect((cards()[0]!.querySelector(".draft__diff") as HTMLElement).hidden).toBe(true);
+    // Focus lands on the refreshed selection, never stranded on the removed door.
+    expect(document.activeElement).toBe(cards()[0]!.querySelector("pre"));
+  });
+
+  it("a failing store read after drift names the storage and keeps the draft exportable", async () => {
+    const { putCalls } = await applyPage({
+      io: async () => ({
+        drafts: { w1: { sequence: 4, text: "Andere Prosa" } },
+        writers: { w1: { watermark: 4 } },
+      }),
+      store: {
+        listDrafts: vi.fn(async () => {
+          throw new Error("storage");
+        }),
+      },
+    });
+    buttonOf(cards()[0]!, ".draft__apply").click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.driftRefreshFailed, tone: "warning" }));
+    expect(putCalls).toEqual([]);
+    // The card stays as it was, its export door still there, the apply
+    // re-armed rather than left disabled.
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.querySelector(".draft__actions button:nth-child(2)")).not.toBeNull();
     await vi.waitFor(() => expect(buttonOf(cards()[0]!, ".draft__apply").disabled).toBe(false));
   });
 
@@ -484,7 +626,28 @@ describe("the guarded apply", () => {
     expect(putCalls).toEqual([]);
   });
 
-  it("a refused put keeps the draft and names the refusal", async () => {
+  it("a live editor holding a pending unsaved edit refuses the apply before any request", async () => {
+    const { store, putCalls } = await applyPage({ pendingEdit: vi.fn(async () => true) });
+    buttonOf(cards()[0]!, ".draft__apply").click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.pendingEdit, tone: "warning" }));
+    expect(putCalls).toEqual([]);
+    expect(store.discardDraftGroup).not.toHaveBeenCalled();
+    expect(cards()).toHaveLength(1);
+    await vi.waitFor(() => expect(buttonOf(cards()[0]!, ".draft__apply").disabled).toBe(false));
+  });
+
+  it("a pending-edit check that cannot be established refuses the same way", async () => {
+    const { putCalls } = await applyPage({
+      pendingEdit: vi.fn(async () => {
+        throw new Error("locks unavailable");
+      }),
+    });
+    buttonOf(cards()[0]!, ".draft__apply").click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.pendingEdit, tone: "warning" }));
+    expect(putCalls).toEqual([]);
+  });
+
+  it("a refused recovery apply keeps the draft and names the refusal", async () => {
     const { store } = await applyPage({ putAnswer: { ok: false, status: 409 } });
     buttonOf(cards()[0]!, ".draft__apply").click();
     await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.applyFailed, tone: "error" }));
@@ -506,6 +669,21 @@ describe("the guarded apply", () => {
     expect(store.discardDraftGroup).toHaveBeenCalledTimes(1);
   });
 
+  it("a landing apply whose cleanup throws still names the cleanup when the refresh works", async () => {
+    const { store } = await applyPage({
+      store: {
+        discardDraftGroup: vi.fn(async () => {
+          throw new Error("storage");
+        }),
+        listDrafts: vi.fn(async () => [draft({ sessionId: "w1" })]),
+      },
+    });
+    buttonOf(cards()[0]!, ".draft__apply").click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.cleanupFailed, tone: "error" }));
+    expect(cards()).toHaveLength(1);
+    expect(store.discardDraftGroup).toHaveBeenCalledTimes(1);
+  });
+
   it("a put that throws keeps the draft and names the refusal", async () => {
     const { store } = await applyPage({ putThrows: true });
     buttonOf(cards()[0]!, ".draft__apply").click();
@@ -514,7 +692,7 @@ describe("the guarded apply", () => {
     await vi.waitFor(() => expect(buttonOf(cards()[0]!, ".draft__apply").disabled).toBe(false));
   });
 
-  it("a landed apply whose cleanup throws names it and survives a failing refresh", async () => {
+  it("a landed apply whose cleanup and refresh both fail names the failed refresh, never claiming current cards", async () => {
     const { store } = await applyPage({
       store: {
         discardDraftGroup: vi.fn(async () => {
@@ -526,7 +704,7 @@ describe("the guarded apply", () => {
       },
     });
     buttonOf(cards()[0]!, ".draft__apply").click();
-    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.cleanupFailed, tone: "error" }));
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.cleanupRefreshFailed, tone: "error" }));
     // The failed refresh leaves the card as it was; focus still lands on it.
     expect(cards()).toHaveLength(1);
     await vi.waitFor(() => expect(document.activeElement).toBe(cards()[0]!.querySelector("pre")));

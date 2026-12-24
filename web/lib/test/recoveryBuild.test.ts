@@ -57,14 +57,19 @@ function standInViteServer() {
   type Handler = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
   const handlers = new Map<string, Handler>();
   const watchers: Array<(file: string) => void> = [];
+  const added: string[] = [];
   return {
-    watcher: { on: (_event: string, listener: (file: string) => void) => { watchers.push(listener); } },
+    watcher: {
+      on: (_event: string, listener: (file: string) => void) => { watchers.push(listener); },
+      add: (path: string) => { added.push(path); },
+    },
     middlewares: {
       use: (route: string, handler: Handler) => {
         handlers.set(route, handler);
       },
     },
     watchers,
+    added,
     handlerFor(route: string) {
       return handlers.get(route);
     },
@@ -103,7 +108,7 @@ function deliveryFaces(rows?: Parameters<typeof recoveryDelivery>[0]): Delivery 
 }
 
 async function withMiddleware(
-  run: (base: string, fire: (file: string) => void) => Promise<void>,
+  run: (base: string, fire: (file: string) => void, added: readonly string[]) => Promise<void>,
   rows?: Parameters<typeof recoveryDelivery>[0],
 ) {
   const plugin = deliveryFaces(rows);
@@ -115,11 +120,14 @@ async function withMiddleware(
     standIn.watchers.forEach((listener) => listener(file));
   };
   const server = createServer((req, res) => {
-    // Stand-in detail: connect strips the mounted route's prefix from
-    // req.url before the handler runs — an exact match hands the handler
-    // the empty string, a subpath the rest after the mount.
+    // Stand-in detail: Connect strips the mounted route's prefix from
+    // req.url before the handler runs and keeps the original url aside —
+    // BOTH "/recovery" and "/recovery/" arrive as req.url "/", a query
+    // stays attached to the stripped url, and a subpath keeps the rest
+    // after the mount.
     const url = req.url ?? "/";
-    if (url === "/recovery") req.url = "";
+    (req as IncomingMessage & { originalUrl?: string }).originalUrl = url;
+    if (url === "/recovery") req.url = "/";
     else if (url.startsWith("/recovery?") || url.startsWith("/recovery/")) {
       req.url = url.slice("/recovery".length);
     }
@@ -130,7 +138,7 @@ async function withMiddleware(
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, fire);
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, fire, standIn.added);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -163,11 +171,27 @@ describe("the dev middleware face", () => {
     });
   });
 
-  it("redirects the exact mount — connect hands the handler an empty url", async () => {
+  it("redirects the exact mount — Connect hands the handler req.url \"/\" and keeps originalUrl", async () => {
     await withMiddleware(async (base) => {
       const bare = await fetch(base + "/recovery", { redirect: "manual" });
       expect(bare.status).toBe(308);
       expect(bare.headers.get("location")).toBe("/recovery/");
+    });
+  });
+
+  it("serves the built document for a query-bearing mount target, never a 404", async () => {
+    await withMiddleware(async (base) => {
+      const files = await bundle();
+      const page = await fetch(base + "/recovery/?keep=1");
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(await page.text()).toBe(files.get("index.html"));
+    });
+  });
+
+  it("registers each row's entry directory with the watcher, beyond the change listener", async () => {
+    await withMiddleware(async (_base, _fire, added) => {
+      expect(added).toEqual([row.entry]);
     });
   });
 
