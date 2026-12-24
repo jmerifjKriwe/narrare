@@ -118,6 +118,13 @@ jobs:
               browser.new_page().goto("data:text/html,ok")
               browser.close()
           PY
+      # The writing suite's built-delivery nodes prove the production build
+      # (web/dist): build it before the suite runs. No other capability reads
+      # web/dist, so the step stays conditional to writing; a missing build
+      # fails those nodes loudly (just build) instead of skipping them.
+      - name: Build web app for the built recovery delivery
+        if: inputs.capability == 'writing'
+        run: just build
       # The matrix runs the same recipe the local gate runs and names two
       # workers as its second argument. Three were tried twice (#775, #776):
       # first they exposed assertions that read layout and focus before the

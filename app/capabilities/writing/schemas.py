@@ -2,10 +2,10 @@
 
 from datetime import date as date_type  # noqa: TC003  Pydantic resolves these at runtime
 from datetime import datetime  # noqa: TC003
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.kernel.contracts.models import WORD_GOAL_MAX, WORD_GOAL_MIN
 from app.kernel.errors import ErrorCode
@@ -307,7 +307,23 @@ class SceneUpdate(BaseModel):
     ``null`` clears the label back to the honest unset. The service reads
     ``model_fields_set`` to tell a carried change from a missing one; the
     lengths are the schema's one refusal.
+
+    The retired recovery marker ``preserve_replaced`` is refused with a
+    4xx before any write — the recovery apply has its own endpoint
+    (``SceneRecoveryApply``), so a marker from an older client can never
+    pass as an ordinary write or believe it was honoured. Any other unknown
+    field is ignored, the ordinary PUT's merge-base contract.
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_retired_marker(cls, data: object) -> object:
+        if isinstance(data, dict) and "preserve_replaced" in data:
+            raise ValueError(
+                "preserve_replaced is not accepted by the scene PUT: "
+                "use POST /api/writing/scenes/{scene_id}/recovery-apply"
+            )
+        return cast("object", data)
 
     title: str | None = Field(default=None, max_length=200)
     body: str | None = None
@@ -319,6 +335,23 @@ class SceneUpdate(BaseModel):
     # refuses as a 409 carrying the stored scene, so the stale body cannot
     # silently win. A metadata write ignores it (the stamp is the prose's),
     # and absence is the explicit overwrite the conflict face offers.
+    expected_version: str | None = Field(default=None, max_length=64)
+
+
+class SceneRecoveryApply(BaseModel):
+    """The recovery apply body: the draft's whole text replaces the stored prose.
+
+    The recovery reader's own door, separate from the ordinary PUT so an
+    older server that does not know it answers 404 before any prose changes.
+    ``expected_version`` is the prose stamp the compare read: carried, the
+    apply is a compare-and-swap against the committed body under the book
+    lock (a moved stamp answers 409 with the stored scene, writing neither
+    text nor version); absent is the explicit overwrite the conflict face
+    offers. The replaced body is preserved as a manual version in the same
+    transaction.
+    """
+
+    body: str
     expected_version: str | None = Field(default=None, max_length=64)
 
 

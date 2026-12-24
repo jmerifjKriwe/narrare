@@ -2668,6 +2668,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/recovery-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Recovery Draft
+         * @description Apply the recovery reader's draft over the stored prose.
+         *
+         *     Its own endpoint, not an opt-in on the ordinary PUT: the replaced body
+         *     is preserved as a manual version in the same transaction, a carried
+         *     ``expected_version`` that moved answers HTTP 409 with the stored scene
+         *     (``detail.scene``) and writes nothing, and an older server that lacks
+         *     this route answers HTTP 404 before any prose changes. Respond with HTTP
+         *     404 when the scene is absent or unowned.
+         */
+        post: operations["apply_recovery_draft_api_writing_scenes__scene_id__recovery_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/split": {
         parameters: {
             query?: never;
@@ -6679,6 +6706,25 @@ export interface components {
             text: string;
         };
         /**
+         * SceneRecoveryApply
+         * @description The recovery apply body: the draft's whole text replaces the stored prose.
+         *
+         *     The recovery reader's own door, separate from the ordinary PUT so an
+         *     older server that does not know it answers 404 before any prose changes.
+         *     ``expected_version`` is the prose stamp the compare read: carried, the
+         *     apply is a compare-and-swap against the committed body under the book
+         *     lock (a moved stamp answers 409 with the stored scene, writing neither
+         *     text nor version); absent is the explicit overwrite the conflict face
+         *     offers. The replaced body is preserved as a manual version in the same
+         *     transaction.
+         */
+        SceneRecoveryApply: {
+            /** Body */
+            body: string;
+            /** Expected Version */
+            expected_version?: string | null;
+        };
+        /**
          * SceneRestore
          * @description The restore body: the flushed live prose stamp as the CAS guard.
          *
@@ -6764,6 +6810,12 @@ export interface components {
          *     ``null`` clears the label back to the honest unset. The service reads
          *     ``model_fields_set`` to tell a carried change from a missing one; the
          *     lengths are the schema's one refusal.
+         *
+         *     The retired recovery marker ``preserve_replaced`` is refused with a
+         *     4xx before any write — the recovery apply has its own endpoint
+         *     (``SceneRecoveryApply``), so a marker from an older client can never
+         *     pass as an ordinary write or believe it was honoured. Any other unknown
+         *     field is ignored, the ordinary PUT's merge-base contract.
          */
         SceneUpdate: {
             /** Body */
@@ -14853,6 +14905,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    apply_recovery_draft_api_writing_scenes__scene_id__recovery_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRecoveryApply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version on the recovery apply moved — another writer saved the prose first; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
                 };
             };
             /** @description Validation Error */

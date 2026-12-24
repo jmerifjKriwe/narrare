@@ -430,13 +430,17 @@ def _web_environment() -> dict[str, str]:
     ``os.environ`` still holds the pair the run was started with; under
     ``pytest-xdist`` the worker's pair is shifted (see ``API_PORT``), and a
     forwarded stale value would bind the port the neighbour already owns.
-    The cache flag is the stack's contract (#634) and cannot be switched off.
+    The cache and null-origin flags are the stack's contract (#634): the Zen
+    proof's sandboxed frame boots the app only over the dev server's
+    null-origin CORS, so the stack sets both and a caller cannot switch
+    either off.
     """
     environment = {
         **os.environ,
         "NARRE_E2E_API_PORT": str(API_PORT),
         "NARRE_E2E_WEB_PORT": str(WEB_PORT),
         "NARRE_E2E_NO_HTTP_CACHE": "1",
+        "NARRE_E2E_NULL_ORIGIN": "1",
     }
     identity = _run_identity()
     if identity is not None:

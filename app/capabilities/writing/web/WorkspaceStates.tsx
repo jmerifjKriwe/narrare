@@ -85,7 +85,8 @@ export function WorkspaceLoading() {
 }
 
 /** Kachel 2 — the error card: the real failure, the honest cause, a retry
- *  that actually asks again. No offline-copy door (#887). */
+ *  that actually asks again. The offline door is the fixed /recovery/
+ *  address beside the retry — served without the API, not a cached fake. */
 export function WorkspaceError({
   error,
   retrying,
@@ -112,7 +113,18 @@ export function WorkspaceError({
           {/* The failure, named in the reader's language. */}
           <p className="mt-1 font-mono text-eyebrow text-danger">{localized(error)}</p>
         </div>
-        <div className="flex items-center justify-center pt-1">
+        {/* The recovery door rides the error card too: the fixed local
+            address answers without the server (the offline reader). */}
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <a
+            href="/recovery/"
+            className={`inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-panel px-3 py-1.5 text-label font-semibold text-foreground shadow-card hover:border-primary ${FOCUS}`}
+          >
+            <span className="text-primary">
+              <Icon name="export" size={14} />
+            </span>
+            {t("writing.workspace.recovery.readerLink")}
+          </a>
           <button
             type="button"
             onClick={onRetry}

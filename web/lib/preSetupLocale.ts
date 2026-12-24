@@ -38,19 +38,20 @@ const known = new Set<string>(locales);
 
 /** The mirrored choice, or null when none stands; an unknown value is ignored. */
 export function readPreSetupLocale(): Locale | null {
-  if (typeof localStorage === "undefined") return null;
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     return stored !== null && known.has(stored) ? (stored as Locale) : null;
   } catch {
-    // A blocked store costs the memory, never the choice on screen.
+    // A blocked store costs the memory, never the choice on screen: a denied
+    // store throws on the bare read (an opaque origin's accessor throws
+    // before any method runs — `typeof` cannot guard that), and a missing
+    // store throws ReferenceError. Both are catchable.
     return null;
   }
 }
 
 /** Remember the choice that stands; null clears the mirror. */
 export function storePreSetupLocale(locale: Locale | null): void {
-  if (typeof localStorage === "undefined") return;
   try {
     if (locale === null) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, locale);

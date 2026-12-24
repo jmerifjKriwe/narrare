@@ -38,6 +38,7 @@ from app.capabilities.writing.schemas import (
     SceneCreate,
     SceneDiffRead,
     SceneRead,
+    SceneRecoveryApply,
     SceneRestore,
     SceneSplitCreate,
     SceneSplitUndo,
@@ -264,6 +265,51 @@ class SceneMixin(WritingServiceBase):
             # The landed autosave re-resolves passage anchors (design
             # 6.3): existence-guarded, so a comment-free scene pays one
             # check and no resolver scan.
+            await self._reresolve_scene(scene)
+        await self.session.commit()
+        (words,) = await self.scenes.count_words(scene.body)
+        return self._scene_with_words(scene, words)
+
+    async def recovery_apply_scene(self, scene_id: UUID, payload: SceneRecoveryApply) -> SceneRead:
+        """Apply the recovery reader's draft as the scene's stored prose.
+
+        Its own door, not the ordinary PUT: the replaced prose keeps its
+        manual version in the write's own transaction, so a server that
+        does not know this route answers 404 before any prose changes.
+
+        Under the book lock: an absent or unowned scene is the 404; a
+        carried ``expected_version`` is the compare-and-swap stamp against
+        the body read under that lock — a moved stamp raises
+        ``SceneConflictError`` carrying the stored scene and writes neither
+        text nor version. When the body changes, the replaced text is
+        preserved through ``append_scene_version`` (a manual snapshot,
+        deduplicated only when already the latest manual row); the body
+        write, the daily-words delta and anchor re-resolution land in the
+        same transaction, and one commit closes it.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
+        novel_id = chapter.novel_id
+        await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        fresh = await self.scenes.get_fresh(scene_id)
+        if fresh is None:
+            raise NotFoundError("scene not found")
+        scene = fresh
+        old_body = scene.body
+        expected = payload.expected_version
+        if expected is not None and expected != body_version(old_body):
+            (words,) = await self.scenes.count_words(scene.body)
+            raise SceneConflictError(self._scene_with_words(scene, words))
+        new_body = canonicalize(payload.body, SCENE_PROFILE_ID).text
+        delta = 0
+        if new_body != old_body:
+            await self.append_scene_version(scene, kind="manual")
+            old_words, new_words = await self.scenes.count_words(old_body or "", new_body)
+            delta = new_words - old_words
+        scene = await self.scenes.save(scene, {"body": new_body}, novel_id)
+        if delta:
+            await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        if new_body != old_body:
             await self._reresolve_scene(scene)
         await self.session.commit()
         (words,) = await self.scenes.count_words(scene.body)

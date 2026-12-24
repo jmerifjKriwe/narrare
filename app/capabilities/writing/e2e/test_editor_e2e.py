@@ -12,14 +12,26 @@ after their flush fails, and a reload mid-failure meets the browser's own
 unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 """
 
+import json
 import re
 import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from playwright.sync_api import Dialog, FloatRect, Locator, Page, expect
+from playwright.sync_api import (
+    BrowserContext,
+    BrowserType,
+    Dialog,
+    FloatRect,
+    Locator,
+    Page,
+    Route,
+    expect,
+)
 
 from app.capabilities.writing.e2e.helpers import (
     await_stored_body,
@@ -30,10 +42,12 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
+    from playwright.sync_api import CDPSession
+
     from app.kernel.testing.stack import Stack
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
@@ -57,6 +71,16 @@ def _seed_scene(title: str = "Die Szene", body: str = "") -> tuple[str, str]:
 
 
 CONFLICT_NOTE = t("writing.workspace.foot.conflict")
+
+# The one reason every node that imports the draft store module over the Vite
+# dev server skips under an attached instance — named once, so the wording
+# cannot drift apart between the nodes.
+ATTACH_SKIP_DRAFT_STORE = "the node imports the draft store module over the Vite dev server"
+# The Zen and strip nodes boot the app inside a sandboxed iframe — an opaque
+# origin, which only the dev server's null-origin CORS lets load at all.
+ATTACH_SKIP_SANDBOXED_APP = (
+    "the sandboxed app boots only over the Vite dev server's null-origin CORS"
+)
 
 
 def _stored_body(scene_id: str) -> str:
@@ -1223,3 +1247,1545 @@ def test_the_floating_control_toggles_presses_and_clears_axe_in_both_themes(
         scene_id,
         "Der späte __*Nebel kam*__ vom See.\n\n\\##\n\n__*Zwei Wörter*__",
     )
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_draft_store_transactions(page: Page, stack: Stack) -> None:
+    """Independent tabs share the real store; late operations must respect cleanup."""
+    sibling = page.context.new_page()
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    for tab in (page, sibling):
+        tab.goto(BASE)
+        tab.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(tab: Page, name: str, *args: object) -> Any:
+        return tab.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    def edit(tab: Page, book: str, text: str) -> dict[str, Any]:
+        session = call(tab, "openDraftSession", book, "scene")
+        return dict(session, sequence=1, text=text, baseRevision="rev", capturedAt=123)
+
+    a = edit(page, "book", "old")
+    b = edit(sibling, "book", "same")
+    assert a["sessionId"] != b["sessionId"]
+    assert a["installationId"] == b["installationId"]
+    newer = dict(a, sequence=2, text="same")
+    call(page, "writeDraft", a)
+    call(sibling, "writeDraft", b)
+    call(page, "writeDraft", newer)
+    call(sibling, "acknowledgeDraft", a)
+    call(page, "writeDraft", a)
+    assert sorted(call(page, "listDrafts"), key=lambda d: d["sequence"]) == [b, newer]
+
+    latest = dict(newer, sequence=3, text=" \r\né🙂e\u0301\n")
+    call(page, "writeDraft", latest)
+    assert not call(sibling, "discardDraft", newer)
+    assert not call(sibling, "discardDraftGroup", [b, newer])
+    assert sorted(call(page, "listDrafts"), key=lambda d: d["sequence"]) == [b, latest]
+    match = dict(b, sequence=2, text=latest["text"])
+    call(sibling, "writeDraft", match)
+    assert call(page, "discardDraftGroup", [match, latest])
+    call(sibling, "writeDraft", match)
+    assert call(page, "listDrafts") == []
+
+    existing = edit(page, "book", "obsolete")
+    assert call(page, "writeDraft", existing)
+    saved = dict(existing, sequence=2, text="saved")
+    assert call(sibling, "acknowledgeDraft", saved)
+    assert not call(page, "writeDraft", saved)
+    after_save = call(page, "listDrafts")
+
+    # Let the capture accept a new edit while the real discard is suspended.
+    capture_url = f"/@fs/{module.with_name('draftCapture.ts')}"
+    continued = page.evaluate(
+        """async url => {
+        const { createDraftCapture } = await import(url);
+        const session = await store.openDraftSession("book", "scene");
+        let resume;
+        const delay = new Promise(resolve => { resume = resolve; });
+        const capture = createDraftCapture(session, () => {}, {
+            ...store,
+            async discardDraft(snapshot) {
+                await delay;
+                return store.discardDraft(snapshot);
+            }
+        });
+        const old = capture.change("discard", null);
+        await capture.flush();
+        const discarding = capture.discard(old);
+        const next = capture.change("intervening", null);
+        resume();
+        const discarded = await discarding;
+        const written = await capture.flush();
+        const found = (await store.listDrafts()).some(item =>
+            item.sessionId === next.sessionId && item.sequence === next.sequence &&
+            item.text === next.text);
+        const fenced = !(await store.writeDraft(old));
+        await capture.acknowledge(next);
+        await capture.teardown();
+        return [discarded, written, found, fenced];
+    }""",
+        capture_url,
+    )
+    assert (after_save, continued) == ([], [True, True, True, True])
+
+    early = edit(page, "book", "early")
+    call(sibling, "acknowledgeDraft", early)
+    call(page, "writeDraft", early)
+    delayed = edit(page, "book", "delayed")
+    assert call(sibling, "discardDraft", delayed)
+    call(page, "writeDraft", delayed)
+    assert call(page, "listDrafts") == []
+
+    other = edit(sibling, "other", "")
+    doomed = edit(page, "book", "purge-me")
+    call(page, "writeDraft", doomed)
+    call(sibling, "writeDraft", other)
+    call(sibling, "purgeBookDrafts", "book")
+    call(page, "writeDraft", dict(doomed, sequence=2))
+    assert call(page, "listDrafts") == [other]
+    assert page.evaluate("""async () => {
+        const db = await new Promise(resolve => {
+            const req = indexedDB.open('narrare-writing-drafts');
+            req.onsuccess = () => resolve(req.result);
+        });
+        const rows = await Promise.all([...db.objectStoreNames].map(name =>
+            new Promise(resolve => {
+                const req = db.transaction(name).objectStore(name).getAll();
+                req.onsuccess = () => resolve(req.result);
+            })));
+        db.close();
+        return !JSON.stringify(rows).includes('purge-me');
+    }""")
+    call(page, "setDraftProtection", False)
+    assert call(sibling, "openDraftSession", "book", "scene") is None
+    assert not call(sibling, "readDraftPolicy")["enabled"]
+    assert call(sibling, "listDrafts") == []
+    call(page, "setDraftProtection", True)
+    call(sibling, "writeDraft", dict(other, sequence=2))
+    assert call(page, "listDrafts") == []
+    fresh = edit(page, "book", "fresh")
+    call(page, "writeDraft", fresh)
+    assert call(sibling, "listDrafts") == [fresh]
+    call(sibling, "closeDraftSession", fresh)
+    assert not call(page, "writeDraft", dict(fresh, sequence=2))
+    assert call(page, "acknowledgeDraft", fresh)
+    assert call(sibling, "listDrafts") == []
+    assert call(page, "probeDraftStorage")
+    sibling.close()
+
+    # An explicit discard may retire an OLDER stored generation of the same
+    # writer (the writer's own late write), fencing at the discarded
+    # sequence; only a NEWER stored copy refuses.
+    elder = call(page, "openDraftSession", "book", "late")
+    stored = dict(elder, sequence=1, text="Alt", baseRevision="rev", capturedAt=1)
+    assert call(page, "writeDraft", stored)
+    newer = dict(elder, sequence=2, text="Neu", baseRevision="rev", capturedAt=2)
+    assert call(page, "discardDraft", newer) is True
+    assert call(page, "listDrafts") == []
+    assert not call(page, "writeDraft", dict(newer))  # fenced at 2
+    third = dict(elder, sequence=3, text="Dritte", baseRevision="rev", capturedAt=3)
+    assert call(page, "writeDraft", third)
+    # A newer stored copy still refuses an older selection.
+    assert not call(page, "discardDraft", dict(elder, sequence=2))
+    call(page, "closeDraftSession", elder)
+    # A save landing after the scene switch reaches the closed writer: the
+    # newer generation supersedes the stored one and retires the tombstone.
+    landed = dict(elder, sequence=3, text="Gelandet", baseRevision="rev", capturedAt=4)
+    assert call(page, "acknowledgeDraft", landed) is True
+    assert call(page, "listDrafts") == []
+
+
+def _canonical(typed: str) -> str:
+    """The prose serializer's canonical form of plain typed text: a literal
+    < is stored escaped — the same escape contract that keeps typed stars
+    literal. The draft text is the serializer's output, so the reader
+    comparison escapes the expectation the same way."""
+    return typed.replace("<", "\\" + "<")
+
+
+def _kill(page: Page) -> None:
+    """The tab dies without running its leave guards, as a crashed renderer
+    would: the close skips beforeunload and the profile — the drafts
+    database and the worker generation — survives for the relaunch. The raw
+    CDP „Page.crash" kills the renderer just as dead, but its protocol
+    answer never arrives in this Playwright, so a sync test cannot await
+    it (measured 2026-12-20: the send hangs forever, the target reports
+    „crashed" on the next call)."""
+    page.close()
+
+
+def _recovery_ready(page: Page) -> None:
+    """The reader generation the editor prepared must be active before the
+    profile may go offline: the spec never promises recovery on an
+    unprepared device, so the test asserts the preparation itself."""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if page.evaluate(
+            "navigator.serviceWorker.getRegistration('/recovery/')"
+            ".then(r => Boolean(r && r.active))"
+        ):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("the recovery generation never activated")
+
+
+@pytest.mark.parametrize("duration", [0, 10.1, 10.37])
+def test_recovery_restart(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path, duration: float
+) -> None:
+    """Kill the renderer with the connection already down; restart the browser offline."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    started = time.monotonic()
+    events: list[tuple[float, str]] = []
+    # § is the non-ASCII probe Chromium's insertText lands into TipTap
+    # intact — astral chars drop or reorder there (measured) — and <img> is
+    # the untrusted-content probe: it must come back as text, never a node.
+    while True:
+        part = f"Ä{len(events)}<img>§" if duration else "ß"
+        page.keyboard.insert_text(part)
+        events.append((time.monotonic(), part))
+        if time.monotonic() - started >= duration:
+            break
+        page.wait_for_timeout(75)
+    if not duration:
+        page.wait_for_timeout(1050)
+    cutoff = time.monotonic() - 1
+    _kill(page)
+    context.close()
+    assert _stored_body(scene) == ""
+    context = browser_type.launch_persistent_context(profile, locale="de-DE", offline=True)
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        row = reader.get_by_role("button", name=re.compile("Entwurf lesen"))
+        row.focus()
+        reader.keyboard.press("Enter")
+        text = reader.locator("article pre").first
+        expect(text).to_be_focused()
+        recovered = text.text_content() or ""
+        assert _canonical("".join(value for _, value in events)).startswith(recovered)
+        assert recovered.startswith(
+            _canonical("".join(value for when, value in events if when <= cutoff))
+        )
+        assert recovered and reader.locator("article img").count() == 0
+        with reader.expect_download() as download:
+            reader.get_by_role("button", name="Szenentext exportieren").click()
+        assert download.value.path().read_bytes() == recovered.encode("utf-8")
+        reader.reload()
+        row.click()
+        assert text.text_content() == recovered
+        reader.set_viewport_size({"width": 320, "height": 680})
+        assert reader.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_accessible(reader)
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_recovery_compare_equal_and_deleted_states(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """Equal text is suppressed — nothing to decide; a deleted scene is named
+    and its draft is preserved, never recreated."""
+    novel, equal_scene = _seed_scene(title="Gleich", body="")
+    novel2, gone_scene = _seed_scene(title="Weg", body="Alter Stand.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    # The deleted scene's draft never had an editor session: the store is
+    # fed through its own module, as the store-contract test does. The
+    # import runs over the dev server, so it happens while still online.
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(tab: Page, name: str, *args: object) -> Any:
+        return tab.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    context.set_offline(True)
+    page.keyboard.insert_text("Identischer Text auf beiden Seiten.")
+    page.wait_for_timeout(700)
+    session = call(page, "openDraftSession", novel2, gone_scene)
+    gone_draft = dict(
+        session,
+        sequence=1,
+        text="Der Entwurf der gelöschten Szene.",
+        baseRevision="rev",
+        capturedAt=123,
+    )
+    call(page, "writeDraft", gone_draft)
+    _kill(page)
+    context.close()
+    # While this profile is dead the server changes both scenes: one gains
+    # the text the draft holds, the other loses the scene entirely.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+        landed = api.put(
+            f"/api/writing/scenes/{equal_scene}",
+            json={"body": "Identischer Text auf beiden Seiten."},
+        )
+        landed.raise_for_status()
+        removed = api.delete(f"/api/writing/scenes/{gone_scene}")
+        removed.raise_for_status()
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        cards = reader.locator("article")
+        expect(cards).to_have_count(2)
+        equal_card = reader.locator("article", has_text="Identischer Text")
+        equal_card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(reader.locator("#reader-note")).to_contain_text("Identisch mit dem Server")
+        expect(equal_card.get_by_role("button", name="Übernehmen")).to_have_count(0)
+        gone_card = reader.locator("article", has_text="gelöschten Szene")
+        gone_card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(reader.locator("#reader-note")).to_contain_text(
+            "Szene wurde auf dem Server gelöscht"
+        )
+        expect(cards).to_have_count(2)
+        with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+            assert api.get(f"/api/writing/scenes/{gone_scene}").status_code == 404
+    finally:
+        context.close()
+
+
+def test_the_recovery_reader_face_clears_the_axe_floor(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The reader's own floor, keyboard only: one pass through every door
+    without a pointer, the focus order named in advance, axe light and dark,
+    and no sideways overflow at a phone's width."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    page.keyboard.insert_text("Der barrierefreie Entwurf.")
+    page.wait_for_timeout(700)
+    _kill(page)
+    context.close()
+    assert _stored_body(scene) == ""
+    context = browser_type.launch_persistent_context(profile, locale="de-DE", offline=True)
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+        # The focus order, named in advance: the draft text first, then the
+        # card's own doors — read, export, discard, compare.
+        reader.evaluate("document.activeElement && document.activeElement.blur()")
+        steps: list[str] = []
+        for _ in range(5):
+            reader.keyboard.press("Tab")
+            steps.append(
+                reader.evaluate(
+                    "() => { const el = document.activeElement;"
+                    " return el.tagName + ':'"
+                    " + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(); }",
+                )
+            )
+        assert steps == [
+            "PRE:Entwurf lesen",
+            "BUTTON:Entwurf lesen",
+            "BUTTON:Szenentext exportieren",
+            "BUTTON:Verwerfen",
+            "BUTTON:Mit dem Server vergleichen",
+        ], steps
+        # The keyboard-only journey: back to the text, open it, export it and
+        # compare it — every door reached and worked without a pointer.
+        for _ in range(4):
+            reader.keyboard.press("Shift+Tab")
+        text = card.locator("pre")
+        expect(text).to_be_focused()
+        reader.keyboard.press("Tab")
+        reader.keyboard.press("Enter")
+        expect(text).to_be_focused()
+        reader.keyboard.press("Tab")
+        reader.keyboard.press("Tab")
+        expect(card.get_by_role("button").nth(1)).to_be_focused()
+        with reader.expect_download() as download:
+            reader.keyboard.press("Enter")
+        assert download.value.path().read_bytes() == b"Der barrierefreie Entwurf."
+        reader.keyboard.press("Tab")
+        reader.keyboard.press("Tab")
+        expect(card.get_by_role("button").nth(3)).to_be_focused()
+        reader.keyboard.press("Enter")
+        note = reader.locator("#reader-note")
+        expect(note).to_be_visible()
+        expect(note).to_contain_text("Der Server ist nicht erreichbar")
+        # The list itself is no live region: the note is the one announcer.
+        assert reader.locator("#reader-list").get_attribute("aria-live") is None
+        # A keyboard discard moves focus to the next door — here the
+        # heading, the list being empty — never onto the removed button.
+        reader.keyboard.press("Shift+Tab")  # compare → discard
+        expect(card.get_by_role("button").nth(2)).to_be_focused()
+        reader.keyboard.press("Enter")
+        expect(reader.locator("#reader-heading")).to_be_focused()
+        expect(reader.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+        assert_accessible(reader)
+        reader.emulate_media(color_scheme="dark")
+        assert_accessible(reader)
+        reader.emulate_media(color_scheme="light")
+        reader.set_viewport_size({"width": 320, "height": 680})
+        assert reader.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_accessible(reader)
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_recovery_two_tabs_and_a_delayed_save(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """Two tabs hold their own sessions and the reader keeps both
+    identities; a save that lands after the capture acknowledges exactly the
+    covered generation, so the reader never offers what the server holds."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    first = context.pages[0]
+    _open(first, novel)
+    _recovery_ready(first)
+    second = context.new_page()
+    _open(second, novel)
+    first.get_by_role("textbox", name=PROSE).click()
+    second.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    first.keyboard.insert_text("Der Entwurf des ersten Tabs.")
+    second.keyboard.insert_text("Der Entwurf des zweiten Tabs.")
+    first.wait_for_timeout(700)
+    _kill(first)
+    _kill(second)
+    context.close()
+    assert _stored_body(scene) == ""
+    context = browser_type.launch_persistent_context(profile, locale="de-DE", offline=True)
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        cards = reader.locator("article")
+        expect(cards).to_have_count(2)
+        # The list sorts by capture time, newest first — select by content.
+        first_card = reader.locator("article", has_text="ersten Tabs")
+        second_card = reader.locator("article", has_text="zweiten Tabs")
+        expect(first_card).to_have_count(1)
+        expect(second_card).to_have_count(1)
+        # The exact bytes of one card leave; each card is its own session.
+        with reader.expect_download() as download:
+            first_card.get_by_role("button", name="Szenentext exportieren").click()
+        assert download.value.path().read_bytes() == b"Der Entwurf des ersten Tabs."
+        second_card.get_by_role("button", name="Verwerfen").click()
+        expect(cards).to_have_count(1)
+        first_card.get_by_role("button", name="Verwerfen").click()
+        expect(cards).to_have_count(0)
+        expect(reader.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    finally:
+        context.close()
+
+    # The delayed save: the capture writes while the server round trip is
+    # still owed — the 500 ms write bound against the 800 ms debounce plus
+    # wire — and the landing save acknowledges exactly the covered
+    # generation, so the draft list empties. Then the profile goes offline:
+    # the suffix is typed with no wire, its own save fails, and a graceful
+    # close's leave flush fails with it — nothing offline can land — so
+    # only the draft store keeps the suffix.
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        page = context.pages[0]
+        _open(page, novel)
+        page.get_by_role("textbox", name=PROSE).click()
+        page.keyboard.insert_text("Die verspätete Bestätigung.")
+        page.wait_for_timeout(1200)  # debounce plus wire: the save lands after the capture
+        await_stored_body(scene, "Die verspätete Bestätigung.")
+        module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+        page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+        remaining = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            remaining = page.evaluate(
+                "([sceneId]) => window.store.listDrafts()"
+                ".then(rows => rows.filter(row => row.sceneId === sceneId))",
+                [scene],
+            )
+            if remaining == []:
+                break
+            page.wait_for_timeout(200)
+        assert remaining == [], remaining
+        context.set_offline(True)
+        page.keyboard.insert_text(" Und der Nachsatz bleibt lokal.")
+        # The capture bound keeps the suffix local; its save fails offline.
+        page.wait_for_timeout(700)
+        _kill(page)
+    finally:
+        context.close()
+    assert _stored_body(scene) == "Die verspätete Bestätigung."
+    context = browser_type.launch_persistent_context(profile, locale="de-DE", offline=True)
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+        expect(card.locator("pre")).to_have_text(
+            "Die verspätete Bestätigung. Und der Nachsatz bleibt lokal."
+        )
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_recovery_group_removal_is_atomic_and_keeps_live_writers(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The reader's group discard is the store's contract, not a copy of it:
+    one transaction, every row re-verified before anything moves, and a live
+    writer binding survives so the editor's next write still lands."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(tab: Page, name: str, *args: object) -> Any:
+        return tab.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    one = call(page, "openDraftSession", novel, scene)
+    two = call(page, "openDraftSession", novel, scene)
+    first = dict(one, sequence=1, text="Geteilter Text.", baseRevision="rev", capturedAt=123)
+    second = dict(two, sequence=1, text="Geteilter Text.", baseRevision="rev", capturedAt=456)
+    assert call(page, "writeDraft", first)
+    assert call(page, "writeDraft", second)
+    # The reader boots and collapses the identical texts into one card
+    # naming both sessions; the drift happens while it is open.
+    reader = context.new_page()
+    reader.goto(f"{BASE}/recovery/")
+    card = reader.locator("article")
+    expect(card).to_have_count(1)
+    expect(card.locator(".draft__sessions")).to_contain_text("2")
+    # One session gains a newer generation while the card stands: the
+    # discard must refuse whole, never half.
+    stale = dict(two, sequence=2, text="Geteilter Text.", baseRevision="rev", capturedAt=789)
+    assert call(page, "writeDraft", stale)
+    card.get_by_role("button", name="Gruppe verwerfen").click()
+    expect(reader.locator("#reader-note")).to_contain_text("fehlgeschlagen")
+    rows = call(page, "listDrafts")
+    assert sorted(row["sequence"] for row in rows) == [1, 2], rows
+    # Reload: the displayed rows are the stored truth now, so the same
+    # card discards whole — and the live writer keeps writing.
+    reader.reload()
+    card = reader.locator("article")
+    expect(card).to_have_count(1)
+    card.get_by_role("button", name="Gruppe verwerfen").click()
+    expect(reader.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    reader.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+    assert (
+        call(
+            reader,
+            "writeDraft",
+            dict(
+                one,
+                sequence=2,
+                text="Die zweite Generation.",
+                baseRevision="rev",
+                capturedAt=999,
+            ),
+        )
+        is True
+    )
+    assert (
+        call(
+            reader,
+            "acknowledgeDraft",
+            dict(
+                one,
+                sequence=2,
+                text="Die zweite Generation.",
+                baseRevision="rev",
+                capturedAt=999,
+            ),
+        )
+        is True
+    )
+    assert call(reader, "listDrafts") == []
+    context.close()
+
+
+@pytest.mark.skipif(
+    ATTACH,
+    reason=(
+        "under NARRE_E2E_ATTACH the stack owns no API process: the real outage"
+        " needs stack.stop_api(), and an attached stack cannot stop what it"
+        " does not own"
+    ),
+)
+def test_recovery_compares_name_a_real_outage(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The compare's failure is a real outage — the API stopped, nothing
+    simulated: the reader names the comparison impossible and keeps every
+    draft, orphaning nothing on a network error."""
+    novel, _scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    page.keyboard.insert_text("Der verlorene Entwurf.")
+    page.wait_for_timeout(700)
+    _kill(page)
+    context.close()
+    stack = installed
+    stack.stop_api()
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(reader.locator("#reader-note")).to_contain_text("Der Vergleich ist nicht möglich")
+        expect(card).to_have_count(1)
+    finally:
+        context.close()
+        stack.start_api()
+
+
+def _open_sandboxed_app(
+    browser_type: BrowserType, profile: Path, target: str
+) -> tuple[BrowserContext, Page]:
+    """The app inside a sandboxed iframe — an opaque origin, whose IndexedDB
+    Chromium denies for real, no substituted storage API anywhere. The parent
+    is a page on the app's own origin ({BASE}/recovery/): Chromium refuses a
+    loopback iframe under a non-local parent outright (local network access
+    checks), so about:blank would never even navigate. The child still lacks
+    the same-origin flag — that is the refusal under test. Both callers get
+    the context and the parent page; the app runs in the context's one
+    iframe."""
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    page.goto(f"{BASE}/recovery/")
+    page.evaluate(
+        "src => {"
+        "  const frame = document.createElement('iframe');"
+        "  frame.setAttribute('sandbox', 'allow-scripts allow-forms');"
+        "  frame.style.width = '1280px';"
+        "  frame.style.height = '900px';"
+        "  frame.src = src;"
+        "  document.body.append(frame);"
+        "}",
+        target,
+    )
+    return context, page
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_SANDBOXED_APP)
+def test_the_recovery_strip_serves_the_degraded_face(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The recovery strip is the degraded face only: a healthy writer sees
+    none of it — typing never raises or flips it — and a refused store
+    raises it with the honest text and styled doors. The refusal is real:
+    the app at an opaque origin (the sandboxed frame), the way the Zen node
+    proves it — never a replaced indexedDB.open."""
+    novel, _scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    link = page.get_by_role("link", name=t("writing.workspace.recovery.readerLink"))
+    expect(link).to_have_count(0)
+    page.get_by_role("textbox", name=PROSE).click()
+    page.keyboard.insert_text("Ein Satz.")
+    page.wait_for_timeout(900)
+    expect(link).to_have_count(0)
+    context.close()
+
+    context, page = _open_sandboxed_app(
+        browser_type, tmp_path / "blocked", f"{BASE}/novels/{novel}"
+    )
+    try:
+        frame = page.frame_locator("iframe")
+        expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
+        strip_text = frame.locator("div[role='status']")
+        # "unavailable" is the session-open refusal: the opaque-origin frame
+        # cannot open a draft session, and useAutosave renders the degraded
+        # face only once that attempt has failed — wait for the app to make
+        # the attempt and name it.
+        expect(strip_text).to_contain_text(
+            t("writing.workspace.recovery.unavailable"), timeout=20000
+        )
+        expect(
+            frame.get_by_role("link", name=t("writing.workspace.recovery.readerLink"))
+        ).to_be_visible()
+        export = frame.get_by_role("button", name=t("writing.workspace.recovery.export"))
+        expect(export).to_be_visible()
+        assert "rounded" in (export.get_attribute("class") or "")
+    finally:
+        context.close()
+
+
+def test_the_reader_owns_the_protection_switch(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The reader carries the writing-owned protection switch: switching
+    off explains the removal, requires the confirmation, purges this
+    profile's copies — and a stale session can never write again. The card
+    names book and scene the way the writer knows them."""
+    novel, _scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    context.set_offline(True)
+    page.keyboard.insert_text("Der benannte Entwurf.")
+    page.wait_for_timeout(700)
+    _kill(page)
+    context.close()
+    context = browser_type.launch_persistent_context(profile, locale="de-DE", offline=True)
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+        expect(card.locator(".draft__meta")).to_contain_text("Das Editor-Buch")
+        expect(card.locator(".draft__meta")).to_contain_text("Die Szene")
+        switch = reader.get_by_role("switch", name=t("writing.workspace.recovery.policy"))
+        expect(switch).to_be_visible()
+        switch.click()
+        dialog = reader.locator("[role='alertdialog']")
+        expect(dialog).to_contain_text(t("writing.workspace.recovery.disable"))
+        expect(dialog).to_contain_text(t("writing.workspace.recovery.sharedDevice"))
+        dialog.get_by_role("button", name=t("writing.workspace.recovery.confirmDisable")).click()
+        expect(card).to_have_count(0)
+        expect(reader.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+        # The store is bundled into this document; verify its state through
+        # the database directly — the profile is offline, /@fs imports are not.
+        state = reader.evaluate(
+            """async () => {
+              const db = await new Promise((resolve, reject) => {
+                const q = indexedDB.open('narrare-writing-drafts');
+                q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error);
+              });
+              const tx = db.transaction(['meta', 'drafts'], 'readonly');
+              const policy = await new Promise((resolve) => {
+                const r = tx.objectStore('meta').get('policy');
+                r.onsuccess = () => resolve(r.result);
+              });
+              const drafts = await new Promise((resolve) => {
+                const r = tx.objectStore('drafts').getAll();
+                r.onsuccess = () => resolve(r.result);
+              });
+              db.close();
+              return { enabled: policy && policy.enabled, drafts };
+            }""",
+        )
+        assert state["drafts"] == []
+        assert state["enabled"] is False  # the confirmed purge cleared the policy
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_SANDBOXED_APP)
+def test_zen_names_the_degraded_local_protection(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """Zen hides the desk's strip but never the truth: the room's floating
+    bar names degraded local protection and keeps the export door."""
+    novel, _scene = _seed_scene()
+    context, page = _open_sandboxed_app(
+        browser_type, tmp_path / "zen-blocked", f"{BASE}/novels/{novel}"
+    )
+    try:
+        frame = page.frame_locator("iframe")
+        expect(frame.get_by_role("textbox", name=PROSE)).to_be_visible(timeout=30000)
+        frame.get_by_role("textbox", name=PROSE).click()
+        page.keyboard.press("F9")
+        bar = frame.locator("header.fixed")
+        expect(bar).to_contain_text(t("writing.workspace.recovery.unavailable"))
+        expect(
+            bar.get_by_role("button", name=t("writing.workspace.recovery.export"))
+        ).to_be_visible()
+        page.keyboard.press("Escape")
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_zen_cleanup_notice_clears_the_fixed_bar(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """A failed local cleanup stays reachable in the zen room at narrow and
+    desktop width, with and without the degraded warning: the notice and its
+    retry sit clear of the fixed status bar and a real pointer click retries
+    it. Prints the measured boxes for every case."""
+    novel, _scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        page = context.pages[0]
+        _open(page, novel)
+        _recovery_ready(page)
+        module = Path(__file__).resolve().parents[1] / "web" / "recoveryPrepare.ts"
+        # The single-slash /@fs URL is the module id WorkspacePage imports:
+        # the cleanup queue is module state, so the instance must be the same.
+        fs_module = f"/@fs{module}"
+        queue_failure = """async url => {
+          window.cleanupFails = true;
+          window.cleanupModule = window.cleanupModule || await import(url);
+          window.cleanupModule.queueCleanup(async () => window.cleanupFails ? false : true);
+        }"""
+        measure_js = """([cleanupText, retryText]) => {
+          const box = (el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              x: Math.round(r.x), y: Math.round(r.y),
+              w: Math.round(r.width), h: Math.round(r.height),
+              right: Math.round(r.right), bottom: Math.round(r.bottom),
+            };
+          };
+          const zen = document.querySelector("[data-testid='zen-mode']");
+          const all = (sel) => [...zen.querySelectorAll(sel)];
+          const notice = all("[role='status']")
+            .find(el => (el.textContent || "").includes(cleanupText));
+          const retry = all("button")
+            .find(el => (el.textContent || "").trim() === retryText);
+          const header = zen.querySelector("header.fixed");
+          const blockers = [...header.querySelectorAll("*")]
+            .filter(el => {
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return cs.pointerEvents !== "none" && r.width > 0 && r.height > 0;
+            })
+            .map(el => box(el));
+          const hit = (() => {
+            if (!retry) return null;
+            const r = retry.getBoundingClientRect();
+            const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return at === retry || retry.contains(at);
+          })();
+          return {
+            notice: notice ? box(notice) : null,
+            retry: retry ? box(retry) : null,
+            blockers,
+            hit,
+            zenLocal: Boolean(zen.querySelector("[data-testid='zen-local']")),
+          };
+        }"""
+        clear_js = """([cleanupText, retryText]) => {
+          const box = (el) => el.getBoundingClientRect();
+          const overlap = (a, b) =>
+            !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+          const zen = document.querySelector("[data-testid='zen-mode']");
+          if (!zen) return false;
+          const all = (sel) => [...zen.querySelectorAll(sel)];
+          const notice = all("[role='status']")
+            .find(el => (el.textContent || "").includes(cleanupText));
+          const retry = all("button")
+            .find(el => (el.textContent || "").trim() === retryText);
+          const header = zen.querySelector("header.fixed");
+          if (!notice || !retry || !header) return false;
+          const noticeBox = box(notice);
+          const retryBox = box(retry);
+          const blockers = [...header.querySelectorAll("*")].filter(el => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return cs.pointerEvents !== "none" && r.width > 0 && r.height > 0;
+          }).map(box);
+          if (blockers.some(b => overlap(noticeBox, b) || overlap(retryBox, b))) return false;
+          const r = retryBox;
+          const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return at === retry || retry.contains(at);
+        }"""
+        cleanup_text = t("writing.workspace.recovery.cleanup")
+        retry_text = t("writing.workspace.recovery.retry")
+        switched_off = False
+
+        def switch_off() -> None:
+            reader = context.new_page()
+            try:
+                reader.goto(f"{BASE}/recovery/")
+                switch = reader.locator("input[role='switch']")
+                expect(switch).to_be_visible(timeout=15000)
+                switch.click()
+                reader.get_by_role(
+                    "button", name=t("writing.workspace.recovery.confirmDisable")
+                ).click()
+                expect(reader.locator(".reader__confirm")).to_be_hidden()
+            finally:
+                reader.close()
+
+        for width, height, degraded in [
+            (1280, 900, False),
+            (360, 780, False),
+            (1280, 900, True),
+            (360, 780, True),
+        ]:
+            page.set_viewport_size({"width": width, "height": height})
+            if degraded and not switched_off:
+                switch_off()
+                switched_off = True
+            page.evaluate(queue_failure, fs_module)
+            expect(page.get_by_role("status").filter(has_text=cleanup_text).first).to_be_visible()
+            page.keyboard.press("F9")
+            zen = page.get_by_test_id("zen-mode")
+            expect(zen).to_be_visible()
+            expect(zen.get_by_text(cleanup_text)).to_be_visible()
+            if degraded:
+                expect(zen.get_by_test_id("zen-local")).to_contain_text(
+                    t("writing.workspace.recovery.switchedOff")
+                )
+            # A wrapping header resizes after its observer's frame: wait for
+            # the settled layout before measuring and clicking.
+            page.wait_for_function(clear_js, arg=[cleanup_text, retry_text])
+            measured = page.evaluate(measure_js, [cleanup_text, retry_text])
+            print(
+                f"ZEN NOTICE {width}x{height} degraded={degraded}: "
+                + json.dumps(measured, sort_keys=True)
+            )
+            assert measured["notice"] is not None and measured["retry"] is not None, measured
+            for key in ("notice", "retry"):
+                a = measured[key]
+                for b in measured["blockers"]:
+                    overlap = not (
+                        a["right"] <= b["x"]
+                        or b["right"] <= a["x"]
+                        or a["bottom"] <= b["y"]
+                        or b["bottom"] <= a["y"]
+                    )
+                    assert not overlap, (
+                        f"{key} {a} overlapped by header control {b} "
+                        f"at {width}x{height} degraded={degraded}"
+                    )
+            assert measured["hit"] is True, measured
+            page.evaluate("() => { window.cleanupFails = false; }")
+            zen.get_by_role("button", name=retry_text).click()
+            expect(zen.get_by_text(cleanup_text)).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(page.get_by_test_id("zen-mode")).to_have_count(0)
+    finally:
+        context.close()
+
+
+def test_recovery_names_full_storage_and_keeps_the_text(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """With the origin's real quota bounded through the browser's own CDP
+    quota override and packed by real IndexedDB writes until a genuine
+    QuotaExceededError refuses one, a real online event re-runs the reader's
+    readiness probe: the strip names the limit, the prose keeps every word
+    and the export door hands out the exact UTF-8 bytes. A platform that
+    failed to refuse would fail the node — no packing budget, no skip."""
+    novel, _scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    cdp: CDPSession | None = None
+    try:
+        page = context.pages[0]
+        # A bounded, reachable browser quota for this origin, named before
+        # the app ever touches storage (Chromium applies the override to an
+        # origin whose storage state is not yet initialised): the real
+        # storage engine enforces it, the test only names its size.
+        cdp = context.new_cdp_session(page)
+        cdp.send(  # pyright: ignore[reportUnknownMemberType]
+            "Storage.overrideQuotaForOrigin", {"origin": BASE, "quotaSize": 12 * 1024 * 1024}
+        )
+        _open(page, novel)
+        _recovery_ready(page)
+        page.get_by_role("textbox", name=PROSE).click()
+        text = "Der Text bleibt trotz vollem Speicher."
+        page.keyboard.insert_text(text)
+        filled = page.evaluate(
+            """async () => {
+              const request = indexedDB.open('narrare-quota-probe', 1);
+              request.onupgradeneeded = () => request.result.createObjectStore('blobs');
+              const db = await new Promise((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              });
+              const put = (key, bytes) => new Promise((resolve, reject) => {
+                const tx = db.transaction('blobs', 'readwrite');
+                // The bytes go into IndexedDB directly: Chromium stores
+                // Blob bodies outside the origin quota, plain arrays count.
+                tx.objectStore('blobs').put(bytes, key);
+                tx.oncomplete = () => resolve();
+                tx.onabort = () => reject(tx.error || new Error('aborted'));
+              });
+              const piece = (size) => {
+                const chunk = new Uint8Array(size);
+                for (let o = 0; o < chunk.length; o += 65536) {
+                  crypto.getRandomValues(chunk.subarray(o, Math.min(o + 65536, chunk.length)));
+                }
+                return chunk;
+              };
+              // Pack from large chunks down to tiny records until even a
+              // small write is refused: the quota is then exhausted for the
+              // reader's own storage probe too.
+              const phases = [[1048576, 32], [65536, 64], [4096, 64], [256, 256], [16, 512]];
+              let spent = 0;
+              let last = null;
+              try {
+                for (let p = 0; p < phases.length; p++) {
+                  const [size, count] = phases[p];
+                  for (let i = 0; i < count; i++) {
+                    try {
+                      await put('c-' + p + '-' + i, piece(size));
+                      spent += size;
+                    } catch (error) {
+                      last = String((error && error.name) || error);
+                      if (p === phases.length - 1) return { refused: true, name: last, spent };
+                      break;
+                    }
+                  }
+                }
+                return { refused: last !== null, name: last, spent };
+              } finally {
+                try { db.close(); } catch {}
+              }
+            }""",
+        )
+        assert filled.get("refused") is True, {
+            "error": "the bounded quota never refused a real write",
+            "result": filled,
+        }
+        assert filled.get("name") == "QuotaExceededError", filled
+        # A real supported event re-runs the reader's readiness probe: the
+        # online event (offline then online) reaches useReader's refresh.
+        context.set_offline(True)
+        context.set_offline(False)
+        strip = page.locator("div[role='status']")
+        expect(strip).to_contain_text(t("writing.workspace.recovery.limit"), timeout=20000)
+        expect(page.get_by_role("textbox", name=PROSE)).to_contain_text(text)
+        with page.expect_download() as download:
+            page.get_by_role("button", name=t("writing.workspace.recovery.export")).click()
+        assert download.value.path().read_bytes() == text.encode("utf-8")
+    finally:
+        if cdp is not None:
+            with suppress(Exception):
+                cdp.detach()
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_recovery_covers_typing_while_the_save_hangs(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """While the PUT hangs, the capture has already stored the typed text —
+    within its 500 ms bound — and the response, whenever it lands, covers
+    exactly the saved generation and nothing newer."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    held: list[Route] = []
+    released = [False]
+
+    def gate(route: Route) -> None:
+        if route.request.method == "PUT" and not released[0]:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/writing/scenes/*", gate)
+    page.get_by_role("textbox", name=PROSE).click()
+    page.keyboard.insert_text("Der hängende Anfang.")
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    assert held, "the save never went out"
+    # Type while the answer is owed. The capture's 500 ms bound means the
+    # local store holds the full text before this check runs.
+    page.keyboard.insert_text(" Und der Nachsatz.")
+    page.wait_for_timeout(600)
+    rows = call("listDrafts")
+    assert rows and rows[0]["text"] == "Der hängende Anfang. Und der Nachsatz.", rows
+    # Release: the saved prefix lands on the server, its acknowledgement
+    # retires exactly that generation — the newer local text survives it.
+    released[0] = True
+    held[0].continue_()
+    await_stored_body(scene, "Der hängende Anfang.")
+    rows = call("listDrafts")
+    assert rows and rows[0]["text"] == "Der hängende Anfang. Und der Nachsatz.", rows
+    # The suffix's own save fires now that the wire is free, lands, and the
+    # chain of acknowledgements retires every local copy.
+    deadline = time.monotonic() + 10
+    while call("listDrafts") and time.monotonic() < deadline:
+        page.wait_for_timeout(200)
+    assert call("listDrafts") == []
+    await_stored_body(scene, "Der hängende Anfang. Und der Nachsatz.")
+    context.close()
+
+
+def test_recovery_apply_meets_a_real_server_conflict(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """Between compare and apply the server really moves — a real PUT over
+    httpx, no route theatre. The refused half: the apply carries the
+    compare's fresh expected_version, the real server answers the real 409,
+    nothing is overwritten and both texts stay reachable. The landed half:
+    on the explicit second choice the apply carries the fresh compare's
+    revision, the draft's whole text reaches the scene, the card is
+    consumed and the list names its empty state."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    page.get_by_role("textbox", name=PROSE).click()
+    page.keyboard.press("End")
+    context.set_offline(True)
+    page.keyboard.insert_text("Der verlorene Entwurf.")
+    page.wait_for_timeout(700)
+    _kill(page)
+    context.close()
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        reader = context.pages[0]
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+        # The apply's body is observed and passed through to the real
+        # server — the 409 comes from the server, not from a stub. The
+        # recovery apply is its own POST route, never the ordinary PUT.
+        bodies: list[dict[str, Any]] = []
+        apply_urls: list[str] = []
+
+        def spy(route: Route) -> None:
+            if route.request.method == "POST" and route.request.url.endswith("/recovery-apply"):
+                bodies.append(json.loads(route.request.post_data or "{}"))
+                apply_urls.append(route.request.url)
+            route.continue_()
+
+        reader.route("**/api/writing/scenes/**", spy)
+        with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+            moved = api.put(
+                f"/api/writing/scenes/{scene}", json={"body": "Der Server wurde inzwischen bewegt."}
+            )
+            moved.raise_for_status()
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(reader.locator("#reader-note")).to_contain_text(
+            "Der Server hat die Übernahme abgelehnt"
+        )
+        assert bodies and bodies[0].get("expected_version"), bodies
+        assert "preserve_replaced" not in bodies[0], bodies
+        assert apply_urls[0].endswith("/recovery-apply"), apply_urls
+        assert _stored_body(scene) == "Der Server wurde inzwischen bewegt."
+        expect(card).to_have_count(1)
+        # Both texts stay reachable: the compare again shows the moved
+        # server copy and the kept draft side by side.
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Der Server wurde inzwischen bewegt.")
+        expect(card.locator(".draft__diff")).to_contain_text("Der verlorene Entwurf.")
+        # The explicit second choice: the apply carries the fresh compare's
+        # revision and lands. The landing waits on the reader itself — the
+        # card is consumed only after the server accepted the write, and the
+        # expect keeps Playwright pumping so the pass-through spy route
+        # forwards the PUT (a bare httpx poll alone would starve it).
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(card).to_have_count(0)
+        # The applied body is the draft's whole text — the editor's saved
+        # prefix followed by the typed sentence, the reader never merges.
+        assert bodies[1].get("expected_version"), bodies
+        assert bodies[1].get("body") == "Die gespeicherte Fassung.Der verlorene Entwurf.", bodies
+        await_stored_body(scene, "Die gespeicherte Fassung.Der verlorene Entwurf.")
+        expect(reader.locator("#reader-list")).to_contain_text(
+            t("writing.workspace.recovery.readerEmpty")
+        )
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_the_protection_switch_round_trips(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """Off purges and fences, on re-arms: the editor follows the reader's
+    switch, a fresh edit is captured again, and the old writer stays
+    fenced across the cycle."""
+    novel, scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(tab: Page, name: str, *args: object) -> Any:
+        return tab.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call(page, "openDraftSession", novel, scene)
+    first = dict(session, sequence=1, text="Erste Runde.", baseRevision="rev", capturedAt=1)
+    assert call(page, "writeDraft", first)
+    # The reader's switch, OFF: confirmation, purge — and the editor names
+    # the switched-off state instead of a broken store.
+    reader = context.new_page()
+    reader.goto(f"{BASE}/recovery/")
+    card = reader.locator("article")
+    expect(card).to_have_count(1)
+    switch = reader.get_by_role("switch", name=t("writing.workspace.recovery.policy"))
+    switch.click()
+    dialog = reader.locator("[role='alertdialog']")
+    dialog.get_by_role("button", name=t("writing.workspace.recovery.confirmDisable")).click()
+    expect(card).to_have_count(0)
+    strip = page.locator("div[role='status']")
+    expect(strip).to_contain_text(t("writing.workspace.recovery.switchedOff"), timeout=15000)
+    # The old writer is fenced: no write under the pre-off session.
+    assert (
+        call(
+            page,
+            "writeDraft",
+            dict(
+                session, sequence=2, text="Nach dem Ausschalten.", baseRevision="rev", capturedAt=2
+            ),
+        )
+        is False
+    )
+    # ON again through the reader's own door — no confirmation for on.
+    switch.click()
+    # The editor re-opens its capture: a fresh edit is captured again,
+    # under a NEW session identity — the old writer stays fenced even
+    # across the cycle.
+    page.get_by_role("textbox", name=PROSE).click()
+    page.keyboard.insert_text("Zweite Runde.")
+    page.wait_for_timeout(700)
+    rows = call(page, "listDrafts")
+    assert rows and rows[0]["text"].endswith("Zweite Runde."), rows
+    assert rows[0]["sessionId"] != session["sessionId"], rows
+    assert (
+        call(
+            page,
+            "writeDraft",
+            dict(session, sequence=2, text="Alte Feder.", baseRevision="rev", capturedAt=3),
+        )
+        is False
+    )
+    reader.reload()
+    expect(reader.locator("article")).to_have_count(1)
+    context.close()
+
+
+def test_the_reader_follows_the_stored_language(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The reader speaks the language the editor stored for this profile:
+    en and fr render their own catalogs, not a fixed German copy."""
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    reader = context.pages[0]
+    reader.goto(f"{BASE}/recovery/")
+    for code, title, intro_text, empty in [
+        (
+            "en",
+            "Rescue drafts — no server needed",
+            "Only in this browser profile. Comparing requires a connection.",
+            "No drafts on this device.",
+        ),
+        (
+            "fr",
+            "Sauver les brouillons — sans serveur",
+            "Uniquement dans ce profil de navigateur. La comparaison nécessite une connexion.",
+            "Aucun brouillon sur cet appareil.",
+        ),
+    ]:
+        reader.evaluate("key => localStorage.setItem('writing-reader-language', key)", code)
+        reader.reload()
+        heading = reader.locator("#reader-heading")
+        expect(heading).to_have_text(title)
+        assert reader.evaluate("document.documentElement.lang") == code
+        assert (reader.locator("#reader-intro").text_content() or "").strip() == intro_text
+        # The heading paints synchronously at boot; the list renders only
+        # after the store read and the policy read: wait for it to settle
+        # on the localized empty text instead of reading it synchronously.
+        expect(reader.locator("#reader-list")).to_have_text(empty)
+    context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_a_pending_live_edit_holds_the_reader_apply_until_the_editor_saves(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """The pending-edit precondition across tabs, real browser: a live
+    editor holding an unsaved edit (its PUT delayed on the wire) holds the
+    per-scene Web Lock; the reader's apply on that scene refuses with the
+    pending-edit note and sends nothing; once the editor's save lands the
+    lock is released and a fresh comparison and the apply succeed."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        editor = context.pages[0]
+        _open(editor, novel)
+        _recovery_ready(editor)
+        editor.get_by_role("textbox", name=PROSE).click()
+        editor.keyboard.press("End")
+        context.set_offline(True)
+        editor.keyboard.insert_text("Der alte Entwurf.")
+        editor.wait_for_timeout(700)
+        _kill(editor)
+        context.close()
+
+        context = browser_type.launch_persistent_context(profile, locale="de-DE")
+        editor = context.pages[0]
+        _open(editor, novel)
+        _recovery_ready(editor)
+        reader = context.new_page()
+        reader.goto(f"{BASE}/recovery/")
+        card = reader.locator("article")
+        expect(card).to_have_count(1)
+
+        held: list[Route] = []
+
+        def gate(route: Route) -> None:
+            if route.request.method == "PUT":
+                held.append(route)
+            else:
+                route.continue_()
+
+        editor.route("**/api/writing/scenes/*", gate)
+        editor.get_by_role("textbox", name=PROSE).click()
+        editor.keyboard.press("End")
+        editor.keyboard.insert_text(" Der gehaltene Satz.")
+        deadline = time.monotonic() + 15
+        while not held and time.monotonic() < deadline:
+            editor.wait_for_timeout(100)
+        assert held, "the editor's save never reached the wire"
+
+        posts: list[str] = []
+
+        def watch(route: Route) -> None:
+            if route.request.method == "POST":
+                posts.append(route.request.url)
+            route.continue_()
+
+        reader.route("**/api/writing/scenes/**", watch)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(reader.locator("#reader-note")).to_contain_text(
+            "Eine ungesicherte Bearbeitung ist noch offen"
+        )
+        assert posts == [], posts
+        expect(card).to_have_count(1)
+
+        # The held save lands: the editor's pending edit clears and its lock
+        # is released; a fresh comparison and the apply now succeed.
+        held[0].continue_()
+        await_stored_body(scene, "Die gespeicherte Fassung. Der gehaltene Satz.")
+        editor.wait_for_timeout(300)
+        card.get_by_role("button", name="Mit dem Server vergleichen").click()
+        expect(card.locator(".draft__diff")).to_contain_text("Der gehaltene Satz.")
+        card.get_by_role("button", name="Übernehmen").click()
+        expect(card).to_have_count(0)
+        assert posts and posts[0].endswith("/recovery-apply"), posts
+        await_stored_body(scene, "Die gespeicherte Fassung.Der alte Entwurf.")
+    finally:
+        context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_recovery_apply_names_a_failed_cleanup(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """When the apply's local cleanup refuses after the landed server
+    write, the reader names THAT failure — never „identical text" — and
+    refreshes the cards from the store's truth for a fresh selection."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    one = call("openDraftSession", novel, scene)
+    two = call("openDraftSession", novel, scene)
+    for session, at in ((one, 1), (two, 2)):
+        assert call(
+            "writeDraft",
+            dict(session, sequence=1, text="Geteilter Text.", baseRevision="rev", capturedAt=at),
+        )
+    reader = context.new_page()
+    reader.goto(f"{BASE}/recovery/")
+    card = reader.locator("article")
+    expect(card).to_have_count(1)
+    expect(card.locator(".draft__sessions")).to_contain_text("2")
+    card.get_by_role("button", name="Mit dem Server vergleichen").click()
+    expect(card.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+
+    held: list[Route] = []
+
+    def gate(route: Route) -> None:
+        if route.request.method == "POST" and route.request.url.endswith("/recovery-apply"):
+            held.append(route)
+        else:
+            route.continue_()
+
+    reader.route("**/api/writing/scenes/**", gate)
+    card.get_by_role("button", name="Übernehmen").click()
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        reader.wait_for_timeout(100)
+    assert held, "the apply never went out"
+    # While the apply waits on the wire, one stored row changes underneath
+    # through the writer's own door — a newer draft the store really
+    # holds, never a raw row mutation into a state the writer cannot
+    # write. The guarded cleanup will refuse — the landed write stays,
+    # the store keeps both rows, and the reader must NAME that, not
+    # „identical“.
+    assert call("writeDraft", dict(one, sequence=2, text="Der Zwischenstand.", capturedAt=2))
+    held[0].continue_()
+    # The apply's wire contract: the recovery apply is its own POST route —
+    # no preserve_replaced marker on an ordinary PUT — and the replaced text
+    # keeps its version in the write's own transaction server-side.
+    assert held[0].request.url.endswith("/recovery-apply"), held[0].request.url
+    apply_body = json.loads(held[0].request.post_data or "{}")
+    assert "preserve_replaced" not in apply_body, apply_body
+    expect(reader.locator("#reader-note")).to_contain_text("das lokale Aufräumen scheiterte")
+    # The cards refreshed from the store's truth: the changed row is its
+    # own card now, both texts remain reviewable.
+    expect(reader.locator("article")).to_have_count(2)
+    # The failure re-render never strands keyboard focus on <body>: the
+    # reader moves it to the refreshed selection's first text.
+    assert reader.evaluate("document.activeElement && document.activeElement.tagName") == "PRE"
+    assert _stored_body(scene) == "Geteilter Text."
+    # The landed apply preserved the replaced server text: the history,
+    # read through the real API, holds exactly one manual row and its
+    # stored text is the text the apply replaced.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        history = client.get(f"/api/writing/scenes/{scene}/versions")
+        history.raise_for_status()
+        rows = history.json()
+    assert [row["kind"] for row in rows] == ["manual"]
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        preserved = client.get(f"/api/writing/scenes/{scene}/versions/{rows[0]['id']}")
+        preserved.raise_for_status()
+    assert preserved.json()["text"] == "Die gespeicherte Fassung."
+    context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_a_stale_reader_never_applies_a_discarded_draft(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """After another reader discards the card's drafts, this reader's
+    guarded apply is refused with the refresh note — the watermark alone
+    cannot vouch for a selection whose rows are already gone."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call("openDraftSession", novel, scene)
+    assert call(
+        "writeDraft",
+        dict(session, sequence=1, text="Der geteilte Entwurf.", baseRevision="rev", capturedAt=1),
+    )
+    reader_a = context.new_page()
+    reader_a.goto(f"{BASE}/recovery/")
+    reader_b = context.new_page()
+    reader_b.goto(f"{BASE}/recovery/")
+    for reader in (reader_a, reader_b):
+        expect(reader.locator("article")).to_have_count(1)
+    # Reader A discards; reader B's card is now stale.
+    reader_a.get_by_role("button", name="Verwerfen").click()
+    expect(reader_a.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    card_b = reader_b.locator("article")
+    card_b.get_by_role("button", name="Mit dem Server vergleichen").click()
+    expect(card_b.locator(".draft__diff")).to_contain_text("Die gespeicherte Fassung.")
+    card_b.get_by_role("button", name="Übernehmen").click()
+    # The refusal names the drift and re-reads the store's truth: the
+    # removed draft's stale card is replaced by the empty list, and a fresh
+    # comparison (not the stale card) is required before applying.
+    expect(reader_b.locator("#reader-note")).to_contain_text("Bitte neu auswählen")
+    assert _stored_body(scene) == "Die gespeicherte Fassung."
+    expect(reader_b.locator("article")).to_have_count(0)
+    expect(reader_b.locator("#reader-list")).to_contain_text(
+        t("writing.workspace.recovery.readerEmpty")
+    )
+    context.close()
+
+
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_a_stale_reader_names_an_already_removed_draft(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """After another reader discarded the card's drafts, this reader's
+    discard door is refused — the already-removed note names the removal
+    that already happened, the refresh drops the stale card and focus
+    lands on the heading, never stranded on the removed button."""
+    novel, scene = _seed_scene(body="Die gespeicherte Fassung.")
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    page = context.pages[0]
+    _open(page, novel)
+    _recovery_ready(page)
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call("openDraftSession", novel, scene)
+    assert call(
+        "writeDraft",
+        dict(session, sequence=1, text="Der geteilte Entwurf.", baseRevision="rev", capturedAt=1),
+    )
+    reader_a = context.new_page()
+    reader_a.goto(f"{BASE}/recovery/")
+    reader_b = context.new_page()
+    reader_b.goto(f"{BASE}/recovery/")
+    for reader in (reader_a, reader_b):
+        expect(reader.locator("article")).to_have_count(1)
+    # Reader A discards; reader B's card is stale before its own door.
+    reader_a.get_by_role("button", name="Verwerfen").click()
+    expect(reader_a.locator("#reader-list")).to_contain_text("Keine Entwürfe")
+    # Reader B's discard meets the store's refusal: every selected row is
+    # already gone, so the note names the removal that happened — not a
+    # failed discard — and the refresh re-renders the store's truth.
+    reader_b.get_by_role("button", name="Verwerfen").click()
+    expect(reader_b.locator("#reader-note")).to_contain_text("Entwurf bereits entfernt")
+    expect(reader_b.locator("article")).to_have_count(0)
+    # The empty list hands focus to the heading — nothing is stranded on
+    # the removed button.
+    expect(reader_b.locator("#reader-heading")).to_be_focused()
+    context.close()

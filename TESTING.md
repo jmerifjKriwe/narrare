@@ -162,6 +162,9 @@ submission; the PR checks are required before merge.
   A third argument selects one shard of whole spec files for reproduction,
   e.g. `just test-e2e writing 2 1/4`. The local guard still allows one run at
   a time, and a shard is a reproduction aid, never a reduced proof.
+  The writing suite's built-delivery nodes prove `web/dist` and need
+  `just build` first; a missing build fails those nodes loudly naming the
+  command, never skips them (CI builds the web app before the writing E2E).
 - `just test-e2e-file <path|node>` — one E2E file or node, with the suite's marker and
   timeout and no resolver: the inner loop for a browser test (`--lf` passes through;
   `[positional-arguments]` and `"$@"` pass each argument separately to

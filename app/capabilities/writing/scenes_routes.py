@@ -18,6 +18,7 @@ from app.capabilities.writing.schemas import (
     SceneOrderMismatchRead,
     SceneOrderUpdate,
     SceneRead,
+    SceneRecoveryApply,
     SceneRestore,
     SceneSplitCreate,
     SceneSplitRead,
@@ -122,6 +123,36 @@ async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep
     the stamp. Absent is the explicit overwrite.
     """
     return await service.update_scene(scene_id, payload)
+
+
+@router.post(
+    "/scenes/{scene_id}/recovery-apply",
+    response_model=SceneRead,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene not found"},
+        409: {
+            "model": SceneConflictRead,
+            "description": (
+                "A carried expected_version on the recovery apply moved — another "
+                "writer saved the prose first; detail.scene carries the stored copy"
+            ),
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def apply_recovery_draft(
+    scene_id: UUID, payload: SceneRecoveryApply, service: ServiceDep
+) -> SceneRead:
+    """Apply the recovery reader's draft over the stored prose.
+
+    Its own endpoint, not an opt-in on the ordinary PUT: the replaced body
+    is preserved as a manual version in the same transaction, a carried
+    ``expected_version`` that moved answers HTTP 409 with the stored scene
+    (``detail.scene``) and writes nothing, and an older server that lacks
+    this route answers HTTP 404 before any prose changes. Respond with HTTP
+    404 when the scene is absent or unowned.
+    """
+    return await service.recovery_apply_scene(scene_id, payload)
 
 
 @router.get(

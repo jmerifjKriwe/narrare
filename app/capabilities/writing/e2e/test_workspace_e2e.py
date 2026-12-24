@@ -15,6 +15,7 @@ note; the dark face clears the same axe WCAG A/AA floor the shelf rides.
 """
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -35,7 +36,7 @@ from app.capabilities.writing.e2e.helpers import (
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -727,3 +728,49 @@ def test_the_editor_error_face_clears_the_axe_floor(page: Page, installed: Stack
     ).to_be_visible()
     expect(page.get_by_role("banner")).to_have_count(1)
     assert_accessible(page)
+
+
+@pytest.mark.skipif(ATTACH, reason="Draft module contract requires the Vite development server")
+def test_drafts_survive_a_delete_from_elsewhere(page: Page, installed: Stack) -> None:
+    """A novel deleted outside this profile cannot purge its local drafts:
+    only an observed successful delete through THIS app fences and purges,
+    and the reader never recreates what the server no longer has."""
+    novel = create_novel("Anderswo gelöscht")
+    chapter = create_chapter(str(novel["id"]), "Kapitel")
+    scene = write_scene(str(chapter["id"]), "Der gespeicherte Stand.", title="Szene")
+    module = Path(__file__).resolve().parents[1] / "web" / "draftStore.ts"
+    page.goto(BASE)
+    page.evaluate("async url => { window.store = await import(url) }", f"/@fs/{module}")
+
+    def call(name: str, *args: object) -> Any:
+        return page.evaluate("([name, args]) => window.store[name](...args)", [name, args])
+
+    session = call("openDraftSession", str(novel["id"]), str(scene["id"]))
+    assert session is not None
+    draft = dict(
+        session,
+        sequence=1,
+        text="Ein Entwurf, den das Überleben hier zeigt.",
+        baseRevision="rev",
+        capturedAt=123,
+    )
+    assert call("writeDraft", draft)
+
+    # The delete happens outside this profile: the API door, no UI event.
+    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+        removed = api.delete(f"/api/writing/novels/{novel['id']}")
+        removed.raise_for_status()
+        gone = api.get(f"/api/writing/scenes/{scene['id']}")
+        assert gone.status_code == 404
+
+    page.goto(f"{BASE}/recovery/")
+    card = page.locator("article")
+    expect(card).to_have_count(1)
+    expect(card.locator(".draft__text")).to_contain_text(
+        "Ein Entwurf, den das Überleben hier zeigt."
+    )
+    card.get_by_role("button", name="Mit dem Server vergleichen").click()
+    expect(page.locator("#reader-note")).to_contain_text("Das Buch wurde auf dem Server gelöscht")
+    expect(card).to_have_count(1)
+    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+        assert api.get(f"/api/writing/scenes/{scene['id']}").status_code == 404

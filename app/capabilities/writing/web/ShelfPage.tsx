@@ -4,6 +4,8 @@ import { type Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useActivityQuery, takeNovelDeletedElsewhere } from "./writingQuery";
+import { CleanupNotice } from "./CleanupNotice";
+import { useReader, useCleanup } from "./recoveryPrepare";
 import { useNovelsQuery } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon, type IconName } from "@shell/ui/icons";
@@ -107,6 +109,8 @@ export function ShelfPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
 
   const novels = useNovelsQuery(includeArchived);
+  useReader(novels.isSuccess);
+  const retryCleanup = useCleanup();
   // The atelier's activity aggregate — the streak chip's read; the banner
   // subscribes to the same key, so one ask serves both surfaces.
   const activity = useActivityQuery();
@@ -235,6 +239,7 @@ export function ShelfPage() {
     // landing interim carried retired with the chrome's arrival (row 20).
     <div className="flex min-h-full w-full flex-col selection:bg-secondary-container selection:text-secondary-container-foreground">
       <div className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-8 lg:px-8">
+        <CleanupNotice onRetry={retryCleanup} />
         {/* The title bar and the quick-metrics strip. */}
         <div className="flex flex-col justify-between gap-4 pb-1 lg:flex-row lg:items-end">
           <div>

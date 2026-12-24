@@ -7,7 +7,8 @@
  * the draft's severity rule, cause/action block and retry — with the real
  * failure message, never the draft's invented gateway story, and a retry
  * that actually asks again. The „Offline-Cache öffnen" door is omitted:
- * no cache surface exists to open (a reason row, not a disabled fake).
+ * no cache surface exists to open (a reason row, not a disabled fake) —
+ * the fixed /recovery/ address takes its place, served without the API.
  */
 
 import { useLocalizedError } from "@shell/lib/api/errors";
@@ -120,7 +121,19 @@ export function ShelfError({
             {t("writing.shelf.error.action")}
           </p>
         </div>
-        <div className="flex items-center gap-3 pt-1">
+        {/* The recovery reader stays reachable from the failure face: the
+            fixed local address answers without the server, so a reader with
+            unsaved text can still export while the shelf cannot load. */}
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <a
+            href="/recovery/"
+            className={`inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-card transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS}`}
+          >
+            <span className="text-primary">
+              <Icon name="export" size={14} />
+            </span>
+            {t("writing.workspace.recovery.readerLink")}
+          </a>
           <button
             type="button"
             onClick={onRetry}

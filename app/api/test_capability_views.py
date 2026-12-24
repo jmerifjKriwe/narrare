@@ -28,6 +28,7 @@ from scripts.generate_capabilities import (
     registry_locales,
     scan_commands,
     scan_docks,
+    scan_recovery,
     scan_settings,
     typescript_catalogs,
     typescript_commands,
@@ -35,6 +36,7 @@ from scripts.generate_capabilities import (
     typescript_error_codes,
     typescript_nav,
     typescript_overlays,
+    typescript_recovery,
     typescript_routes,
     typescript_settings_pages,
     typescript_workspace,
@@ -683,6 +685,85 @@ def test_a_module_outside_the_pinned_order_stops_the_scan(tmp_path: Path) -> Non
     with pytest.raises(SystemExit, match="outside the palette") as failure:
         scan_commands(_commands_repo(tmp_path, ("chat",)))
     assert "'chat'" in str(failure.value)
+
+
+# The recovery-build convention in miniature: the build module's presence in
+# a web/ subfolder is the whole contract, and that folder's name is the mount
+# the shell serves the build at. The rendered row carries the capability, the
+# mount, and the module's entry and bundle builder, imported with the
+# explicit .ts extension the native config loader needs.
+def _recovery_repo(tmp_path: Path, builds: dict[str, tuple[str, ...]]) -> Path:
+    capabilities_dir = tmp_path / "app" / "capabilities"
+    capabilities_dir.mkdir(parents=True)
+    for capability, mounts in builds.items():
+        web = capabilities_dir / capability / "web"
+        web.mkdir(parents=True)
+        for mount in mounts:
+            (web / mount).mkdir()
+            (web / mount / "build.ts").write_text(
+                'export const entry = "";\nexport function recoveryBundle() {}\n',
+                encoding="utf-8",
+            )
+    return tmp_path
+
+
+def test_recovery_rows_carry_mount_entry_and_explicit_extension(tmp_path: Path) -> None:
+    view = typescript_recovery(
+        _recovery_repo(tmp_path, {"writing": ("recovery",)}), ("de", "en", "fr")
+    )
+    assert (
+        "import { recoveryBundle as writing_recoveryBuild,"
+        " entry as writing_recoveryEntry }"
+        ' from "../../../app/capabilities/writing/web/recovery/build.ts";\n' in view
+    )
+    assert (
+        '  { capability: "writing", mount: "recovery",'
+        " entry: writing_recoveryEntry, build: writing_recoveryBuild },\n" in view
+    )
+    # `locales` is the registry's display order — the order the composition
+    # read the registry in before the move; its first entry paints the
+    # static fallback.
+    assert 'export const locales = ["de", "en", "fr"] as const;' in view
+
+
+def test_a_capability_without_a_build_module_contributes_no_row(tmp_path: Path) -> None:
+    view = typescript_recovery(
+        _recovery_repo(tmp_path, {"writing": (), "notes": ("recovery",)}), ("en",)
+    )
+    assert 'capability: "notes"' in view
+    assert 'capability: "writing"' not in view
+
+
+def test_a_capability_without_a_web_folder_is_skipped_by_the_recovery_scan(tmp_path: Path) -> None:
+    # The file's presence is the contract: a capability folder without a
+    # web/ directory claims no mount and is passed over silently.
+    capabilities_dir = tmp_path / "app" / "capabilities"
+    (capabilities_dir / "chat").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery" / "build.ts").write_text(
+        'export const entry = "";\nexport function recoveryBundle() {}\n',
+        encoding="utf-8",
+    )
+    assert scan_recovery(tmp_path) == (("writing", "recovery"),)
+
+
+def test_a_web_folder_without_build_module_is_skipped_by_the_recovery_scan(tmp_path: Path) -> None:
+    # A web/ directory whose subfolders carry no build.ts claims no mount.
+    capabilities_dir = tmp_path / "app" / "capabilities"
+    (capabilities_dir / "chat" / "web" / "i18n").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery" / "build.ts").write_text(
+        'export const entry = "";\nexport function recoveryBundle() {}\n',
+        encoding="utf-8",
+    )
+    assert scan_recovery(tmp_path) == (("writing", "recovery"),)
+
+
+def test_two_capabilities_on_one_mount_stop_generation(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="mount /recovery/") as failure:
+        scan_recovery(_recovery_repo(tmp_path, {"writing": ("recovery",), "notes": ("recovery",)}))
+    assert "writing" in str(failure.value)
+    assert "notes" in str(failure.value)
 
 
 def test_both_command_file_extensions_stop_the_scan(tmp_path: Path) -> None:

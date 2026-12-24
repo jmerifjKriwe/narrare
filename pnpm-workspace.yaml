@@ -18,6 +18,9 @@ publicHoistPattern:
   - "@testing-library/*"
   - react-aria-components
   - vitest
+  # vite: writing's recovery build module bundles the reader with vite's own
+  # build API (web/lib/generated/recovery.ts re-exports it), outside web/.
+  - vite
 
 allowBuilds:
   '@parcel/watcher': true

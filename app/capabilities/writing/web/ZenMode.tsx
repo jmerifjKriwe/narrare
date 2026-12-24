@@ -53,7 +53,9 @@ import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import type { SaveStatus } from "@shell/lib/saveStatus";
 import { Icon } from "@shell/ui/icons";
 
+import { CleanupNotice } from "./CleanupNotice";
 import { todayState } from "./activity";
+import type { DraftStatus } from "./draftCapture";
 import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
 import type { SceneSplitRequest } from "./SceneSplit";
@@ -95,6 +97,10 @@ export function ZenMode({
   status,
   conflict = false,
   onOverwrite,
+  localStatus,
+  readerReady = null,
+  onRetryCleanup = null,
+  onExport,
   onSplit,
   splitRequest,
 }: {
@@ -128,6 +134,16 @@ export function ZenMode({
   conflict?: boolean;
   /** Land the held body over the other tab's copy. */
   onOverwrite: () => void;
+  /** Local draft protection on this device — degraded names itself in the
+   *  room's bar; the desk's strip is hidden under zen, never the truth. */
+  localStatus?: DraftStatus;
+  /** The recovery reader's readiness — false raises the limit line beside
+   *  the degraded face, null while the page still checks. */
+  readerReady?: boolean | null;
+  /** Retry a failed local cleanup — the notice stands in the room too. */
+  onRetryCleanup?: (() => void) | null;
+  /** Immediate text export of the held body (the degraded face's door). */
+  onExport?: () => void;
   /** The page's confirmed split (the scene-prose/2 change) — the room's
    *  editor carries the same command as the desk's. */
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
@@ -136,6 +152,20 @@ export function ZenMode({
 }) {
   const t = useTranslation();
   const roomRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  // The fixed status bar's measured height: at narrow widths its controls
+  // wrap taller, so the content (and the cleanup notice in it) must start
+  // below whatever height the bar really has.
+  const [headerHeight, setHeaderHeight] = useState(0);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || typeof ResizeObserver === "undefined") return;
+    const measure = () => setHeaderHeight(Math.ceil(header.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
   // Absatz-Fokus is the entry mode — the draft's segment draws it chosen.
   const [focus, setFocus] = useState<ZenFocusMode>("paragraph");
   const timer = useZenTimer();
@@ -247,7 +277,10 @@ export function ZenMode({
 
       {/* The floating status bar — the exit chip left, the counters and the
           pomodoro right. Pointer-transparent between the controls. */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4">
+      <header
+        ref={headerRef}
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4"
+      >
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -279,6 +312,37 @@ export function ZenMode({
               >
                 {t("writing.workspace.foot.overwrite")}
               </button>
+            </div>
+          )}
+          {/* The degraded local protection (the recovery work): the room
+              names it and keeps the export door — the desk's strip is under
+              the swap, and the truth may not hide with it. */}
+          {(localStatus === "degraded" ||
+            localStatus === "off" ||
+            readerReady === false) && (
+            <div
+              data-testid="zen-local"
+              className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-warning/40 bg-card/80 px-3 py-1.5 text-meta text-warning shadow-card backdrop-blur-md"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              {localStatus === "off" ? (
+                <span>{t("writing.workspace.recovery.switchedOff")}</span>
+              ) : null}
+              {localStatus === "degraded" ? (
+                <span>{t("writing.workspace.recovery.unavailable")}</span>
+              ) : null}
+              {readerReady === false ? (
+                <span>{t("writing.workspace.recovery.limit")}</span>
+              ) : null}
+              {onExport && (
+                <button
+                  type="button"
+                  onClick={onExport}
+                  className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-sm)] border border-border px-2 py-0.5 text-eyebrow font-semibold transition-colors hover:bg-soft ${FOCUS}`}
+                >
+                  {t("writing.workspace.recovery.export")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -327,7 +391,19 @@ export function ZenMode({
           under the focus dimming, the ghost at the tail, the end mark. The
           bottom padding clears BOTH floating bars (the prompt bar rides one
           step above the control pill). */}
-      <div className="flex min-h-full flex-col items-center justify-center px-6 pb-48 pt-24">
+      <div
+        className="flex min-h-full flex-col items-center justify-center px-6 pb-48 pt-24"
+        style={headerHeight > 0 ? { paddingTop: Math.max(96, headerHeight + 24) } : undefined}
+      >
+        {/* The pending-cleanup notice stays reachable in the room: a failed
+            local cleanup is its own truth, never hidden by the zen surface.
+            It sits in the content flow below the fixed status bar, so the
+            bar's controls can neither cover it nor block its retry. */}
+        {onRetryCleanup && (
+          <div className="mb-6 w-full max-w-[36rem]">
+            <CleanupNotice onRetry={onRetryCleanup} />
+          </div>
+        )}
         <article className="w-full max-w-[36rem]">
           <header className="mb-10 select-none text-center">
             {/* The draft's eyebrow is muted/80 (zen-focus-2.html:222, 3.3:1) —
