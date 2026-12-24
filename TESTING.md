@@ -149,6 +149,10 @@ submission; the PR checks are required before merge.
   (also the `testpaths` roots), so a separate leg would only duplicate them;
   the recipe exists for the docs-only CI path and for running just those
   files without the DB-bearing conftest.
+- `just test-pure` — fixture-free pure-logic unit tests with `--noconftest`,
+  so no database is needed: `uv run pytest --noconftest
+  app/capabilities/knowledge/tests/test_chunking_properties.py -q`. List only
+  fixture-free modules here; integration tests keep the DB fixtures.
 - `just test-frontend` — vitest unit suite. One isolated worker per file, but a
   local run runs at most half the machine's available parallelism at once (CI:
   two), so the runner's main process and foreign work keep the other half;
