@@ -189,3 +189,81 @@ async def test_a_second_failure_raises_with_the_parse_reason() -> None:
     assert "not a JSON array of strings" in str(raised.value)
     assert len(provider.requests) == 2
     assert len(calls) == 2
+
+
+async def test_ask_structured_sends_the_output_limit_on_first_and_retry_requests() -> None:
+    provider = StubProvider(["this is prose, not JSON {{", '["a"]'])
+    calls: list[AuditedCall] = []
+
+    assert await ask_structured(
+        provider,
+        "prompt",
+        schema=SCHEMA,
+        parse=parse_items,
+        audit=_audit_into(calls),
+        max_tokens=777,
+    ) == ["a"]
+
+    assert [request.max_tokens for request in provider.requests] == [777, 777]
+
+
+async def test_ask_structured_without_a_limit_uses_the_safe_default() -> None:
+    from app.kernel.llm.models import DEFAULT_MAX_TOKENS
+
+    provider = StubProvider(['["a"]'])
+    calls: list[AuditedCall] = []
+
+    assert await ask_structured(
+        provider,
+        "prompt",
+        schema=SCHEMA,
+        parse=parse_items,
+        audit=_audit_into(calls),
+    ) == ["a"]
+
+    assert provider.requests[0].max_tokens == DEFAULT_MAX_TOKENS
+
+
+async def test_every_structured_attempt_has_its_own_attempt_identifier() -> None:
+    provider = StubProvider(["this is prose, not JSON {{", "and again, prose"])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(MalformedAnswerError):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+        )
+
+    assert len(calls) == 2
+    assert len({call.attempt_id for call in calls}) == 2
+
+
+class _RaisingProvider(StubProvider):
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        raise RuntimeError("the provider died")
+        yield Delta("")  # pragma: no cover — the raise above makes this unreachable
+
+
+async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> None:
+    provider = _RaisingProvider([])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(RuntimeError, match="the provider died"):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+            max_tokens=512,
+        )
+
+    assert len(calls) == 1
+    assert calls[0].answer == ""
+    assert calls[0].attempt_id is not None
+    assert calls[0].failure_text is not None
+    assert "the provider died" in calls[0].failure_text

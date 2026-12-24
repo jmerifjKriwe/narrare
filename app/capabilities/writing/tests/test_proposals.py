@@ -171,8 +171,9 @@ async def test_create_stores_paragraph_hunks_with_run_metadata(
         assert listed.status_code == 200
         assert [row["id"] for row in listed.json()] == [proposal["id"]]
 
-    # The generation rode the purpose marker and the source passage.
+    # The generation rode the purpose marker, the resolved limit and the source passage.
     assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
     prompt = provider.request.messages[0].content
     assert f"{PURPOSE_PREFIX}{PURPOSE_REWRITE}" in prompt
     assert f"{SOURCE_PREFIX}{read['body']}" in prompt

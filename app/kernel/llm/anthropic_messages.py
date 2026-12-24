@@ -33,6 +33,7 @@ from app.kernel.llm.contract import (
     Usage,
 )
 from app.kernel.llm.discovery import fetch_model_ids
+from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 
 ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
 """Where the Messages wire lives when a provider row names no endpoint of its own."""
@@ -43,10 +44,6 @@ ANTHROPIC_VERSION = "2023-06-01"
 STRUCTURED_OUTPUTS_BETA = "structured-outputs-2025-11-13"
 """The beta feature a ``response_schema`` request needs, sent as
 ``anthropic-beta`` beside the ``output_format`` body field it unlocks."""
-
-DEFAULT_MAX_TOKENS = 4096
-"""The body's ``max_tokens`` when the request sets none: the wire has no
-default and refuses the request without one."""
 
 TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
 """Reading waits: a completion streams for as long as the model takes — the
@@ -162,8 +159,9 @@ class AnthropicMessagesProvider:
         it), the temperature only when set, and a ``response_schema`` adds
         the structured-outputs beta header beside its ``output_format``.
         Usage is yielded once, from the counts the start and delta frames
-        report. Both the wire's own ``message_stop`` and a normal EOF end
-        with exactly one DONE; a refusal or an error event raises without one.
+        report; a missing input count stays ``None`` (unknown), never 0. Both
+        the wire's own ``message_stop`` and a normal EOF end with exactly one
+        DONE; a refusal or an error event raises without one.
         """
         system = "\n".join(
             message.content for message in request.messages if message.role == "system"
@@ -233,7 +231,7 @@ class AnthropicMessagesProvider:
                     output = reported_delta.get("output_tokens")
                     if output is not None and usage is None:
                         usage = Usage(
-                            input_tokens=input_tokens if input_tokens is not None else 0,
+                            input_tokens=input_tokens,
                             output_tokens=output,
                         )
                         yield usage

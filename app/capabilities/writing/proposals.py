@@ -29,7 +29,7 @@ from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from time import monotonic
 from typing import TYPE_CHECKING
-from uuid import UUID  # noqa: TC003
+from uuid import UUID, uuid4
 
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
@@ -51,7 +51,7 @@ from app.capabilities.writing.schemas import (
 from app.capabilities.writing.textdiff import apply_hunks, paragraph_hunks
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.evidence import configuration_hash, content_hash, schema_fingerprint
-from app.kernel.llm.audit import record_call
+from app.kernel.llm.audit import book_call
 from app.kernel.llm.contract import (
     PURPOSE_PREFIX,
     PURPOSE_REWRITE,
@@ -151,6 +151,7 @@ class ProposalMixin(WritingServiceBase):
         self,
         resolved: ResolvedProvider,
         *,
+        attempt_id: UUID,
         prompt: str,
         response_text: str,
         latency_ms: int,
@@ -160,16 +161,15 @@ class ProposalMixin(WritingServiceBase):
         error: str | None = None,
         code: str | None = None,
     ) -> None:
-        """Book one generation attempt on the caller's session; no commit.
+        """Book one generation attempt durably, keyed by its stable attempt id.
 
-        The audit rides whatever commit the caller makes next: the proposal
-        commit on success, or the failure path's own short commit before it
-        raises (a paid-for call is booked even when its answer is refused —
-        the stream finalizer's rule). ``error``/``code`` carry the failure
+        The row lands in its own short transaction through ``book_call`` — a
+        paid-for call is booked even when its answer is refused, and a later
+        proposal rollback cannot erase it. ``error``/``code`` carry the failure
         on the error bookings; the ok booking leaves them NULL.
         """
-        await record_call(
-            self.session,
+        await book_call(
+            attempt_id=attempt_id,
             user_id=self.user_id,
             task_key=REWRITE_TASK_KEY,
             provider_kind=resolved.kind,
@@ -334,6 +334,7 @@ class ProposalMixin(WritingServiceBase):
             temperature=resolved.temperature,
             max_tokens=resolved.resolved_output_tokens,
         )
+        attempt_id = uuid4()
         pieces: list[str] = []
         usage: Usage | None = None
         started = monotonic()
@@ -350,6 +351,7 @@ class ProposalMixin(WritingServiceBase):
             # was written; the booking is the only side effect.
             await self._record_rewrite_call(
                 resolved,
+                attempt_id=attempt_id,
                 prompt=prompt,
                 response_text="".join(pieces),
                 latency_ms=round((monotonic() - started) * 1000),
@@ -372,6 +374,7 @@ class ProposalMixin(WritingServiceBase):
             # booking stands without the row it raced.
             await self._record_rewrite_call(
                 resolved,
+                attempt_id=attempt_id,
                 prompt=prompt,
                 response_text=proposed,
                 latency_ms=latency_ms,
@@ -390,6 +393,7 @@ class ProposalMixin(WritingServiceBase):
             # the call happened and must not vanish from the audit.
             await self._record_rewrite_call(
                 resolved,
+                attempt_id=attempt_id,
                 prompt=prompt,
                 response_text=proposed,
                 latency_ms=latency_ms,
@@ -405,6 +409,7 @@ class ProposalMixin(WritingServiceBase):
         specs = paragraph_hunks(payload.passage, proposed)
         await self._record_rewrite_call(
             resolved,
+            attempt_id=attempt_id,
             prompt=prompt,
             response_text=proposed,
             latency_ms=latency_ms,

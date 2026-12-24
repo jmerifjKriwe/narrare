@@ -24,7 +24,8 @@ from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.jobs import JobFailed
-from app.kernel.llm.audit import record_call
+from app.kernel.llm.audit import book_call
+from app.kernel.llm.contract import error_code
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, ask_structured
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
@@ -90,11 +91,12 @@ async def extract_entities(
     answers raise MalformedAnswerError; a prompt render the chain refuses
     raises PromptRenderError the same way — a failed, named row; provider and
     database errors propagate.
-    Success commits the run, suggestions and the call audit together, reports
-    progress=100 through the lane's callback, and returns ``suggestions`` as
-    the parsed entity count, including duplicates skipped during filing, plus
+    Success commits the run and suggestions together, reports progress=100
+    through the lane's callback, and returns ``suggestions`` as the parsed
+    entity count, including duplicates skipped during filing, plus
     ``truncated`` and the ``run_id``. Provider or answer-validation failures
-    create no audit row and no run.
+    create no run or suggestion, but each real provider attempt is already
+    booked durably in its own short transaction.
     """
     # The idempotency look: the run's committed outcome is the answer
     # (evidence design section 9.1) — a retry after a dead outcome write
@@ -194,26 +196,30 @@ async def extract_entities(
     )
 
     async def audit(call: AuditedCall) -> None:
-        # The audit row rides the handler's terminal commit with the rows it
-        # files: the call is part of the work. A raise before the commit — a
-        # malformed answer twice over, a dead provider — writes no row; the
-        # rollback would take it anyway (D3, D14). The retry audits as its
-        # own call because it is one. The row names the job, the run and the
-        # prompt key, so the audit joins the run record in one hop. A failed
-        # parse is recorded as the attempt's own failure (the chat pattern),
-        # so the run's usage record can count it.
-        await record_call(
-            session,
+        # Each real attempt — malformed, raising, retried or the final failed
+        # job attempt — is booked at once in its own short transaction, so a
+        # later rollback of the job handler cannot erase it. The row names the
+        # job, the run and the prompt key so the audit joins the run record in
+        # one hop; a failed parse or raise carries its own outcome and code.
+        failure = call.failure_text
+        await book_call(
+            attempt_id=call.attempt_id,
             user_id=owner(job),
             task_key="knowledge.extract-entities",
             provider_kind=resolved.kind,
             model=resolved.model,
             latency_ms=call.latency_ms,
-            status="error" if call.parse_error is not None else "ok",
+            status="error" if failure is not None or call.parse_error is not None else "ok",
             prompt_text=call.prompt,
             response_text=call.answer,
-            error=call.parse_error,
-            error_code=ErrorCode.EXTRACTION_FAILED if call.parse_error is not None else None,
+            error=failure or call.parse_error,
+            error_code=(
+                str(error_code(call.failure))
+                if call.failure is not None
+                else ErrorCode.EXTRACTION_FAILED
+                if call.parse_error is not None
+                else None
+            ),
             input_tokens=call.usage.input_tokens if call.usage else None,
             output_tokens=call.usage.output_tokens if call.usage else None,
             novel_id=chapter.novel_id,
@@ -232,6 +238,7 @@ async def extract_entities(
         schema=ENTITIES_SCHEMA,
         parse=parse_entities,
         audit=audit,
+        max_tokens=resolved.resolved_output_tokens,
     )
 
     suggestions = EntitySuggestionRepository(session, owner(job))

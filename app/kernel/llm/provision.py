@@ -38,7 +38,12 @@ from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal
 from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL, AnthropicMessagesProvider
 from app.kernel.llm.contract import CompletionRequest, TextProvider, UnknownProviderKindError
 from app.kernel.llm.fake import FakeProvider
-from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
+from app.kernel.llm.models import (
+    DEFAULT_MAX_TOKENS,
+    PROVIDER_KINDS,
+    LLMProvider,
+    ProviderProfile,
+)
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
@@ -327,7 +332,7 @@ async def probe_provider(
         return ProbeOutcome(ok=False, latency_ms=_latency(started), error=PROBE_KEY_STORE_REMEDY)
     adapter = adapter_for(kind=kind, base_url=base_url or "", api_key=api_key or "", model=model)
     try:
-        stream = adapter.stream(CompletionRequest.user(PROBE_PROMPT))
+        stream = adapter.stream(CompletionRequest.user(PROBE_PROMPT, max_tokens=DEFAULT_MAX_TOKENS))
         async for _ in stream:
             pass
     except Exception as failure:

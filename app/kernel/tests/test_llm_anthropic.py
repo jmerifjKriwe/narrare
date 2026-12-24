@@ -8,13 +8,19 @@ adapter raises, so the surfaces above can name the mistake without knowing
 which vendor refused.
 """
 
-import pytest
+from uuid import uuid4
 
+import pytest
+from sqlalchemy import text
+
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.anthropic_messages import (
     DEFAULT_MAX_TOKENS,
     AnthropicMessagesProvider,
     _stream_error,  # pyright: ignore[reportPrivateUsage]  the body guard is the unit under claim
 )
+from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import (
     DONE,
     CompletionRequest,
@@ -24,6 +30,8 @@ from app.kernel.llm.contract import (
     ProviderAuthError,
     Usage,
 )
+from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.usage import summarise
 from app.kernel.testing.vendor import MESSAGES_DELTAS, MESSAGES_USAGE, messages_vendor
 
 EXPECTED_EVENTS = [
@@ -254,6 +262,46 @@ async def test_a_response_schema_reaches_the_wire_as_the_output_format() -> None
 
     assert sent["headers"]["anthropic-beta"] == "structured-outputs-2025-11-13"
     assert sent["body"]["output_format"] == {"type": "json_schema", "schema": schema}
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_summary() -> None:
+    """Missing input tokens are unknown: NULL in llm_calls and NULL in the summary."""
+    owner = uuid4()
+    await seed_user(owner)
+    with messages_vendor() as vendor:
+        vendor.omit_input_tokens()
+        resolved = ResolvedProvider(
+            provider=_provider(vendor.base_url),
+            profile_id=None,
+            kind="anthropic",
+            model="vendor-mini",
+            context_window=None,
+            max_output_tokens=None,
+            temperature=None,
+            request_timeout=None,
+            base_url=vendor.base_url,
+            api_key="test-key",
+        )
+        events = [
+            event
+            async for event in audited_stream(
+                resolved,
+                CompletionRequest(messages=(Message(role="user", content="Hi"),), max_tokens=512),
+                user_id=owner,
+                task_key="chat.ask",
+            )
+        ]
+    assert Usage(input_tokens=None, output_tokens=MESSAGES_USAGE[1]) in events
+    async with Session() as session:
+        row = (
+            await session.execute(text("SELECT input_tokens, output_tokens FROM llm_calls"))
+        ).one()
+        assert (row.input_tokens, row.output_tokens) == (None, MESSAGES_USAGE[1])
+        summary = await summarise(session, owner, days=30)
+    assert summary.totals.calls == 1
+    assert summary.totals.input_tokens is None
+    assert summary.totals.output_tokens == MESSAGES_USAGE[1]
 
 
 async def test_a_keyless_local_endpoint_sends_no_api_key_header() -> None:

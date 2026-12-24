@@ -8,18 +8,22 @@ and retries the provider exactly once with the parse reason. If that second
 answer is unreadable too, it raises ``MalformedAnswerError`` whose message is
 the reason.
 
-Every call, the retry included, goes through the caller's audit callback; the
-caller's commit decides whether those rows persist, so a job that fails writes
-none of them (D3).
+Every call, the retry included, carries its own attempt identifier generated
+before the provider call and the resolved output limit (or the safe default
+when none is supplied). Every attempt — including one whose provider raised —
+goes through the caller's audit callback, which books it durably; a failed
+job therefore still leaves every attempt it made in the audit.
 """
 
 from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, cast
+from uuid import UUID, uuid4
 
 from json_repair import repair_json
 
 from app.kernel.llm.contract import CompletionRequest, Delta, Message, TextProvider, Usage
+from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -40,31 +44,46 @@ class MalformedAnswerError(ValueError):
 
 @dataclass(frozen=True)
 class AuditedCall:
-    """One provider call as the handler audits it: what was asked, what came back.
+    """One provider attempt as the handler audits it: what was asked, what came back.
 
-    ``parse_error`` is the reason this attempt's answer could not be read
-    (``None`` when it parsed): the caller's audit row tells each attempt's own
-    outcome instead of borrowing the turn's final one.
+    ``attempt_id`` is the stable identifier generated before this attempt's
+    provider call, so a durable booking is idempotent under it. ``parse_error``
+    is the reason this attempt's answer could not be read (``None`` when it
+    parsed): the caller's audit row tells each attempt's own outcome instead of
+    borrowing the turn's final one. ``failure`` is the exception the provider
+    raised during this attempt, if any, and ``failure_text`` its class-and-message
+    spelling; an attempt the provider raised on carries an empty answer.
     """
 
     prompt: str
     answer: str
     latency_ms: int
     usage: Usage | None
+    attempt_id: UUID
     parse_error: str | None = None
+    failure: BaseException | None = None
+
+    @property
+    def failure_text(self) -> str | None:
+        """The failure's class and message, matching the API's failure spelling."""
+        if self.failure is None:
+            return None
+        message = str(self.failure)
+        if not message:
+            return type(self.failure).__name__
+        return f"{type(self.failure).__name__}: {message}"
 
 
-async def _ask(provider: TextProvider, request: CompletionRequest) -> tuple[str, int, Usage | None]:
-    """Run one streaming call to its end and report what it produced."""
+async def _ask(provider: TextProvider, request: CompletionRequest) -> tuple[str, Usage | None]:
+    """Run one streaming call to its end and report its answer and usage."""
     pieces: list[str] = []
     usage: Usage | None = None
-    started = monotonic()
     async for event in provider.stream(request):
         if isinstance(event, Delta):
             pieces.append(event.text)
         elif isinstance(event, Usage):
             usage = event
-    return "".join(pieces), round((monotonic() - started) * 1000), usage
+    return "".join(pieces), usage
 
 
 def _read[T](answer: str, parse: Callable[[str], T]) -> tuple[T | object, str]:
@@ -89,15 +108,40 @@ async def ask_structured[T](
     schema: dict[str, object],
     parse: Callable[[str], T],
     audit: Callable[[AuditedCall], Awaitable[None]],
+    max_tokens: int | None = None,
 ) -> T:
     """Ask for a schema-bound answer; repair, retry once, then raise the reason.
 
     ``parse`` raises ``ValueError`` with a message a writer can act on; that
     message is what the retry sends back and what ``MalformedAnswerError``
-    carries when even the retry cannot be read.
+    carries when even the retry cannot be read. ``max_tokens`` is the task's
+    resolved output reservation; when absent the safe default applies so no
+    structured call is ever unbounded. Both requests carry that same limit and
+    each gets its own attempt UUID before its provider call.
     """
-    first = CompletionRequest(messages=(Message("user", prompt),), response_schema=schema)
-    answer, latency_ms, usage = await _ask(provider, first)
+    limit = max_tokens if max_tokens is not None else DEFAULT_MAX_TOKENS
+    first_id = uuid4()
+    first = CompletionRequest(
+        messages=(Message("user", prompt),),
+        max_tokens=limit,
+        response_schema=schema,
+    )
+    started = monotonic()
+    try:
+        answer, usage = await _ask(provider, first)
+    except Exception as failure:
+        await audit(
+            AuditedCall(
+                prompt=prompt,
+                answer="",
+                latency_ms=round((monotonic() - started) * 1000),
+                usage=None,
+                attempt_id=first_id,
+                failure=failure,
+            )
+        )
+        raise
+    latency_ms = round((monotonic() - started) * 1000)
     parsed, reason = _read(answer, parse)
     # The row is audited after the attempt's own read, so it carries whether
     # THIS answer parsed — a malformed attempt beside a raising retry keeps
@@ -108,6 +152,7 @@ async def ask_structured[T](
             answer=answer,
             latency_ms=latency_ms,
             usage=usage,
+            attempt_id=first_id,
             parse_error=reason or None,
         )
     )
@@ -118,12 +163,29 @@ async def ask_structured[T](
         f"The previous answer was invalid: {reason}. "
         "Answer again with the JSON only, no prose and no code fences."
     )
+    retry_prompt = f"{prompt}\n\n{correction}"
+    retry_id = uuid4()
     retry = CompletionRequest(
         messages=(Message("user", prompt), Message("user", correction)),
+        max_tokens=limit,
         response_schema=schema,
     )
-    answer, latency_ms, usage = await _ask(provider, retry)
-    retry_prompt = f"{prompt}\n\n{correction}"
+    started = monotonic()
+    try:
+        answer, usage = await _ask(provider, retry)
+    except Exception as failure:
+        await audit(
+            AuditedCall(
+                prompt=retry_prompt,
+                answer="",
+                latency_ms=round((monotonic() - started) * 1000),
+                usage=None,
+                attempt_id=retry_id,
+                failure=failure,
+            )
+        )
+        raise
+    latency_ms = round((monotonic() - started) * 1000)
     parsed, reason = _read(answer, parse)
     await audit(
         AuditedCall(
@@ -131,6 +193,7 @@ async def ask_structured[T](
             answer=answer,
             latency_ms=latency_ms,
             usage=usage,
+            attempt_id=retry_id,
             parse_error=reason or None,
         )
     )

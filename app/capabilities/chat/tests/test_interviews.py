@@ -1951,12 +1951,16 @@ async def test_unparseable_twice_is_502_with_two_audit_rows_and_no_turn(
     assert response.status_code == 502
     assert response.json()["detail"]["code"] == "extraction-failed"
     assert len(provider.requests) == 2
+    assert [request.max_tokens for request in provider.requests] == [4_096, 4_096]
     assert detail.json()["turns"] == []
     assert detail.json()["proposal"] is None
     assert await _audit_rows() == [
         ("chat.ask", "knowledge.entity-interview", "error"),
         ("chat.ask", "knowledge.entity-interview", "error"),
     ]
+    async with Session() as session:
+        attempt_ids = (await session.execute(text("SELECT id FROM llm_calls"))).scalars().all()
+    assert len(set(attempt_ids)) == 2
     rows = await _audit_details()
     assert [row["error_code"] for row in rows] == ["extraction-failed", "extraction-failed"]
     assert all(row["error"] for row in rows)
