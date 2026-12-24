@@ -25,6 +25,16 @@
 > first; implementation does **not** stack on an open #1542. If #1542 is still
 > open when implementation starts, the coordinator reports to the lead and does
 > not build on an old interface.
+> **Approval and architecture status (24.12. 21:30 UTC):** the architecture
+> session answered the forwarded short summary with a usage-limit error
+> (resets 2026-12-25 06:17 UTC) and is unreachable until then. The lead
+> approved implementation on the written guard rails of 24.12. 17:32 UTC:
+> remove book-related AI texts and call data, keep only anonymous consumption
+> sums, order after finding 07 (merged before 05), no new registry, provider,
+> retry or streaming infrastructure, existing task keys kept, and reset-undo
+> data only as a v3 contract note in the documentation. This design and plan
+> are authoritative; deviations or new schema proposals go to the lead first.
+> The architecture feedback is still pending.
 > **Authority:** v2 architecture spec
 > `docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md`;
 > `docs/_shared/CONSTRAINTS.md` (nine rules; rule 2 E2E, rule 4 user-owned
