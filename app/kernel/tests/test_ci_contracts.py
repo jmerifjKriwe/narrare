@@ -31,6 +31,9 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 E2E = WORKFLOWS / "_e2e.yml"
 SETUP = ROOT / ".github" / "actions" / "setup" / "action.yml"
+# The action hardcodes this download path; helper-run scripts rewrite it to a
+# test-owned tmp_path so parallel xdist workers do not overwrite each other.
+ACTION_ARCHIVE_PATH = "/tmp/just.tar.gz"  # noqa: S108 — literal path being rewritten
 
 STEP_OUTPUT_REFERENCE = re.compile(r"\$\{\{\s*steps\.([A-Za-z0-9_-]+)\.outputs\.")
 MATRIX_NAME_EXPRESSION = re.compile(r"\$\{\{\s*matrix\.")
@@ -737,7 +740,12 @@ def _run_just_install_step(
         "STUB_ARCHIVE": str(archive),
         "CURL_CALLS": str(calls),
     }
-    completed = _run_step(script, env=env, cwd=tmp_path)
+    # The action downloads, hashes and removes a fixed /tmp path. Rewrite it to
+    # a test-owned path so parallel xdist workers cannot overwrite or delete
+    # each other's archive; lookup, checksum and unpack logic stay unchanged.
+    isolated_script = script.replace(ACTION_ARCHIVE_PATH, str(tmp_path / "just.tar.gz"))
+    assert ACTION_ARCHIVE_PATH not in isolated_script, "fixed /tmp path leaked into the run script"
+    completed = _run_step(isolated_script, env=env, cwd=tmp_path)
     return completed, home, calls
 
 
@@ -762,6 +770,9 @@ def test_the_just_install_step_unpacks_only_a_matching_archive(tmp_path: Path) -
     assert link.is_symlink()
     assert link.resolve() == binary.resolve()
     assert calls.exists()
+    assert str(tmp_path / "just.tar.gz") in calls.read_text(encoding="utf-8")
+    assert ACTION_ARCHIVE_PATH not in calls.read_text(encoding="utf-8")
+    assert not (tmp_path / "just.tar.gz").exists(), "archive should be removed after unpack"
     assert not marker.exists(), "fixture script must not run during installation"
     version_run = subprocess.run(  # noqa: S603  # nosec  # fixed argv, test-owned script
         [str(binary), "--version"],
