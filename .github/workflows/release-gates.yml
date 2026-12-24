@@ -17,11 +17,10 @@ on:
     types: [submitted]
 
 concurrency:
-  # A review gets a group of its own so it does not cancel the pull request's
-  # version-bump run. A new review submission supersedes the review run it
-  # started: the newest verdict wins, and an older build cannot finish after
-  # the review that launched it has been replaced.
-  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && '-review' || '' }}
+  # Review groups keep a pull request run, a comment review and an approved
+  # review apart: a comment must not cancel a running approved build, while a
+  # new approval supersedes an older approved run in its own group.
+  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && '-approved' || '-review') || '' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -42,12 +41,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     timeout-minutes: 10
     outputs:
       release_pr: ${{ steps.release.outputs.release_pr }}
+      approved: ${{ steps.approval.outputs.approved }}
+      head_sha: ${{ steps.approval.outputs.head_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
@@ -60,6 +63,33 @@ jobs:
           head_repo: ${{ github.event.pull_request.head.repo.full_name }}
           head_ref: ${{ github.event.pull_request.head.ref }}
           repo: ${{ github.repository }}
+      - name: Bind the approval to the current head
+        id: approval
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEW_COMMIT: ${{ github.event.review.commit_id }}
+        run: |
+          approved=false
+          head_sha=""
+          if [ "$EVENT" != pull_request_review ] || [ "$REVIEW_STATE" != approved ] || [ -z "$REVIEW_COMMIT" ]; then
+            echo "::notice::no approval of a current commit; the artefact gates stay locked"
+          else
+            if ! head_sha=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha); then
+              echo "::error::could not read the current head of PR #$PR_NUMBER"
+            fi
+            if [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] && [ "$REVIEW_COMMIT" = "$head_sha" ]; then
+              approved=true
+              echo "::notice::approval for $head_sha names the current PR head"
+            else
+              echo "::error::review approved ${REVIEW_COMMIT:-no commit}, but PR #$PR_NUMBER is at ${head_sha:-unknown}; refusing to run the artefact gates"
+            fi
+          fi
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
 
   # ── the release PR's own gate ─────────────────────────────────────────────
   # A release PR carries the version copies and nothing else, so the heavy
@@ -78,6 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
@@ -96,6 +127,7 @@ jobs:
       github.event_name == 'pull_request_review'
       && github.event.review.state == 'approved'
       && needs.changes.outputs.release_pr == 'true'
+      && needs.changes.outputs.approved == 'true'
     needs: changes
     runs-on: ubuntu-latest
     permissions:
@@ -109,6 +141,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.changes.outputs.head_sha }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build the image
@@ -120,7 +153,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            REVISION=${{ github.event.pull_request.head.sha }}
+            REVISION=${{ needs.changes.outputs.head_sha }}
       - name: The image is not bloated
         run: |
           set -euo pipefail
@@ -140,7 +173,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          SHA: ${{ needs.changes.outputs.head_sha }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
@@ -160,43 +193,28 @@ jobs:
       github.event_name == 'pull_request_review'
       && github.event.review.state == 'approved'
       && needs.changes.outputs.release_pr == 'true'
+      && needs.changes.outputs.approved == 'true'
     permissions:
       contents: read
       packages: read
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
       image: ${{ needs.container.outputs.image }}
+      checkout-ref: ${{ needs.changes.outputs.head_sha }}
       previous-mode: latest
 
-  # The second required check: the ruleset names `release-gates-required`
-  # beside `ci-required`, so the approval gates no longer report through the
-  # PR/push aggregator. It runs on every pull request, not only the release
-  # PR: a required check that appears on some PRs and not others leaves the
-  # rest waiting. The verdicts:
-  #   red   — `changes` did not succeed (its outputs are then gone; the
-  #           empty-handoff check below answers only a succeeded `changes`),
-  #   red   — `changes` succeeded but handed over no release_pr at all (a
-  #           successful run always prints `true` or `false`; an empty string
-  #           is a broken handoff, never "not a release PR"),
-  #   green — not the release PR: no release gate is owed, so green is the
-  #           truth and the notice says so,
-  #   red   — the release PR's `pull_request` run: `version-bump` must have
-  #           succeeded, and `container`/`container-gates` must be skipped
-  #           (they are owed only after approval),
-  #   red   — a review of the release PR that is not an approval: the run
-  #           judged nothing and must not go green over a failed gate,
-  #   red   — an approved review: `container` and `container-gates` must
-  #           have succeeded; `version-bump` is skipped there and that is
-  #           legitimate.
-  # `always()`: the hole this closes is a skipped job — a failed `needs`
-  # dependency used to leave everything downstream skipped, and a skipped
-  # required check passes. No permissions: this job only reads results.
+  # The second required check, on every pull request: ordinary PRs go green;
+  # a release PR only with a valid non-dismissed approval of the current head,
+  # unchanged since the gates ran, and both gates succeeded. `pull_request`
+  # stays red; comments, stale/dismissed approvals and failed/skipped/cancelled
+  # gates never go green. `always()`: a skipped required check passes.
   release-gates-required:
     name: release-gates-required
     needs: [changes, version-bump, container, container-gates]
     if: always()
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      pull-requests: read
     timeout-minutes: 5
     steps:
       - name: Every owed gate passed, or the PR owes none
@@ -206,8 +224,13 @@ jobs:
           VERSION_BUMP: ${{ needs.version-bump.result }}
           CONTAINER: ${{ needs.container.result }}
           CONTAINER_GATES: ${{ needs.container-gates.result }}
+          APPROVED: ${{ needs.changes.outputs.approved }}
+          APPROVED_HEAD: ${{ needs.changes.outputs.head_sha }}
           EVENT: ${{ github.event_name }}
           REVIEW_STATE: ${{ github.event.review.state }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           red=""
           note() { red="${red:+$red; }$1"; return 0; }
@@ -234,33 +257,62 @@ jobs:
           fi
 
           if [ "$EVENT" = pull_request ]; then
-            # The release PR itself: the version copies and nothing else. The
-            # heavy gates are skips by design, and the cheap version-bump gate
-            # is what must be green.
+            # A pull_request release PR is a new/rewritten head: stays locked.
             [ "$VERSION_BUMP" = success ] || note "version-bump=$VERSION_BUMP"
-            for gate in "container=$CONTAINER" "container-gates=$CONTAINER_GATES"; do
-              result=${gate#*=}
-              [ "$result" = skipped ] || note "$gate (owed only after approval, so it must be skipped)"
-            done
+            echo "::error::release PR on pull_request has no approval of its current head; approve it to run the artefact gates"
+            note "no approval of the current head"
           elif [ "$EVENT" = pull_request_review ]; then
-            # The artefact gates, owed once a human approved the release PR.
-            # A review that only comments runs no gate and must not report
-            # green over a failing one, so it says so and stays red until an
-            # approval re-runs the gates.
             if [ "$REVIEW_STATE" != approved ]; then
               echo "::error::this run judged nothing: review state is '$REVIEW_STATE'; approve the release PR to run the artefact gates"
               note "review state=$REVIEW_STATE"
-            else
-              for gate in "container=$CONTAINER" "container-gates=$CONTAINER_GATES"; do
-                result=${gate#*=}
-                [ "$result" = success ] || note "$gate"
-              done
-              # version-bump runs on the pull request, not the review; skipped
-              # is its legitimate result here, and success is harmless.
-              case "$VERSION_BUMP" in
-                success|skipped) ;;
-                *) note "version-bump=$VERSION_BUMP (owed on the pull request, not the review)" ;;
-              esac
+            fi
+            if [ "$APPROVED" != true ] || [ -z "$APPROVED_HEAD" ]; then
+              echo "::error::the approval binding does not name a current PR head"
+              note "approved=${APPROVED:-empty} head=${APPROVED_HEAD:-empty}"
+            fi
+            for gate in "container=$CONTAINER" "container-gates=$CONTAINER_GATES"; do
+              result=${gate#*=}
+              [ "$result" = success ] || note "$gate"
+            done
+            # version-bump runs on the pull request, not the review; skipped
+            # is its legitimate result here, and success is harmless.
+            case "$VERSION_BUMP" in
+              success|skipped) ;;
+              *) note "version-bump=$VERSION_BUMP (owed on the pull request, not the review)" ;;
+            esac
+
+            # Re-read head and review verdict at the end; failure stays red.
+            head=""
+            if ! head=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha); then
+              echo "::error::could not re-read the current PR head"
+              note "head re-read failed"
+            fi
+            if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::current PR head is missing or malformed ('$head')"
+              note "head=(unreadable)"
+            elif [ "$head" != "$APPROVED_HEAD" ]; then
+              echo "::error::PR head moved from ${APPROVED_HEAD:-unknown} to $head after the gates were approved"
+              note "head changed"
+            fi
+            if [ -n "$head" ]; then
+              reviews=""
+              if ! reviews=$(gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/reviews"); then
+                echo "::error::could not read the reviews of PR #$PR_NUMBER"
+                note "review read failed"
+              else
+                valid=""
+                if ! valid=$(printf '%s' "$reviews" | jq -rs --arg head "$head" '
+                  flatten | map(select(.state != "PENDING"))
+                  | group_by(.user.login // ("id:" + (.id | tostring)))
+                  | map(max_by(.id // 0)) | any(.state == "APPROVED" and .commit_id == $head)
+                '); then
+                  valid=""
+                fi
+                if [ "$valid" != true ]; then
+                  echo "::error::no valid non-dismissed approval of the current head $head"
+                  note "no valid approval of the current head"
+                fi
+              fi
             fi
           else
             # Unreachable under this workflow's triggers, but a release PR on
