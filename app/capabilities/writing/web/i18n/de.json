@@ -150,6 +150,8 @@
   "writing.loreDock.title": "Lore-Graph",
   "writing.loreDockTitle": "Lore & Graph",
   "writing.narratrixDockTitle": "Narratrix",
+  "writing.restore-scene-version.purpose": "Diese Version ersetzt den aktuellen Szenentext. Der bisherige Text bleibt im Versionsverlauf verfügbar.",
+  "writing.restore-scene-version.title": "Wiederherstellen",
   "writing.series.backToShelf": "Zurück zum Bücherregal",
   "writing.series.canon.badge": "Reihen-Kanon",
   "writing.series.canon.empty": "Noch kein gemeinsamer Kanon. Befördere eine Entität in den Dossiers eines Bandes, um sie in der ganzen Reihe zu teilen.",

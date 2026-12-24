@@ -150,6 +150,8 @@
   "writing.loreDock.title": "Lore Graph",
   "writing.loreDockTitle": "Lore & Graph",
   "writing.narratrixDockTitle": "Narratrix",
+  "writing.restore-scene-version.purpose": "This version will replace the current scene text. You can recover the previous text from history.",
+  "writing.restore-scene-version.title": "Restore",
   "writing.series.backToShelf": "Back to the bookshelf",
   "writing.series.canon.badge": "Series Canon",
   "writing.series.canon.empty": "No shared canon yet. Promote an entity in a volume's dossiers to share it across the series.",
