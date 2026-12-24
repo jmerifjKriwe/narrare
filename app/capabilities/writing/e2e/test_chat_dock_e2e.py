@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from playwright.sync_api import Locator, Page, Request, Route, expect
+from playwright.sync_api import Locator, Page, Request, Response, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
@@ -42,6 +42,11 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(180)]
 PROSE = t("writing.workspace.editor.proseLabel")
 PLACEHOLDER = t("writing.chat.placeholder")
 LOG = "chat-transcript"
+
+# Mirrors AUTOSAVE_DELAY_MS in app/capabilities/writing/web/useAutosave.ts
+# (800 ms): the Python E2E cannot import the TypeScript constant, so this named
+# copy is the one debounce window the controlled browser clock advances.
+AUTOSAVE_DELAY_MS = 800
 
 
 def _seed() -> str:
@@ -618,6 +623,11 @@ def _watch_scene_puts(page: Page) -> list[dict[str, Any]]:
     return writes
 
 
+def _is_scene_put(response: Response) -> bool:
+    """The scene PUT answer the positive write legs synchronize on."""
+    return response.request.method == "PUT" and "/api/writing/scenes/" in response.url
+
+
 def _caret_after(page: Page, steps: int) -> None:
     """Place the caret inside the prose: click in, document start, walk
     right. (Line-start Home lands a character past the drop cap's first
@@ -628,11 +638,34 @@ def _caret_after(page: Page, steps: int) -> None:
         page.keyboard.press("ArrowRight")
 
 
+def _install_controlled_clock(page: Page) -> None:
+    """Put the browser's timers under test control before the interaction.
+    The fake clock keeps flowing in real time until an explicit advance, so
+    React and editor animation frames stay live."""
+    page.clock.install()
+
+
+def _advance_autosave_cycles(page: Page, cycles: int = 2) -> None:
+    """Advance the controlled browser clock through whole debounce windows
+    without waiting in real time: a save scheduled by the change would fire in
+    the first window, a deliberately delayed second write in the next."""
+    for _ in range(cycles):
+        page.clock.run_for(AUTOSAVE_DELAY_MS)
+
+
+def _pause_controlled_clock(page: Page) -> None:
+    """Freeze the controlled clock at a known instant so a multi-action
+    sequence cannot let a debounce timer fire in real time between steps."""
+    page.clock.install(time=0)
+    page.clock.pause_at(60)
+
+
 def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stack) -> None:
     """Stage 2, Task 2 leg (spec 8.3/8.5.1-2/8.6, 8.11 items 2/3/5/7):
     an insert proposal ghosts inline at the caret and a replace ghosts over
     the struck original — with ZERO scene PUTs while either stands (past
-    the 800 ms debounce) and the DB body byte-identical. Esc and the
+    the real debounce window and a further full cycle of controlled browser
+    time) and the DB body byte-identical. Esc and the
     Verwerfen button each reject exactly: no PUT, body untouched, selection
     restored (replace: the original range; insert: the collapsed caret) and
     — the button path's refocus pin — DOM focus back in the prose. Typing
@@ -662,6 +695,8 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     def _selection_text() -> str | None:
         return page.evaluate("() => window.getSelection()?.toString() ?? null")
 
+    _install_controlled_clock(page)
+
     # --- Insert preview: ghost inline at the caret, zero PUTs. ---
     _caret_after(page, 4)
     writes.clear()
@@ -676,7 +711,7 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     # The whole dock actions row stands down while the proposal stands.
     expect(page.get_by_test_id("chat-regenerate")).to_have_count(0)
     _prose_focused()
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
     assert_accessible(page)
@@ -692,7 +727,7 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
         " return !!(s && s.isCollapsed && s.anchorNode && box && box.contains(s.anchorNode)); }"
     )
     assert collapsed_in_prose
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
 
@@ -712,7 +747,7 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     expect(struck).to_be_visible()
     expect(struck).to_have_text("Nebel")
     _prose_focused()
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
     assert_accessible(page)
@@ -724,7 +759,7 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     page.wait_for_function("() => window.getSelection()?.toString() === 'Nebel'", timeout=15_000)
     assert _selection_text() == "Nebel"
     _prose_focused()
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
@@ -751,7 +786,7 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     )
     assert backward
     _prose_focused()
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
 
@@ -762,12 +797,20 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     page.get_by_test_id("chat-insert-at-cursor").click()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     _prose_focused()
-    page.keyboard.type("!")
-    expect(page.get_by_test_id("sink-ghost")).to_have_count(0, timeout=15_000)
-    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
     # The insert anchor was the selection head (after "Nebel"): the typed
     # character splices there and the autosave lands exactly that body.
+    # The response listener stands before the keystroke, so a debounce timer
+    # that fires while the expects below run cannot answer unobserved.
+    # writes is empty: every preview/reject leg above asserted zero PUTs.
+    with page.expect_response(_is_scene_put) as typed_put:
+        page.keyboard.type("!")
+        expect(page.get_by_test_id("sink-ghost")).to_have_count(0, timeout=15_000)
+        expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+        _advance_autosave_cycles(page, cycles=1)
+    assert typed_put.value.ok
     await_stored_body(scene_id, "Der Nebel! kam von See.")
+    _advance_autosave_cycles(page)
+    _single_scene_put(writes, "Der Nebel! kam von See.")
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
 
     # --- Dark: the standing proposal clears the same floor. ---
@@ -778,12 +821,13 @@ def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stac
     if page.get_by_test_id(LOG).count() == 0:
         _open_chat(page)
     expect(page.get_by_test_id("chat-insert-at-cursor")).to_be_visible(timeout=15_000)
+    _install_controlled_clock(page)
     _caret_after(page, 4)
     writes.clear()
     page.get_by_test_id("chat-insert-at-cursor").click()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     expect(page.get_by_test_id("sink-accept")).to_be_visible()
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == typed_body
     assert_accessible(page)
@@ -874,9 +918,13 @@ def test_the_sink_accepts_by_tab_and_persists(page: Page, installed: Stack) -> N
     answer = _standing_answer(page)
     expected = "Der " + answer + "Nebel kam von See."
     _prose_focused(page)
-    page.keyboard.press("Tab")
+    _install_controlled_clock(page)
+    with page.expect_response(_is_scene_put) as accepted_put:
+        page.keyboard.press("Tab")
+        _advance_autosave_cycles(page, cycles=1)
+    assert accepted_put.value.ok
     await_stored_body(scene_id, expected)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, expected)
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-accept")).to_have_count(0)
@@ -921,9 +969,13 @@ def test_the_sink_accepts_by_mod_enter(page: Page, installed: Stack) -> None:
     answer = _standing_answer(page)
     expected = "Der " + answer + " kam von See."
     _prose_focused(page)
-    page.keyboard.press("Control+Enter")
+    _install_controlled_clock(page)
+    with page.expect_response(_is_scene_put) as accepted_put:
+        page.keyboard.press("Control+Enter")
+        _advance_autosave_cycles(page, cycles=1)
+    assert accepted_put.value.ok
     await_stored_body(scene_id, expected)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, expected)
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-announcement")).to_have_text(t("writing.chat.sinkAccepted"))
@@ -958,9 +1010,13 @@ def test_the_sink_accepts_by_button(page: Page, installed: Stack) -> None:
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     answer = _standing_answer(page)
     expected = "Der " + answer + "Nebel kam von See."
-    page.get_by_test_id("sink-accept").click()
+    _install_controlled_clock(page)
+    with page.expect_response(_is_scene_put) as accepted_put:
+        page.get_by_test_id("sink-accept").click()
+        _advance_autosave_cycles(page, cycles=1)
+    assert accepted_put.value.ok
     await_stored_body(scene_id, expected)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, expected)
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-bar")).to_have_count(0)
@@ -991,6 +1047,7 @@ def test_the_sink_undo_reverts_only_the_accept(page: Page, installed: Stack) -> 
     _send(page, question)
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
     prose = page.get_by_role("textbox", name=PROSE)
+    _install_controlled_clock(page)
 
     # Plain accept, then a single undo reverts it wholly.
     _caret_after(page, 4)
@@ -1000,48 +1057,70 @@ def test_the_sink_undo_reverts_only_the_accept(page: Page, installed: Stack) -> 
     answer = _standing_answer(page)
     accepted = "Der " + answer + "Nebel kam von See."
     _prose_focused(page)
-    page.keyboard.press("Tab")
+    with page.expect_response(_is_scene_put) as accepted_put:
+        page.keyboard.press("Tab")
+        _advance_autosave_cycles(page, cycles=1)
+    assert accepted_put.value.ok
     await_stored_body(scene_id, accepted)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, accepted)
 
     writes.clear()
-    page.keyboard.press("Control+z")
+    with page.expect_response(_is_scene_put) as undo_put:
+        page.keyboard.press("Control+z")
+        _advance_autosave_cycles(page, cycles=1)
+    assert undo_put.value.ok
     await_stored_body(scene_id, body)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, body)
     expect(prose).to_have_text(body)
     writes.clear()
 
     # Back-to-back variant: type a character, take the door and accept
-    # without pause — one undo must revert only the acceptance.
+    # without pause — one undo must revert only the acceptance. The clock
+    # is frozen from the keystroke through Tab so the typed character's
+    # debounce cannot fire in real time while the door is clicked; a small
+    # forward step lets the creation-focus effect run below the debounce.
     _caret_after(page, 4)
+    _pause_controlled_clock(page)
     page.keyboard.type("!")
     page.get_by_test_id("chat-insert-at-cursor").click()
+    page.clock.run_for(16)
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     answer2 = _standing_answer(page)
     typed_accepted = "Der !" + answer2 + "Nebel kam von See."
-    page.keyboard.press("Tab")
+    with page.expect_response(_is_scene_put) as accepted_put2:
+        page.keyboard.press("Tab")
+        _advance_autosave_cycles(page, cycles=1)
+    page.clock.resume()
+    _install_controlled_clock(page)
+    assert accepted_put2.value.ok
     await_stored_body(scene_id, typed_accepted)
-    # Settle past the debounce BEFORE resetting the watcher: request
-    # events queue in the driver while this thread polls the row over
-    # httpx, so clearing first would record the accept PUT itself as the
-    # undo's write (spec 8.11's reset-after-settling discipline).
-    page.wait_for_timeout(1200)
+    # Advance another debounce cycle BEFORE resetting the watcher: a delayed
+    # second write would land here, and request events queue in the driver
+    # while this thread polls the row over httpx (spec 8.11's
+    # reset-after-settling discipline).
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, typed_accepted)
 
     writes.clear()
-    page.keyboard.press("Control+z")
+    with page.expect_response(_is_scene_put) as undo_put2:
+        page.keyboard.press("Control+z")
+        _advance_autosave_cycles(page, cycles=1)
+    assert undo_put2.value.ok
     await_stored_body(scene_id, "Der !Nebel kam von See.")
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, "Der !Nebel kam von See.")
     expect(prose).to_have_text("Der !Nebel kam von See.")
 
     # The second undo reverts the typed character itself.
     writes.clear()
-    page.keyboard.press("Control+z")
+    with page.expect_response(_is_scene_put) as undo_put3:
+        page.keyboard.press("Control+z")
+        _advance_autosave_cycles(page, cycles=1)
+    assert undo_put3.value.ok
     await_stored_body(scene_id, body)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, body)
     expect(prose).to_have_text(body)
 
@@ -1060,15 +1139,21 @@ def test_the_sink_undo_reverts_only_the_accept(page: Page, installed: Stack) -> 
     replace_answer = _standing_answer(page)
     replaced = "Der " + replace_answer + " kam von See."
     _prose_focused(page)
-    page.keyboard.press("Tab")
+    with page.expect_response(_is_scene_put) as replace_put:
+        page.keyboard.press("Tab")
+        _advance_autosave_cycles(page, cycles=1)
+    assert replace_put.value.ok
     await_stored_body(scene_id, replaced)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, replaced)
 
     writes.clear()
-    page.keyboard.press("Control+z")
+    with page.expect_response(_is_scene_put) as replace_undo_put:
+        page.keyboard.press("Control+z")
+        _advance_autosave_cycles(page, cycles=1)
+    assert replace_undo_put.value.ok
     await_stored_body(scene_id, body)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     _single_scene_put(writes, body)
     expect(prose).to_have_text(body)
 
@@ -1093,6 +1178,7 @@ def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     _send(page, question)
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
     prose = page.get_by_role("textbox", name=PROSE)
+    _install_controlled_clock(page)
 
     _caret_after(page, 4)
     writes.clear()
@@ -1108,7 +1194,7 @@ def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-accept")).to_have_count(0)
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
 
@@ -1128,8 +1214,9 @@ def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     page.keyboard.type("!")
     page.get_by_test_id("chat-insert-at-cursor").click()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
-    page.keyboard.press("F9")
-    page.wait_for_timeout(1500)
+    with page.expect_response(_is_scene_put) as refused_put:
+        page.keyboard.press("F9")
+    assert refused_put.value.status == 500
     expect(page.get_by_test_id("zen-mode")).to_have_count(0)
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible()
     expect(page.get_by_test_id("sink-accept")).to_be_visible()
@@ -1164,6 +1251,7 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
         "button", name=re.compile(re.escape(t("writing.workspace.ghost.accept")))
     )
     continue_button = page.get_by_role("button", name=t("writing.workspace.promptBar.continue"))
+    _install_controlled_clock(page)
 
     # A sink door-click kills the standing continuation ghost at once.
     continue_button.click()
@@ -1179,7 +1267,7 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
     continue_button.click()
     expect(prose.get_by_test_id("sink-ghost")).to_have_count(0, timeout=15_000)
     expect(pill).to_be_visible(timeout=15_000)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_id) == body
     page.keyboard.press("Escape")
@@ -1207,8 +1295,9 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
     page.get_by_test_id("chat-insert-at-cursor").click()
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
     continues.clear()
-    continue_button.click()
-    page.wait_for_timeout(1500)
+    with page.expect_response(_is_scene_put) as refused_put:
+        continue_button.click()
+    assert refused_put.value.status == 500
     expect(prose.get_by_test_id("sink-ghost")).to_be_visible()
     expect(page.get_by_test_id("ghost-preview")).to_have_count(0)
     assert continues == []
@@ -1240,6 +1329,7 @@ def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> Non
     question = _question(token)
 
     _open_workspace(page, str(novel["id"]))
+    _install_controlled_clock(page)
     # The last-created scene leads — "Alpha Szene".
     expect(page.get_by_role("heading", name="Alpha Szene", exact=True)).to_be_visible()
     prose = page.get_by_role("textbox", name=PROSE)
@@ -1262,7 +1352,7 @@ def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> Non
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-accept")).to_have_count(0)
     expect(page.get_by_test_id("sink-bar")).to_have_count(0)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_b_id) == body_b
     assert _scene_body(scene_a_id) == body_a
@@ -1275,6 +1365,6 @@ def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> Non
     expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("sink-accept")).to_have_count(0)
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
-    page.wait_for_timeout(1200)
+    _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_a_id) == body_a
