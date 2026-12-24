@@ -200,8 +200,10 @@ submission; the PR checks are required before merge.
 - `just verify affected` — full check, Python suite, web suite and production build. Only
   the E2E leg is narrowed by the affected scope. `just verify all` runs every
   E2E suite too. Both omit the CI-only `check-generated`.
-- `just test-frontend-changed` — only the web tests the working tree touches;
-  the inner loop for frontend work. Full suite via `test-frontend`.
+- `just test-frontend-changed` — the web tests affected by the change
+  (`vitest run --changed HEAD` follows the dependency graph, so unchanged
+  importing tests can run too); the inner loop for frontend work. Full suite via
+  `test-frontend`.
 
 On a code PR, CI runs one `just check` step in `_lint.yml` (all five legs),
 plus `just check-generated` on every lint run; the backend and frontend (web)
