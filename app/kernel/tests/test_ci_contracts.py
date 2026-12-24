@@ -7,16 +7,20 @@ previously broke silently — a fork PR asking for a token it cannot receive, an
 empty capability handoff expanding a matrix or drawing a second diagnosis, a
 step id naming an output it no longer writes, a skipped matrix showing its
 unexpanded template, and a Sonar checkout too shallow to tell an old smell
-from a new one. The executed cases need `bash`, and the resolver cases also
-`python3`.
+from a new one. The executed cases need `bash`; the resolver cases also
+`python3`, and the nightly-guard cases `python3` and `jq`.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of bash, no shell
+import tarfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,6 +31,10 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 E2E = WORKFLOWS / "_e2e.yml"
+SETUP = ROOT / ".github" / "actions" / "setup" / "action.yml"
+# The action hardcodes this download path; helper-run scripts rewrite it to a
+# test-owned tmp_path so parallel xdist workers do not overwrite each other.
+ACTION_ARCHIVE_PATH = "/tmp/just.tar.gz"  # noqa: S108 — literal path being rewritten
 
 STEP_OUTPUT_REFERENCE = re.compile(r"\$\{\{\s*steps\.([A-Za-z0-9_-]+)\.outputs\.")
 MATRIX_NAME_EXPRESSION = re.compile(r"\$\{\{\s*matrix\.")
@@ -610,3 +618,642 @@ def test_the_reusable_e2e_job_runs_one_shard_through_env_and_labels_artifacts() 
         "e2e-artifacts-${{ inputs.capability }}"
         "-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}"
     )
+
+
+def _literal_pnpm_inputs(value: Any) -> list[str]:
+    """Every literal `pnpm-version` input nested in a loaded workflow."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in cast("dict[str, Any]", value).items():
+            if key == "pnpm-version":
+                if isinstance(item, str) and "${{" not in item:
+                    found.append(item)
+                elif isinstance(item, dict):
+                    default = cast("dict[str, Any]", item).get("default")
+                    if isinstance(default, str) and "${{" not in default:
+                        found.append(default)
+            else:
+                found.extend(_literal_pnpm_inputs(item))
+    elif isinstance(value, list):
+        for item in cast("list[Any]", value):
+            found.extend(_literal_pnpm_inputs(item))
+    return found
+
+
+def test_every_pnpm_pin_names_one_version_with_a_digested_image() -> None:
+    """A half-bumped pnpm pin makes pnpm switch versions on first run.
+
+    package.json's `packageManager` and the container tag move together:
+    pnpm switches itself to the version `packageManager` names, so diverging
+    pins silently download a second version and the image digest becomes
+    decoration. The manifests, CI inputs and Docker image must agree.
+    """
+    manifest_versions: list[str] = []
+    for manifest in (ROOT / "package.json", ROOT / "video" / "package.json"):
+        manager = json.loads(manifest.read_text(encoding="utf-8"))["packageManager"]
+        match = re.fullmatch(r"pnpm@(\d+\.\d+\.\d+)", str(manager))
+        assert match is not None, f"{manifest.relative_to(ROOT)} names {manager!r}"
+        manifest_versions.append(match.group(1))
+    assert manifest_versions[0] == manifest_versions[1]
+    version = manifest_versions[0]
+
+    setup = _load_yaml(ROOT / ".github" / "actions" / "setup" / "action.yml")
+    assert setup["inputs"]["pnpm-version"]["default"] == version
+
+    literal_inputs: list[str] = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        literal_inputs.extend(_literal_pnpm_inputs(_load_yaml(path)))
+    assert literal_inputs, "no workflow carries a literal pnpm-version input"
+    assert set(literal_inputs) == {version}
+
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    references = re.findall(r"ghcr\.io/pnpm/pnpm:([^\s@]+)@(sha256:[0-9a-f]{64})\b", dockerfile)
+    assert len(references) == 1, f"expected one digested pnpm image ref, found {references}"
+    assert dockerfile.count("ghcr.io/pnpm/pnpm") == 1, "a second pnpm image ref has no digest"
+    image_version, digest = references[0]
+    assert image_version == version
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+
+
+# --- setup action: just download checksum ------------------------------------
+
+JUST_CHECKSUM_ENTRY = re.compile(
+    r'^\s*(\d+\.\d+\.\d+)\)\s+(?:sha256|expected_sha256)="([0-9a-f]{64})"\s*;;\s*$',
+    re.MULTILINE,
+)
+
+
+def _setup_steps() -> list[dict[str, Any]]:
+    action = _load_yaml(SETUP)
+    runs = action["runs"]
+    assert isinstance(runs, dict), "setup action has no runs mapping"
+    return _steps(cast("dict[str, Any]", runs))
+
+
+def _setup_step(fragment: str) -> dict[str, Any]:
+    matches = [step for step in _setup_steps() if fragment in str(step.get("name", ""))]
+    assert len(matches) == 1, f"expected one setup step matching {fragment!r}, got {len(matches)}"
+    return matches[0]
+
+
+def _checksum_table(script: str) -> dict[str, str]:
+    return dict(JUST_CHECKSUM_ENTRY.findall(script))
+
+
+def test_the_setup_action_pins_the_just_checksum_before_install() -> None:
+    """The checksum is the contract: lookup before download, compare before tar."""
+    action = _load_yaml(SETUP)
+    inputs = action["inputs"]
+    version = str(inputs["just-version"]["default"])
+
+    resolve = _setup_step("Resolve just checksum")
+    install = _setup_step("Install just")
+    resolve_table = _checksum_table(str(resolve["run"]))
+    install_table = _checksum_table(str(install["run"]))
+
+    assert resolve_table == install_table, "resolve and install checksum tables drifted"
+    assert version in install_table
+    assert re.fullmatch(r"[0-9a-f]{64}", install_table[version])
+
+    run = str(install["run"])
+    lookup = run.index("expected_sha256")
+    download = run.index("curl ")
+    verify = run.index("sha256sum")
+    unpack = run.index("tar -xzf")
+    assert lookup < download < verify < unpack
+    assert "checksum mismatch" in run
+    assert "exit 1" in run[verify:unpack]
+
+
+def test_the_just_cache_key_is_bound_to_the_pinned_checksum() -> None:
+    steps = _setup_steps()
+    names = [str(step.get("name", "")) for step in steps]
+    resolve = _setup_step("Resolve just checksum")
+    cache = _setup_step("Cache just binary")
+    install = _setup_step("Install just")
+
+    assert resolve.get("id") == "just-checksum"
+    assert "sha256=${sha256}" in str(resolve["run"])
+    key = str(cache["with"]["key"])
+    assert "${{ steps.just-checksum.outputs.sha256 }}" in key
+    assert "${{ inputs.just-version }}" in key
+    assert names.index(str(resolve["name"])) < names.index(str(cache["name"]))
+    assert names.index(str(cache["name"])) < names.index(str(install["name"]))
+
+
+def _stub_executable(bin_dir: Path, name: str, body: str) -> None:
+    stub = bin_dir / name
+    stub.write_text(body, encoding="utf-8")
+    stub.chmod(0o755)
+
+
+def _just_fixture_archive(tmp_path: Path, marker: Path) -> tuple[Path, str]:
+    """A minimal tar.gz shaped like the upstream release, with real sha256."""
+    archive = tmp_path / "just-fixture.tar.gz"
+    script = (f"#!/bin/sh\ntouch '{marker}'\necho \"just 1.58.0\"\n").encode()
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("just")
+        info.size = len(script)
+        info.mode = 0o755
+        tar.addfile(info, io.BytesIO(script))
+    return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def _run_just_install_step(
+    tmp_path: Path,
+    *,
+    version: str,
+    script: str,
+    archive: Path,
+    extra_stubs: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    calls = tmp_path / "curl-calls"
+    _stub_executable(
+        bin_dir,
+        "curl",
+        "#!/usr/bin/env bash\n"
+        'printf \'%s\\n\' "$*" >> "$CURL_CALLS"\n'
+        'out=""\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  case "$1" in\n'
+        '    -o) out="$2"; shift 2 ;;\n'
+        "    *) shift ;;\n"
+        "  esac\n"
+        "done\n"
+        'cp "$STUB_ARCHIVE" "$out"\n',
+    )
+    for name, body in (extra_stubs or {}).items():
+        _stub_executable(bin_dir, name, body)
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "JUST_VERSION": version,
+        "STUB_ARCHIVE": str(archive),
+        "CURL_CALLS": str(calls),
+    }
+    # The action downloads, hashes and removes a fixed /tmp path. Rewrite it to
+    # a test-owned path so parallel xdist workers cannot overwrite or delete
+    # each other's archive; lookup, checksum and unpack logic stay unchanged.
+    isolated_script = script.replace(ACTION_ARCHIVE_PATH, str(tmp_path / "just.tar.gz"))
+    assert ACTION_ARCHIVE_PATH not in isolated_script, "fixed /tmp path leaked into the run script"
+    completed = _run_step(isolated_script, env=env, cwd=tmp_path)
+    return completed, home, calls
+
+
+def test_the_just_install_step_unpacks_only_a_matching_archive(tmp_path: Path) -> None:
+    script = str(_setup_step("Install just")["run"])
+    table = _checksum_table(script)
+    version = "1.58.0"
+    assert version in table
+    marker = tmp_path / "executed"
+    archive, digest = _just_fixture_archive(tmp_path, marker)
+    script = script.replace(table[version], digest)
+
+    completed, home, calls = _run_just_install_step(
+        tmp_path, version=version, script=script, archive=archive
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    binary = home / ".local" / "share" / "just" / "just"
+    assert binary.is_file()
+    assert os.access(binary, os.X_OK)
+    link = home / ".local" / "bin" / "just"
+    assert link.is_symlink()
+    assert link.resolve() == binary.resolve()
+    assert calls.exists()
+    assert str(tmp_path / "just.tar.gz") in calls.read_text(encoding="utf-8")
+    assert ACTION_ARCHIVE_PATH not in calls.read_text(encoding="utf-8")
+    assert not (tmp_path / "just.tar.gz").exists(), "archive should be removed after unpack"
+    assert not marker.exists(), "fixture script must not run during installation"
+    version_run = subprocess.run(  # noqa: S603  # nosec  # fixed argv, test-owned script
+        [str(binary), "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert version_run.returncode == 0
+    assert "just 1.58.0" in version_run.stdout
+    assert marker.exists()
+
+
+def test_the_just_install_step_refuses_a_checksum_mismatch_before_tar(tmp_path: Path) -> None:
+    script = str(_setup_step("Install just")["run"])
+    marker = tmp_path / "executed"
+    archive, _digest = _just_fixture_archive(tmp_path, marker)
+    tar_marker = tmp_path / "tar-ran"
+    completed, home, calls = _run_just_install_step(
+        tmp_path,
+        version="1.58.0",
+        script=script,
+        archive=archive,
+        extra_stubs={"tar": (f"#!/usr/bin/env bash\ntouch '{tar_marker}'\nexit 99\n")},
+    )
+
+    assert completed.returncode != 0
+    assert "checksum mismatch" in completed.stderr, completed.stdout + completed.stderr
+    assert calls.exists(), "curl should have run before the checksum check"
+    assert not tar_marker.exists(), "tar must not run on a checksum mismatch"
+    assert not (home / ".local" / "share" / "just" / "just").exists()
+    assert not marker.exists()
+
+
+def test_the_just_install_step_refuses_a_version_without_a_pinned_checksum(
+    tmp_path: Path,
+) -> None:
+    script = str(_setup_step("Install just")["run"])
+    marker = tmp_path / "executed"
+    archive, _digest = _just_fixture_archive(tmp_path, marker)
+    completed, home, calls = _run_just_install_step(
+        tmp_path, version="9.9.9", script=script, archive=archive
+    )
+
+    assert completed.returncode != 0
+    assert "no pinned checksum" in completed.stderr, completed.stdout + completed.stderr
+    assert not calls.exists(), "curl must not run for an unpinned version"
+    assert not (home / ".local" / "share" / "just" / "just").exists()
+    assert not marker.exists()
+
+
+def _run_just_checksum_step(
+    tmp_path: Path, version: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    step = _setup_step("Resolve just checksum")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {**os.environ, "JUST_VERSION": version, "GITHUB_OUTPUT": str(output)}
+    completed = _run_step(str(step["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8")
+
+
+def test_the_just_checksum_step_emits_the_pinned_digest_and_rejects_unknown_versions(
+    tmp_path: Path,
+) -> None:
+    table = _checksum_table(str(_setup_step("Resolve just checksum")["run"]))
+    version = "1.58.0"
+    assert version in table
+
+    ok, output = _run_just_checksum_step(tmp_path, version)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert output == f"sha256={table[version]}\n"
+
+    missing, missing_output = _run_just_checksum_step(tmp_path, "9.9.9")
+    assert missing.returncode != 0
+    assert "no pinned checksum" in missing.stderr, missing.stdout + missing.stderr
+    assert missing_output == ""
+
+
+def test_a_changed_just_checksum_changes_the_cache_key() -> None:
+    cache = _setup_step("Cache just binary")
+    template = str(cache["with"]["key"])
+    expression = "${{ steps.just-checksum.outputs.sha256 }}"
+    assert expression in template
+
+    first = template.replace(expression, "a" * 64)
+    second = template.replace(expression, "b" * 64)
+    assert first != second
+
+
+def _nightly_guard_step() -> dict[str, Any]:
+    gate = _load_yaml(WORKFLOWS / "nightly.yml")["jobs"]["gate"]
+    return _step_with_id(gate, "guard")
+
+
+GUARD_GH_STUB = """#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+args = sys.argv[1:]
+with Path(os.environ["FAKE_GH_LOG"]).open("a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\\n")
+if not args or args[0] != "api":
+    raise SystemExit(1)
+endpoint = None
+jq_expr = None
+paginate = False
+index = 1
+while index < len(args):
+    arg = args[index]
+    if arg == "--jq":
+        jq_expr = args[index + 1]
+        index += 2
+    elif arg == "--paginate":
+        paginate = True
+        index += 1
+    elif not arg.startswith("--"):
+        endpoint = arg
+        index += 1
+    else:
+        index += 1
+if endpoint is None:
+    raise SystemExit(1)
+parsed = urlparse(endpoint)
+query = parse_qs(parsed.query)
+def emit(payload):
+    text = json.dumps(payload)
+    if jq_expr is None:
+        sys.stdout.write(text + "\\n")
+        return
+    result = subprocess.run(["jq", "-r", jq_expr], input=text, text=True, capture_output=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        raise SystemExit(result.returncode)
+    sys.stdout.write(result.stdout)
+if parsed.path.endswith("/actions/workflows/nightly.yml/runs"):
+    data = json.loads(Path(os.environ["FAKE_RUNS"]).read_text(encoding="utf-8"))
+    runs = list(data["workflow_runs"])
+    if "event" in query:
+        runs = [run for run in runs if run.get("event") == query["event"][0]]
+    if "status" in query:
+        status = query["status"][0]
+        if status in ("completed", "in_progress"):
+            runs = [run for run in runs if run.get("status") == status]
+        else:
+            runs = [run for run in runs if run.get("conclusion") == status]
+    per_page = int(query.get("per_page", ["30"])[0])
+    emit({"total_count": len(runs), "workflow_runs": runs[:per_page]})
+    raise SystemExit(0)
+if "/actions/runs/" in parsed.path and parsed.path.endswith("/jobs"):
+    if os.environ.get("FAKE_JOBS_ERROR") == "1": raise SystemExit(2)
+    pages = json.loads(Path(os.environ["FAKE_JOBS"]).read_text(encoding="utf-8"))
+    if not paginate:
+        pages = pages[:1]
+    total = sum(len(page) for page in pages)
+    for page in pages:
+        emit({"total_count": total, "jobs": page})
+    raise SystemExit(0)
+raise SystemExit(1)
+"""
+
+
+def _workflow_run(
+    run_id: int, sha: str, conclusion: str | None, *, status: str = "completed"
+) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "head_sha": sha,
+        "conclusion": conclusion,
+        "status": status,
+        "event": "schedule",
+    }
+
+
+def _job(name: str, conclusion: str) -> dict[str, Any]:
+    return {"name": name, "conclusion": conclusion}
+
+
+def _run_nightly_guard(
+    tmp_path: Path,
+    *,
+    event: str = "schedule",
+    sha: str = "abc123",
+    runs: list[dict[str, Any]] | None = None,
+    jobs_pages: list[list[dict[str, Any]]] | None = None,
+    jobs_error: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], str, Path]:
+    """Run the guard with a stand-in gh that serves JSON and applies jq."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh_log = tmp_path / "gh-log"
+    gh_log.write_text("", encoding="utf-8")
+    runs_path = tmp_path / "runs.json"
+    runs_path.write_text(
+        json.dumps({"total_count": len(runs or []), "workflow_runs": runs or []}), encoding="utf-8"
+    )
+    jobs_path = tmp_path / "jobs.json"
+    jobs_path.write_text(json.dumps(jobs_pages or [[]]), encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(GUARD_GH_STUB, encoding="utf-8")
+    gh.chmod(0o755)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_SHA": sha,
+        "GITHUB_OUTPUT": str(output),
+        "GH_TOKEN": "token-123",
+        "GH_REPO": "Owner/Repo",
+        "FAKE_GH_LOG": str(gh_log),
+        "FAKE_RUNS": str(runs_path),
+        "FAKE_JOBS": str(jobs_path),
+        "FAKE_JOBS_ERROR": str(int(jobs_error)),
+    }
+    completed = _run_step(str(_nightly_guard_step()["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8"), gh_log
+
+
+_HEALTHY_JOBS = [
+    _job("gate", "success"),
+    _job("audit", "success"),
+    _job("tests", "success"),
+    _job("frontend", "skipped"),
+]
+
+_NO_JOBS: list[list[dict[str, Any]]] = [[]]
+
+
+@pytest.mark.parametrize(
+    ("event", "runs", "jobs_pages", "expected"),
+    [
+        pytest.param("schedule", [], _NO_JOBS, "true", id="no-previous-scheduled-run"),
+        pytest.param(
+            "schedule",
+            [_workflow_run(101, "abc123", "success")],
+            [_HEALTHY_JOBS],
+            "false",
+            id="unchanged-main-all-success",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(102, "abc123", "failure")],
+            [[_job("gate", "success"), _job("audit", "failure"), _job("frontend", "skipped")]],
+            "false",
+            id="unchanged-main-only-audit-failed",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(103, "abc123", "failure")],
+            [[_job("gate", "success"), _job("audit", "success"), _job("tests", "failure")]],
+            "true",
+            id="unchanged-main-another-job-failed",
+        ),
+        pytest.param(
+            "workflow_dispatch",
+            [_workflow_run(104, "abc123", "success")],
+            [_HEALTHY_JOBS],
+            "true",
+            id="manual-dispatch-never-skips",
+        ),
+        pytest.param(
+            "schedule",
+            [
+                _workflow_run(200, "abc123", None, status="in_progress"),
+                _workflow_run(101, "abc123", "success"),
+            ],
+            [_HEALTHY_JOBS],
+            "false",
+            id="current-in-progress-run-is-ignored",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(200, "abc123", None, status="in_progress")],
+            _NO_JOBS,
+            "true",
+            id="only-in-progress-run-is-unusable",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(105, "abc123", "timed_out")],
+            [[_job("gate", "success"), _job("audit", "timed_out"), _job("tests", "success")]],
+            "false",
+            id="unchanged-main-audit-only-timed-out",
+        ),
+        ("schedule", [_workflow_run(107, "abc123", "startup_failure")], _NO_JOBS, "true"),
+        pytest.param(
+            "schedule",
+            [_workflow_run(106, "abc123", "failure")],
+            [
+                [_job("gate", "success"), _job("audit", "success")]
+                + [_job(f"suite-{index}", "success") for index in range(98)],
+                [_job("e2e-overflow", "failure")],
+            ],
+            "true",
+            id="failure-beyond-first-hundred-jobs",
+        ),
+    ],
+)
+def test_the_nightly_guard_does_not_let_a_red_audit_keep_the_expensive_jobs_running(
+    tmp_path: Path,
+    event: str,
+    runs: list[dict[str, Any]],
+    jobs_pages: list[list[dict[str, Any]]],
+    expected: str,
+) -> None:
+    """A healthy completed scheduled run at this SHA skips the expensive jobs."""
+    completed, output, gh_log = _run_nightly_guard(
+        tmp_path, event=event, runs=runs, jobs_pages=jobs_pages
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output.strip() == f"proceed={expected}"
+    calls = gh_log.read_text(encoding="utf-8").splitlines()
+    if expected == "false":
+        assert (
+            "::notice::Nightly skipped: main is unchanged since the last successful nightly."
+            in completed.stdout
+        )
+    if event == "workflow_dispatch":
+        assert calls == [], "a manual dispatch must not look up scheduled runs"
+        return
+    assert any("/runs?event=schedule" in call for call in calls)
+    completed_runs = [run for run in runs if run.get("status") == "completed"]
+    if completed_runs and completed_runs[0]["conclusion"] != "success":
+        job_calls = [call for call in calls if "/jobs" in call]
+        assert len(job_calls) == 1
+        assert "--paginate" in job_calls[0]
+    else:
+        assert not any("/jobs" in call for call in calls)
+
+
+def test_a_failed_jobs_lookup_fails_the_guard(tmp_path: Path) -> None:
+    completed, output, _ = _run_nightly_guard(
+        tmp_path,
+        runs=[_workflow_run(108, "abc123", "failure")],
+        jobs_pages=[[_job("gate", "success"), _job("audit", "failure")]],
+        jobs_error=True,
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert "proceed=false" not in output
+
+
+def test_the_nightly_audit_is_not_filtered_while_the_expensive_jobs_keep_the_gate() -> None:
+    workflow = _load_yaml(WORKFLOWS / "nightly.yml")
+    audit = workflow["jobs"]["audit"]
+    assert audit["needs"] == "gate"
+    assert "if" not in audit
+    run_steps = [str(step.get("run", "")) for step in _steps(audit) if step.get("run")]
+    joined = "\n".join(run_steps)
+    assert "uv export --locked" in joined
+    assert "pip-audit" in joined
+    assert "pnpm audit --audit-level high" in joined
+    assert "pnpm --dir video audit --audit-level high" in joined
+
+    for job_id in ("lint-types", "tests", "frontend", "build", "container", "e2e-suites"):
+        condition = str(workflow["jobs"][job_id]["if"])
+        assert "needs.gate.outputs.proceed == 'true'" in condition, job_id
+    assert str(workflow["jobs"]["nightly-result"]["if"]) == (
+        "always() && github.event_name == 'schedule' && (needs.gate.result != 'success' "
+        "|| needs.gate.outputs.proceed == 'true' || needs.audit.result != 'skipped')"
+    )
+
+    result = workflow["jobs"]["nightly-result"]
+    needs = result["needs"]
+    assert "audit" in (needs if isinstance(needs, list) else [needs])
+    result_step = next(
+        step for step in _steps(result) if "AUDIT_RESULT" in str(step.get("env", {}))
+    )
+    assert result_step["env"]["AUDIT_RESULT"] == "${{ needs.audit.result }}"
+    assert result_step["env"]["PROCEED"] == "${{ needs.gate.outputs.proceed }}"
+    assert 'note "audit" "$AUDIT_RESULT"' in str(result_step["run"])
+
+
+def _run_nightly_result(
+    tmp_path: Path,
+    *,
+    proceed: str,
+    audit: str,
+    tests: str,
+) -> str:
+    result = _load_yaml(WORKFLOWS / "nightly.yml")["jobs"]["nightly-result"]
+    step = next(step for step in _steps(result) if "AUDIT_RESULT" in str(step.get("env", {})))
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "GITHUB_OUTPUT": str(output),
+        "RUN_URL": "https://example.invalid/run/1",
+        "GATE_RESULT": "success",
+        "PROCEED": proceed,
+        "AUDIT_RESULT": audit,
+        "LINT_TYPES_RESULT": "success" if proceed == "true" else "skipped",
+        "TESTS_RESULT": tests,
+        "FRONTEND_RESULT": "success" if proceed == "true" else "skipped",
+        "BUILD_RESULT": "success" if proceed == "true" else "skipped",
+        "CONTAINER_RESULT": "success" if proceed == "true" else "skipped",
+        "E2E_SUITES_RESULT": "success" if proceed == "true" else "skipped",
+    }
+    completed = _run_step(str(step["run"]), env=env, cwd=tmp_path)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    return output.read_text(encoding="utf-8")
+
+
+def test_a_red_audit_on_an_unchanged_main_is_the_only_reported_failure(tmp_path: Path) -> None:
+    """The expensive skips are expected there; the audit failure is red news."""
+    output = _run_nightly_result(tmp_path, proceed="false", audit="failure", tests="skipped")
+
+    assert "failed=true" in output
+    assert "Not green jobs: audit (failure)" in output
+    assert "tests (skipped)" not in output
+
+
+def test_a_green_audit_on_an_unchanged_main_reports_no_failures(tmp_path: Path) -> None:
+    output = _run_nightly_result(tmp_path, proceed="false", audit="success", tests="skipped")
+    assert "failed=false" in output and "Not green jobs" not in output
+    assert "close_comment=Nightly green:" in output
+
+
+def test_a_skipped_expensive_job_is_still_red_when_the_run_owes_the_suite(tmp_path: Path) -> None:
+    output = _run_nightly_result(tmp_path, proceed="true", audit="success", tests="skipped")
+
+    assert "failed=true" in output
+    assert "tests (skipped)" in output

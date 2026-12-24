@@ -87,6 +87,9 @@ class EmbeddingsVendor:
         """
         return list(self._server.inputs)
 
+    def received_headers(self) -> list[dict[str, str]]:
+        return list(self._server.headers)
+
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
@@ -117,6 +120,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("content-length", 0))
         body = json.loads(self.rfile.read(length))
         server.inputs.extend(body.get("input", []))
+        server.headers.append({name.lower(): value for name, value in self.headers.items()})
         vectors = [_embed(text, server.width) for text in body["input"]]
         payload = json.dumps(
             {
@@ -147,6 +151,7 @@ def embeddings_vendor(width: int = 384) -> Generator[EmbeddingsVendor]:
     server: Any = _VendorServer(("127.0.0.1", 0), _Handler)
     server.width = width
     server.inputs = []
+    server.headers = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
