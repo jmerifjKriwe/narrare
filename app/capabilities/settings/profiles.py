@@ -4,7 +4,6 @@ Methods here are verbatim moves; the shared session and owned-profile
 guard stay in embedding_base.py.
 """
 
-import contextlib
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
@@ -29,7 +28,7 @@ from app.kernel.embeddings.provision import (
     gate_endpoint,
 )
 from app.kernel.llm.provision import store_key
-from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
+from app.kernel.secrets import NoKeyStoreError, erase_key, previous_key, rollback_key
 
 SNAPSHOT_FIELDS: tuple[str, ...] = (
     "kind",
@@ -90,7 +89,7 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
         write runs on the flushed row so a key tier that fails there aborts
         before anything a reader could see is committed, and a commit that
         fails after the write rolls the keyring write back with
-        ``erase_key`` — the provider service's ordering, unchanged.
+        ``rollback_key`` — the provider service's ordering, unchanged.
         """
         base_url = payload.base_url.rstrip("/") if payload.base_url else None
         gate_endpoint(base_url=base_url, has_key=bool(payload.api_key))
@@ -109,18 +108,16 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
                 "batch_size": None,
             },
         )
-        column, hint = store_key(profile.id, payload.api_key)
-        if hint is not None:
-            profile.api_key = column
-            profile.api_key_hint = hint
+        written_column: str | None = None
         try:
+            column, hint = store_key(profile.id, payload.api_key)
+            written_column = column if hint is not None else None
+            if hint is not None:
+                profile.api_key = column
+                profile.api_key_hint = hint
             await self.session.commit()
         except Exception:
-            # The keyring write already happened; roll it back so a failed
-            # commit leaves no orphaned secret behind a row that never landed.
-            if payload.api_key:
-                with contextlib.suppress(Exception):
-                    erase_key(profile.id)
+            rollback_key(profile.id, "", None, None, written_column)
             await self.session.rollback()
             raise
         return profile
@@ -203,43 +200,24 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
             profile.is_active = False
 
         prior_column = profile.api_key
-        prior_plaintext: str | None = None
-        if prior_column:
-            with contextlib.suppress(Exception):
-                prior_plaintext = load_key(profile.id, prior_column)
-        elif profile.api_key_hint is not None:
-            # The keychain tier: the column is empty and the credential
-            # lives in the keychain entry the save below is about to
-            # overwrite. Capture it now — after the overwrite, the
-            # failed-commit restore could not put it back, and a failed
-            # commit must not leave the profile keyless.
-            with contextlib.suppress(Exception):
-                prior_plaintext = load_key(profile.id, "")
+        prior_hint = profile.api_key_hint
+        prior_key = previous_key(profile.id, prior_column, prior_hint)
         if "name" in set_fields and payload.name is not None:
             profile.name = payload.name
         if "base_url" in set_fields:
             # The normalized spelling, never the payload's raw one.
             profile.base_url = base_url
         await self.session.flush()
-        if payload.api_key:
-            column, hint = store_key(profile.id, payload.api_key)
-            profile.api_key = column
-            profile.api_key_hint = hint
+        written_column: str | None = None
         try:
+            if payload.api_key:
+                column, hint = store_key(profile.id, payload.api_key)
+                written_column = column
+                profile.api_key = column
+                profile.api_key_hint = hint
             await self.session.commit()
         except Exception:
-            # A new key was already written to the keyring; roll it back and
-            # restore the prior credential so a failed commit does not leave
-            # the profile keyless. The ciphertext tier needs no restore — its
-            # credential sits in the row, which the failed commit never
-            # changed — but the keychain entry the save overwrote is put
-            # back from the captured plaintext, whichever tier held it.
-            if payload.api_key:
-                with contextlib.suppress(Exception):
-                    erase_key(profile.id)
-                if prior_plaintext is not None:
-                    with contextlib.suppress(Exception):
-                        save_key(profile.id, prior_plaintext)
+            rollback_key(profile.id, prior_column, prior_hint, prior_key, written_column)
             await self.session.rollback()
             raise
         return profile, await self._document_count(profile.id)
