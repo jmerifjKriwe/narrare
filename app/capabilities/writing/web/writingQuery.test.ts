@@ -25,12 +25,25 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
     },
   };
 });
+const draftsStore = vi.hoisted(() => ({
+  purgeBookDrafts: vi.fn(async () => {}),
+}));
+vi.mock("./draftStore", () => draftsStore);
+
+const cleanup = vi.hoisted(() => ({
+  queueCleanup: vi.fn((operation: () => Promise<unknown>) => {
+    void operation().catch(() => false);
+  }),
+}));
+vi.mock("./recoveryPrepare", () => cleanup);
+
 import { isModelChange } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useNovelsQuery } from "@shell/lib/query";
 import {
   useActivityQuery,
   useArchiveNovel,
+  useDeleteNovel,
   usePassageSearch,
   useScenePassagesQuery,
 } from "./writingQuery";
@@ -189,5 +202,27 @@ describe("useScenePassagesQuery — the lore dock's cache key", () => {
     // public key; if the hook's key ever moves, this side fails instead
     // of the delete settling against a stale entry nobody reads.
     expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.status).toBe("success");
+  });
+});
+
+describe("useDeleteNovel — the local purge boundary", () => {
+  it("a confirmed delete purges exactly this book's drafts on this profile", async () => {
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    );
+    const deletion = renderHook(() => useDeleteNovel(), { wrapper });
+    await deletion.result.current.mutateAsync(NOVEL_ID);
+    await vi.waitFor(() => expect(draftsStore.purgeBookDrafts).toHaveBeenCalledWith(NOVEL_ID));
+  });
+
+  it("a refused delete purges nothing — a refusal never fences local copies", async () => {
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/writing/novels/{novel_id}", 404, {
+        detail: "the book is not there",
+      }),
+    );
+    const deletion = renderHook(() => useDeleteNovel(), { wrapper });
+    await expect(deletion.result.current.mutateAsync(NOVEL_ID)).rejects.toThrow("404");
+    expect(draftsStore.purgeBookDrafts).not.toHaveBeenCalled();
   });
 });

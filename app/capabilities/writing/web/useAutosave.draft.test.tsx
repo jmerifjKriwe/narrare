@@ -19,6 +19,7 @@ const session = {
 
 const store = vi.hoisted(() => ({
   openDraftSession: vi.fn(),
+  writeDraft: vi.fn(async () => true),
   closeDraftSession: vi.fn(async () => undefined),
   discardDraft: vi.fn(async () => true),
   acknowledgeDraft: vi.fn(async (_snapshot?: unknown) => true),
@@ -80,6 +81,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   setSaveStatus("idle");
   store.openDraftSession.mockResolvedValue(session);
+  store.writeDraft.mockResolvedValue(true);
   store.acknowledgeDraft.mockResolvedValue(true);
   store.discardDraft.mockResolvedValue(true);
   store.closeDraftSession.mockResolvedValue(undefined);
@@ -270,5 +272,46 @@ describe("the discard's cleanup retry after the capture is gone", () => {
     expect(retry).toBeDefined();
     expect((retry![0] as { sessionId: string }).sessionId).toBe(session.sessionId);
     await vi.waitFor(() => expect(probe.result.current).toBeNull());
+  });
+});
+
+describe("the store's answers to the session open", () => {
+  it("a refused session opens nothing: the editor is degraded, the words stay exportable", async () => {
+    store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: true, policyEpoch: 0 });
+    store.openDraftSession.mockResolvedValue(null);
+    const { result } = renderHook(
+      ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
+      { initialProps: { sceneId: "s1" } },
+    );
+    await tick(0);
+    expect(result.current.localStatus).toBe("degraded");
+    act(() => result.current.schedule("Der Satz ohne Speicher."));
+    expect(result.current.currentText()).toBe("Der Satz ohne Speicher.");
+  });
+
+  it("words typed before the store came back are recaptured by the opened session", async () => {
+    store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: true, policyEpoch: 0 });
+    let releaseSession!: (value: typeof session) => void;
+    store.openDraftSession.mockReturnValueOnce(
+      new Promise((resolve) => { releaseSession = resolve; }),
+    );
+    const { result } = renderHook(
+      ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
+      { initialProps: { sceneId: "s1" } },
+    );
+    await tick(0);
+    // The words land while no capture exists — the hook holds them pending.
+    act(() => result.current.schedule("Der Satz vor dem Speicher."));
+    expect(result.current.currentText()).toBe("Der Satz vor dem Speicher.");
+    await act(async () => {
+      releaseSession(session);
+    });
+    await tick(0);
+    // The recaptured text is the export's truth and the store's first write.
+    expect(result.current.currentText()).toBe("Der Satz vor dem Speicher.");
+    await vi.waitFor(() => expect(store.writeDraft).toHaveBeenCalled());
+    const recaptured = (store.writeDraft.mock.calls[0] as unknown as [{ sequence: number; text: string }])[0];
+    expect(recaptured.sequence).toBe(1);
+    expect(recaptured.text).toBe("Der Satz vor dem Speicher.");
   });
 });

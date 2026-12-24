@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDraftCapture, type DraftStatus } from "./draftCapture";
 import type { DraftSnapshot } from "./draftStore";
@@ -249,4 +249,28 @@ it("keeps a newer failed cleanup visible after an older discard succeeds", async
   ok = true;
   expect(await capture.acknowledge(newer)).toBe(true);
   expect(capture.statuses.at(-1)).toBe("protected");
+});
+
+describe("the refusal and teardown edges", () => {
+  it("an acknowledgement for a stranger's session or a future sequence is refused", async () => {
+    const capture = setup();
+    const snapshot = capture.change("a", null);
+    const stranger = { ...snapshot, sessionId: "other-tab" };
+    expect(await capture.acknowledge(stranger)).toBe(false);
+    expect(await capture.acknowledge({ ...snapshot, sequence: 5 })).toBe(false);
+    expect(capture.writes).toEqual([]);
+  });
+
+  it("a teardown whose close fails answers false although the flush landed", async () => {
+    const capture = createDraftCapture(session, () => {}, {
+      writeDraft: async () => true,
+      acknowledgeDraft: async () => true,
+      discardDraft: async () => true,
+      closeDraftSession: async () => {
+        throw new Error("storage refused");
+      },
+    });
+    capture.change("a", null);
+    expect(await capture.teardown()).toBe(false);
+  });
 });

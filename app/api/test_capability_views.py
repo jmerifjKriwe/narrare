@@ -734,6 +734,31 @@ def test_a_capability_without_a_build_module_contributes_no_row(tmp_path: Path) 
     assert 'capability: "writing"' not in view
 
 
+def test_a_capability_without_a_web_folder_is_skipped_by_the_recovery_scan(tmp_path: Path) -> None:
+    # The file's presence is the contract: a capability folder without a
+    # web/ directory claims no mount and is passed over silently.
+    capabilities_dir = tmp_path / "app" / "capabilities"
+    (capabilities_dir / "chat").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery" / "build.ts").write_text(
+        'export const entry = "";\nexport function recoveryBundle() {}\n',
+        encoding="utf-8",
+    )
+    assert scan_recovery(tmp_path) == (("writing", "recovery"),)
+
+
+def test_a_web_folder_without_build_module_is_skipped_by_the_recovery_scan(tmp_path: Path) -> None:
+    # A web/ directory whose subfolders carry no build.ts claims no mount.
+    capabilities_dir = tmp_path / "app" / "capabilities"
+    (capabilities_dir / "chat" / "web" / "i18n").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery").mkdir(parents=True)
+    (capabilities_dir / "writing" / "web" / "recovery" / "build.ts").write_text(
+        'export const entry = "";\nexport function recoveryBundle() {}\n',
+        encoding="utf-8",
+    )
+    assert scan_recovery(tmp_path) == (("writing", "recovery"),)
+
+
 def test_two_capabilities_on_one_mount_stop_generation(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="mount /recovery/") as failure:
         scan_recovery(_recovery_repo(tmp_path, {"writing": ("recovery",), "notes": ("recovery",)}))
