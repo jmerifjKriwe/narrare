@@ -35,11 +35,11 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
-from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
+from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL, AnthropicMessagesProvider
 from app.kernel.llm.contract import CompletionRequest, TextProvider, UnknownProviderKindError
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
-from app.kernel.llm.openai_chat import OpenAIChatProvider
+from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
@@ -237,6 +237,16 @@ def gate_endpoint(
             field_messages=messages,
             cleartext_fields=tuple(cleartext_fields),
         )
+
+
+def provider_base_url(kind: str, base_url: str | None) -> str | None:
+    if base_url:
+        return base_url.rstrip("/")
+    if kind == "openai-chat":
+        return DEFAULT_BASE_URL
+    if kind == "anthropic":
+        return ANTHROPIC_DEFAULT_BASE_URL
+    return None
 
 
 def adapter_for(

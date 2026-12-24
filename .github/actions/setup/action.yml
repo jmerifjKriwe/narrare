@@ -14,7 +14,7 @@ inputs:
       pnpm version for pnpm/action-setup. Must match package.json's
       `packageManager` field: pnpm/action-setup v6 rejects a mismatch.
     required: false
-    default: "11.5.2"
+    default: "11.29.1"
   just-version:
     description: just version for extractions/setup-just.
     required: false
@@ -66,16 +66,36 @@ runs:
       shell: bash
     # `just` is a separate binary not shipped on the runner, and downloading it
     # from GitHub Releases has been flaky (504) for hours at a time. Cache the
-    # binary keyed by version so a cache hit skips the network entirely, and
+    # binary keyed by version and pinned checksum so a cache hit skips the
+    # network entirely and a changed checksum can never reuse an old binary, and
     # retry the download on a miss. This keeps `just` (the best fit for this
     # polyglot repo) without the download being a single point of failure.
+    # The pinned SHA-256 is the contract: a version without one fails before any
+    # download is attempted.
+    - name: Resolve just checksum
+      id: just-checksum
+      shell: bash
+      env:
+        JUST_VERSION: ${{ inputs.just-version }}
+      run: |
+        set -euo pipefail
+        # Per-version SHA-256 of the Linux x86_64 musl tarball. Keep in sync
+        # with the install step; test_ci_contracts asserts the tables agree.
+        case "${JUST_VERSION}" in
+          1.58.0) sha256="4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d" ;;
+          *) echo "no pinned checksum for just ${JUST_VERSION}" >&2; exit 1 ;;
+        esac
+        echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+
     - name: Cache just binary
       id: just-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.local/share/just
-        key: just-${{ runner.os }}-${{ runner.arch }}-${{ inputs.just-version }}
+        key: just-${{ runner.os }}-${{ runner.arch }}-${{ inputs.just-version }}-${{ steps.just-checksum.outputs.sha256 }}
 
+    # The pinned checksum is the contract: the step refuses a version without
+    # one, downloads the archive, and checks its SHA-256 before unpacking it.
     - name: Install just (download with retry on cache miss)
       if: steps.just-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -83,6 +103,12 @@ runs:
         JUST_VERSION: ${{ inputs.just-version }}
       run: |
         set -euo pipefail
+        # Per-version SHA-256 of the Linux x86_64 musl tarball. Keep in sync
+        # with the resolve step; test_ci_contracts asserts the tables agree.
+        case "${JUST_VERSION}" in
+          1.58.0) expected_sha256="4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d" ;;
+          *) echo "no pinned checksum for just ${JUST_VERSION}; refusing to download" >&2; exit 1 ;;
+        esac
         mkdir -p ~/.local/share/just ~/.local/bin
         # All CI runs on ubuntu-latest (x86_64); the musl build is static.
         target="x86_64-unknown-linux-musl"
@@ -98,6 +124,12 @@ runs:
           fi
           sleep $((attempt * 5))
         done
+        actual_sha256="$(sha256sum /tmp/just.tar.gz | awk '{print $1}')"
+        if [ "${actual_sha256}" != "${expected_sha256}" ]; then
+          echo "just ${JUST_VERSION} checksum mismatch: expected ${expected_sha256}, got ${actual_sha256}" >&2
+          rm -f /tmp/just.tar.gz
+          exit 1
+        fi
         tar -xzf /tmp/just.tar.gz -C ~/.local/share/just
         chmod +x ~/.local/share/just/just
         ln -sf ~/.local/share/just/just ~/.local/bin/just

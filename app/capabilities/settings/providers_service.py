@@ -37,12 +37,14 @@ from app.kernel.llm.provision import (
     adapter_for,
     endpoint_url_problem,
     gate_endpoint,
+    provider_base_url,
     store_key,
 )
 from app.kernel.llm.provision import (
     create_provider as kernel_create_provider,
 )
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
+from app.kernel.network import endpoint_origin
 from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, previous_key, rollback_key
 from app.kernel.vendor import needs_api_key
 
@@ -220,6 +222,15 @@ class ProviderService:
             has_key=bool(payload.api_key) or stored_a_key,
             models_url=models_url,
         )
+        if "base_url" in set_fields and stored_a_key and not payload.api_key:
+            old_url = provider_base_url(provider.kind, provider.base_url)
+            new_url = provider_base_url(provider.kind, base_url)
+            if old_url and new_url and endpoint_origin(old_url) != endpoint_origin(new_url):
+                raise ProviderProvisionRefusedError(
+                    ("base_url",),
+                    "changing the provider endpoint's origin requires a new api_key;"
+                    " the stored key stays bound to its previous origin",
+                )
         updates: dict[str, object] = {}
         for field in ("name", "models_url", "vendor"):
             if field in set_fields:

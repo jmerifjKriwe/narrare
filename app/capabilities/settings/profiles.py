@@ -17,6 +17,7 @@ from app.capabilities.settings.embedding_errors import (
     EmbeddingSnapshotRefusedError,
 )
 from app.kernel.contracts.knowledge import Document
+from app.kernel.embeddings.openai_compat import effective_base_url
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import EmbeddingProfileCreate, EmbeddingProfileUpdate
@@ -28,6 +29,7 @@ from app.kernel.embeddings.provision import (
     gate_endpoint,
 )
 from app.kernel.llm.provision import store_key
+from app.kernel.network import endpoint_origin
 from app.kernel.secrets import NoKeyStoreError, erase_key, previous_key, rollback_key
 
 SNAPSHOT_FIELDS: tuple[str, ...] = (
@@ -186,6 +188,18 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
         if profile.kind == ENDPOINT_KIND:
             stored_a_key = bool(profile.api_key) or profile.api_key_hint is not None
             gate_endpoint(base_url=base_url, has_key=bool(payload.api_key) or stored_a_key)
+            if (
+                "base_url" in set_fields
+                and stored_a_key
+                and not payload.api_key
+                and endpoint_origin(effective_base_url(profile.base_url))
+                != endpoint_origin(effective_base_url(base_url))
+            ):
+                raise EmbeddingProvisionRefusedError(
+                    ("base_url",),
+                    "changing the embedding endpoint's origin requires a new api_key;"
+                    " the stored key stays bound to its previous origin",
+                )
         if payload.is_active is True:
             # The flip the profile row's own door offers: no probe, no stamp.
             await activate(self.session, self.user_id, profile)
