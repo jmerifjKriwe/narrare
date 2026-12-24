@@ -3376,8 +3376,8 @@ def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
     "the dump just written", not ``dumps[-1:]`` — which evicts the wrong set.
     """
     database = "narrare_v2_migrations"
-    written = tmp_path / f"{database}-20260104T00000000000000.dump"
-    older = [tmp_path / f"{database}-2026010{day}T0000000000000{day}.dump" for day in range(1, 4)]
+    written = tmp_path / f"{database}-20260104T000000000000.dump"
+    older = [tmp_path / f"{database}-2026010{day}T00000000000{day}.dump" for day in range(1, 4)]
     for path in [written, *older]:
         path.write_bytes(b"a dump")
     for position, path in enumerate(older):
@@ -3402,7 +3402,7 @@ async def test_dump_reads_never_block_the_event_loop(
     dropped.
     """
     database = url.rsplit("/", 1)[-1]
-    stale = tmp_path / f"{database}-20200101T00000000000000.dump"
+    stale = tmp_path / f"{database}-20200101T000000000000.dump"
     stale.write_bytes(b"an older dump")
 
     loop_thread = threading.get_ident()
@@ -3437,8 +3437,8 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
     applying ``keep`` (CodeRabbit round 1, 2026-11-01).
     """
     database = url.rsplit("/", 1)[-1]
-    ours = [tmp_path / f"{database}-20260101T0000000{i}.dump" for i in range(3)]
-    theirs = [tmp_path / f"other_stack-20260101T0000000{i}.dump" for i in range(2)]
+    ours = [tmp_path / f"{database}-20260101T00000000000{i}.dump" for i in range(3)]
+    theirs = [tmp_path / f"other_stack-20260101T00000000000{i}.dump" for i in range(2)]
     for path in [*ours, *theirs]:
         path.write_bytes(b"an older dump")
     for position, path in enumerate([*ours, *theirs]):
@@ -3451,6 +3451,134 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
     assert ours[0].name not in kept  # our oldest was the one eviction
     for path in [*theirs, ours[1], ours[2]]:
         assert path.stat().st_mtime < fresh.stat().st_mtime  # untouched by this run
+
+
+def test_retention_matches_only_the_exact_database_name(tmp_path: Path) -> None:
+    """A hyphen inside another database's name never enters this retention group.
+
+    ``books-`` used to prefix-match ``books-staging-<timestamp>.dump``, so
+    enough backups of ``books`` could unlink every backup of the other
+    database sharing the directory (finding 36 / PR #1536).
+    """
+    database = "books"
+    written = tmp_path / "books-20260201T000000000001.dump"
+    own = [tmp_path / f"books-2026010{day}T00000000000{day}.dump" for day in range(1, 4)]
+    staging = [
+        tmp_path / f"books-staging-2026010{day}T00000000000{day}.dump" for day in range(1, 4)
+    ]
+    for path in [*staging, *own]:
+        path.write_bytes(b"a dump")
+    written.write_bytes(b"a dump")
+    for position, path in enumerate(staging):
+        utime(path, (900_000_000 + position, 900_000_000 + position))
+    for position, path in enumerate(own):
+        utime(path, (1_000_000_000 + position, 1_000_000_000 + position))
+    utime(written, (2_000_000_000, 2_000_000_000))
+
+    backup_module._retain_dumps(tmp_path, database, written, keep=2)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {written.name, own[2].name, *(path.name for path in staging)}
+    assert not own[0].exists()
+    assert not own[1].exists()
+
+
+def test_retention_includes_legacy_query_bearing_dumps(tmp_path: Path) -> None:
+    """Existing ``books?ssl=require-<ts>.dump`` dumps join the same retention group.
+
+    Installations that ran before query options left filenames still hold
+    legacy query-bearing dumps; they must count toward ``keep`` and age out
+    with the current dumps, while other databases' archives stay untouched
+    (finding 36 / PR #1536).
+    """
+    database = "books"
+    written = tmp_path / "books-20260106T000000000001.dump"
+    legacy_keep = tmp_path / "books?ssl=require-20260105T000000000001.dump"
+    legacy_old = tmp_path / "books?ssl=require-20260104T000000000001.dump"
+    plain_old = tmp_path / "books-20260103T000000000001.dump"
+    foreign = [
+        tmp_path / "books-staging?ssl=require-20260107T000000000001.dump",
+        tmp_path / "books-staging-20260107T000000000002.dump",
+        tmp_path / "other-20260107T000000000003.dump",
+    ]
+    stamps = {
+        legacy_old: 1_000_000_001,
+        legacy_keep: 1_000_000_003,
+        plain_old: 1_000_000_004,
+        **{path: 1_500_000_000 + position for position, path in enumerate(foreign)},
+        written: 2_000_000_000,
+    }
+    for path, stamp in stamps.items():
+        path.write_bytes(b"a dump")
+        utime(path, (stamp, stamp))
+
+    # keep=3: written plus the two newest group entries; the oldest legacy
+    # query-bearing dump ages out.
+    backup_module._retain_dumps(tmp_path, database, written, keep=3)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {
+        written.name,
+        legacy_keep.name,
+        plain_old.name,
+        *(path.name for path in foreign),
+    }
+
+    # keep=2: the remaining legacy query-bearing dump is evicted too.
+    backup_module._retain_dumps(tmp_path, database, written, keep=2)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {written.name, plain_old.name, *(path.name for path in foreign)}
+    assert not legacy_keep.exists()
+
+
+async def test_dump_name_encodes_database_into_one_safe_component(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Database names with separators never become subpaths or collide.
+
+    ``team/books`` and absolute-looking names are encoded into one
+    filesystem-safe component directly inside the backup directory, ordinary
+    names stay byte-identical, and names that would otherwise conflate stay
+    distinct (finding 36 / PR #1536).
+    """
+    seed = await dump_database(url, tmp_path / "seed")
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(seed.read_bytes())
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+    base_url = make_url(url)
+
+    def _url_for(database: str) -> str:
+        return base_url.set(database=database).render_as_string(hide_password=False)
+
+    target = tmp_path / "dumps"
+    escape_base = tmp_path / "outside"
+    escape_base.mkdir()
+    nested = await dump_database(_url_for("team/books"), target)
+    escaped = await dump_database(_url_for(str(escape_base / "escaped")), target)
+    ambiguous = await dump_database(_url_for("team%2Fbooks"), target)
+    normal = await dump_database(_url_for("narrare"), target)
+
+    assert [path for path in target.iterdir() if path.is_dir()] == []
+    assert list(escape_base.iterdir()) == []
+    for dump in (nested, escaped, ambiguous, normal):
+        assert dump.parent == target
+        assert dump.resolve().parent == target.resolve()
+    assert nested.name.startswith("team%2Fbooks-")
+    assert escaped.name.startswith("%2F")
+    assert "/" not in escaped.name
+    assert ambiguous.name.startswith("team%252Fbooks-")
+    assert normal.name.startswith("narrare-")
+    assert nested.name != ambiguous.name
+
+    # Retention uses the same encoded component: a keep=1 dump of team/books
+    # evicts only the earlier encoded dump of team/books.
+    fresh = await dump_database(_url_for("team/books"), target, keep=1)
+    kept = {path.name for path in target.iterdir()}
+    assert kept == {fresh.name, escaped.name, ambiguous.name, normal.name}
 
 
 async def test_concurrent_starts_migrate_once(url: str) -> None:

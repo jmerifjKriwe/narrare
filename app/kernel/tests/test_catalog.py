@@ -1019,7 +1019,6 @@ def test_the_build_context_keeps_secrets_and_local_data_out() -> None:
         "app",
         "app/api/main.py",
         "app/capabilities",
-        "app/capabilities/setup/web/routes.tsx",
         "app/kernel/llm/data",
         "app/kernel/llm/data/models.json",
         "i18n",
@@ -1027,6 +1026,14 @@ def test_the_build_context_keeps_secrets_and_local_data_out() -> None:
     ):
         assert Path(required).exists()
         assert not _dockerignored(required, ignored), f".dockerignore drops {required}"
+    # Every existing capability route file stays in the context as a nested
+    # capability input; discover them instead of pinning one capability's
+    # internal file list, since a capability may omit routes.tsx.
+    route_files = sorted(Path("app/capabilities").glob("*/web/routes.tsx"))
+    assert route_files
+    for route_file in route_files:
+        relative = route_file.as_posix()
+        assert not _dockerignored(relative, ignored), f".dockerignore drops {relative}"
     # The two writable paths the image declares must stay pinned beside it.
     dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
     for line in (

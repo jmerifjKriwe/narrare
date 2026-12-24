@@ -17,6 +17,7 @@ refusal, not a startup that never returns.
 """
 
 import asyncio
+import re
 import shlex
 import subprocess  # nosec B404
 import sys
@@ -261,6 +262,41 @@ async def _accept_dump(
         )
 
 
+# The dump filename's timestamp suffix: ``%Y%m%dT%H%M%S%f``.
+_DUMP_SUFFIX = r"-\d{8}T\d{6}\d{6}\.dump"
+
+
+def _database_filename_component(database: str) -> str:
+    """Encode a database name as one filesystem-safe, injective path component.
+
+    ``quote(..., safe="")`` leaves ASCII letters, digits, ``_``, ``.``, ``-``
+    and ``~`` untouched — ordinary database names keep their exact spelling,
+    so existing plain dumps stay in the same retention group — while ``/``,
+    ``\\``, ``%``, ``?`` and every other separator or special byte become
+    ``%XX``. ``%`` itself is escaped, so distinct database names cannot
+    collide (finding 36 / PR #1536).
+    """
+    return quote(database, safe="")
+
+
+def _retention_pattern(database: str) -> re.Pattern[str]:
+    """Match this database's dumps: current names and legacy query-bearing ones.
+
+    A current name is the encoded database component plus the exact dump
+    timestamp suffix; matching the whole name keeps ``books-`` from claiming
+    ``books-staging-<timestamp>.dump``. Legacy dumps from before query options
+    left filenames used the raw URL tail: for a database without ``/`` that is
+    ``<database>?<query>-<timestamp>.dump``, and they join the same retention
+    group so they count toward ``keep`` and age out instead of surviving
+    forever (finding 36 / PR #1536).
+    """
+    component = re.escape(_database_filename_component(database))
+    patterns = [rf"^{component}{_DUMP_SUFFIX}$"]
+    if "/" not in database:
+        patterns.append(rf"^{re.escape(database)}\?[^/]*{_DUMP_SUFFIX}$")
+    return re.compile("|".join(patterns))
+
+
 def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None:
     """Keep the newest ``keep`` dumps of this database; evict the rest.
 
@@ -271,14 +307,17 @@ def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None
     deliberate, not a silent default (#490).
     """
     keep = max(keep, 1)
-    # Only this database's dumps count: the filename prefix carries the
-    # database, and another stack's dumps sharing the directory are not
-    # eviction victims (CodeRabbit round 1, 2026-11-01).
+    # Only this database's dumps count: the filename carries the encoded
+    # database name plus the exact dump timestamp, with legacy query-bearing
+    # names for the same database included, and another stack's dumps sharing
+    # the directory are not eviction victims (CodeRabbit round 1, 2026-11-01;
+    # finding 36 / PR #1536).
+    pattern = _retention_pattern(database)
     dumps = sorted(
         (
             path
             for path in directory.glob("*.dump")
-            if path != file and path.name.startswith(f"{database}-")
+            if path != file and pattern.fullmatch(path.name)
         ),
         key=lambda path: (path.stat().st_mtime, path.name),
         reverse=True,
@@ -300,12 +339,15 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
     ``pg_restore --list``, so a truncated archive is refused as roundly as
     a non-dump — a write that does not land. The dump is written
     to a ``.partial`` sink and renamed into place only once accepted, so a
-    failed run never leaves a valid-looking ``*.dump`` behind. After a
-    successful dump only the newest ``keep`` dumps *of this database* remain
-    — the filename prefix carries the database, so dumps another stack keeps
-    in the same directory are never eviction victims (CodeRabbit round 1,
-    2026-11-01) — and the dump just written is never its own victim,
-    whatever ``keep`` says.
+    failed run never leaves a valid-looking ``*.dump`` behind. The filename
+    encodes the database name as one filesystem-safe, injective component
+    (``_database_filename_component``), so a name with ``/`` cannot become a
+    subdirectory or escape the directory and distinct names cannot collide.
+    After a successful dump only the newest ``keep`` dumps *of this database*
+    remain — the filename carries the encoded database name, so dumps another
+    stack keeps in the same directory are never eviction victims (CodeRabbit
+    round 1, 2026-11-01; finding 36 / PR #1536) — and the dump just written is
+    never its own victim, whatever ``keep`` says.
 
     The subprocess runs in a worker thread, like the alembic commands: this
     coroutine's loop must stay free. Its stdout streams straight into the
@@ -325,11 +367,14 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         raise BackupFailed(f"the database URL does not parse: {exc}") from exc
     if not url.database:
         raise BackupFailed("the database URL names no database")
-    # The filename prefix and the retention group name the database only;
-    # connection options (TLS and other query parameters) are not part of it,
-    # so changing them keeps the same assignment and still matches old dumps.
+    # The filename and the retention group name the database only, encoded
+    # as one filesystem-safe component; connection options (TLS and other
+    # query parameters) are not part of it, so changing them keeps the same
+    # assignment and still matches old dumps (including legacy query-bearing
+    # filenames in retention).
     database = url.database
-    file = directory / f"{database}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.dump"
+    component = _database_filename_component(database)
+    file = directory / f"{component}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.dump"
     partial = file.with_name(f"{file.name}.partial")
     try:
         try:
