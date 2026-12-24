@@ -152,6 +152,20 @@ export function ZenMode({
 }) {
   const t = useTranslation();
   const roomRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  // The fixed status bar's measured height: at narrow widths its controls
+  // wrap taller, so the content (and the cleanup notice in it) must start
+  // below whatever height the bar really has.
+  const [headerHeight, setHeaderHeight] = useState(0);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || typeof ResizeObserver === "undefined") return;
+    const measure = () => setHeaderHeight(Math.ceil(header.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
   // Absatz-Fokus is the entry mode — the draft's segment draws it chosen.
   const [focus, setFocus] = useState<ZenFocusMode>("paragraph");
   const timer = useZenTimer();
@@ -237,9 +251,6 @@ export function ZenMode({
       data-testid="zen-mode"
       className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground"
     >
-      {/* The pending-cleanup notice stays reachable in the room: a failed
-          local cleanup is its own truth, never hidden by the zen surface. */}
-      <CleanupNotice onRetry={onRetryCleanup} />
       {/* The decorative spines — the draft's own „NARRARE · ZEN", never a
           story-specific decoration (gap row 15's removal stands). */}
       <aside
@@ -266,7 +277,10 @@ export function ZenMode({
 
       {/* The floating status bar — the exit chip left, the counters and the
           pomodoro right. Pointer-transparent between the controls. */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4">
+      <header
+        ref={headerRef}
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4"
+      >
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -377,7 +391,19 @@ export function ZenMode({
           under the focus dimming, the ghost at the tail, the end mark. The
           bottom padding clears BOTH floating bars (the prompt bar rides one
           step above the control pill). */}
-      <div className="flex min-h-full flex-col items-center justify-center px-6 pb-48 pt-24">
+      <div
+        className="flex min-h-full flex-col items-center justify-center px-6 pb-48 pt-24"
+        style={headerHeight > 0 ? { paddingTop: Math.max(96, headerHeight + 24) } : undefined}
+      >
+        {/* The pending-cleanup notice stays reachable in the room: a failed
+            local cleanup is its own truth, never hidden by the zen surface.
+            It sits in the content flow below the fixed status bar, so the
+            bar's controls can neither cover it nor block its retry. */}
+        {onRetryCleanup && (
+          <div className="mb-6 w-full max-w-[36rem]">
+            <CleanupNotice onRetry={onRetryCleanup} />
+          </div>
+        )}
         <article className="w-full max-w-[36rem]">
           <header className="mb-10 select-none text-center">
             {/* The draft's eyebrow is muted/80 (zen-focus-2.html:222, 3.3:1) —

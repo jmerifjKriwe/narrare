@@ -206,13 +206,65 @@ describe("useScenePassagesQuery — the lore dock's cache key", () => {
 });
 
 describe("useDeleteNovel — the local purge boundary", () => {
-  it("a confirmed delete purges exactly this book's drafts on this profile", async () => {
+  const novelUrl = "/api/writing/novels/{novel_id}";
+
+  function queuedOperation() {
+    const calls = cleanup.queueCleanup.mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    return calls.at(-1)![0] as () => Promise<boolean | void>;
+  }
+
+  it("a confirmed delete purges this book's drafts only once the server confirms it is gone", async () => {
     api.DELETE.mockResolvedValue(
       reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
     );
+    api.GET.mockResolvedValue(reply.get(novelUrl, 404, { detail: "novel not found" }));
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
     await deletion.result.current.mutateAsync(NOVEL_ID);
     await vi.waitFor(() => expect(draftsStore.purgeBookDrafts).toHaveBeenCalledWith(NOVEL_ID));
+    expect(api.GET).toHaveBeenCalledWith(novelUrl, { params: { path: { novel_id: NOVEL_ID } } });
+  });
+
+  it("a book that exists again retires the cleanup task without purging", async () => {
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    );
+    api.GET.mockResolvedValue(reply.get(novelUrl, 200, NOVEL));
+    const deletion = renderHook(() => useDeleteNovel(), { wrapper });
+    await deletion.result.current.mutateAsync(NOVEL_ID);
+    await vi.waitFor(() => expect(api.GET).toHaveBeenCalled());
+    // The task answers true: the retry queue drops it, so a restored book's
+    // newer drafts are never purged or fenced.
+    await expect(queuedOperation()()).resolves.toBe(true);
+    expect(draftsStore.purgeBookDrafts).not.toHaveBeenCalled();
+  });
+
+  it("a network failure keeps the task for retry; a later 404 purges", async () => {
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    );
+    api.GET.mockRejectedValueOnce(new Error("offline"));
+    const deletion = renderHook(() => useDeleteNovel(), { wrapper });
+    await deletion.result.current.mutateAsync(NOVEL_ID);
+    await vi.waitFor(() => expect(api.GET).toHaveBeenCalledTimes(1));
+    expect(draftsStore.purgeBookDrafts).not.toHaveBeenCalled();
+    const operation = queuedOperation();
+    // The retry's confirmation sees the book gone: it purges and drops the task.
+    api.GET.mockResolvedValueOnce(reply.get(novelUrl, 404, { detail: "novel not found" }));
+    await expect(operation()).resolves.toBe(true);
+    expect(draftsStore.purgeBookDrafts).toHaveBeenCalledWith(NOVEL_ID);
+  });
+
+  it("a 5xx answer cannot tell: the task stays for retry without purging", async () => {
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    );
+    api.GET.mockResolvedValue(reply.get(novelUrl, 500, undefined));
+    const deletion = renderHook(() => useDeleteNovel(), { wrapper });
+    await deletion.result.current.mutateAsync(NOVEL_ID);
+    await vi.waitFor(() => expect(api.GET).toHaveBeenCalled());
+    await expect(queuedOperation()()).resolves.toBe(false);
+    expect(draftsStore.purgeBookDrafts).not.toHaveBeenCalled();
   });
 
   it("a refused delete purges nothing — a refusal never fences local copies", async () => {

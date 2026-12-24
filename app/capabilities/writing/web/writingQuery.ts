@@ -143,6 +143,28 @@ export function useUpdateNovel(): UseMutationResult<
 }
 
 /**
+ * Purge a confirmed-deleted book's local drafts only while the server still
+ * confirms the book is gone. The cleanup retry remembers only the book id:
+ * if the book exists again under that id (a server or database restore),
+ * its newer drafts must survive — the read's 200 retires the task without
+ * purging. A network error or any other answer cannot tell, so the task
+ * stays for a later retry (false).
+ */
+export async function purgeConfirmedGoneBook(novelId: string): Promise<boolean> {
+  try {
+    const { response } = await client.GET("/api/writing/novels/{novel_id}", {
+      params: { path: { novel_id: novelId } },
+    });
+    if (response.status === 200) return true;
+    if (response.status !== 404) return false;
+    await purgeBookDrafts(novelId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Deleting a novel: the row and everything novel-scoped cascade in the
  * database — chapters, entities, relations, suggestions, findings, the
  * activity rows — and the documents are the library's and stay. Success
@@ -162,7 +184,7 @@ export function useDeleteNovel(): UseMutationResult<void, Error, string> {
       // The confirmed book deletion is the local purge boundary (spec):
       // only an observed successful DELETE fences and removes this book's
       // drafts on this profile. A refusal never purges.
-      queueCleanup(() => purgeBookDrafts(novelId));
+      queueCleanup(() => purgeConfirmedGoneBook(novelId));
       void invalidateNovelShelf();
     },
   });

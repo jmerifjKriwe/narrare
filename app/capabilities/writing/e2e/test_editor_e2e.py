@@ -2028,6 +2028,162 @@ def test_zen_names_the_degraded_local_protection(
         context.close()
 
 
+@pytest.mark.skipif(ATTACH, reason=ATTACH_SKIP_DRAFT_STORE)
+def test_zen_cleanup_notice_clears_the_fixed_bar(
+    browser_type: BrowserType, installed: Stack, tmp_path: Path
+) -> None:
+    """A failed local cleanup stays reachable in the zen room at narrow and
+    desktop width, with and without the degraded warning: the notice and its
+    retry sit clear of the fixed status bar and a real pointer click retries
+    it. Prints the measured boxes for every case."""
+    novel, _scene = _seed_scene()
+    profile = tmp_path / "profile"
+    context = browser_type.launch_persistent_context(profile, locale="de-DE")
+    try:
+        page = context.pages[0]
+        _open(page, novel)
+        _recovery_ready(page)
+        module = Path(__file__).resolve().parents[1] / "web" / "recoveryPrepare.ts"
+        # The single-slash /@fs URL is the module id WorkspacePage imports:
+        # the cleanup queue is module state, so the instance must be the same.
+        fs_module = f"/@fs{module}"
+        queue_failure = """async url => {
+          window.cleanupFails = true;
+          window.cleanupModule = window.cleanupModule || await import(url);
+          window.cleanupModule.queueCleanup(async () => window.cleanupFails ? false : true);
+        }"""
+        measure_js = """([cleanupText, retryText]) => {
+          const box = (el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              x: Math.round(r.x), y: Math.round(r.y),
+              w: Math.round(r.width), h: Math.round(r.height),
+              right: Math.round(r.right), bottom: Math.round(r.bottom),
+            };
+          };
+          const zen = document.querySelector("[data-testid='zen-mode']");
+          const all = (sel) => [...zen.querySelectorAll(sel)];
+          const notice = all("[role='status']")
+            .find(el => (el.textContent || "").includes(cleanupText));
+          const retry = all("button")
+            .find(el => (el.textContent || "").trim() === retryText);
+          const header = zen.querySelector("header.fixed");
+          const blockers = [...header.querySelectorAll("*")]
+            .filter(el => {
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return cs.pointerEvents !== "none" && r.width > 0 && r.height > 0;
+            })
+            .map(el => box(el));
+          const hit = (() => {
+            if (!retry) return null;
+            const r = retry.getBoundingClientRect();
+            const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return at === retry || retry.contains(at);
+          })();
+          return {
+            notice: notice ? box(notice) : null,
+            retry: retry ? box(retry) : null,
+            blockers,
+            hit,
+            zenLocal: Boolean(zen.querySelector("[data-testid='zen-local']")),
+          };
+        }"""
+        clear_js = """([cleanupText, retryText]) => {
+          const box = (el) => el.getBoundingClientRect();
+          const overlap = (a, b) =>
+            !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+          const zen = document.querySelector("[data-testid='zen-mode']");
+          if (!zen) return false;
+          const all = (sel) => [...zen.querySelectorAll(sel)];
+          const notice = all("[role='status']")
+            .find(el => (el.textContent || "").includes(cleanupText));
+          const retry = all("button")
+            .find(el => (el.textContent || "").trim() === retryText);
+          const header = zen.querySelector("header.fixed");
+          if (!notice || !retry || !header) return false;
+          const noticeBox = box(notice);
+          const retryBox = box(retry);
+          const blockers = [...header.querySelectorAll("*")].filter(el => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return cs.pointerEvents !== "none" && r.width > 0 && r.height > 0;
+          }).map(box);
+          if (blockers.some(b => overlap(noticeBox, b) || overlap(retryBox, b))) return false;
+          const r = retryBox;
+          const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return at === retry || retry.contains(at);
+        }"""
+        cleanup_text = t("writing.workspace.recovery.cleanup")
+        retry_text = t("writing.workspace.recovery.retry")
+        switched_off = False
+
+        def switch_off() -> None:
+            reader = context.new_page()
+            try:
+                reader.goto(f"{BASE}/recovery/")
+                switch = reader.locator("input[role='switch']")
+                expect(switch).to_be_visible(timeout=15000)
+                switch.click()
+                reader.get_by_role(
+                    "button", name=t("writing.workspace.recovery.confirmDisable")
+                ).click()
+                expect(reader.locator(".reader__confirm")).to_be_hidden()
+            finally:
+                reader.close()
+
+        for width, height, degraded in [
+            (1280, 900, False),
+            (360, 780, False),
+            (1280, 900, True),
+            (360, 780, True),
+        ]:
+            page.set_viewport_size({"width": width, "height": height})
+            if degraded and not switched_off:
+                switch_off()
+                switched_off = True
+            page.evaluate(queue_failure, fs_module)
+            expect(page.get_by_role("status").filter(has_text=cleanup_text).first).to_be_visible()
+            page.keyboard.press("F9")
+            zen = page.get_by_test_id("zen-mode")
+            expect(zen).to_be_visible()
+            expect(zen.get_by_text(cleanup_text)).to_be_visible()
+            if degraded:
+                expect(zen.get_by_test_id("zen-local")).to_contain_text(
+                    t("writing.workspace.recovery.switchedOff")
+                )
+            # A wrapping header resizes after its observer's frame: wait for
+            # the settled layout before measuring and clicking.
+            page.wait_for_function(clear_js, arg=[cleanup_text, retry_text])
+            measured = page.evaluate(measure_js, [cleanup_text, retry_text])
+            print(
+                f"ZEN NOTICE {width}x{height} degraded={degraded}: "
+                + json.dumps(measured, sort_keys=True)
+            )
+            assert measured["notice"] is not None and measured["retry"] is not None, measured
+            for key in ("notice", "retry"):
+                a = measured[key]
+                for b in measured["blockers"]:
+                    overlap = not (
+                        a["right"] <= b["x"]
+                        or b["right"] <= a["x"]
+                        or a["bottom"] <= b["y"]
+                        or b["bottom"] <= a["y"]
+                    )
+                    assert not overlap, (
+                        f"{key} {a} overlapped by header control {b} "
+                        f"at {width}x{height} degraded={degraded}"
+                    )
+            assert measured["hit"] is True, measured
+            page.evaluate("() => { window.cleanupFails = false; }")
+            zen.get_by_role("button", name=retry_text).click()
+            expect(zen.get_by_text(cleanup_text)).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(page.get_by_test_id("zen-mode")).to_have_count(0)
+    finally:
+        context.close()
+
+
 def test_recovery_names_full_storage_and_keeps_the_text(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
@@ -2366,7 +2522,10 @@ def test_the_reader_follows_the_stored_language(
         expect(heading).to_have_text(title)
         assert reader.evaluate("document.documentElement.lang") == code
         assert (reader.locator("#reader-intro").text_content() or "").strip() == intro_text
-        assert (reader.locator("#reader-list").text_content() or "").strip() == empty
+        # The heading paints synchronously at boot; the list renders only
+        # after the store read and the policy read: wait for it to settle
+        # on the localized empty text instead of reading it synchronously.
+        expect(reader.locator("#reader-list")).to_have_text(empty)
     context.close()
 
 

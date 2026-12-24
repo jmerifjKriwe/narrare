@@ -2,10 +2,10 @@
 
 from datetime import date as date_type  # noqa: TC003  Pydantic resolves these at runtime
 from datetime import datetime  # noqa: TC003
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID  # noqa: TC003
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.kernel.contracts.models import WORD_GOAL_MAX, WORD_GOAL_MIN
 from app.kernel.errors import ErrorCode
@@ -308,12 +308,22 @@ class SceneUpdate(BaseModel):
     ``model_fields_set`` to tell a carried change from a missing one; the
     lengths are the schema's one refusal.
 
-    Unknown fields are refused, never silently dropped: the recovery apply
-    has its own endpoint (``SceneRecoveryApply``), so a marker from an
-    older client cannot pass as an ordinary write.
+    The retired recovery marker ``preserve_replaced`` is refused with a
+    4xx before any write — the recovery apply has its own endpoint
+    (``SceneRecoveryApply``), so a marker from an older client can never
+    pass as an ordinary write or believe it was honoured. Any other unknown
+    field is ignored, the ordinary PUT's merge-base contract.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_retired_marker(cls, data: object) -> object:
+        if isinstance(data, dict) and "preserve_replaced" in data:
+            raise ValueError(
+                "preserve_replaced is not accepted by the scene PUT: "
+                "use POST /api/writing/scenes/{scene_id}/recovery-apply"
+            )
+        return cast("object", data)
 
     title: str | None = Field(default=None, max_length=200)
     body: str | None = None

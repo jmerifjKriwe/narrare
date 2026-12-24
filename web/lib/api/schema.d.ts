@@ -6811,9 +6811,11 @@ export interface components {
          *     ``model_fields_set`` to tell a carried change from a missing one; the
          *     lengths are the schema's one refusal.
          *
-         *     Unknown fields are refused, never silently dropped: the recovery apply
-         *     has its own endpoint (``SceneRecoveryApply``), so a marker from an
-         *     older client cannot pass as an ordinary write.
+         *     The retired recovery marker ``preserve_replaced`` is refused with a
+         *     4xx before any write — the recovery apply has its own endpoint
+         *     (``SceneRecoveryApply``), so a marker from an older client can never
+         *     pass as an ordinary write or believe it was honoured. Any other unknown
+         *     field is ignored, the ordinary PUT's merge-base contract.
          */
         SceneUpdate: {
             /** Body */

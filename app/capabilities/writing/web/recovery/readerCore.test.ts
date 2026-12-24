@@ -413,6 +413,49 @@ describe("the compare decisions", () => {
     expect(sides.map((side) => side.textContent)).toEqual([COPY.currentVersion, COPY.draftVersion]);
   });
 
+  it("a repeated comparison refused at the book read clears the previous comparison and Apply door", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serveScene(() => okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" }));
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.differs, tone: "warning" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).not.toBeNull();
+    expect((cards()[0]!.querySelector(".draft__diff") as HTMLElement).hidden).toBe(false);
+    // The repeat's book context read refuses: the old comparison and its
+    // Apply door are gone, never left clickable under the failure note.
+    serve((url) => {
+      if (url === chapterUrl) return okJson({ novel_id: "n1" });
+      if (url === novelUrl) return status(500);
+      return okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" });
+    });
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.compareFailed, tone: "error" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
+    const diff = cards()[0]!.querySelector(".draft__diff") as HTMLElement;
+    expect(diff.hidden).toBe(true);
+    expect(diff.querySelectorAll("pre")).toHaveLength(0);
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("a repeated comparison refused at the chapter read clears the previous comparison and Apply door", async () => {
+    const { page } = mount();
+    page.render([draft()]);
+    serveScene(() => okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" }));
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.differs, tone: "warning" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).not.toBeNull();
+    // The chapter read refuses: no Apply door survives from the first pass.
+    serve((url) => {
+      if (url === chapterUrl) return status(500);
+      return okJson({ body: "Neuere Prosa", body_version: "v7", chapter_id: "ch1" });
+    });
+    compareButton().click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.compareFailed, tone: "error" }));
+    expect(cards()[0]!.querySelector(".draft__apply")).toBeNull();
+    expect((cards()[0]!.querySelector(".draft__diff") as HTMLElement).hidden).toBe(true);
+    expect(cards()).toHaveLength(1);
+  });
+
   it("a deleted scene on a live book is named and the draft is kept", async () => {
     const { page } = mount();
     page.render([draft()]);
@@ -735,9 +778,47 @@ describe("selectionAlreadyGone — the store's truth for a refused cleanup", () 
   });
 });
 
+describe("a confirmed purge reaches the other open readers", () => {
+  it("another reader's confirmed purge re-reads the store and re-renders this reader empty", async () => {
+    let purgeHandler: (() => void) | undefined;
+    const listDrafts = vi.fn(async () => [draft()]);
+    const { page } = mount({
+      io: { onPurge: (handle: () => void) => { purgeHandler = handle; return () => {}; } },
+      store: { listDrafts },
+    });
+    expect(purgeHandler).toBeDefined();
+    page.render([draft()]);
+    expect(cards()).toHaveLength(1);
+    // The other reader confirmed the profile purge: this reader's cards go.
+    listDrafts.mockResolvedValueOnce([]);
+    purgeHandler!();
+    await vi.waitFor(() => expect(cards()).toHaveLength(0));
+    expect(listDrafts).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("#reader-list")!.textContent).toBe(COPY.readerEmpty);
+  });
+
+  it("a failing re-read after the purge clears the purged cards and names the storage", async () => {
+    let purgeHandler: (() => void) | undefined;
+    const listDrafts = vi.fn(async (): Promise<RecoveryRow[]> => {
+      throw new Error("storage");
+    });
+    const { page } = mount({
+      io: { onPurge: (handle: () => void) => { purgeHandler = handle; return () => {}; } },
+      store: { listDrafts },
+    });
+    page.render([draft()]);
+    expect(cards()).toHaveLength(1);
+    purgeHandler!();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.storageBlocked, tone: "error" }));
+    // The purged text is neither shown nor exportable here.
+    expect(cards()).toHaveLength(0);
+    expect(document.querySelector("#reader-list")!.textContent).not.toContain("Prosa des Entwurfs");
+  });
+});
+
 describe("the protection switch", () => {
-  function mountedSwitch(enabled = true) {
-    const harness = mount();
+  function mountedSwitch(enabled = true, io?: Record<string, unknown>) {
+    const harness = mount(io ? { io } : {});
     const mounted = harness.page.protectionSwitch(enabled);
     document.querySelector("main.reader")!.append(mounted.label);
     document.body.append(mounted.dialog);
@@ -804,6 +885,27 @@ describe("the protection switch", () => {
     expect(dialog.hidden).toBe(true);
     expect(input.checked).toBe(false);
     expect(document.activeElement).toBe(document.querySelector("#reader-heading"));
+  });
+
+  it("confirming the purge announces it to the other open readers; a refused purge does not", async () => {
+    const announcePurge = vi.fn();
+    const { input, dialog, store } = mountedSwitch(true, { announcePurge });
+    input.checked = false;
+    input.dispatchEvent(new Event("change"));
+    (dialog.querySelector(".reader__confirmBtn") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(store.setDraftProtection).toHaveBeenCalledWith(false));
+    await vi.waitFor(() => expect(announcePurge).toHaveBeenCalledTimes(1));
+  });
+
+  it("a refused purge announces nothing to the other readers", async () => {
+    const announcePurge = vi.fn();
+    const { input, dialog, store } = mountedSwitch(true, { announcePurge });
+    (store.setDraftProtection as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage"));
+    input.checked = false;
+    input.dispatchEvent(new Event("change"));
+    (dialog.querySelector(".reader__confirmBtn") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(shown()).toEqual({ text: COPY.purgeFailed, tone: "error" }));
+    expect(announcePurge).not.toHaveBeenCalled();
   });
 
   it("a refused purge names the failure and keeps the switch on", async () => {

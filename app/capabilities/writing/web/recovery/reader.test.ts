@@ -72,6 +72,10 @@ async function boot(overrides: {
     (store.readDraftPolicy as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("no store"));
   } else if (overrides.policy instanceof Error) {
     (store.readDraftPolicy as ReturnType<typeof vi.fn>).mockRejectedValue(overrides.policy);
+  } else {
+    (store.readDraftPolicy as ReturnType<typeof vi.fn>).mockResolvedValue({
+      installationId: "i1", enabled: overrides.policy.enabled, policyEpoch: 0,
+    });
   }
   document.body.innerHTML = `
     <p id="reader-note" role="status" hidden></p>
@@ -270,6 +274,67 @@ describe("the boot entry", () => {
     expect(fetched.some((call) => call.method === "POST")).toBe(false);
     expect(page.list.querySelectorAll("article.draft")).toHaveLength(1);
     await vi.waitFor(() => expect(applyButton.disabled).toBe(false));
+  });
+
+  it("another reader's confirmed purge on the channel re-reads the store and clears this reader's list", async () => {
+    const channels: Array<{ name: string; posted: unknown[]; receive: (data: unknown) => void }> = [];
+    class ChannelDouble {
+      readonly listeners: Array<(event: { data: unknown }) => void> = [];
+      readonly posted: unknown[] = [];
+      constructor(readonly name: string) {
+        channels.push({
+          name,
+          posted: this.posted,
+          receive: (data) => {
+            for (const listener of [...this.listeners]) listener({ data });
+          },
+        });
+      }
+      postMessage(data: unknown) {
+        this.posted.push(data);
+      }
+      addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+        if (type === "message") this.listeners.push(listener);
+      }
+      removeEventListener(_type: string, listener: (event: { data: unknown }) => void) {
+        const at = this.listeners.indexOf(listener);
+        if (at >= 0) this.listeners.splice(at, 1);
+      }
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", ChannelDouble);
+    const page = await boot({ secure: true, controlled: true, drafts: [draft()], policy: { enabled: true } });
+    expect(page.list.querySelectorAll("article.draft")).toHaveLength(1);
+    expect(channels).toHaveLength(1);
+    (page.store.listDrafts as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    // A stranger's message is ignored; the profile purge is answered.
+    channels[0]!.receive({ type: "something-else" });
+    expect(page.list.querySelectorAll("article.draft")).toHaveLength(1);
+    channels[0]!.receive({ type: "profile-purge" });
+    await vi.waitFor(() => expect(page.list.querySelectorAll("article.draft")).toHaveLength(0));
+    expect(page.list.textContent).toBe(COPY.readerEmpty);
+  });
+
+  it("confirming the switch off announces the profile purge on the channel", async () => {
+    const posted: unknown[] = [];
+    class ChannelDouble {
+      postMessage(data: unknown) {
+        posted.push(data);
+      }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal("BroadcastChannel", ChannelDouble);
+    const page = await boot({ secure: true, controlled: true, drafts: [draft()], policy: { enabled: true } });
+    await vi.waitFor(() => expect(page.switchInput()).not.toBeNull());
+    const input = page.switchInput()!;
+    input.checked = false;
+    input.dispatchEvent(new Event("change"));
+    const dialog = document.querySelector(".reader__confirm") as HTMLElement;
+    (dialog.querySelector(".reader__confirmBtn") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(page.store.setDraftProtection).toHaveBeenCalledWith(false));
+    await vi.waitFor(() => expect(posted).toContainEqual({ type: "profile-purge" }));
   });
 
   it("under worker control and offline the note names the outage and the reader announces itself", async () => {

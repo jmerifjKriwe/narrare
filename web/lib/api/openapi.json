@@ -8396,8 +8396,7 @@
         "type": "object"
       },
       "SceneUpdate": {
-        "additionalProperties": false,
-        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.\n\nUnknown fields are refused, never silently dropped: the recovery apply\nhas its own endpoint (``SceneRecoveryApply``), so a marker from an\nolder client cannot pass as an ordinary write.",
+        "description": "The PUT scene body: only the fields present are the change.\n\nTitle and body keep the chapter's rule — ``None`` is unchanged, ``\"\"``\nafter the service's trim is the honest empty (the title's placeholder a\nrendering, the body emptied). The two labels are present-and-nullable\nlike the novel's metadata: an absent field is no change, a carried\n``null`` clears the label back to the honest unset. The service reads\n``model_fields_set`` to tell a carried change from a missing one; the\nlengths are the schema's one refusal.\n\nThe retired recovery marker ``preserve_replaced`` is refused with a\n4xx before any write — the recovery apply has its own endpoint\n(``SceneRecoveryApply``), so a marker from an older client can never\npass as an ordinary write or believe it was honoured. Any other unknown\nfield is ignored, the ordinary PUT's merge-base contract.",
         "properties": {
           "body": {
             "anyOf": [

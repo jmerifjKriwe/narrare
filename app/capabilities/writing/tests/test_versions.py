@@ -1114,18 +1114,20 @@ async def test_an_ordinary_put_carrying_preserve_replaced_is_refused() -> None:
         assert body == ALPHA
 
 
-async def test_an_ordinary_put_refuses_an_unknown_field() -> None:
-    """Unknown fields on the ordinary PUT are refused, not silently dropped:
-    a marker an old client sent cannot pass as an ordinary write."""
+async def test_an_ordinary_put_ignores_other_unknown_fields() -> None:
+    """An unknown extension field on the ordinary PUT is ignored, the
+    merge-base contract: only the retired recovery marker is refused by
+    name, never every extension field."""
     async with _client() as client:
         scene = await _create_scene(client)
         response = await client.put(
             f"/api/writing/scenes/{scene['id']}",
             json={"body": BRAVO, "recovery_apply": True},
         )
-        assert 400 <= response.status_code < 500, response.text
+        assert response.status_code == 200, response.text
+        assert response.json()["body"] == BRAVO
         body = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body"]
-        assert body == ALPHA
+        assert body == BRAVO
 
 
 async def test_the_recovery_apply_writes_no_version_for_an_unchanged_body() -> None:

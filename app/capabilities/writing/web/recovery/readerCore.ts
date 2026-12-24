@@ -56,6 +56,12 @@ export type ReaderIo = {
   /** True when a live editor holds a pending unsaved edit for the scene, or
    *  when that cannot be established — the apply then refuses to write. */
   readPendingEdit: (sceneId: string) => Promise<boolean>;
+  /** Announce this reader's confirmed profile purge to the other open
+   *  readers of the same profile (optional: a test without a channel). */
+  announcePurge?: () => void;
+  /** Hear another open reader's confirmed profile purge; returns the
+   *  unsubscribe. */
+  onPurge?: (handle: () => void) => () => void;
 };
 
 export type ReaderPage = {
@@ -382,10 +388,20 @@ function showCompareFailed(deps: ReaderDeps): void {
   show(deps, navigator.onLine ? deps.copy.compareFailed! : deps.copy.offlineNote!, "error");
 }
 
+/** A new comparison starts on a clean card: the previous comparison and
+ *  its Apply door are gone until every context read has succeeded. */
+function clearComparison(group: RecoveryGroup): void {
+  const diff = group.card?.querySelector(".draft__diff") as HTMLElement | null;
+  if (!diff) return;
+  diff.replaceChildren();
+  diff.hidden = true;
+}
+
 /** The compare: the scene and its current book context from the server
  *  before any Apply is offered — a book context that cannot be read makes
  *  the comparison impossible. */
 async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow): Promise<void> {
+  clearComparison(group);
   show(deps, deps.copy.offlineNote!, "warning");
   const read = await readScene(row);
   if (read.kind === "book-deleted") {
@@ -677,11 +693,24 @@ function onConfirmKeydown(deps: ReaderDeps, ui: ProtectionUi, event: KeyboardEve
   doors[(at + (event.shiftKey ? doors.length - 1 : 1)) % doors.length]!.focus();
 }
 
+/** Another open reader confirmed the profile purge: re-read the store's
+ *  truth and re-render here too. A failing read clears the cards so the
+ *  purged text is neither shown nor exportable, and names the storage. */
+async function refreshAfterPurge(deps: ReaderDeps): Promise<void> {
+  try {
+    render(deps, await deps.store.listDrafts());
+  } catch {
+    deps.list.replaceChildren();
+    show(deps, deps.copy.storageBlocked!, "error");
+  }
+}
+
 async function onConfirmDisable(deps: ReaderDeps, ui: ProtectionUi): Promise<void> {
   ui.confirm.disabled = true;
   try {
     await deps.store.setDraftProtection(false);
     deps.announcePolicyChange();
+    deps.io.announcePurge?.();
     deps.main.inert = false;
     ui.dialog.hidden = true;
     ui.input.checked = false;
@@ -699,6 +728,9 @@ async function onConfirmDisable(deps: ReaderDeps, ui: ProtectionUi): Promise<voi
  *  wired against the injected elements, the store's own operations and the
  *  guarded selection read. The boot entry passes the real ones. */
 export function createReaderPage(deps: ReaderDeps): ReaderPage {
+  deps.io.onPurge?.(() => {
+    void refreshAfterPurge(deps);
+  });
   return {
     show: show.bind(null, deps),
     card: card.bind(null, deps),

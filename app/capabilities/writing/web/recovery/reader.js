@@ -100,6 +100,13 @@ async function readPendingEdit(sceneId) {
   }
 }
 
+/** The channel every open reader of this profile shares: a confirmed
+ *  profile purge announced by one reaches the others, which re-read the
+ *  store's truth and drop the purged text from their cards. */
+const purgeChannel = typeof BroadcastChannel !== "undefined"
+  ? new BroadcastChannel("narrare-writing-recovery")
+  : null;
+
 const page = createReaderPage({
   copy: COPY,
   lang: LANG,
@@ -111,6 +118,17 @@ const page = createReaderPage({
   io: {
     readSelection: (sessionIds) => withDatabase((db) => readSelection(db, sessionIds)),
     readPendingEdit,
+    announcePurge: () => {
+      if (purgeChannel) purgeChannel.postMessage({ type: "profile-purge" });
+    },
+    onPurge: (handle) => {
+      if (!purgeChannel) return () => {};
+      const receive = (event) => {
+        if (event.data && event.data.type === "profile-purge") handle();
+      };
+      purgeChannel.addEventListener("message", receive);
+      return () => purgeChannel.removeEventListener("message", receive);
+    },
   },
   announcePolicyChange,
 });
