@@ -128,6 +128,29 @@ def url_for(database: str) -> str:
     return f"{SERVER}/{database}"
 
 
+def attached() -> bool:
+    """Whether this process is attached to a live E2E instance."""
+    return _ATTACH is not None
+
+
+def require_unattached(context: str) -> None:
+    """Refuse a destructive test helper in attached mode.
+
+    An attached run drives the live instance's one database; it is never
+    this process's to reset, migrate or drop (see test_database's contract).
+    """
+    if _ATTACH is not None:
+        raise RuntimeError(
+            f"{context} is destructive and refuses NARRE_E2E_ATTACH: "
+            "the attached instance's database is never reset or dropped by tests"
+        )
+
+
+def is_run_database(name: str) -> bool:
+    """Whether this process minted `name` as its own throwaway test database."""
+    return name in _NAMES.values()
+
+
 def _alive(pid: int) -> bool:
     """Whether a pid on this host's current boot may still be running.
 
