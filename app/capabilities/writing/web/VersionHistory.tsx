@@ -346,7 +346,7 @@ export function VersionHistory({
                 {row.is_live && (
                   <span
                     data-testid="version-live-flag"
-                    className="rounded-full bg-success/15 px-2 py-0.5 font-semibold text-success"
+                    className="rounded-full border border-border bg-surface-container-low px-2 py-0.5 font-semibold text-success"
                   >
                     {t("writing.versions.live")}
                   </span>
