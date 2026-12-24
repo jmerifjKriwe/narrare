@@ -8,7 +8,7 @@ prove the scope, and the racing test proves the merge under the session's lock.
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -1951,15 +1951,45 @@ async def test_unparseable_twice_is_502_with_two_audit_rows_and_no_turn(
     assert response.status_code == 502
     assert response.json()["detail"]["code"] == "extraction-failed"
     assert len(provider.requests) == 2
+    assert [request.max_tokens for request in provider.requests] == [4_096, 4_096]
     assert detail.json()["turns"] == []
     assert detail.json()["proposal"] is None
     assert await _audit_rows() == [
         ("chat.ask", "knowledge.entity-interview", "error"),
         ("chat.ask", "knowledge.entity-interview", "error"),
     ]
+    async with Session() as session:
+        attempt_ids = (await session.execute(text("SELECT id FROM llm_calls"))).scalars().all()
+    assert len(set(attempt_ids)) == 2
     rows = await _audit_details()
     assert [row["error_code"] for row in rows] == ["extraction-failed", "extraction-failed"]
     assert all(row["error"] for row in rows)
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_successful_turn_audit_row_rolls_back_with_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ok audit row rides the turn's commit: a failed commit leaves no row."""
+    novel = await _seed_novel()
+    session_id = await _seed_session(novel)
+    provider = _StubProvider(echo=True)
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
+    original = chat_turns.TurnMixin._record_calls  # pyright: ignore[reportPrivateUsage]
+
+    async def record_then_fail(self: chat_turns.TurnMixin, *args: Any, **kwargs: Any) -> None:
+        await original(self, *args, **kwargs)
+        raise RuntimeError("turn commit failed")
+
+    monkeypatch.setattr(chat_turns.TurnMixin, "_record_calls", record_then_fail)
+    async with _client() as client:
+        with pytest.raises(RuntimeError, match="turn commit failed"):
+            await client.post(
+                f"/api/chat/sessions/{session_id}/turns", json={"text": "Sie heißt Mira."}
+            )
+        detail = await client.get(f"/api/chat/sessions/{session_id}")
+    assert detail.json()["turns"] == []
+    assert await _audit_rows() == []
 
 
 @pytest.mark.usefixtures("two_users")

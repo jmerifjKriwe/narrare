@@ -3,11 +3,17 @@
 Driven end to end through a stub provider — the one boundary a test may fake.
 """
 
+import asyncio
 from json import loads
 from typing import TYPE_CHECKING, cast
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.llm.audit import book_call
 from app.kernel.llm.contract import Delta, Usage
 from app.kernel.llm.structured import (
     AuditedCall,
@@ -189,3 +195,202 @@ async def test_a_second_failure_raises_with_the_parse_reason() -> None:
     assert "not a JSON array of strings" in str(raised.value)
     assert len(provider.requests) == 2
     assert len(calls) == 2
+
+
+async def test_ask_structured_sends_the_output_limit_on_first_and_retry_requests() -> None:
+    provider = StubProvider(["this is prose, not JSON {{", '["a"]'])
+    calls: list[AuditedCall] = []
+
+    assert await ask_structured(
+        provider,
+        "prompt",
+        schema=SCHEMA,
+        parse=parse_items,
+        audit=_audit_into(calls),
+        max_tokens=777,
+    ) == ["a"]
+
+    assert [request.max_tokens for request in provider.requests] == [777, 777]
+
+
+async def test_ask_structured_without_a_limit_uses_the_safe_default() -> None:
+    from app.kernel.llm.models import DEFAULT_MAX_TOKENS
+
+    provider = StubProvider(['["a"]'])
+    calls: list[AuditedCall] = []
+
+    assert await ask_structured(
+        provider,
+        "prompt",
+        schema=SCHEMA,
+        parse=parse_items,
+        audit=_audit_into(calls),
+    ) == ["a"]
+
+    assert provider.requests[0].max_tokens == DEFAULT_MAX_TOKENS
+
+
+async def test_every_structured_attempt_has_its_own_attempt_identifier() -> None:
+    provider = StubProvider(["this is prose, not JSON {{", "and again, prose"])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(MalformedAnswerError):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+        )
+
+    assert len(calls) == 2
+    assert len({call.attempt_id for call in calls}) == 2
+
+
+class _RaisingProvider(StubProvider):
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        raise RuntimeError("the provider died")
+        yield Delta("")  # pragma: no cover — the raise above makes this unreachable
+
+
+async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> None:
+    provider = _RaisingProvider([])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(RuntimeError, match="the provider died"):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+            max_tokens=512,
+        )
+
+    assert len(calls) == 1
+    assert calls[0].answer == ""
+    assert calls[0].attempt_id is not None
+    assert calls[0].failure_text is not None
+    assert "the provider died" in calls[0].failure_text
+
+
+class _CancellingProvider(StubProvider):
+    """Fails the chosen attempt with cancellation, as a shutting-down worker does."""
+
+    def __init__(self, answers: list[str], *, cancel_on: int) -> None:
+        super().__init__(answers)
+        self.cancel_on = cancel_on
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        if len(self.requests) == self.cancel_on:
+            raise asyncio.CancelledError()
+        yield Delta(self.answers.pop(0))
+        yield Usage(input_tokens=1, output_tokens=1)
+
+
+@pytest.mark.parametrize("cancel_on", [1, 2], ids=["first-attempt", "retry-attempt"])
+async def test_a_cancelled_attempt_is_audited_then_propagated(cancel_on: int) -> None:
+    """Cancellation audits that attempt under its id and leaves the retry id distinct."""
+    provider = _CancellingProvider(
+        ["this is prose, not JSON {{"] if cancel_on == 2 else [], cancel_on=cancel_on
+    )
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(asyncio.CancelledError):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+        )
+
+    assert len(calls) == cancel_on
+    assert len({call.attempt_id for call in calls}) == cancel_on
+    assert isinstance(calls[-1].failure, asyncio.CancelledError)
+    assert calls[-1].failure_text == "CancelledError"
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_a_cancelled_attempt_books_its_error_row() -> None:
+    """A task cancellation books the attempt durably before propagating unchanged."""
+    owner = uuid4()
+    await seed_user(owner)
+    started = asyncio.Event()
+
+    class _HangingProvider(StubProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            self.requests.append(request)
+            started.set()
+            await asyncio.Event().wait()
+            yield Delta("")  # pragma: no cover — cancellation ends the wait
+
+    provider = _HangingProvider([])
+    calls: list[AuditedCall] = []
+
+    async def audit(call: AuditedCall) -> None:
+        calls.append(call)
+        await book_call(
+            attempt_id=call.attempt_id,
+            user_id=owner,
+            task_key="knowledge.extract-entities",
+            provider_kind="fake",
+            model="stub",
+            latency_ms=call.latency_ms,
+            status="error",
+            prompt_text=call.prompt,
+            response_text=call.answer,
+            error=call.failure_text,
+        )
+
+    task = asyncio.create_task(
+        ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=audit,
+        )
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(calls) == 1
+    assert isinstance(calls[0].failure, asyncio.CancelledError)
+    async with Session() as session:
+        row = (await session.execute(text("SELECT id, status, error FROM llm_calls"))).one()
+    assert row.id == calls[0].attempt_id
+    assert row.status == "error"
+    assert "CancelledError" in row.error
+
+
+class _PartialUsageProvider(StubProvider):
+    """Reports input usage, then dies before any output count arrives."""
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        yield Delta("partial")
+        yield Usage(input_tokens=7, output_tokens=None)
+        raise RuntimeError("the provider died after reporting input tokens")
+
+
+async def test_a_raising_attempt_keeps_usage_reported_before_the_failure() -> None:
+    """The partial usage survives the provider exception into the audited attempt."""
+    provider = _PartialUsageProvider([])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(RuntimeError, match="after reporting input tokens"):
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+        )
+
+    assert len(calls) == 1
+    assert calls[0].usage == Usage(input_tokens=7, output_tokens=None)

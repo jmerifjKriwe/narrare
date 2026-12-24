@@ -165,6 +165,9 @@ def _resolving(provider: Any) -> Any:
 class _DyingProvider:
     """Answers nothing and dies: the dead-provider mid-stream path."""
 
+    def __init__(self) -> None:
+        self.request: CompletionRequest | None = None
+
     def describe(self) -> str:
         """Identify the dying provider."""
         return "dying"
@@ -174,7 +177,8 @@ class _DyingProvider:
         return []
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Raise before a single event."""
+        """Record the request and raise before a single event."""
+        self.request = request
         raise RuntimeError("the provider died")
         yield Delta("")  # pragma: no cover — the raise above makes this unreachable
 
@@ -606,7 +610,8 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     """(d) A provider that dies mid-stream: one provider-error frame, no turns."""
     await _seed_passage()
     novel = await _seed_novel()
-    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_DyingProvider()))
+    provider = _DyingProvider()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(provider))
     async with _client() as client:
         session_id = await _open_free(client, novel.id)
         response = await client.post(
@@ -623,6 +628,8 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     rows = await _audit_rows()
     assert len(rows) == 1
     assert rows[0]["status"] == "error"
+    assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
 
 
 async def test_a_closed_session_answers_409_json_before_any_stream() -> None:

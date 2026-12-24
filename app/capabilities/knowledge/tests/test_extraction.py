@@ -203,6 +203,7 @@ async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
 
     _run_id = done["result"].pop("run_id")
     assert done["result"] == {"suggestions": 0, "truncated": True}
+    assert provider.requests[0].max_tokens == 4_096
     sent = provider.requests[0].messages[0].content
     assert "x" * 20_000 in sent
     assert "x" * 20_001 not in sent
@@ -415,10 +416,11 @@ async def test_extraction_enqueues_then_the_worker_files_suggestions() -> None:
         assert row.cost_usd == 0.0
 
 
-async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
+async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify invalid output exhausts retries without suggestions, entities, or audit rows."""
+    """Verify invalid output exhausts retries, leaving suggestions and entities
+    empty while every provider attempt — four in all — stays in the audit."""
 
     monkeypatch.setattr(
         "app.capabilities.knowledge.extraction.require_provider", _resolving(_GarbageProvider())
@@ -443,9 +445,20 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
         suggestions = await session.scalar(text("SELECT count(*) FROM entity_suggestions"))
         entities = await session.scalar(text("SELECT count(*) FROM entities"))
         calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        distinct_ids = await session.scalar(text("SELECT count(DISTINCT id) FROM llm_calls"))
+        booked = (
+            await session.execute(
+                text("SELECT status, error_code, input_tokens, output_tokens FROM llm_calls")
+            )
+        ).all()
     assert suggestions == 0
     assert entities == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    # MAX_ATTEMPTS = 2 x two structured attempts each: every attempt has its
+    # own durable row, and unknown consumption stays NULL.
+    assert calls == 4
+    assert distinct_ids == 4
+    assert {(row.status, row.error_code) for row in booked} == {("error", "extraction-failed")}
+    assert all(row.input_tokens is None and row.output_tokens is None for row in booked)
     async with Session() as session:
         runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
         versions = await session.scalar(text("SELECT count(*) FROM source_versions"))

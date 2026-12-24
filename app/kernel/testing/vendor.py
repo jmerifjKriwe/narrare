@@ -458,14 +458,20 @@ MESSAGES_MODELS = ("vendor-large", "vendor-small")
 """The messages vendor's discovery catalog, in the sorted order the API returns."""
 
 
-def _messages_frames(*, stop_frame: bool, error_type: str | None) -> str:
+def _messages_frames(
+    *, stop_frame: bool, error_type: str | None, include_input_tokens: bool = True
+) -> str:
     """The Messages SSE answer: a start, the deltas, one delta frame, the stop.
 
     The framing is the real API's — ``event:`` and ``data:`` lines, blank line
     between frames — and the ``type`` in every ``data:`` payload repeats the
-    event's name, the way a real stream carries it.
+    event's name, the way a real stream carries it. ``include_input_tokens=False``
+    omits the start frame's input count, the shape a proxy or terse vendor can send.
     """
     input_tokens, output_tokens = MESSAGES_USAGE
+    start_usage = {"output_tokens": 0}
+    if include_input_tokens:
+        start_usage = {"input_tokens": input_tokens, "output_tokens": 0}
     start = (
         "event: message_start\n"
         "data: "
@@ -475,7 +481,7 @@ def _messages_frames(*, stop_frame: bool, error_type: str | None) -> str:
                 "message": {
                     "id": "msg_vendor",
                     "role": "assistant",
-                    "usage": {"input_tokens": input_tokens, "output_tokens": 0},
+                    "usage": start_usage,
                 },
             }
         )
@@ -570,6 +576,10 @@ class MessagesVendor:
         """
         self._server.stop_frame = False
 
+    def omit_input_tokens(self) -> None:
+        """Leave input tokens out of the message_start usage frame."""
+        self._server.include_input_tokens = False
+
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
@@ -601,7 +611,11 @@ class _MessagesHandler(_JsonHandler):
         self._reply(
             200,
             "text/event-stream",
-            _messages_frames(stop_frame=server.stop_frame, error_type=server.fail_stream).encode(),
+            _messages_frames(
+                stop_frame=server.stop_frame,
+                error_type=server.fail_stream,
+                include_input_tokens=server.include_input_tokens,
+            ).encode(),
         )
 
     def do_GET(self) -> None:
@@ -641,6 +655,7 @@ def messages_vendor() -> Generator[MessagesVendor]:
     server.refuse_payload = None
     server.fail_stream = None
     server.stop_frame = True
+    server.include_input_tokens = True
     server.received = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

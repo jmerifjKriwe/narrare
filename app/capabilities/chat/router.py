@@ -106,7 +106,10 @@ def _events(
         for passage in passages
     ]
     events = audited_stream(
-        resolved, CompletionRequest.user(prompt), user_id=user_id, task_key="chat.ask"
+        resolved,
+        CompletionRequest.user(prompt, max_tokens=resolved.resolved_output_tokens),
+        user_id=user_id,
+        task_key="chat.ask",
     )
     return answer_events(
         events,
