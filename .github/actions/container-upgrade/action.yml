@@ -1,8 +1,8 @@
 name: Container upgrade
 description: >-
-  Seed a book on the previous release's image, swap in the candidate, and
-  assert the prose survived in a scene. One definition, so the release
-  gates and the publisher cannot drift.
+  Seed a book and a synthetic encrypted key on the previous release's image,
+  swap in the candidate, and prove the pre-migration dump restores the
+  pre-upgrade state into a fresh target before any app start there.
 inputs:
   previous-image:
     description: The previous release's image to seed on; empty skips the upgrade.
@@ -15,72 +15,227 @@ runs:
       if: ${{ inputs.previous-image != '' }}
       env:
         PREVIOUS: ${{ inputs.previous-image }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
-        base=http://127.0.0.1:8080
+        if [ -z "${ACTION_PATH:-}" ] || [ ! -f "$ACTION_PATH/verify_restore.py" ]; then
+          echo "::error::ACTION_PATH does not name the container-upgrade action directory"
+          exit 1
+        fi
+        if [ -z "${GITHUB_ENV:-}" ]; then
+          echo "::error::GITHUB_ENV is not set; cannot propagate run ownership to cleanup"
+          exit 1
+        fi
         prose='Der Regen fiel.'
+        book_title='Upgrade'
+        chapter_title='First'
+        synthetic_key='sk-a5-synthetic-test-key-not-a-real-secret'
         work="${RUNNER_TEMP:-/tmp}"
+        candidate='narrare:candidate'
+        mkdir -p "$work"
+        if [ -n "${UPGRADE_RUN_KEY:-}" ]; then
+          run_source="$UPGRADE_RUN_KEY"
+        elif [ -n "${GITHUB_RUN_ID:-}" ]; then
+          run_source="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"
+        else
+          run_source="local-${GITHUB_JOB:-job}-${PPID:-0}"
+        fi
+        run_key=$(printf '%s' "$run_source" | sha256sum | cut -c1-12)
+        state="$work/upgrade-state-$run_key"
+        token=$(python3 -c 'import secrets; print(secrets.token_hex(6))')
+        if ! [[ "$token" =~ ^[0-9a-f]{12}$ ]]; then
+          echo "::error::could not allocate a unique upgrade run token"
+          exit 1
+        fi
+        workdir="$work/upgrade-$token"
+        network="upgrade-net-$token"
+        volume="upgrade-backup-$token"
+        pg="upgrade-pg-$token"
+        app="upgrade-app-$token"
+        target_db="upgrade_restore_$token"
+        app_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p=s.getsockname()[1]; s.close(); print(p)')
+        base="http://127.0.0.1:$app_port"
+        owner=$(python3 -c 'import secrets; print(secrets.token_hex(8))')
+        if ! [[ "$owner" =~ ^[0-9a-f]{16}$ ]]; then
+          echo "::error::could not allocate a unique upgrade ownership marker"
+          exit 1
+        fi
+        umask 022
+        if ! (set -o noclobber; printf 'OWNER=%s\nTOKEN=%s\n' "$owner" "$token" > "$state") 2>/dev/null; then
+          echo "::error::upgrade run state already exists at $state; refusing to share a run key"
+          exit 1
+        fi
+        if ! printf 'UPGRADE_STATE_OWNER=%s\n' "$owner" >> "$GITHUB_ENV"; then
+          rm -f -- "$state"
+          echo "::error::could not publish upgrade ownership marker to GITHUB_ENV"
+          exit 1
+        fi
+        chmod 600 "$state"
+        for flag in WORKDIR NETWORK VOLUME PG APP TARGET_DB; do
+          printf 'OWN_%s=0\n' "$flag" >> "$state"
+        done
+        mark() {
+          printf 'OWN_%s=1\n' "$1" >> "$state"
+        }
+        mkdir -m 755 "$workdir"
+        mark WORKDIR
         start() {
-          key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           # This gate boots with a configured embedding tier; the fake is the
           # development stand-in, so it carries NARRE_ALLOW_FAKE=1.
-          docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
-            -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake "$1"
+          docker run -d --name "$app" --network "$network" -p "$app_port:8000" \
+            --env-file "$workdir/upgrade.env" \
+            -e NARRE_DB_HOST="$pg" -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_KEYRING=off \
+            -e NARRE_BACKUP_DIR=/backups \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake \
+            -v "$volume:/backups" "$1" >/dev/null
+          mark APP
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null "$base/" && return 0
             sleep 1
           done
-          docker logs upgrade-app
+          docker logs "$app"
           return 1
         }
-        docker network create upgrade
-        docker run -d --name upgrade-pg --network upgrade -p 5439:5432 \
+        helper() {
+          docker run --rm --network "$network" \
+            --env-file "$workdir/upgrade.env" \
+            -e PGHOST="$pg" -e PGPORT=5432 -e PGUSER=narrare -e PGPASSWORD=narrare \
+            -v "$ACTION_PATH:/action:ro" \
+            "$@"
+        }
+        docker network create "$network" >/dev/null
+        mark NETWORK
+        docker volume create "$volume" >/dev/null
+        mark VOLUME
+        docker run -d --name "$pg" --network "$network" \
           -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd >/dev/null
+        mark PG
         for _ in $(seq 1 60); do
-          docker exec upgrade-pg pg_isready -U narrare -d narrare && break
+          docker exec "$pg" pg_isready -U narrare -d narrare && break
           sleep 1
         done
-        # The one secret the book must keep across the upgrade.
+        # Generate the synthetic Fernet key once for both starts. It travels
+        # in a mode-0600 env file, never in a container argv or the log.
+        key=$(docker run --rm --entrypoint .venv/bin/python "$PREVIOUS" \
+          -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+        if [ -z "$key" ]; then
+          echo "::error::could not generate the synthetic Fernet key"
+          exit 1
+        fi
+        (umask 077; printf 'NARRE_SECRET_KEY=%s\n' "$key" > "$workdir/upgrade.env")
+        unset key
+        # Seed the previous image with a novel, chapter, prose and a synthetic
+        # encrypted provider key before any upgrade runs.
         start "$PREVIOUS"
-        # Each answer goes to a file and is parsed from there, never piped
-        # into python3: Scorecard's downloadThenRun audit flags every
-        # `curl … | <interpreter>` without reading the URL — these
-        # local-container calls were alerts #18–#20 (docs/architecture/github.md).
-        # ai_disabled is the no-AI way forward SetupRequest requires since
-        # v0.8.0; the bare novel_title alone is a 422 there.
-        curl -sf -o "$work/upgrade-setup.json" -X POST "$base/api/setup" \
-          -H 'content-type: application/json' -d '{"novel_title":"Upgrade","ai_disabled":true}'
+        curl -sf -o "$workdir/upgrade-setup.json" -X POST "$base/api/setup" \
+          -H 'content-type: application/json' \
+          -d "{\"novel_title\":\"$book_title\",\"ai_disabled\":true}"
         novel=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_id"])' \
-          "$work/upgrade-setup.json")
-        curl -sf -o "$work/upgrade-chapter.json" -X POST "$base/api/writing/novels/$novel/chapters" \
-          -H 'content-type: application/json' -d '{"title":"First"}'
+          "$workdir/upgrade-setup.json")
+        novel_title=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_title"])' \
+          "$workdir/upgrade-setup.json")
+        curl -sf -o "$workdir/upgrade-chapter.json" -X POST "$base/api/writing/novels/$novel/chapters" \
+          -H 'content-type: application/json' -d "{\"title\":\"$chapter_title\"}"
         chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
-          "$work/upgrade-chapter.json")
+          "$workdir/upgrade-chapter.json")
+        chapter_title=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["title"])' \
+          "$workdir/upgrade-chapter.json")
         # A chapter carried its prose up to 0.5.0; since 0.6.0 the wrap
         # migration holds every body in a scene, under /scenes.
-        curl -sf -o "$work/upgrade-seed.json" -X PUT "$base/api/writing/chapters/$chapter" \
+        curl -sf -o "$workdir/upgrade-seed.json" -X PUT "$base/api/writing/chapters/$chapter" \
           -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
         body=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
-          "$work/upgrade-seed.json")
+          "$workdir/upgrade-seed.json")
         if [ "$body" != "$prose" ]; then
-          curl -sf -o /dev/null -X POST "$base/api/writing/chapters/$chapter/scenes" \
+          curl -sf -o "$workdir/upgrade-seed-scene.json" -X POST \
+            "$base/api/writing/chapters/$chapter/scenes" \
             -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+          seeded=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
+            "$workdir/upgrade-seed-scene.json")
+          if [ "$seeded" != "$prose" ]; then
+            echo "::error::could not seed the prose on the previous image"
+            exit 1
+          fi
         fi
-        docker rm -f upgrade-app >/dev/null
-        start narrare:candidate
-        curl -sf -o "$work/upgrade-read.json" "$base/api/writing/chapters/$chapter"
-        curl -sf -o "$work/upgrade-scenes.json" "$base/api/writing/chapters/$chapter/scenes"
+        printf '{"name":"Synthetic","kind":"openai-chat","base_url":"https://example.test/v1","api_key":"%s"}\n' \
+          "$synthetic_key" > "$workdir/upgrade-provider.json"
+        curl -sf -o "$workdir/upgrade-provider-response.json" \
+          -X POST "$base/api/settings/providers" \
+          -H 'content-type: application/json' \
+          --data-binary @"$workdir/upgrade-provider.json"
+        provider=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$workdir/upgrade-provider-response.json")
+        if [ -z "$novel" ] || [ -z "$chapter" ] || [ -z "$provider" ]; then
+          echo "::error::could not capture the seeded book, chapter or provider"
+          exit 1
+        fi
+        if ! helper --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py \
+          snapshot --database narrare --provider "$provider" --out - \
+          > "$workdir/snapshot.json"; then
+          echo "::error::could not snapshot the pre-upgrade database"
+          exit 1
+        fi
+        chmod 644 "$workdir/snapshot.json"
+        before_revision=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["revision"])' \
+          "$workdir/snapshot.json")
+        head_revision=$(docker run --rm --entrypoint .venv/bin/python "$candidate" \
+          -c 'from app.kernel.db.revisions import head_revision; print(head_revision())')
+        if [ -z "$before_revision" ] || [ -z "$head_revision" ]; then
+          echo "::error::could not read the database revision or candidate head"
+          exit 1
+        fi
+        docker rm -f -v "$app" >/dev/null
+        start "$candidate"
+        source_revision=$(helper --entrypoint .venv/bin/python "$candidate" \
+          /action/verify_restore.py revision --database narrare)
+        if [ "$source_revision" != "$head_revision" ]; then
+          echo "::error::candidate database is at $source_revision, expected $head_revision"
+          exit 1
+        fi
+        curl -sf -o "$workdir/upgrade-read.json" "$base/api/writing/chapters/$chapter"
+        curl -sf -o "$workdir/upgrade-scenes.json" "$base/api/writing/chapters/$chapter/scenes"
         scenes=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' \
-          "$work/upgrade-scenes.json")
+          "$workdir/upgrade-scenes.json")
         found=$(python3 -c 'import json, sys; print(sum(1 for scene in json.load(open(sys.argv[1])) if scene["body"] == sys.argv[2]))' \
-          "$work/upgrade-scenes.json" "$prose")
+          "$workdir/upgrade-scenes.json" "$prose")
         if [ "$found" -lt 1 ]; then
           echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
           exit 1
+        fi
+        if [ "$before_revision" != "$head_revision" ]; then
+          echo "migration pending: $before_revision -> $head_revision"
+          mkdir -m 755 "$workdir/upgrade-backups"
+          docker cp "$app:/backups/." "$workdir/upgrade-backups/"
+          chmod -R a+rX "$workdir/upgrade-backups"
+          dump_count=$(find "$workdir/upgrade-backups" -maxdepth 1 -type f -name '*.dump' | wc -l | tr -d ' ')
+          dump=$(find "$workdir/upgrade-backups" -maxdepth 1 -type f -name '*.dump' | sort | tail -n 1)
+          if [ "$dump_count" -ne 1 ] || [ -z "$dump" ]; then
+            echo "::error::migration pending ($before_revision -> $head_revision) but no single expected pre-migration dump was found (found $dump_count)"
+            exit 1
+          fi
+          dump_name=$(basename "$dump")
+          docker exec -e PGPASSWORD=narrare "$pg" psql -U narrare -d postgres \
+            -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$target_db\"" >/dev/null
+          mark TARGET_DB
+          printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
+          chmod 644 "$workdir/upgrade-synthetic-key"
+          if ! helper -v "$workdir:/upgrade-work:ro" \
+            --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-restore \
+            --source-db narrare --target-db "$target_db" \
+            --expected-target-revision "$head_revision" \
+            --snapshot /upgrade-work/snapshot.json \
+            --dump "/upgrade-work/upgrade-backups/$dump_name" \
+            --novel-id "$novel" --novel-title "$novel_title" \
+            --chapter-id "$chapter" --chapter-title "$chapter_title" \
+            --prose "$prose" --provider-id "$provider" \
+            --synthetic-key-file /upgrade-work/upgrade-synthetic-key; then
+            echo "::error::the pre-migration dump restore verification failed"
+            exit 1
+          fi
+        else
+          echo "no dump expected: database was already at candidate revision $head_revision"
         fi
         echo "upgraded: chapter intact, the prose is in a scene"
 
@@ -88,6 +243,66 @@ runs:
       shell: bash
       if: always()
       run: |
-        docker logs upgrade-app 2>&1 | tail -60 || true
-        docker rm -f upgrade-app upgrade-pg >/dev/null 2>&1 || true
-        docker network rm upgrade >/dev/null 2>&1 || true
+        set -euo pipefail
+        work="${RUNNER_TEMP:-/tmp}"
+        owner="${UPGRADE_STATE_OWNER:-}"
+        if [ -z "$owner" ]; then
+          echo "upgrade cleanup: no state ownership for this invocation; leaving resources untouched"
+          exit 0
+        fi
+        if [ -n "${UPGRADE_RUN_KEY:-}" ]; then
+          run_source="$UPGRADE_RUN_KEY"
+        elif [ -n "${GITHUB_RUN_ID:-}" ]; then
+          run_source="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}"
+        else
+          run_source="local-${GITHUB_JOB:-job}-${PPID:-0}"
+        fi
+        run_key=$(printf '%s' "$run_source" | sha256sum | cut -c1-12)
+        state="$work/upgrade-state-$run_key"
+        if [ ! -f "$state" ]; then
+          echo "upgrade cleanup: no resources owned by this run"
+          exit 0
+        fi
+        declare -A owned=()
+        while IFS='=' read -r key value; do
+          owned["$key"]="$value"
+        done < "$state"
+        if [ "${owned[OWNER]:-}" != "$owner" ]; then
+          echo "upgrade cleanup: state belongs to another invocation; leaving it untouched"
+          exit 0
+        fi
+        token="${owned[TOKEN]:-}"
+        if ! [[ "$token" =~ ^[0-9a-f]{12}$ ]]; then
+          echo "::error::upgrade cleanup state has no valid run token"
+          exit 1
+        fi
+        workdir="$work/upgrade-$token"
+        network="upgrade-net-$token"
+        volume="upgrade-backup-$token"
+        pg="upgrade-pg-$token"
+        app="upgrade-app-$token"
+        target_db="upgrade_restore_$token"
+        if [ "${owned[OWN_APP]:-0}" = "1" ]; then
+          docker logs "$app" 2>&1 | tail -60 || true
+          docker rm -f -v "$app" >/dev/null 2>&1 || true
+        fi
+        if [ "${owned[OWN_TARGET_DB]:-0}" = "1" ] && [ "${owned[OWN_PG]:-0}" = "1" ]; then
+          docker exec -e PGPASSWORD=narrare "$pg" psql -U narrare -d postgres \
+            -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$target_db\" WITH (FORCE)" \
+            >/dev/null 2>&1 || true
+        fi
+        if [ "${owned[OWN_PG]:-0}" = "1" ]; then
+          docker rm -f -v "$pg" >/dev/null 2>&1 || true
+        fi
+        if [ "${owned[OWN_NETWORK]:-0}" = "1" ]; then
+          docker network rm "$network" >/dev/null 2>&1 || true
+        fi
+        if [ "${owned[OWN_VOLUME]:-0}" = "1" ]; then
+          docker volume rm "$volume" >/dev/null 2>&1 || true
+        fi
+        if [ "${owned[OWN_WORKDIR]:-0}" = "1" ]; then
+          case "$workdir" in
+            "$work"/upgrade-[0-9a-f][0-9a-f]*) rm -rf -- "$workdir" ;;
+          esac
+        fi
+        rm -f -- "$state"
