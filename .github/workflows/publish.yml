@@ -608,7 +608,9 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      # Decide inside the critical section from the active version tags. Aliases,
+      # Decide inside the critical section from the active version tags: :latest
+      # goes to the newest version overall, and every active MAJOR.MINOR line
+      # (the candidate's own included) gets its newest version's tag. Aliases,
       # sha-* tags, prereleases and malformed tags are ignored; a malformed
       # candidate fails closed. The candidate's own published version is always
       # included so a lagging package listing cannot resolve an older newest.
@@ -625,7 +627,6 @@ jobs:
             *) echo "::error::release tag '$tag' does not start with v"; exit 1 ;;
           esac
           version="${tag#v}"
-          major_minor="${version%.*}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           owner_type=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.type)
           owner="${GITHUB_REPOSITORY%%/*}"
@@ -655,7 +656,7 @@ jobs:
           gh api --paginate \
             "$scope/$owner/packages/container/$package/versions$filter" \
             --jq '.[].metadata.container.tags[]?' > "$tags_file"
-          python3 - "$tags_file" "$version" "$image" "$major_minor" <<'PY' >> "$GITHUB_OUTPUT"
+          python3 - "$tags_file" "$version" "$image" <<'PY' >> "$GITHUB_OUTPUT"
           import re
           import sys
 
@@ -669,7 +670,7 @@ jobs:
               return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
-          path, version, image, major_minor = sys.argv[1:5]
+          path, version, image = sys.argv[1:4]
           candidate = parse(version)
           if candidate is None:
               print(
@@ -681,38 +682,43 @@ jobs:
           with open(path, encoding="utf-8") as handle:
               active = [parsed for raw in handle if (parsed := parse(raw)) is not None]
           versions = set(active) | {candidate}
-          same_line = [entry for entry in versions if entry[:2] == candidate[:2]]
-          newest_line = max(same_line)
+          newest_by_line = {}
+          for entry in versions:
+              line = entry[:2]
+              if line not in newest_by_line or entry > newest_by_line[line]:
+                  newest_by_line[line] = entry
           newest_overall = max(versions)
           latest_version = "%d.%d.%d" % newest_overall
-          minor_version = "%d.%d.%d" % newest_line
+          line_tags = " ".join(
+              "%d.%d=%d.%d.%d" % (line[0], line[1], entry[0], entry[1], entry[2])
+              for line, entry in sorted(newest_by_line.items())
+          )
           print(
-              "candidate=%s newest-in-line=%s newest-overall=%s"
-              % (candidate, newest_line, newest_overall),
+              "candidate=%s newest-overall=%s lines=%s"
+              % (candidate, newest_overall, line_tags),
               file=sys.stderr,
           )
           print("image=%s" % image)
-          print("major_minor=%s" % major_minor)
           print("latest_version=%s" % latest_version)
-          print("minor_version=%s" % minor_version)
+          print("line_tags=%s" % line_tags)
           PY
 
-      # Move each shared tag to the digest of the version tag that should own
-      # it, copying the version's digest with --prefer-index=false so the
-      # single manifest (and its digest) is preserved. A target already naming
-      # the same digest is left alone; every move is read back and compared.
-      # Only the newest release is marked Latest: publish already published
-      # this candidate with --latest=false, and GitHub's latest=true moves the
-      # designation atomically, so re-running is idempotent.
+      # Move :latest to the digest of the newest version overall and every
+      # active :<major.minor> line to that line's newest version, copying each
+      # version's digest with --prefer-index=false so the single manifest (and
+      # its digest) is preserved. A target already naming the same digest is
+      # left alone; every move is read back and compared. Only the newest
+      # release is marked Latest: publish already published this candidate
+      # with --latest=false, and GitHub's latest=true moves the designation
+      # atomically, so re-running is idempotent.
       - name: Move the shared tags and mark the newest release Latest
         id: move
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           IMAGE: ${{ steps.shared.outputs.image }}
-          MAJOR_MINOR: ${{ steps.shared.outputs.major_minor }}
           LATEST_VERSION: ${{ steps.shared.outputs.latest_version }}
-          MINOR_VERSION: ${{ steps.shared.outputs.minor_version }}
+          LINE_TAGS: ${{ steps.shared.outputs.line_tags }}
         run: |
           set -euo pipefail
           error_file=$(mktemp)
@@ -757,7 +763,20 @@ jobs:
             fi
           }
           move_tag latest "$LATEST_VERSION"
-          move_tag "$MAJOR_MINOR" "$MINOR_VERSION"
+          if [ -z "$LINE_TAGS" ]; then
+            echo "::error::no shared MAJOR.MINOR lines were resolved"
+            exit 1
+          fi
+          read -ra line_tags <<< "$LINE_TAGS"
+          for pair in "${line_tags[@]}"; do
+            if [[ "$pair" != *=* ]]; then
+              echo "::error::malformed shared-tag entry '$pair'"
+              exit 1
+            fi
+            line="${pair%%=*}"
+            version="${pair#*=}"
+            move_tag "$line" "$version"
+          done
           gh release edit "v$LATEST_VERSION" --latest=true
 
   # A failed publish must not be discoverable only by scrolling through

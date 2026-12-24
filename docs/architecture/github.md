@@ -22,7 +22,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
 | `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
 | `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (collect the films and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate, emit its digest), `container-gates` (calls `_container-gates.yml` on the tested digest), `publish` (sign, attest and verify the tested digest, promote the immutable version tag, record the digest, publish the draft last), `shared-tags` (recompute `:latest` and `:<major.minor>` and set the Latest release in the global lane), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate, emit its digest), `container-gates` (calls `_container-gates.yml` on the tested digest), `publish` (sign, attest and verify the tested digest, promote the immutable version tag, record the digest, publish the draft last), `shared-tags` (recompute `:latest` and every active `:<major.minor>` line and set the Latest release in the global lane), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -47,12 +47,13 @@ concurrency group `publish-promote`. Inside that lane it lists the package's
 active GHCR version tags and recomputes the shared tags from them: strict
 `MAJOR.MINOR.PATCH` tags only (aliases, `sha-*`, prereleases and malformed tags
 are ignored; a malformed candidate fails closed), with the candidate's own
-published version included. It resolves the digest of the newest active version
-overall and of the newest active version in the candidate's `MAJOR.MINOR` line
-from those version tags, moves `:latest` and `:<major.minor>` to those digests
-with `imagetools create --prefer-index=false` (skipping a target that already
-names the digest), reads each moved tag back and compares, and marks the newest
-active version's Release Latest with `gh release edit v<newest> --latest=true`
+published version included. For the newest version overall it resolves the
+digest from that version tag and moves `:latest` to it; for every active
+`MAJOR.MINOR` line (including the candidate's own) it resolves the digest of
+that line's newest version from its version tag and moves `:<major.minor>` to
+it. Every move uses `imagetools create --prefer-index=false`, skips a target
+that already names the digest, and is read back and compared; the newest active
+version's Release is marked Latest with `gh release edit v<newest> --latest=true`
 (other releases were already published with `--latest=false`). The read uses
 the organization package endpoint with `state=active`; a user-owned repository
 uses the bare user endpoint, which takes no query parameters and lists public
@@ -60,8 +61,9 @@ packages only, so a private user package fails the job closed. Because the
 decision is recomputed from active version tags inside the lane, a late or older
 run never downgrades a shared tag or the Latest designation, and a displaced
 waiting run that GitHub cancels from the pending slot is harmless: the executing
-run sees the displaced release's published version tag and places the shared
-tags accordingly. A failure in `shared-tags` leaves the version tags and
+run sees the displaced release's published version tag and places `:latest`
+and every active line's shared tag accordingly, so the displaced release's
+`:<major.minor>` line is moved too. A failure in `shared-tags` leaves the version tags and
 published Releases as they are and is reported by `notify-failure`; a retry or
 a later release recomputes the shared tags and skips any already matching. A
 failure before the final publish step of `publish` leaves the Release a draft.

@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - `shared-tags` needs `publish`; concurrency group `publish-promote`, `cancel-in-progress: false`; `publish` has no job-level concurrency.
-- Inside the job: list active GHCR version tags, parse strict MAJOR.MINOR.PATCH, compute newest overall and newest in `$VERSION`'s line, read each newest version tag's digest, move `:latest` and `:<major.minor>` to those digests, read each moved tag back and compare, set the GitHub Latest designation on the newest version's release.
+- Inside the job: list active GHCR version tags, parse strict MAJOR.MINOR.PATCH, compute newest overall and the newest version in every active `MAJOR.MINOR` line, read each newest version tag's digest, move `:latest` and every active `:<major.minor>` to those digests, read each moved tag back and compare, set the GitHub Latest designation on the newest version's release.
 
 - [ ] **Step 1: Failing tests first.** Assert the job wiring and concurrency (global non-cancelling lane on `shared-tags` only); execute the decision/move script against a fake registry and assert newest selection, per-line `:major.minor`, read-back mismatches failing the job, a malformed version failing closed, and no move when nothing is newer. Red proof against the unmodified workflow.
 - [ ] **Step 2: Implement** the job and its script.

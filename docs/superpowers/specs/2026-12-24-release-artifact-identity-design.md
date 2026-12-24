@@ -74,16 +74,17 @@ The `publish` job works on `$IMAGE@$DIGEST` only and in this order:
   another release's shared tags.
 - Inside its critical section `shared-tags` lists the active GHCR version tags (the existing choose
   logic, unchanged parser: strict MAJOR.MINOR.PATCH, aliases and `sha-*` ignored), computes the newest
-  version overall and the newest in the line of `$VERSION`, resolves each newest version's digest from
-  its version tag, moves `:latest` to the digest of the newest version overall and `:<major.minor>` to
-  the digest of the newest version in that line, reads each moved tag back and compares, and sets the
-  GitHub Latest designation on the newest version's release (`gh release edit "v<newest>" --latest=true`;
-  other releases are public with false).
+  version overall and the newest version in every active `MAJOR.MINOR` line (the candidate's own
+  published version included), resolves each chosen version's digest from its version tag, moves
+  `:latest` to the digest of the newest version overall and `:<major.minor>` for every active
+  `MAJOR.MINOR` line to the digest of that line's newest version, reads each moved tag back and
+  compares, and sets the GitHub Latest designation on the newest version's release
+  (`gh release edit "v<newest>" --latest=true`; other releases are public with false).
 - Because the decision is recomputed inside the critical section from active version tags, a late or
   older re-run never downgrades a shared tag, and a displaced waiting run that GitHub cancels from the
   pending slot is harmless: the run that does execute sees every published version tag, including the
-  displaced release's own, and places the shared tags accordingly. All three overlapping releases stay
-  reachable under their version tags.
+  displaced release's own, and places `:latest` and every active line's `:<major.minor>` tag
+  accordingly. All three overlapping releases stay reachable under their version tags.
 
 ### 5. Failure and overlap semantics
 
