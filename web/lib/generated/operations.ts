@@ -8,7 +8,7 @@
 import type { operations as ApiOperations } from "../api/schema";
 import { catalogs } from "./catalogs";
 
-export type OperationId = "writing.restore-scene-version";
+export type OperationId = "knowledge.check-consistency" | "writing.restore-scene-version";
 
 export interface Operation {
   id: OperationId;
@@ -32,6 +32,20 @@ export interface RetiredOperation {
 }
 
 export const operations = [
+  {
+    id: "knowledge.check-consistency",
+    owner: "knowledge",
+    binding: "start_consistency_api_knowledge_consistency__novel_id__post",
+    effects: ["read", "spend", "transmit"],
+    version: 1,
+    task: "knowledge.check-consistency",
+    checkTarget: "novel_id",
+    prompts: ["knowledge.check-consistency"],
+    help: "knowledge.knowledge-dock",
+    titleKey: "knowledge.check-consistency.title",
+    purposeKey: "knowledge.check-consistency.purpose",
+    limitsKey: "knowledge.check-consistency.limits",
+  },
   {
     id: "writing.restore-scene-version",
     owner: "writing",

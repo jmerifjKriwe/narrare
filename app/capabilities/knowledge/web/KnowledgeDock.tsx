@@ -59,7 +59,7 @@
  * own name and type, never an invented verified state.
  */
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import type { Accept, Finding, Suggestion } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
@@ -81,6 +81,7 @@ import {
   usePendingSuggestionsQuery,
 } from "./knowledgeQuery";
 import { CODE_KEY, aiSetupPath, codeOf } from "@shell/lib/api/errors";
+import { operationById } from "@shell/lib/operations";
 import type { ErrorCode } from "@shell/lib/generated/errorCodes";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
@@ -374,31 +375,36 @@ function SuggestionCard({
   );
 }
 
-/** The face a missing model wears: the shared notice and the one door to
- *  the AI rules. The catalogue's own sentence names what is missing, so the
- *  dock does not repeat it in capability copy. */
+/** The face a missing model wears: the shared notice and, where one exists,
+ *  the door to the AI rules. The catalogue's own sentence names what is
+ *  missing, so the dock does not repeat it in capability copy. A lost key
+ *  keeps its own sentence and offers no link: no settings page can remedy it. */
 function SetupNotice({ code }: { code: ErrorCode }) {
   const t = useTranslation();
   const path = aiSetupPath(code);
-  if (path === null) return null;
+  if (path === null && code !== "key-unavailable") return null;
   return (
     <div role="alert" className="space-y-1 text-meta text-danger">
       <p>{t(CODE_KEY[code])}</p>
-      <a
-        href={path}
-        className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-      >
-        {t("errors.aiSetup")}
-      </a>
+      {path !== null && (
+        <a
+          href={path}
+          className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+        >
+          {t("errors.aiSetup")}
+        </a>
+      )}
     </div>
   );
 }
 
 /** The code of the setup family a failure carried — the codes whose fix
- *  lives in the AI rules, each with its own mapped sentence — or null for
- *  every other failure (the generic face keeps those). */
+ *  lives in the AI rules or, for a lost key, the sentence without a link —
+ *  or null for every other failure (the generic face keeps those). */
 function setupCodeOf(code: ErrorCode | string | null | undefined): ErrorCode | null {
-  return code !== null && code !== undefined && aiSetupPath(code as ErrorCode) !== null
+  return code !== null &&
+    code !== undefined &&
+    (code === "key-unavailable" || aiSetupPath(code as ErrorCode) !== null)
     ? (code as ErrorCode)
     : null;
 }
@@ -428,6 +434,12 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
 
 export function KnowledgeDock() {
   const t = useTranslation();
+  const checkOperation = operationById("knowledge.check-consistency");
+  const checkDescriptionId = useId();
+  const checkDescription = [
+    t(checkOperation.purposeKey),
+    ...(checkOperation.limitsKey !== null ? [t(checkOperation.limitsKey)] : []),
+  ].join(" ");
   // The novel is the workspace route's own param — the dock reads the
   // book it stands beside, never a parsed pathname.
   const { novelId } = useParams({ from: "/novels/$novelId" });
@@ -818,11 +830,15 @@ export function KnowledgeDock() {
           onClick={() => void check()}
           disabled={checkBusy}
           aria-busy={checkBusy}
+          aria-describedby={checkDescriptionId}
           className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           <Icon name="refresh" size={13} />
-          <span>{checkBusy ? t("knowledge.dock.checkBusy") : t("knowledge.dock.check")}</span>
+          <span>{checkBusy ? t("knowledge.dock.checkBusy") : t(checkOperation.titleKey)}</span>
         </button>
+        <span id={checkDescriptionId} className="sr-only">
+          {checkDescription}
+        </span>
         {checkFailed &&
           (checkLaneBusy ? (
             <p role="alert" className="text-meta text-danger">

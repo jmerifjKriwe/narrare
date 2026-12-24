@@ -49,6 +49,15 @@ PINNED_CONTRACTS: Mapping[str, Contract] = {
         None,
         None,
     ),
+    "knowledge.check-consistency": (
+        ("novel_id",),
+        False,
+        None,
+        202,
+        "ConsistencyAccepted",
+        "knowledge.check-consistency",
+        "novel_id",
+    ),
 }
 
 
@@ -246,3 +255,20 @@ def test_a_damaged_pinned_contract_is_reported() -> None:
         "writing.restore-scene-version" in mismatch and "body required" in mismatch
         for mismatch in mismatches
     ), mismatches
+
+
+def test_the_declared_check_target_is_a_path_parameter_of_the_bound_route() -> None:
+    registry = {operation.id: operation for operation in OPERATIONS}
+    declared = [
+        (operation_id, contract[6])
+        for operation_id, contract in PINNED_CONTRACTS.items()
+        if contract[6] is not None
+    ]
+    assert declared, "no pinned contract declares a check target"
+    for operation_id, check_target in declared:
+        route = _route(registry[operation_id].binding)
+        path_parameters = {parameter.name for parameter in route.dependant.path_params}
+        assert check_target in path_parameters, (
+            f"{operation_id}: check target {check_target!r} is not a path parameter of "
+            f"{route.path}; route carries {sorted(path_parameters)}"
+        )

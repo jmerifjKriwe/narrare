@@ -104,7 +104,7 @@ def _run_check(page: Page) -> str:
     with page.expect_response(
         lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
     ) as accepted:
-        page.get_by_role("button", name=t("knowledge.dock.check")).click()
+        page.get_by_role("button", name=t("knowledge.check-consistency.title")).click()
     job_id: str = accepted.value.json()["job_id"]
     return job_id
 

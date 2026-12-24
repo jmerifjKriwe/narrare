@@ -34,6 +34,20 @@ class RetiredOperationView:
 
 OPERATIONS: tuple[OperationView, ...] = (
     OperationView(
+        id="knowledge.check-consistency",
+        owner="knowledge",
+        binding="start_consistency_api_knowledge_consistency__novel_id__post",
+        effects=("read", "spend", "transmit"),
+        version=1,
+        task="knowledge.check-consistency",
+        check_target="novel_id",
+        prompts=("knowledge.check-consistency",),
+        help="knowledge.knowledge-dock",
+        title_key="knowledge.check-consistency.title",
+        purpose_key="knowledge.check-consistency.purpose",
+        limits_key="knowledge.check-consistency.limits",
+    ),
+    OperationView(
         id="writing.restore-scene-version",
         owner="writing",
         binding="restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post",

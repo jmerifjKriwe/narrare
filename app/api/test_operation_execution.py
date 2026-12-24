@@ -1,0 +1,218 @@
+"""Execution proof for the declared operations' real routes.
+
+The catalog lists what an operation offers; the handlers still decide at
+execution. These tests drive the real routes and prove the refusals leave no
+job row and no LlmCall row behind for the user.
+"""
+
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select, text
+
+from app.api.main import app
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Novel
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.jobs.models import Job
+from app.kernel.llm.models import LlmCall
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+pytestmark = pytest.mark.timeout(60)
+
+OTHER_USER = uuid4()
+
+ALPHA = "Alpha scene text."
+BRAVO = "Bravo scene text."
+
+
+def _client() -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
+
+
+@pytest.fixture(autouse=True)
+async def _installed_local_user() -> AsyncIterator[None]:
+    """The local user exists and the AI switch starts off for every test."""
+    await seed_user(LOCAL_USER_ID)
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE users SET ai_disabled = false WHERE id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.commit()
+    yield
+
+
+async def _jobs_for_user() -> int:
+    async with Session() as session:
+        value = await session.scalar(
+            select(func.count()).select_from(Job).where(Job.user_id == LOCAL_USER_ID)
+        )
+    return int(value or 0)
+
+
+async def _calls_for_user() -> int:
+    async with Session() as session:
+        value = await session.scalar(
+            select(func.count()).select_from(LlmCall).where(LlmCall.user_id == LOCAL_USER_ID)
+        )
+    return int(value or 0)
+
+
+async def _evidence() -> tuple[int, int]:
+    return (await _jobs_for_user(), await _calls_for_user())
+
+
+async def _create_novel(client: AsyncClient, title: str) -> dict[str, Any]:
+    response = await client.post("/api/writing/novels", json={"title": title})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _foreign_novel() -> str:
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        novel = Novel(user_id=OTHER_USER, title="Fremder Roman")
+        session.add(novel)
+        await session.commit()
+        return str(novel.id)
+
+
+async def test_a_check_is_refused_when_the_model_disappears_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    jobs_before, calls_before = await _evidence()
+    async with _client() as client:
+        novel = await _create_novel(client, "Ohne Modell")
+        response = await client.post(f"/api/knowledge/consistency/{novel['id']}")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": "llm-not-configured"}
+    assert await _evidence() == (jobs_before, calls_before)
+
+
+async def test_a_check_is_refused_when_ai_is_switched_off_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    jobs_before, calls_before = await _evidence()
+    async with _client() as client:
+        novel = await _create_novel(client, "KI aus")
+        switched = await client.patch("/api/settings", json={"ai_disabled": True})
+        assert switched.status_code == 200, switched.text
+        try:
+            response = await client.post(f"/api/knowledge/consistency/{novel['id']}")
+        finally:
+            restored = await client.patch("/api/settings", json={"ai_disabled": False})
+            assert restored.status_code == 200, restored.text
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": "ai-disabled"}
+    assert await _evidence() == (jobs_before, calls_before)
+
+
+async def test_a_foreign_novel_answers_404_once_a_model_serves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    foreign_id = await _foreign_novel()
+    jobs_before, _ = await _evidence()
+    async with _client() as client:
+        response = await client.post(f"/api/knowledge/consistency/{foreign_id}")
+
+    assert response.status_code == 404, response.text
+    assert await _jobs_for_user() == jobs_before
+
+
+async def test_ai_switched_off_and_a_foreign_novel_answer_409_as_the_handler_documents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    foreign_id = await _foreign_novel()
+    jobs_before, calls_before = await _evidence()
+    async with _client() as client:
+        switched = await client.patch("/api/settings", json={"ai_disabled": True})
+        assert switched.status_code == 200, switched.text
+        try:
+            response = await client.post(f"/api/knowledge/consistency/{foreign_id}")
+        finally:
+            restored = await client.patch("/api/settings", json={"ai_disabled": False})
+            assert restored.status_code == 200, restored.text
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {"code": "ai-disabled"}
+    assert await _evidence() == (jobs_before, calls_before)
+
+
+async def test_a_restore_of_a_version_that_belongs_to_another_scene_is_refused() -> None:
+    async with _client() as client:
+        novel = await _create_novel(client, "Falsche Szene")
+        chapter = await client.post(
+            f"/api/writing/novels/{novel['id']}/chapters", json={"title": "One"}
+        )
+        assert chapter.status_code == 201, chapter.text
+        first = await client.post(
+            f"/api/writing/chapters/{chapter.json()['id']}/scenes",
+            json={"title": "First", "body": ALPHA},
+        )
+        assert first.status_code == 201, first.text
+        second = await client.post(
+            f"/api/writing/chapters/{chapter.json()['id']}/scenes",
+            json={"title": "Second", "body": BRAVO},
+        )
+        assert second.status_code == 201, second.text
+        first_scene = first.json()
+        second_scene = second.json()
+        snapshot = await client.post(f"/api/writing/scenes/{first_scene['id']}/versions", json={})
+        assert snapshot.status_code == 201, snapshot.text
+        version = snapshot.json()
+
+        first_versions_before = (
+            await client.get(f"/api/writing/scenes/{first_scene['id']}/versions")
+        ).json()
+        second_versions_before = (
+            await client.get(f"/api/writing/scenes/{second_scene['id']}/versions")
+        ).json()
+
+        response = await client.post(
+            f"/api/writing/scenes/{second_scene['id']}/versions/{version['id']}/restore",
+            json={"expected_version": second_scene["body_version"]},
+        )
+
+        assert response.status_code == 404, response.text
+        assert (await client.get(f"/api/writing/scenes/{second_scene['id']}")).json()[
+            "body"
+        ] == BRAVO
+        assert (
+            await client.get(f"/api/writing/scenes/{first_scene['id']}/versions")
+        ).json() == first_versions_before
+        assert (
+            await client.get(f"/api/writing/scenes/{second_scene['id']}/versions")
+        ).json() == second_versions_before
+
+
+async def test_a_ready_check_enqueues_one_job_for_the_users_novel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    baseline = await _jobs_for_user()
+    assert baseline >= 0
+    async with _client() as client:
+        novel = await _create_novel(client, "Positivkontrolle")
+        response = await client.post(f"/api/knowledge/consistency/{novel['id']}")
+
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    assert isinstance(payload.get("job_id"), str) and payload["job_id"]
+    assert await _jobs_for_user() == baseline + 1

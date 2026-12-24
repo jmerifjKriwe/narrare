@@ -45,6 +45,28 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
+const operationsOverride = vi.hoisted(() => ({
+  titleKey: null as string | null,
+  purposeKey: null as string | null,
+  limitsKey: null as string | null,
+}));
+
+vi.mock("@shell/lib/operations", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shell/lib/operations")>();
+  return {
+    ...actual,
+    operationById: (id: Parameters<typeof actual.operationById>[0]) => {
+      const row = actual.operationById(id);
+      return {
+        ...row,
+        titleKey: operationsOverride.titleKey ?? row.titleKey,
+        purposeKey: operationsOverride.purposeKey ?? row.purposeKey,
+        limitsKey: operationsOverride.limitsKey ?? row.limitsKey,
+      };
+    },
+  };
+});
+
 import {
   type Accept,
   type Chapter,
@@ -71,6 +93,21 @@ const api = apiMock();
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
+
+/** The accessible description a browser computes from the markup the face
+ *  emits: aria-describedby referenced text, or aria-description. */
+function accessibleDescription(element: HTMLElement): string {
+  const ids = (element.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (ids.length > 0) {
+    return ids
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ")
+      .trim();
+  }
+  return (element.getAttribute("aria-description") ?? "").trim();
+}
 
 
 /** The job ids the dock asked through `GET /api/jobs/{job_id}` — the
@@ -461,6 +498,9 @@ function basePost(path: string) {
 }
 
 beforeEach(() => {
+  operationsOverride.titleKey = null;
+  operationsOverride.purposeKey = null;
+  operationsOverride.limitsKey = null;
   applyLocale("de");
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   queue = [findingRow(), F2];
@@ -720,6 +760,46 @@ describe("the two review decisions are real mutations", () => {
 });
 
 describe("the consistency trigger rides the job lane honestly", () => {
+  it("labels the check control from the operation description", async () => {
+    await renderDock();
+    const trigger = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.check-consistency.title"),
+    });
+    expect(trigger.textContent).toContain(catalogText(de, "knowledge.check-consistency.title"));
+  });
+
+  it("a changed text reference reaches the check control", async () => {
+    const changedTitle = catalogText(de, "knowledge.dock.runs");
+    const changedPurpose = catalogText(de, "knowledge.dock.empty");
+    const changedLimits = catalogText(de, "knowledge.dock.emptyNote");
+    expect(changedTitle).not.toBe(catalogText(de, "knowledge.check-consistency.title"));
+    expect(changedPurpose).not.toBe(catalogText(de, "knowledge.check-consistency.purpose"));
+    expect(changedLimits).not.toBe(catalogText(de, "knowledge.check-consistency.limits"));
+    operationsOverride.titleKey = "knowledge.dock.runs";
+    operationsOverride.purposeKey = "knowledge.dock.empty";
+    operationsOverride.limitsKey = "knowledge.dock.emptyNote";
+    try {
+      await renderDock();
+      const trigger = await screen.findByRole("button", { name: changedTitle });
+      expect(trigger.textContent).toContain(changedTitle);
+      expect(accessibleDescription(trigger)).toBe(`${changedPurpose} ${changedLimits}`);
+    } finally {
+      operationsOverride.titleKey = null;
+      operationsOverride.purposeKey = null;
+      operationsOverride.limitsKey = null;
+    }
+  });
+
+  it("describes the check by its purpose and limits", async () => {
+    await renderDock();
+    const trigger = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.check-consistency.title"),
+    });
+    const purpose = catalogText(de, "knowledge.check-consistency.purpose");
+    const limits = catalogText(de, "knowledge.check-consistency.limits");
+    expect(accessibleDescription(trigger)).toBe(`${purpose} ${limits}`);
+  });
+
   it("posts the check, stands busy until the findings refetch, then counts the result", async () => {
     queue = [];
     // The job's answer is the test's to give: the busy face stands while
@@ -735,7 +815,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     });
     await renderDock();
     expect(await screen.findByTestId("knowledge-empty")).toBeTruthy();
-    const trigger = screen.getByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     // The check files its finding while the job runs: the queue the
     // settle's refetch reads already carries it (the race-free order —
     // the mutation lands before any awaited answer resolves).
@@ -755,7 +835,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull());
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
     expect(screen.getByText("1 offener Befund")).toBeTruthy();
-    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.dock.check") }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") }) as HTMLButtonElement).disabled).toBe(false);
     // The poll asked the job's own door.
     expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true);
   });
@@ -763,7 +843,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a running job keeps the busy face across the poll's beat", async () => {
     jobStatus = "running";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     // The first poll answers running — the busy face holds. The lane's
@@ -786,7 +866,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
@@ -802,7 +882,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "errors.llmNotConfigured"))).toBeTruthy();
@@ -821,7 +901,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
@@ -831,12 +911,9 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("a refused enqueue for a lost key names the generic failure on the lane", async () => {
-    // The consistency lane's own lost-key shape: the serving profile's key
-    // cannot be produced (503 key-unavailable). No setup code rides it, so
-    // the lane names its generic failure — the embedding-not-configured
-    // code this lane never sends (an llm lane) was the drift corrected
-    // here: `require_provider` answers llm-not-configured or ai-disabled.
+  it("a refused check whose key is lost names the key and offers no link", async () => {
+    // The serving profile's key cannot be produced (503 key-unavailable):
+    // the sentence is the key's own, and no settings page can remedy it.
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/knowledge/consistency/{novel_id}") {
         return reply.post("/api/knowledge/consistency/{novel_id}", 503, {
@@ -846,10 +923,12 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "errors.keyUnavailable"))).toBeTruthy();
+    expect(within(alert).queryByRole("link")).toBeNull();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -862,7 +941,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
@@ -878,7 +957,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
@@ -931,7 +1010,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     await renderDock();
     const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
     const findingsBefore = reads(findingsPath);
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
@@ -946,7 +1025,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobStatus = "failed";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
@@ -979,7 +1058,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
@@ -1013,7 +1092,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
@@ -1046,7 +1125,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
@@ -1073,7 +1152,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("closing the dock mid-job does not lose the lane — a reopened dock resumes and lands the settle", async () => {
     jobStatus = "running";
     const first = await renderDock();
-    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     // The dock closes while the job runs; the server finishes unwatched.
@@ -1829,7 +1908,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     expect(within(card).getByRole("button", { name: "Acknowledge" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Dismiss" })).toBeTruthy();
     expect(within(card).getByText("Conflict")).toBeTruthy();
-    expect(screen.getByRole("button", { name: en["knowledge.dock.check"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: en["knowledge.check-consistency.title"] })).toBeTruthy();
     expect(screen.getByText("1 open finding")).toBeTruthy();
     expect(screen.queryByText("Zur Kenntnis nehmen")).toBeNull();
     expect(screen.queryByText("Konsistenz prüfen")).toBeNull();
@@ -1858,7 +1937,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     await renderDock();
     const empty = await screen.findByTestId("knowledge-empty");
     expect(within(empty).getByText("Aucune fracture ouverte")).toBeTruthy();
-    expect(screen.getByRole("button", { name: catalogText(fr, "knowledge.dock.check") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(fr, "knowledge.check-consistency.title") })).toBeTruthy();
     // French plural rules count 0 as „one" — the locale's own rule, not
     // the German other-form (the i18n gate's per-locale plural pin).
     expect(screen.getByText("0 constat ouvert")).toBeTruthy();
@@ -1889,7 +1968,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     const translated = [
       "knowledge.dock.accept",
       "knowledge.dock.acknowledge",
-      "knowledge.dock.check",
+      "knowledge.check-consistency.title",
       "knowledge.dock.checkBusy",
       "knowledge.dock.discard",
       "knowledge.dock.dismiss",
