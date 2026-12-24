@@ -37,7 +37,9 @@ valid, and release-please sees every conventional commit. A pull request
 that does not meet the standard (typical for drive-by contributions) is
 **squashed**, with a conventional-commit title that becomes the changelog
 entry. Auto-merge is off: a green PR waits for a human to merge it. Direct pushes to
-`main` are fine for documentation-only changes (`*.md`), and the
+`main` are fine for documentation-only changes — a change for which
+`python3 scripts/affected.py --docs-only --worktree` prints `true` (the path
+rule is in [Before You PR](#before-you-pr)) — and the
 `Screenshots` and `Demo videos` workflows push their generated assets
 directly (see [Before You PR](#before-you-pr)). Everything else goes through
 a pull request, because only CI runs the E2E and the web build before the
@@ -202,16 +204,29 @@ changes. Required PR checks cover the full Python and web suites, the build,
 and the affected E2E suites on code PRs. Maintainers may push documentation-only
 changes directly, because the push workflow on `main` does not run browser
 E2E. A change is documentation-only when
-`python3 scripts/affected.py --docs-only --worktree` prints `true`; a Markdown
-file elsewhere in the tree does not count.
+`python3 scripts/affected.py --docs-only --worktree` prints `true`: it counts
+the committed change against the default base plus staged, unstaged and
+untracked paths, requires at least one path, and fails closed to `false` for an
+unreadable base or `--all`/`--none`. Every path must be documentation: files
+under `docs/` except `docs/demos/`; Markdown files under `.github/` or
+`.agents/`; and the root-level files `README*`, `CHANGELOG.md`, `LICENSE`,
+`AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `SECURITY.md`, `ROADMAP.md`,
+`REVIEW.md` and `THIRD-PARTY-NOTICES.md`. Any other path — including Markdown
+elsewhere in the tree such as `fuzz/corpus/plain.md`, or `uv.lock` — makes the
+change not documentation-only.
 
 Git hooks are installed by `just dev-setup`. On commit they scan staged changes
 for secrets and check the message. Python files trigger Ruff and Python type
-checks; web and locale files trigger a web typecheck and affected web tests.
-On push, `uv-lock` always checks the lockfile;
-`pyright-full` runs when the push touches Python or dependency files. A feature
-branch push without a PR does not run CI. Bypassing a hook (`--no-verify`) is
-forbidden. A new hook type reaches an existing clone through
+checks; web, capability web and locale files trigger a web typecheck and
+`just test-frontend-changed`. That web hook runs against the local installation
+and only the changed tests; CI installs with frozen lockfiles (`uv sync
+--locked`, `pnpm install --frozen-lockfile`) and runs the full Python and web
+suites. On push, `uv-lock` always checks the lockfile (`uv lock --check`);
+`pyright-full` runs when the push touches Python or dependency files. A root
+`uv.lock` change owes every suite in CI as a shared surface, while locally the
+pre-push hook only checks lock consistency and Python types, not the full
+suites. A feature branch push without a PR does not run CI. Bypassing a hook
+(`--no-verify`) is forbidden. A new hook type reaches an existing clone through
 `pre-commit install --install-hooks` once.
 
 **The README's images.** When a screen changes, follow the
