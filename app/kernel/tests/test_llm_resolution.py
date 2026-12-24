@@ -284,6 +284,19 @@ async def test_without_models_the_environment_tier_serves(
     assert resolved.base_url == REMOTE
     assert resolved.api_key == "sk-env"
     assert isinstance(resolved.provider, OpenAIChatProvider)
+    from app.kernel.network import endpoint_origin
+
+    def origin(value: str | None) -> str:
+        if value is None:
+            monkeypatch.delenv("NARRE_LLM_BASE_URL", raising=False)
+        else:
+            monkeypatch.setenv("NARRE_LLM_BASE_URL", value)
+        env = environment_provider()
+        assert env is not None
+        return endpoint_origin(env.base_url or "")
+
+    assert origin(None) == origin("") == "https://api.openai.com"
+    assert origin("https://gateway.example/v1/") == "https://gateway.example"
 
 
 @pytest.mark.usefixtures("empty_tables")
@@ -693,10 +706,35 @@ async def test_an_anthropic_row_without_an_endpoint_names_the_vendor_default(
         )
         await session.commit()
 
+    from app.kernel.network import endpoint_origin
+
     resolved = await _resolve(OWNER, "chat.ask")
     assert isinstance(resolved.provider, AnthropicMessagesProvider)
     assert resolved.base_url == ANTHROPIC_DEFAULT_BASE_URL
+    assert endpoint_origin(resolved.base_url or "") == "https://api.anthropic.com"
     assert resolved.api_key == "sk-ant-default"
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("HTTPS://API.Example.COM:443/v1", "https://api.example.com"),
+        ("https://api.example.com./v1", "https://api.example.com"),
+        ("http://[::1]:8080/v1", "http://[::1]:8080"),
+        ("https://bücher.example/v1", "https://bücher.example"),
+        ("https://xn--bcher-kva.example/v1", "https://bücher.example"),
+        ("", None),
+        ("https:///v1", None),
+    ],
+)
+def test_endpoint_origin(url: str, origin: str | None) -> None:
+    from app.kernel.network import endpoint_origin
+
+    if origin is None:
+        with pytest.raises(ValueError):
+            endpoint_origin(url)
+    else:
+        assert endpoint_origin(url) == origin
 
 
 @pytest.mark.usefixtures("two_users")

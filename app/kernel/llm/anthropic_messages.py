@@ -34,6 +34,9 @@ from app.kernel.llm.contract import (
 )
 from app.kernel.llm.discovery import fetch_model_ids
 
+ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
+"""Where the Messages wire lives when a provider row names no endpoint of its own."""
+
 ANTHROPIC_VERSION = "2023-06-01"
 """The ``anthropic-version`` header the Messages wire expects on every request."""
 
