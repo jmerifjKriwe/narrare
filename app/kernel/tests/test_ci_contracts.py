@@ -620,6 +620,61 @@ def test_the_reusable_e2e_job_runs_one_shard_through_env_and_labels_artifacts() 
     )
 
 
+def _literal_pnpm_inputs(value: Any) -> list[str]:
+    """Every literal `pnpm-version` input nested in a loaded workflow."""
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in cast("dict[str, Any]", value).items():
+            if key == "pnpm-version":
+                if isinstance(item, str) and "${{" not in item:
+                    found.append(item)
+                elif isinstance(item, dict):
+                    default = cast("dict[str, Any]", item).get("default")
+                    if isinstance(default, str) and "${{" not in default:
+                        found.append(default)
+            else:
+                found.extend(_literal_pnpm_inputs(item))
+    elif isinstance(value, list):
+        for item in cast("list[Any]", value):
+            found.extend(_literal_pnpm_inputs(item))
+    return found
+
+
+def test_every_pnpm_pin_names_one_version_with_a_digested_image() -> None:
+    """A half-bumped pnpm pin makes pnpm switch versions on first run.
+
+    package.json's `packageManager` and the container tag move together:
+    pnpm switches itself to the version `packageManager` names, so diverging
+    pins silently download a second version and the image digest becomes
+    decoration. The manifests, CI inputs and Docker image must agree.
+    """
+    manifest_versions: list[str] = []
+    for manifest in (ROOT / "package.json", ROOT / "video" / "package.json"):
+        manager = json.loads(manifest.read_text(encoding="utf-8"))["packageManager"]
+        match = re.fullmatch(r"pnpm@(\d+\.\d+\.\d+)", str(manager))
+        assert match is not None, f"{manifest.relative_to(ROOT)} names {manager!r}"
+        manifest_versions.append(match.group(1))
+    assert manifest_versions[0] == manifest_versions[1]
+    version = manifest_versions[0]
+
+    setup = _load_yaml(ROOT / ".github" / "actions" / "setup" / "action.yml")
+    assert setup["inputs"]["pnpm-version"]["default"] == version
+
+    literal_inputs: list[str] = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        literal_inputs.extend(_literal_pnpm_inputs(_load_yaml(path)))
+    assert literal_inputs, "no workflow carries a literal pnpm-version input"
+    assert set(literal_inputs) == {version}
+
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    references = re.findall(r"ghcr\.io/pnpm/pnpm:([^\s@]+)@(sha256:[0-9a-f]{64})\b", dockerfile)
+    assert len(references) == 1, f"expected one digested pnpm image ref, found {references}"
+    assert dockerfile.count("ghcr.io/pnpm/pnpm") == 1, "a second pnpm image ref has no digest"
+    image_version, digest = references[0]
+    assert image_version == version
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+
+
 # --- setup action: just download checksum ------------------------------------
 
 JUST_CHECKSUM_ENTRY = re.compile(
