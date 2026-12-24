@@ -133,9 +133,12 @@ class CompletionRequest:
     response_schema: dict[str, object] | None = None
 
     @classmethod
-    def user(cls, prompt: str) -> CompletionRequest:
-        """The one-turn request every consumer builds today."""
-        return cls(messages=(Message(role="user", content=prompt),))
+    def user(cls, prompt: str, *, max_tokens: int | None = None) -> CompletionRequest:
+        """The one-turn request every consumer builds today, with an optional limit."""
+        return cls(
+            messages=(Message(role="user", content=prompt),),
+            max_tokens=max_tokens,
+        )
 
 
 @dataclass(frozen=True)
@@ -147,12 +150,15 @@ class Delta:
 
 @dataclass(frozen=True)
 class Usage:
-    """The token counts the provider reports for the call."""
+    """The token counts the provider reports for the call.
+
+    A count the provider did not report stays ``None`` (unknown), never 0.
+    """
 
     # nosemgrep
-    input_tokens: int
+    input_tokens: int | None
     # nosemgrep
-    output_tokens: int
+    output_tokens: int | None
 
 
 @dataclass(frozen=True)

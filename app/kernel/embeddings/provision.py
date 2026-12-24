@@ -49,7 +49,8 @@ from app.kernel.embeddings.openai_compat import (
     OpenAICompatibleEmbeddingProvider,
     OpenAIEmbeddingSettings,
 )
-from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
+from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE as CLEARTEXT_REFUSAL_TYPE
+from app.kernel.errors import DomainError, FieldRefusalError
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
     PROBE_KEY_STORE_REMEDY,
@@ -208,41 +209,8 @@ def _cleartext_message(*, has_key: bool) -> str:
     )
 
 
-class EmbeddingProvisionRefusedError(DomainError, ValueError):
-    """The gate refuses this create, update or probe; ``fields`` names the columns.
-
-    Same shape as the language-model provision's refusal: ``field_messages``
-    names a field's own reason when the shared sentence would be wrong for
-    it, and ``cleartext_fields`` marks the fields whose refusal is the
-    cleartext scheme rule — the router gives them the machine-readable
-    detail type.
-    """
-
-    status = 422
-
-    def __init__(
-        self,
-        fields: tuple[str, ...],
-        message: str,
-        *,
-        field_messages: dict[str, str] | None = None,
-        cleartext_fields: tuple[str, ...] = (),
-    ) -> None:
-        super().__init__(message)
-        self.fields = fields
-        self.field_messages = field_messages or {}
-        self.cleartext_fields = cleartext_fields
-
-    def message_for(self, field: str) -> str:
-        """The refusal to show for one field; the shared sentence when it has none."""
-        return self.field_messages.get(field, str(self))
-
-    def type_for(self, field: str) -> str:
-        """The 422 detail type for one field; the cleartext rule has its own."""
-        return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
-
-    def response_detail(self) -> list[dict[str, object]]:
-        return field_refusal_detail(self.fields, self.message_for, self.type_for)
+class EmbeddingProvisionRefusedError(FieldRefusalError):
+    """The embedding gate's refusal: ``fields`` names the refused columns."""
 
 
 def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:

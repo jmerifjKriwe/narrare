@@ -420,6 +420,7 @@ async def test_a_probe_answers_green_against_a_serving_endpoint() -> None:
     assert request["path"] == "/v1/chat/completions"
     assert request["headers"]["authorization"] == f"Bearer {SECRET}"
     assert request["body"]["model"] == "vendor-max"
+    assert request["body"].get("max_tokens") == 4_096
 
 
 async def test_a_probe_against_a_dead_endpoint_answers_red() -> None:
