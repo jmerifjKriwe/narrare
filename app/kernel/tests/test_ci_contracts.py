@@ -7,12 +7,13 @@ previously broke silently — a fork PR asking for a token it cannot receive, an
 empty capability handoff expanding a matrix or drawing a second diagnosis, a
 step id naming an output it no longer writes, a skipped matrix showing its
 unexpanded template, and a Sonar checkout too shallow to tell an old smell
-from a new one. The executed cases need `bash`, and the resolver cases also
-`python3`.
+from a new one. The executed cases need `bash`; the resolver cases also
+`python3`, and the nightly-guard cases `python3` and `jq`.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -610,3 +611,334 @@ def test_the_reusable_e2e_job_runs_one_shard_through_env_and_labels_artifacts() 
         "e2e-artifacts-${{ inputs.capability }}"
         "-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}"
     )
+
+
+def _nightly_guard_step() -> dict[str, Any]:
+    gate = _load_yaml(WORKFLOWS / "nightly.yml")["jobs"]["gate"]
+    return _step_with_id(gate, "guard")
+
+
+GUARD_GH_STUB = """#!/usr/bin/env python3
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+args = sys.argv[1:]
+with Path(os.environ["FAKE_GH_LOG"]).open("a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\\n")
+if not args or args[0] != "api":
+    raise SystemExit(1)
+endpoint = None
+jq_expr = None
+paginate = False
+index = 1
+while index < len(args):
+    arg = args[index]
+    if arg == "--jq":
+        jq_expr = args[index + 1]
+        index += 2
+    elif arg == "--paginate":
+        paginate = True
+        index += 1
+    elif not arg.startswith("--"):
+        endpoint = arg
+        index += 1
+    else:
+        index += 1
+if endpoint is None:
+    raise SystemExit(1)
+parsed = urlparse(endpoint)
+query = parse_qs(parsed.query)
+def emit(payload):
+    text = json.dumps(payload)
+    if jq_expr is None:
+        sys.stdout.write(text + "\\n")
+        return
+    result = subprocess.run(["jq", "-r", jq_expr], input=text, text=True, capture_output=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        raise SystemExit(result.returncode)
+    sys.stdout.write(result.stdout)
+if parsed.path.endswith("/actions/workflows/nightly.yml/runs"):
+    data = json.loads(Path(os.environ["FAKE_RUNS"]).read_text(encoding="utf-8"))
+    runs = list(data["workflow_runs"])
+    if "event" in query:
+        runs = [run for run in runs if run.get("event") == query["event"][0]]
+    if "status" in query:
+        status = query["status"][0]
+        if status in ("completed", "in_progress"):
+            runs = [run for run in runs if run.get("status") == status]
+        else:
+            runs = [run for run in runs if run.get("conclusion") == status]
+    per_page = int(query.get("per_page", ["30"])[0])
+    emit({"total_count": len(runs), "workflow_runs": runs[:per_page]})
+    raise SystemExit(0)
+if "/actions/runs/" in parsed.path and parsed.path.endswith("/jobs"):
+    if os.environ.get("FAKE_JOBS_ERROR") == "1": raise SystemExit(2)
+    pages = json.loads(Path(os.environ["FAKE_JOBS"]).read_text(encoding="utf-8"))
+    if not paginate:
+        pages = pages[:1]
+    total = sum(len(page) for page in pages)
+    for page in pages:
+        emit({"total_count": total, "jobs": page})
+    raise SystemExit(0)
+raise SystemExit(1)
+"""
+
+
+def _workflow_run(
+    run_id: int, sha: str, conclusion: str | None, *, status: str = "completed"
+) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "head_sha": sha,
+        "conclusion": conclusion,
+        "status": status,
+        "event": "schedule",
+    }
+
+
+def _job(name: str, conclusion: str) -> dict[str, Any]:
+    return {"name": name, "conclusion": conclusion}
+
+
+def _run_nightly_guard(
+    tmp_path: Path,
+    *,
+    event: str = "schedule",
+    sha: str = "abc123",
+    runs: list[dict[str, Any]] | None = None,
+    jobs_pages: list[list[dict[str, Any]]] | None = None,
+    jobs_error: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], str, Path]:
+    """Run the guard with a stand-in gh that serves JSON and applies jq."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh_log = tmp_path / "gh-log"
+    gh_log.write_text("", encoding="utf-8")
+    runs_path = tmp_path / "runs.json"
+    runs_path.write_text(
+        json.dumps({"total_count": len(runs or []), "workflow_runs": runs or []}), encoding="utf-8"
+    )
+    jobs_path = tmp_path / "jobs.json"
+    jobs_path.write_text(json.dumps(jobs_pages or [[]]), encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(GUARD_GH_STUB, encoding="utf-8")
+    gh.chmod(0o755)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_SHA": sha,
+        "GITHUB_OUTPUT": str(output),
+        "GH_TOKEN": "token-123",
+        "GH_REPO": "Owner/Repo",
+        "FAKE_GH_LOG": str(gh_log),
+        "FAKE_RUNS": str(runs_path),
+        "FAKE_JOBS": str(jobs_path),
+        "FAKE_JOBS_ERROR": str(int(jobs_error)),
+    }
+    completed = _run_step(str(_nightly_guard_step()["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8"), gh_log
+
+
+_HEALTHY_JOBS = [
+    _job("gate", "success"),
+    _job("audit", "success"),
+    _job("tests", "success"),
+    _job("frontend", "skipped"),
+]
+
+_NO_JOBS: list[list[dict[str, Any]]] = [[]]
+
+
+@pytest.mark.parametrize(
+    ("event", "runs", "jobs_pages", "expected"),
+    [
+        pytest.param("schedule", [], _NO_JOBS, "true", id="no-previous-scheduled-run"),
+        pytest.param(
+            "schedule",
+            [_workflow_run(101, "abc123", "success")],
+            [_HEALTHY_JOBS],
+            "false",
+            id="unchanged-main-all-success",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(102, "abc123", "failure")],
+            [[_job("gate", "success"), _job("audit", "failure"), _job("frontend", "skipped")]],
+            "false",
+            id="unchanged-main-only-audit-failed",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(103, "abc123", "failure")],
+            [[_job("gate", "success"), _job("audit", "success"), _job("tests", "failure")]],
+            "true",
+            id="unchanged-main-another-job-failed",
+        ),
+        pytest.param(
+            "workflow_dispatch",
+            [_workflow_run(104, "abc123", "success")],
+            [_HEALTHY_JOBS],
+            "true",
+            id="manual-dispatch-never-skips",
+        ),
+        pytest.param(
+            "schedule",
+            [
+                _workflow_run(200, "abc123", None, status="in_progress"),
+                _workflow_run(101, "abc123", "success"),
+            ],
+            [_HEALTHY_JOBS],
+            "false",
+            id="current-in-progress-run-is-ignored",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(200, "abc123", None, status="in_progress")],
+            _NO_JOBS,
+            "true",
+            id="only-in-progress-run-is-unusable",
+        ),
+        pytest.param(
+            "schedule",
+            [_workflow_run(105, "abc123", "timed_out")],
+            [[_job("gate", "success"), _job("audit", "timed_out"), _job("tests", "success")]],
+            "false",
+            id="unchanged-main-audit-only-timed-out",
+        ),
+        ("schedule", [_workflow_run(107, "abc123", "startup_failure")], _NO_JOBS, "true"),
+        pytest.param(
+            "schedule",
+            [_workflow_run(106, "abc123", "failure")],
+            [
+                [_job("audit", "success")]
+                + [_job(f"suite-{index}", "success") for index in range(99)],
+                [_job("e2e-overflow", "failure")],
+            ],
+            "true",
+            id="failure-beyond-first-hundred-jobs",
+        ),
+    ],
+)
+def test_the_nightly_guard_does_not_let_a_red_audit_keep_the_expensive_jobs_running(
+    tmp_path: Path,
+    event: str,
+    runs: list[dict[str, Any]],
+    jobs_pages: list[list[dict[str, Any]]],
+    expected: str,
+) -> None:
+    """A healthy completed scheduled run at this SHA skips the expensive jobs."""
+    completed, output, gh_log = _run_nightly_guard(
+        tmp_path, event=event, runs=runs, jobs_pages=jobs_pages
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert output.strip() == f"proceed={expected}"
+    calls = gh_log.read_text(encoding="utf-8").splitlines()
+    if expected == "false":
+        assert (
+            "::notice::Nightly skipped: main is unchanged since the last successful nightly."
+            in completed.stdout
+        )
+    if event == "workflow_dispatch":
+        assert calls == [], "a manual dispatch must not look up scheduled runs"
+        return
+    assert any("/runs?event=schedule" in call for call in calls)
+    completed_runs = [run for run in runs if run.get("status") == "completed"]
+    if completed_runs and completed_runs[0]["conclusion"] != "success":
+        job_calls = [call for call in calls if "/jobs" in call]
+        assert len(job_calls) == 1
+        assert "--paginate" in job_calls[0]
+    else:
+        assert not any("/jobs" in call for call in calls)
+
+
+def test_a_failed_jobs_lookup_fails_the_guard(tmp_path: Path) -> None:
+    completed, output, _ = _run_nightly_guard(
+        tmp_path,
+        runs=[_workflow_run(108, "abc123", "failure")],
+        jobs_pages=[[_job("gate", "success"), _job("audit", "failure")]],
+        jobs_error=True,
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    assert "proceed=false" not in output
+
+
+def test_the_nightly_audit_is_not_filtered_while_the_expensive_jobs_keep_the_gate() -> None:
+    workflow = _load_yaml(WORKFLOWS / "nightly.yml")
+    audit = workflow["jobs"]["audit"]
+    assert audit["needs"] == "gate"
+    assert "if" not in audit
+    run_steps = [str(step.get("run", "")) for step in _steps(audit) if step.get("run")]
+    joined = "\n".join(run_steps)
+    assert "uv export --locked" in joined
+    assert "pip-audit" in joined
+    assert "pnpm audit --audit-level high" in joined
+    assert "pnpm --dir video audit --audit-level high" in joined
+
+    for job_id in ("lint-types", "tests", "frontend", "build", "container", "e2e-suites"):
+        condition = str(workflow["jobs"][job_id]["if"])
+        assert "needs.gate.outputs.proceed == 'true'" in condition, job_id
+    assert "needs.audit.result" in str(workflow["jobs"]["nightly-result"]["if"])
+
+    result = workflow["jobs"]["nightly-result"]
+    needs = result["needs"]
+    assert "audit" in (needs if isinstance(needs, list) else [needs])
+    result_step = next(
+        step for step in _steps(result) if "AUDIT_RESULT" in str(step.get("env", {}))
+    )
+    assert result_step["env"]["AUDIT_RESULT"] == "${{ needs.audit.result }}"
+    assert result_step["env"]["PROCEED"] == "${{ needs.gate.outputs.proceed }}"
+    assert 'note "audit" "$AUDIT_RESULT"' in str(result_step["run"])
+
+
+def _run_nightly_result(
+    tmp_path: Path,
+    *,
+    proceed: str,
+    audit: str,
+    tests: str,
+) -> str:
+    result = _load_yaml(WORKFLOWS / "nightly.yml")["jobs"]["nightly-result"]
+    step = next(step for step in _steps(result) if "AUDIT_RESULT" in str(step.get("env", {})))
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "GITHUB_OUTPUT": str(output),
+        "RUN_URL": "https://example.invalid/run/1",
+        "GATE_RESULT": "success",
+        "PROCEED": proceed,
+        "AUDIT_RESULT": audit,
+        "LINT_TYPES_RESULT": "success" if proceed == "true" else "skipped",
+        "TESTS_RESULT": tests,
+        "FRONTEND_RESULT": "success" if proceed == "true" else "skipped",
+        "BUILD_RESULT": "success" if proceed == "true" else "skipped",
+        "CONTAINER_RESULT": "success" if proceed == "true" else "skipped",
+        "E2E_SUITES_RESULT": "success" if proceed == "true" else "skipped",
+    }
+    completed = _run_step(str(step["run"]), env=env, cwd=tmp_path)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    return output.read_text(encoding="utf-8")
+
+
+def test_a_red_audit_on_an_unchanged_main_is_the_only_reported_failure(tmp_path: Path) -> None:
+    """The expensive skips are expected there; the audit failure is red news."""
+    output = _run_nightly_result(tmp_path, proceed="false", audit="failure", tests="skipped")
+
+    assert "failed=true" in output
+    assert "Not green jobs: audit (failure)" in output
+    assert "tests (skipped)" not in output
+
+
+def test_a_skipped_expensive_job_is_still_red_when_the_run_owes_the_suite(tmp_path: Path) -> None:
+    output = _run_nightly_result(tmp_path, proceed="true", audit="success", tests="skipped")
+
+    assert "failed=true" in output
+    assert "tests (skipped)" in output
