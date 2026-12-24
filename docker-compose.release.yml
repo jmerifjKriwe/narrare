@@ -49,8 +49,10 @@ services:
       # The chat model can also come from the environment instead of a provider
       # profile in the app. Optional like embeddings: an install that sets none
       # of these starts unconfigured. The environment tier does not demand TLS:
-      # an http:// model on the LAN works here, while a provider profile in the
-      # app refuses a non-loopback http:// endpoint.
+      # an http:// model on any host works here with a key (use a placeholder
+      # over cleartext http://). A provider profile in the app needs https://
+      # for public and suffix-named hosts; plain http:// is accepted only for a
+      # private IP literal or an exact local name, with a key.
       NARRE_LLM_PROVIDER: ${NARRE_LLM_PROVIDER:-}
       NARRE_LLM_BASE_URL: ${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}
       NARRE_LLM_MODEL: ${NARRE_LLM_MODEL:-}

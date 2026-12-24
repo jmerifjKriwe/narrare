@@ -298,8 +298,9 @@ diagnostics panel:
    **Extract entities**, and **Check consistency**. **Chat & research** is
    listed because the entity interview uses the chat task, but its own
    inspector dock is not available in this build. A task with no assignment
-   follows the cascade, ending at the default model; when nothing is configured,
-   the task reads as not configured and links to **Settings → AI rules**. The
+   follows the cascade, ending at the default model, or at the environment tier
+   on a headless install; when nothing serves, the task reads as not configured
+   and links to **Settings → AI rules**. The
    audit row below them is the connection test and is not assignable.
 
 An **output profile** sets how many tokens the answer may reserve:

@@ -80,7 +80,7 @@
           Type="Variable" Display="advanced" Required="false" Mask="false">16</Config>
 
   <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="" Mode=""
-          Description="Optional: openai-compatible (a real chat model reached through the three values below). Leave empty to start without a model; AI actions then say no model is configured. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."
+          Description="Optional: openai-compatible (a real chat model reached through the three values below). Leave empty to start without a model; AI actions then say no model is configured. The environment tier accepts an http:// endpoint on the LAN with a key; a provider profile in the app requires https:// for a public or suffix-named host, and accepts http:// only on a private IP literal or an exact local name, with a key."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_LLM_BASE_URL" Target="NARRE_LLM_BASE_URL" Default="https://api.openai.com/v1" Mode=""
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped chat completions API."
