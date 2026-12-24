@@ -210,7 +210,7 @@ async def test_the_read_writes_nothing_and_audits_nothing() -> None:
 
     assert assignments == []
     async with Session() as session:
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert calls == 0
 
 

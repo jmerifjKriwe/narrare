@@ -8,7 +8,7 @@ record is unchanged (Rules 6-7): ``AnalysisRun`` fingerprints,
 preview assembly grounds on the same effective canon as the job.
 """
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
@@ -24,6 +24,11 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.prompts.registry import LiveTestContext
 from app.kernel.testing import db_rows
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from app.kernel.llm.contract import CompletionEvent, CompletionRequest
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -106,12 +111,50 @@ async def _enqueue_and_run(client: AsyncClient, novel_id: str) -> dict[str, Any]
     return done
 
 
-async def _audit_prompt() -> str:
-    [(prompt_text,)] = rows("SELECT prompt_text FROM llm_calls")
-    return cast("str", prompt_text)
+class _RecordingFakeProvider(FakeProvider):
+    """The fake provider that keeps every request prompt for assertions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[CompletionRequest] = []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        async for event in super().stream(request):
+            yield event
 
 
-async def test_consistency_job_grounds_on_effective_series_canon_and_records_evidence() -> None:
+def _resolving(provider: _RecordingFakeProvider) -> Any:
+    async def resolve(session: Any, user_id: Any, task_key: str) -> ResolvedProvider:
+        return ResolvedProvider(
+            provider=provider,
+            profile_id=None,
+            kind="fake",
+            model="fake",
+            context_window=None,
+            max_output_tokens=None,
+            temperature=None,
+            request_timeout=None,
+            base_url=None,
+            api_key=None,
+        )
+
+    return resolve
+
+
+def _audit_prompt(provider: _RecordingFakeProvider) -> str:
+    return "\n".join(
+        message.content for request in provider.requests for message in request.messages
+    )
+
+
+async def test_consistency_job_grounds_on_effective_series_canon_and_records_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _RecordingFakeProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         ids = await _series_with_volumes(client)
         await _create_canon(client, ids["series_id"], "Zephyr")
@@ -125,7 +168,7 @@ async def test_consistency_job_grounds_on_effective_series_canon_and_records_evi
         await _novel_chapters(client, ids["vol2_id"], CONTRADICTING_BODIES)
         done = await _enqueue_and_run(client, ids["vol2_id"])
 
-    prompt = await _audit_prompt()
+    prompt = _audit_prompt(provider)
     assert "[Series Canon] Zephyr (character)" in prompt
     assert "[Volume] Mira (character)" in prompt
     assert "[Volume] Kavic (character)" in prompt
@@ -147,7 +190,13 @@ async def test_consistency_job_grounds_on_effective_series_canon_and_records_evi
     assert findings_count == 1
 
 
-async def test_consistency_job_caps_large_series_canon_deterministically() -> None:
+async def test_consistency_job_caps_large_series_canon_deterministically(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _RecordingFakeProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     ranked = cap_grounding(
         [
             ("Amy", "character", "series"),
@@ -173,7 +222,7 @@ async def test_consistency_job_caps_large_series_canon_deterministically() -> No
         await _novel_chapters(client, ids["vol2_id"], bodies)
         await _enqueue_and_run(client, ids["vol2_id"])
 
-    prompt = await _audit_prompt()
+    prompt = _audit_prompt(provider)
     grounding = prompt.split("as grounding:\n", 1)[1].split("\n\nChapter:", 1)[0]
     assert len(grounding) <= CANON_GROUNDING_LIMIT
     assert len(grounding) <= BODY_LIMIT
@@ -324,7 +373,9 @@ async def test_live_previews_resolve_the_series_tier_like_the_jobs() -> None:
     assert "SERIENRAHMEN" in with_include
 
 
-async def test_series_prompt_override_is_covered_by_the_run_fingerprint() -> None:
+async def test_series_prompt_override_is_covered_by_the_run_fingerprint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Rule 7 end to end (Contract 2.6 Task 5): a series-level override of
     ``knowledge.check-consistency`` is the prompt the run asked under —
     the recorded ``prompt_version`` is the fingerprint computed with the
@@ -334,6 +385,10 @@ async def test_series_prompt_override_is_covered_by_the_run_fingerprint() -> Non
     from app.kernel.prompts import get_registry, prompt_fingerprint
     from app.kernel.prompts.models import PromptTemplateRepository
 
+    provider = _RecordingFakeProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         ids = await _series_with_volumes(client)
         await _novel_chapters(client, ids["vol2_id"], CONTRADICTING_BODIES)
@@ -348,7 +403,7 @@ async def test_series_prompt_override_is_covered_by_the_run_fingerprint() -> Non
             await session.commit()
         await _enqueue_and_run(client, ids["vol2_id"])
 
-    assert "SERIENCHECK" in await _audit_prompt()
+    assert "SERIENCHECK" in _audit_prompt(provider)
     [(prompt_version,)] = rows("SELECT prompt_version FROM analysis_runs")
     async with Session() as session:
         with_series = await prompt_fingerprint(

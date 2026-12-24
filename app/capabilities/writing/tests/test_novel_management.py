@@ -23,6 +23,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.jobs.models import Job
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -531,3 +532,115 @@ async def test_delete_last_chapter_keeps_empty_novel_and_bumps_updated_at() -> N
         assert after.status_code == 200
         assert after.json()["chapter_count"] == 0
         assert datetime.fromisoformat(after.json()["updated_at"]) > before
+
+
+async def test_delete_novel_deletes_its_jobs_rows_in_the_same_transaction() -> None:
+    """Deleting one book removes its job rows (novel_id and legacy chapter_id)
+    and leaves another book's jobs and the other book itself intact."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        novel_a = UUID(await _novel_id(client, title="Buch A"))
+        novel_b = UUID(await _novel_id(client, title="Buch B"))
+        chapter_a = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_a}/chapters", json={"title": "A1"})
+            ).json()["id"]
+        )
+        chapter_b = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_b}/chapters", json={"title": "B1"})
+            ).json()["id"]
+        )
+
+    async with Session() as session:
+        jobs = [
+            Job(
+                user_id=LOCAL_USER_ID, kind="check-consistency", payload={"novel_id": str(novel_a)}
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"chapter_id": str(chapter_a)},
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"novel_id": str(novel_a), "chapter_id": str(chapter_a)},
+            ),
+            Job(
+                user_id=LOCAL_USER_ID, kind="check-consistency", payload={"novel_id": str(novel_b)}
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"novel_id": str(novel_b), "chapter_id": str(chapter_b)},
+            ),
+        ]
+        session.add_all(jobs)
+        await session.commit()
+        kept_ids = {jobs[3].id, jobs[4].id}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        deleted = await client.delete(f"/api/writing/novels/{novel_a}")
+        assert deleted.status_code == 204
+        kept_book = await client.get(f"/api/writing/novels/{novel_b}")
+        assert kept_book.status_code == 200
+
+    async with Session() as session:
+        rows = (
+            await session.execute(
+                text("SELECT id, payload FROM jobs WHERE user_id = :user_id ORDER BY id"),
+                {"user_id": LOCAL_USER_ID},
+            )
+        ).all()
+        remaining = {row.id for row in rows}
+    assert remaining == kept_ids
+    assert all(row.payload["novel_id"] == str(novel_b) for row in rows)
+
+
+async def test_delete_novel_404_leaves_jobs_untouched() -> None:
+    """An absent or foreign novel's 404 does not delete any job row."""
+    await seed_user(OTHER_USER)
+    foreign_id = uuid4()
+    async with Session() as session:
+        await session.execute(
+            text(
+                "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                "VALUES (:id, :user_id, :title, now(), now())"
+            ),
+            {"id": foreign_id, "user_id": OTHER_USER, "title": "Fremd"},
+        )
+        foreign_job = Job(
+            user_id=OTHER_USER,
+            kind="check-consistency",
+            payload={"novel_id": str(foreign_id)},
+        )
+        own_job = Job(
+            user_id=LOCAL_USER_ID,
+            kind="check-consistency",
+            payload={"novel_id": str(uuid4())},
+        )
+        session.add_all([foreign_job, own_job])
+        await session.commit()
+        job_ids = {foreign_job.id, own_job.id}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        foreign = await client.delete(f"/api/writing/novels/{foreign_id}")
+        absent = await client.delete(f"/api/writing/novels/{uuid4()}")
+    assert foreign.status_code == 404
+    assert absent.status_code == 404
+    async with Session() as session:
+        remaining = set(
+            (
+                await session.execute(
+                    text("SELECT id FROM jobs WHERE user_id IN (:a, :b)"),
+                    {"a": LOCAL_USER_ID, "b": OTHER_USER},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        foreign_kept = await session.scalar(
+            text("SELECT count(*) FROM novels WHERE id = :id"), {"id": foreign_id}
+        )
+    assert job_ids <= remaining
+    assert foreign_kept == 1

@@ -249,16 +249,16 @@ async def test_empty_database_migrated_equals_the_models(url: str) -> None:
     assert initially_deferred is True
 
 
-async def test_the_provider_fk_restricts_and_the_marks_index_sits(url: str) -> None:
-    """The replayed history carries the delete backstop and the marks' index.
+async def test_the_provider_fk_restricts_and_the_attempt_key_index_sits(url: str) -> None:
+    """The replayed history carries the delete backstop and the ledger's prune index.
 
     The models-vs-replay gate above compares names and columns; the FK's
     delete action and an index's presence are the properties a diff can
     miss, so the same gate pins them by catalog query — the
     deferrable-positions pin is the precedent. RESTRICT is the delete
     guard's atomic backstop (a cascade would silently drop a task's model
-    behind a 204), and the index is exactly the newest-row read behind the
-    settings page's failure mark: user, model, newest first.
+    behind a 204), and the ledger's created_at index serves the retention
+    prune and the per-attempt idempotency look.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
@@ -271,16 +271,20 @@ async def test_the_provider_fk_restricts_and_the_marks_index_sits(url: str) -> N
                     "WHERE conname = 'fk_provider_profiles_provider_id_llm_providers'"
                 )
             )
-            marks_indexes: int | None = await connection.scalar(
+            attempt_indexes: int | None = await connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_indexes "
-                    "WHERE indexname = 'ix_llm_calls_user_id_profile_id_created_at'"
+                    "WHERE indexname = 'ix_llm_attempt_keys_created_at'"
                 )
+            )
+            calls_table: str | None = await connection.scalar(
+                text("SELECT to_regclass('public.llm_calls')")
             )
     finally:
         await engine.dispose()
     assert delete_action == b"r"  # pg_constraint's code for RESTRICT (a bytea char)
-    assert marks_indexes == 1
+    assert attempt_indexes == 1
+    assert calls_table is None
 
 
 async def test_the_series_title_index_is_unique_per_user_and_case_insensitive(url: str) -> None:
@@ -321,37 +325,37 @@ async def test_the_series_title_index_is_unique_per_user_and_case_insensitive(ur
     assert single_column == 0
 
 
-async def test_the_redundant_single_column_index_is_gone(url: str) -> None:
-    """The replayed history leaves no ``ix_llm_calls_user_id`` behind (#749).
+async def test_the_legacy_llm_indexes_are_gone_with_the_table(url: str) -> None:
+    """The replayed history leaves no llm_calls indexes behind.
 
-    The marks' composite index (``ef142b5c359a``) opens with ``user_id``, so
-    the baseline's single-column index answers no read the composite does not
-    and costs its write on every call row. The models carry the same change
-    in the same commit — ``LlmCall`` overrides the inherited ``index=True``
-    — so neither schema path declares the index and the diff gate stays
-    equal; the pin is a catalog query, the provider-FK pin's precedent
-    above, reading the revision's effect straight from the catalog instead
-    of the diff's silence. The composite's own presence is asserted beside
-    it: a drop that took the wrong index with it must fail here too.
+    The anonymous-usage cut drops the whole per-call table and its indexes;
+    the models and history carry the same shape, so the models diff stays
+    empty. The ledger's user index stands in its place for cascade scoping.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
-            redundant: int | None = await connection.scalar(
-                text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_llm_calls_user_id'")
+            legacy: int | None = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_indexes WHERE indexname IN "
+                    "('ix_llm_calls_user_id',"
+                    " 'ix_llm_calls_user_id_profile_id_created_at',"
+                    " 'ix_llm_calls_user_id_run_id',"
+                    " 'ix_llm_calls_user_id_job_id')"
+                )
             )
-            marks_indexes: int | None = await connection.scalar(
+            ledger: int | None = await connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_indexes "
-                    "WHERE indexname = 'ix_llm_calls_user_id_profile_id_created_at'"
+                    "WHERE indexname = 'ix_llm_attempt_keys_user_id'"
                 )
             )
     finally:
         await engine.dispose()
-    assert redundant == 0
-    assert marks_indexes == 1
+    assert legacy == 0
+    assert ledger == 1
 
 
 async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> None:
@@ -374,13 +378,17 @@ async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> 
                 text('ALTER TABLE "daily_words" DROP CONSTRAINT "pk_daily_words"')
             )
             await connection.execute(text('ALTER TABLE "daily_words" ADD PRIMARY KEY ("novel_id")'))
-            # FK action: flip llm_calls.user_id ondelete from CASCADE to RESTRICT.
+            # FK action: flip llm_attempt_keys.user_id ondelete from CASCADE to RESTRICT.
             await connection.execute(
-                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+                text(
+                    'ALTER TABLE "llm_attempt_keys" DROP CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users"'
+                )
             )
             await connection.execute(
                 text(
-                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'ALTER TABLE "llm_attempt_keys" ADD CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users" '
                     'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
                 )
             )
@@ -412,7 +420,7 @@ async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> 
     rendered = " ".join(str(part) for op in diff for part in op if part is not None)
     assert "daily_words" in rendered
     assert "pk_daily_words" in rendered or "primary_key" in rendered
-    assert "fk_llm_calls_user_id_users" in rendered
+    assert "fk_llm_attempt_keys_user_id_users" in rendered
     assert "uq_chapters_novel_id_position" in rendered
     assert "novels" in rendered
     assert "title" in rendered
@@ -426,11 +434,15 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
     try:
         async with engine.begin() as connection:
             await connection.execute(
-                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+                text(
+                    'ALTER TABLE "llm_attempt_keys" DROP CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users"'
+                )
             )
             await connection.execute(
                 text(
-                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'ALTER TABLE "llm_attempt_keys" ADD CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users" '
                     'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
                 )
             )
@@ -441,8 +453,8 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
         await prepare_database(url)
 
     message = str(refused.value)
-    assert "fk_llm_calls_user_id_users" in message
-    assert "llm_calls" in message
+    assert "fk_llm_attempt_keys_user_id_users" in message
+    assert "llm_attempt_keys" in message
 
 
 async def test_catalog_check_constraints_compare_by_name_not_definition(url: str) -> None:

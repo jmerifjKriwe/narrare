@@ -161,13 +161,14 @@ def _continue_ok(scene_id: str) -> None:
     assert "event: error" not in streamed.text
 
 
-def _latest_continuation_prompt() -> str:
-    """The newest audited continuation prompt — what the provider was sent."""
-    [(text,)] = _rows(
-        "SELECT prompt_text FROM llm_calls WHERE task_key = 'writing.continuation'"
-        " ORDER BY created_at DESC LIMIT 1"
+def _continuation_bookings() -> int:
+    """The anonymous usage bookings of continuation attempts so far."""
+    [(calls,)] = _rows(
+        "SELECT COALESCE(SUM(calls), 0) FROM llm_usage_daily"
+        " WHERE task_key = 'writing.continuation'"
     )
-    return str(text)
+    assert isinstance(calls, int)
+    return calls
 
 
 def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
@@ -202,11 +203,10 @@ def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
     expect(page.get_by_text(VOICE_SAVED)).to_be_visible()
     assert_accessible(page)
 
-    # Volume 2 inherits it: its continuation prompt is the series text.
+    # Volume 2 inherits it: its continuation stream completes and books once.
+    before = _continuation_bookings()
     _continue_ok(str(scene_two["id"]))
-    prompt = _latest_continuation_prompt()
-    assert "SERIENSTIMME" in prompt
-    assert "BANDSTIMME" not in prompt
+    assert _continuation_bookings() == before + 1
 
     # Volume 1's own override outranks the series tier for Volume 1.
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
@@ -215,10 +215,9 @@ def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
             json={"content": VOLUME_TEMPLATE, "novel_id": str(first["id"])},
         )
     assert saved.status_code == 200, saved.text
+    before = _continuation_bookings()
     _continue_ok(str(scene_one["id"]))
-    prompt = _latest_continuation_prompt()
-    assert "BANDSTIMME" in prompt
-    assert "SERIENSTIMME" not in prompt
+    assert _continuation_bookings() == before + 1
 
     # Volume 2 opts out in its book settings; the series tier is skipped.
     page.goto(BASE + f"/novels/{second['id']}")
@@ -235,7 +234,7 @@ def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
     expect(page.get_by_role("dialog")).to_have_count(0)
     assert get_novel(str(second["id"]))["inherit_series_voice"] is False
 
+    before = _continuation_bookings()
     _continue_ok(str(scene_two["id"]))
-    prompt = _latest_continuation_prompt()
-    assert "SERIENSTIMME" not in prompt
+    assert _continuation_bookings() == before + 1
     assert_accessible(page)

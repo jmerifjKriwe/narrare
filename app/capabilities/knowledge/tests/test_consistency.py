@@ -396,34 +396,28 @@ async def test_the_worker_files_one_pending_finding_per_contradiction() -> None:
         assert finding["detail"] == '"Mira ist 34" vs. "Mira ist 37"'
         assert finding["status"] == "pending"
 
-        # The audit row (plan §3.4): the call itself is recorded on the
-        # handler's own commit — task, novel, tokens, status, NULL cost (D5).
-        # PR 1 adds the run's links: the job the lane drove, the run row the
-        # call rode, and the prompt key the ask carried.
+        # The anonymous bucket (plan section 3.4): task, provider kind, model,
+        # tokens and status counts; the run row keeps the run/prompt links.
         async with Session() as session:
             row = (
                 await session.execute(
                     text(
-                        "SELECT task_key, novel_id, provider_kind, model, input_tokens,"
-                        " output_tokens, status, cost_usd, job_id, run_id, prompt_key"
-                        " FROM llm_calls"
+                        "SELECT task_key, provider_kind, model, calls, errors, input_tokens,"
+                        " output_tokens, cost_usd, priced_calls FROM llm_usage_daily"
                     )
                 )
             ).one()
         assert row.task_key == "knowledge.check-consistency"
-        assert str(row.novel_id) == novel_id
         assert row.provider_kind == "fake"
         assert row.model == "fake"
         assert row.input_tokens > 0
         assert row.output_tokens > 0
-        assert row.status == "ok"
+        assert (row.calls, row.errors) == (1, 0)
         # The fake kind is free by the truth table (design D4): 0.0, not unknown.
         assert row.cost_usd == 0.0
-        assert str(row.job_id) == job_id
-        assert row.prompt_key == "knowledge.check-consistency"
-        # The link names the run the database holds — a value, no FK.
-        [(stored_run_id,)] = rows("SELECT id FROM analysis_runs")
-        assert str(row.run_id) == str(stored_run_id)
+        assert row.priced_calls == 1
+        [(stored_prompt_key,)] = rows("SELECT prompt_key FROM analysis_runs")
+        assert stored_prompt_key == "knowledge.check-consistency"
 
 
 async def test_a_check_records_its_run_its_input_versions_and_its_audit_links() -> None:
@@ -442,18 +436,16 @@ async def test_a_check_records_its_run_its_input_versions_and_its_audit_links() 
         "SELECT id, job_id, provider_kind, prompt_key, prompt_version, schema_version,"
         " model_config_hash, model_revision FROM analysis_runs"
     )
-    run_id, run_job, kind, prompt_key = run_row[:4]
+    _run_id, run_job, kind, prompt_key = run_row[:4]
     prompt_version, schema_version, config_hash, revision = run_row[4:]
     assert str(run_job) == job_id and kind == "fake" and prompt_key == "knowledge.check-consistency"
     assert revision is None
     assert all(len(value) == 64 for value in (prompt_version, schema_version, config_hash))
     assert rows("SELECT count(*) FROM run_sources") == [(2,)]
-    [(audit_job, audit_run, audit_key)] = rows("SELECT job_id, run_id, prompt_key FROM llm_calls")
-    assert (str(audit_job), str(audit_run), audit_key) == (
-        job_id,
-        str(run_id),
-        "knowledge.check-consistency",
-    )
+    assert rows(
+        "SELECT task_key, provider_kind, model, calls, errors FROM llm_usage_daily"
+        " WHERE task_key = 'knowledge.check-consistency'"
+    ) == [("knowledge.check-consistency", "fake", "fake", 1, 0)]
 
 
 async def test_the_finding_read_carries_its_run() -> None:
@@ -558,10 +550,7 @@ async def test_a_malformed_first_pass_is_a_recorded_error_beside_the_retry(
         detail = await client.get(f"/api/knowledge/runs/{run_id}")
     assert done["status"] == "done"
     assert done["result"]["findings"] == 1
-    assert rows("SELECT status, error_code FROM llm_calls ORDER BY created_at") == [
-        ("error", "extraction-failed"),
-        ("ok", None),
-    ]
+    assert rows("SELECT calls, errors FROM llm_usage_daily") == [(2, 1)]
     assert [request.max_tokens for request in provider.requests] == [4_096, 4_096]
     assert detail.json()["usage"]["calls"] == 2
     assert detail.json()["usage"]["errors"] == 1
@@ -623,7 +612,7 @@ async def test_an_empty_novel_still_leaves_one_run() -> None:
 
     assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
     assert rows("SELECT count(*) FROM run_sources") == [(0,)]
-    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
 async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
@@ -653,22 +642,25 @@ async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
 
     async with Session() as session:
         findings = await session.scalar(text("SELECT count(*) FROM consistency_findings"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
-        distinct_ids = await session.scalar(text("SELECT count(DISTINCT id) FROM llm_calls"))
+        key_count = await session.scalar(text("SELECT count(*) FROM llm_attempt_keys"))
+        distinct_ids = await session.scalar(
+            text("SELECT count(DISTINCT attempt_id) FROM llm_attempt_keys")
+        )
         runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
-        booked = (
+        bucket = (
             await session.execute(
-                text("SELECT status, error_code, input_tokens, output_tokens FROM llm_calls")
+                text(
+                    "SELECT calls, errors, input_tokens_unknown, output_tokens_unknown"
+                    " FROM llm_usage_daily WHERE task_key = 'knowledge.check-consistency'"
+                )
             )
-        ).all()
+        ).one()
     assert findings == 0
     assert runs == 0
-    # MAX_ATTEMPTS = 2 x two structured attempts each: every attempt has its
-    # own durable row, and unknown consumption stays NULL.
-    assert calls == 4
+    assert key_count == 4
     assert distinct_ids == 4
-    assert {(row.status, row.error_code) for row in booked} == {("error", "extraction-failed")}
-    assert all(row.input_tokens is None and row.output_tokens is None for row in booked)
+    assert (bucket.calls, bucket.errors) == (4, 4)
+    assert (bucket.input_tokens_unknown, bucket.output_tokens_unknown) == (4, 4)
 
 
 async def test_a_rerun_stacks_nothing_and_a_consumed_finding_files_fresh() -> None:
@@ -1078,7 +1070,7 @@ async def test_a_novel_of_only_skipped_chapters_still_leaves_one_run(
     }
     assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
     assert rows("SELECT count(*) FROM run_sources") == [(0,)]
-    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
 async def test_an_override_saved_midrun_moves_neither_the_prompts_nor_the_version(

@@ -14,8 +14,8 @@ so an included key's override moves the including key's fingerprint — the
 effective text is what changed.
 
 The fingerprint covers the sources, never the rendered text: the manuscript
-variables are versioned as input rows, and the rest of the render is audited
-per call in ``llm_calls.prompt_text`` (design §9.3).
+variables are versioned as input rows, and rendered prompts are never stored
+in the usage accounting (design §9.3).
 """
 
 import json

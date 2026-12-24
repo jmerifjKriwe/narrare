@@ -10,7 +10,7 @@ stores user and assistant in one transaction under the session's lock, a
 regenerate appends the assistant turn alone. The write re-reads the session
 under that lock, so a close that landed while the model answered wins and
 nothing is stored. A stopped, failed or disconnected stream never reaches the
-write at all; the one row it may leave is the call's own audit row.
+write at all; the one record it may leave is the attempt's anonymous usage booking.
 """
 
 import json
@@ -30,7 +30,7 @@ from app.capabilities.chat.interviews import (
     InterviewValidationError,
     SessionClosedError,
 )
-from app.capabilities.chat.prompts import CHAT_KEY, FREE_CHAT_KEY, turn_line
+from app.capabilities.chat.prompts import CHAT_KEY, turn_line
 from app.capabilities.chat.repository import AssistantSessionRepository, NovelRepository
 from app.capabilities.chat.service import ChatService
 from app.kernel.db.session import Session
@@ -153,8 +153,6 @@ class FreeChatService:
                 CompletionRequest.user(prompt, max_tokens=resolved.resolved_output_tokens),
                 user_id=self.user_id,
                 task_key=CHAT_KEY,
-                prompt_key=FREE_CHAT_KEY,
-                novel_id=state.novel_id,
             ),
             prelude=[f"data: {json.dumps({'sources': sources})}\n\n"],
             log="free chat stream failed",
@@ -262,8 +260,8 @@ class FreeChatService:
         landed meanwhile, from another tab — writes nothing and returns
         False, so the caller yields an error instead of done; appending
         then would misassociate the answer under the newer question. The
-        audit row stands either way — audited_stream committed it before
-        this write ran, which is the call's own record, not a turn.
+        anonymous booking stands either way — audited_stream committed it
+        before this write ran, not a turn.
         """
         async with Session() as session:
             sessions = AssistantSessionRepository(session, self.user_id)

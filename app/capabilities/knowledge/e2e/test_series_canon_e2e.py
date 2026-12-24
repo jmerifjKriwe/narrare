@@ -232,14 +232,10 @@ def test_cross_volume_continuation_and_consistency_check_against_series_canon(
     assert streamed.status_code == 200, streamed.text
     assert "event: done" in streamed.text
     assert "event: error" not in streamed.text
-    [(continuation_prompt,)] = rows(
+    assert rows(
         DATABASE,
-        "SELECT prompt_text FROM llm_calls WHERE task_key = 'writing.continuation'",
-    )
-    assert "Mira (character · Series Canon)" in continuation_prompt
-    assert "Kanon aus Band eins." in continuation_prompt
-    assert "Prior volumes:" in continuation_prompt
-    assert "Der erste Band endet am Hafen." in continuation_prompt
+        "SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'writing.continuation'",
+    ) == [(1, 0)]
 
     # The dock's check on Volume 2: one job, one run, one finding — with
     # its evidence spans resolved against the Volume 2 scenes it read.

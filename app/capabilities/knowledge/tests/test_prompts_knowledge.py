@@ -8,6 +8,8 @@ marked text; a render that loses the purpose line or the marked payload is
 what the contract refuses — content-bound, not a prefix check.
 """
 
+from typing import TYPE_CHECKING, Any
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -16,7 +18,14 @@ from app.api.main import app
 from app.capabilities.knowledge.prompts import consistency_prompt, extraction_prompt
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.llm import PURPOSE_PREFIX
+from app.kernel.llm.fake import FakeProvider
+from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.prompts import get_registry, no_includes, render, render_source
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from app.kernel.llm.contract import CompletionEvent, CompletionRequest
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -80,6 +89,47 @@ CONSISTENCY_GOLDEN = (
     f"Chapter: {LATER_TITLE}\n"
     f"Text:\nSOURCE: {LATER_BODY}\n"
 )
+
+
+class _RecordingFakeProvider(FakeProvider):
+    """The fake provider that keeps every request prompt for assertions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[CompletionRequest] = []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        async for event in super().stream(request):
+            yield event
+
+
+def _resolving(provider: _RecordingFakeProvider) -> Any:
+    async def resolve(session: Any, user_id: Any, task_key: str) -> ResolvedProvider:
+        return ResolvedProvider(
+            provider=provider,
+            profile_id=None,
+            kind="fake",
+            model="fake",
+            context_window=None,
+            max_output_tokens=None,
+            temperature=None,
+            request_timeout=None,
+            base_url=None,
+            api_key=None,
+        )
+
+    return resolve
+
+
+def _prompt_text(provider: _RecordingFakeProvider) -> str:
+    return "\n".join(
+        message.content for request in provider.requests for message in request.messages
+    )
+
+
+def _prompt_text_for(request: CompletionRequest) -> str:
+    return "\n".join(message.content for message in request.messages)
 
 
 def _render(source: str, variables: dict[str, object]) -> str:
@@ -237,19 +287,24 @@ async def test_a_novel_override_revoices_the_consistency_frame_and_keeps_the_cha
     assert f"SOURCE: {LATER_BODY}" in prompt
 
 
-async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_the_entities() -> (
-    None
-):
+async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_the_entities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The heart: a re-voiced extraction prompt still answers through the fake.
 
     The override owns the frame, `{{ purpose_line }}` and `{{ sources }}`
     ride it; the job runs the real lane end to end and the suggestions are
     the fake's derivation from the marked chapter — a re-voice cannot strand
-    the extraction. The audit row's `prompt_text` proves the override reached
-    the provider boundary.
+    the extraction. The captured provider request proves the override reached
+    the provider boundary; no prompt text is stored.
     """
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _RecordingFakeProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
 
     override = (
         "List every entity that appears in the chapter text below, each with "
@@ -276,33 +331,42 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
     assert done["result"] == {"suggestions": len(DERIVED_NAMES), "truncated": False}
     assert [suggestion["name"] for suggestion in pending.json()] == DERIVED_NAMES
 
+    prompt = _prompt_text(provider)
+    assert prompt.startswith("List every entity")
+    assert "PURPOSE: extract-entities" in prompt
+    assert f"SOURCE: {CHAPTER_BODY}" in prompt
     async with Session() as session:
-        row = (await session.execute(text("SELECT prompt_text, task_key FROM llm_calls"))).one()
-    assert row.task_key == "knowledge.extract-entities"
-    assert row.prompt_text is not None
-    assert row.prompt_text.startswith("List every entity")
-    assert "PURPOSE: extract-entities" in row.prompt_text
-    assert f"SOURCE: {CHAPTER_BODY}" in row.prompt_text
+        bucket = (
+            await session.execute(
+                text(
+                    "SELECT task_key, calls FROM llm_usage_daily"
+                    " WHERE task_key = 'knowledge.extract-entities'"
+                )
+            )
+        ).one()
+    assert (bucket.task_key, bucket.calls) == ("knowledge.extract-entities", 1)
 
 
-async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series() -> None:
+async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Contract 2.6 fix round: the extraction job threads the novel's series.
 
     A series-level override of the extraction key reaches the job for a
-
     chapter of a member volume - unconditionally, as the consistency job
-
     rides its series tier: opting the volume out of the series voice does
-
-    not skip it here (unlike the chat keys). The audit rows' prompt_text
-
-    proves the series text reached the provider boundary both times.
-
+    not skip it here (unlike the chat keys). The captured provider requests
+    prove the series text reached the provider boundary both times.
     """
     from uuid import UUID
 
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _RecordingFakeProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
 
     override = (
         "SERIENEXTRAKT\n\n{{ purpose_line }}\n\nChapter: {{ chapter_title }}\n{{ sources }}\n"
@@ -337,10 +401,13 @@ async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
         second_done = (await client.get(f"/api/jobs/{second_job}")).json()
         assert second_done["status"] == "done", second_done
 
+    assert len(provider.requests) == 2
+    assert all("SERIENEXTRAKT" in _prompt_text_for(request) for request in provider.requests)
     async with Session() as session:
-        rows = (await session.execute(text("SELECT prompt_text FROM llm_calls ORDER BY id"))).all()
-    assert len(rows) == 2
-    assert all(row.prompt_text is not None and "SERIENEXTRAKT" in row.prompt_text for row in rows)
+        calls = await session.scalar(
+            text("SELECT calls FROM llm_usage_daily WHERE task_key = 'knowledge.extract-entities'")
+        )
+    assert calls == 2
 
 
 def test_the_extraction_contract_refuses_a_render_that_loses_purpose_or_payload() -> None:
@@ -471,9 +538,9 @@ async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
 
     async with Session() as session:
         suggestions = await session.scalar(text("SELECT count(*) FROM entity_suggestions"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert suggestions == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    assert calls == 0  # a failed job books no attempt (D3)
 
 
 async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing() -> None:
@@ -512,6 +579,6 @@ async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing
 
     async with Session() as session:
         findings = await session.scalar(text("SELECT count(*) FROM consistency_findings"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert findings == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    assert calls == 0  # a failed job books no attempt (D3)

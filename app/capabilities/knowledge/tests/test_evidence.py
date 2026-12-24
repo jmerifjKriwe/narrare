@@ -45,9 +45,9 @@ from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.evidence import Resolved, content_hash, model_configuration, resolve_quote
 from app.kernel.jobs.models import Job
-from app.kernel.llm.audit import record_call
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.usage import RunUsageSnapshot
 from app.kernel.prompts import prompt_fingerprint, prompt_sources
 from app.kernel.prompts.models import PromptTemplateRepository
 
@@ -292,16 +292,33 @@ async def test_run_for_job_answers_the_runs_row_and_is_scoped() -> None:
         assert foreign is None
 
 
-async def test_finish_run_writes_the_outcome_once() -> None:
+async def test_finish_run_writes_the_outcome_and_usage_snapshot_once() -> None:
+    usage = RunUsageSnapshot(
+        calls=2,
+        errors=1,
+        input_tokens=None,
+        output_tokens=None,
+        cost_usd=None,
+        latency_ms=15,
+    )
     async with Session() as session:
         novel = await _seed_novel(session)
         job = await _seed_job(session)
         run = await _run(session, novel, job, prompt=None, resolved=None)
-        await finish_run(session, run, {"findings": 1, "skipped_chapters": []})
+        await finish_run(session, run, {"findings": 1, "skipped_chapters": []}, usage=usage)
         await session.commit()
         assert run.outcome == {"findings": 1, "skipped_chapters": []}
+        assert (run.usage_calls, run.usage_errors) == (2, 1)
+        assert run.usage_input_tokens is None
+        assert run.usage_cost_usd is None
+        assert run.usage_latency_ms == 15
         with pytest.raises(ValueError):
-            await finish_run(session, run, {"findings": 2, "skipped_chapters": []})
+            await finish_run(
+                session,
+                run,
+                {"findings": 2, "skipped_chapters": []},
+                usage=usage,
+            )
 
 
 async def test_a_global_override_changes_the_prompt_version() -> None:
@@ -572,29 +589,46 @@ async def test_another_users_version_is_the_scoped_absence() -> None:
     assert their_rows == 1
 
 
-async def test_record_call_carries_the_job_and_the_run() -> None:
+async def test_a_run_snapshot_carries_no_job_or_call_link() -> None:
+    """The run stores aggregated usage only; the booking tables hold no link."""
+    usage = RunUsageSnapshot(
+        calls=1,
+        errors=0,
+        input_tokens=7,
+        output_tokens=3,
+        cost_usd=0.0,
+        latency_ms=4,
+    )
     async with Session() as session:
         novel = await _seed_novel(session)
         job = await _seed_job(session)
         run = await _run(session, novel, job, prompt=None, resolved=None)
-        await record_call(
-            session,
-            user_id=LOCAL_USER_ID,
-            task_key=CONSISTENCY_KEY,
-            provider_kind="fake",
-            model="fake",
-            latency_ms=1,
-            status="ok",
-            prompt_text="p",
-            response_text="a",
-            novel_id=novel.id,
-            job_id=job.id,
-            run_id=run.id,
-        )
+        await finish_run(session, run, {"findings": 0}, usage=usage)
         await session.commit()
-        stored = (await session.execute(text("SELECT job_id, run_id FROM llm_calls"))).one()
-        assert stored.job_id == job.id
-        assert stored.run_id == run.id
+        stored = await session.get(AnalysisRun, run.id)
+        assert stored is not None
+        assert (
+            stored.usage_calls,
+            stored.usage_errors,
+            stored.usage_input_tokens,
+            stored.usage_output_tokens,
+            stored.usage_cost_usd,
+            stored.usage_latency_ms,
+        ) == (1, 0, 7, 3, 0.0, 4)
+        tables = set(
+            (
+                await session.execute(
+                    text(
+                        "SELECT table_name FROM information_schema.tables"
+                        " WHERE table_schema = 'public'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert "llm_calls" not in tables
+        assert {"llm_usage_daily", "llm_attempt_keys"} <= tables
 
 
 async def _seed_scene(session: AsyncSession, novel: Novel, position: int, body: str) -> Scene:

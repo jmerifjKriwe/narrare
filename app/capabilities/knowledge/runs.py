@@ -1,10 +1,10 @@
 """Knowledge runs seam, split out of the service module: one mixin of
 KnowledgeService, which the facade in service.py composes. The read half of
 contract 2.1 (uniform run): one run with its stored outcome, its input
-sources' metadata, its findings references and its one usage record —
-derived from the `llm_calls` audit at read time, never a second metering
-truth (design section 6.3). Metadata only: no source text, no prompt or
-response text ever leaves through here (decision D6).
+sources' metadata, its findings references and its one usage record — read
+from the run's aggregated snapshot columns, never from per-call rows (design
+section 6.3). Metadata only: no source text, no prompt or response text ever
+leaves through here (decision D6), and the run detail carries no per-call list.
 """
 
 from collections.abc import Sequence  # noqa: TC003
@@ -13,16 +13,9 @@ from uuid import UUID  # noqa: TC003
 from app.capabilities.knowledge.base import KnowledgeServiceBase
 from app.capabilities.knowledge.errors import NotFoundError
 from app.capabilities.knowledge.models import AnalysisRun  # noqa: TC001
-from app.capabilities.knowledge.repository import (
-    UsageFacts,
-    calls_for_runs,
-    facts_for_calls,
-    job_statuses,
-    usage_for_runs,
-)
+from app.capabilities.knowledge.repository import job_statuses
 from app.capabilities.knowledge.schemas import (
     FindingRefRead,
-    RunCallRead,
     RunDetailRead,
     RunRead,
     RunSourceRead,
@@ -30,14 +23,14 @@ from app.capabilities.knowledge.schemas import (
 )
 
 
-def _usage_read(facts: UsageFacts) -> UsageRead:
+def _usage_read(run: AnalysisRun) -> UsageRead:
     return UsageRead(
-        calls=facts.calls,
-        errors=facts.errors,
-        input_tokens=facts.input_tokens,
-        output_tokens=facts.output_tokens,
-        cost_usd=facts.cost_usd,
-        latency_ms=facts.latency_ms,
+        calls=run.usage_calls,
+        errors=run.usage_errors,
+        input_tokens=run.usage_input_tokens,
+        output_tokens=run.usage_output_tokens,
+        cost_usd=run.usage_cost_usd,
+        latency_ms=run.usage_latency_ms,
     )
 
 
@@ -49,7 +42,6 @@ class RunMixin(KnowledgeServiceBase):
         status: str | None,
         findings_count: int,
         sources_count: int,
-        usage: UsageFacts,
     ) -> RunRead:
         return RunRead(
             id=run.id,
@@ -66,7 +58,7 @@ class RunMixin(KnowledgeServiceBase):
             outcome=run.outcome,
             sources_count=sources_count,
             findings_count=findings_count,
-            usage=_usage_read(usage),
+            usage=_usage_read(run),
             created_at=run.created_at,
         )
 
@@ -88,24 +80,18 @@ class RunMixin(KnowledgeServiceBase):
         )
         counts = await self.runs.findings_counts([row.id for row in rows])
         source_counts = await self.runs.sources_counts([row.id for row in rows])
-        usages = await usage_for_runs(
-            self.session,
-            self.user_id,
-            [(row.id, row.job_id) for row in rows],
-        )
         return [
             self._run_read(
                 row,
                 status=statuses.get(row.job_id) if row.job_id is not None else None,
                 findings_count=counts.get(row.id, 0),
                 sources_count=source_counts.get(row.id, 0),
-                usage=usages.get(row.id, UsageFacts(0, 0, None, None, None, None)),
             )
             for row in rows
         ]
 
     async def get_run(self, run_id: UUID) -> RunDetailRead:
-        """One run with its sources, calls and findings references.
+        """One run with its sources, usage snapshot and findings references.
 
         Raise NotFoundError for an absent or unowned run.
         """
@@ -117,40 +103,17 @@ class RunMixin(KnowledgeServiceBase):
         )
         sources = await self.runs.sources_for_run(run.id)
         findings = await self.runs.findings_for_run(run.id)
-        # One load, two views: the calls list and the usage record both
-        # derive from these facts — the audit rows are not fetched twice.
-        calls = await calls_for_runs(self.session, self.user_id, [(run.id, run.job_id)])
-        usage = facts_for_calls([(run.id, run.job_id)], calls).get(
-            run.id, UsageFacts(0, 0, None, None, None, None)
-        )
         base = self._run_read(
             run,
             status=statuses.get(run.job_id) if run.job_id is not None else None,
             findings_count=len(findings),
             sources_count=len(sources),
-            usage=usage,
         )
         return RunDetailRead(
             **base.model_dump(),
             sources=[
                 RunSourceRead(scene_id=scene_id, content_hash=content_hash, char_count=char_count)
                 for scene_id, content_hash, char_count in sources
-            ],
-            calls=[
-                RunCallRead(
-                    task_key=call.task_key,
-                    prompt_key=call.prompt_key,
-                    provider_kind=call.provider_kind,
-                    model=call.model,
-                    status=call.status,
-                    error_code=call.error_code,
-                    input_tokens=call.input_tokens,
-                    output_tokens=call.output_tokens,
-                    cost_usd=call.cost_usd,
-                    latency_ms=call.latency_ms,
-                    created_at=call.created_at,
-                )
-                for call in calls
             ],
             findings=[
                 FindingRefRead(id=row.id, summary=row.summary, status=row.status)

@@ -106,7 +106,7 @@ async def probe_provider_endpoint(
 ) -> ProviderProbeResult:
     """One short completion against the endpoint the form names, by value.
 
-    The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+    The wizard's "Verbindung prüfen": stores nothing — no row, no usage booking,
     no keyring write — so the step can test before anything is saved. The
     user dependency rides every settings route; storing nothing removes the
     session from this one, not the user. The gate's refusals keep the

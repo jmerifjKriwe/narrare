@@ -245,34 +245,6 @@ function checkDetail(): RunDetail {
         char_count: 12480,
       },
     ],
-    calls: [
-      {
-        task_key: "consistency",
-        prompt_key: "knowledge.check-consistency",
-        provider_kind: "openai",
-        model: "gpt-5-mini",
-        status: "done",
-        error_code: null,
-        input_tokens: 1240,
-        output_tokens: 310,
-        cost_usd: 0.0011,
-        latency_ms: 212,
-        created_at: "2026-12-15T09:41:05Z",
-      },
-      {
-        task_key: "consistency",
-        prompt_key: "knowledge.check-consistency",
-        provider_kind: "openai",
-        model: "gpt-5-mini",
-        status: "error",
-        error_code: "timeout",
-        input_tokens: 310,
-        output_tokens: 0,
-        cost_usd: null,
-        latency_ms: 212,
-        created_at: "2026-12-15T09:41:06Z",
-      },
-    ],
     findings: [{ id: "f1", summary: "Stationsbezeichnung uneinheitlich", status: "pending" }],
   };
 }
@@ -287,27 +259,12 @@ function extractDetail(): RunDetail {
         char_count: 12480,
       },
     ],
-    calls: [
-      {
-        task_key: "extraction",
-        prompt_key: "knowledge.extract-entities",
-        provider_kind: "openai",
-        model: "gpt-5-mini",
-        status: "done",
-        error_code: null,
-        input_tokens: 980,
-        output_tokens: 240,
-        cost_usd: 0.0009,
-        latency_ms: 640,
-        created_at: "2026-12-14T18:02:04Z",
-      },
-    ],
     findings: [],
   };
 }
 
 function deterministicDetail(): RunDetail {
-  return { ...DETERMINISTIC_RUN, sources: [], calls: [], findings: [] };
+  return { ...DETERMINISTIC_RUN, sources: [], findings: [] };
 }
 
 /** The detail behind a finding card's door: a run the list never shows. */
@@ -2005,7 +1962,7 @@ describe("Task 2: the run history section", () => {
     ).toBeTruthy();
   });
 
-  it("opens a run's detail: outcome by kind, sources, calls, findings references", async () => {
+  it("opens a run's detail: outcome by kind, sources, snapshot usage, findings references", async () => {
     await renderDock();
     const section = await screen.findByTestId("knowledge-runs");
     const rows = await within(section).findAllByTestId("knowledge-run");
@@ -2022,7 +1979,6 @@ describe("Task 2: the run history section", () => {
     );
     // Statuses speak the catalog, not backend tokens.
     expect(within(detail).getByText("offen")).toBeTruthy();
-    expect(detail.textContent).toContain("Fehler (timeout)");
     expect(detail.textContent).toContain("knowledge.check-consistency");
     expect(detail.textContent).toContain("gpt-5-mini");
     expect(detail.textContent).toContain("7f3a1111");
@@ -2035,11 +1991,9 @@ describe("Task 2: the run history section", () => {
     expect(within(detail).getByText("9e1c2222…").getAttribute("title")).toBe(
       "9e1c2222222222222222222222222222222222222222222222222222222222222222",
     );
-    expect(detail.textContent).toContain("1240");
-    expect(detail.textContent).toContain("212 ms");
-    expect(detail.textContent).toContain("$0.0011");
-    expect(detail.textContent).toContain("timeout");
-    expect(detail.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(detail.textContent).toContain("2 Aufrufe");
+    expect(detail.textContent).toContain("1 Fehler");
+    expect(detail.textContent).toContain("$0.0042");
     expect(detail.textContent).toContain("Stationsbezeichnung uneinheitlich");
     expect(screen.queryByText(/SECRET/)).toBeNull();
   });
@@ -2169,7 +2123,7 @@ describe("Task 2: the run history section", () => {
       sources_count: 0,
     });
     runs = [skipped];
-    runDetails.r5 = { ...skipped, sources: [], calls: [], findings: [] };
+    runDetails.r5 = { ...skipped, sources: [], findings: [] };
     await renderDock();
     const section = await screen.findByTestId("knowledge-runs");
     const rows = await within(section).findAllByTestId("knowledge-run");

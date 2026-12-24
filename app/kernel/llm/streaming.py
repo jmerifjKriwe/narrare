@@ -85,7 +85,7 @@ async def answer_events(
 
     The prelude and the primed ``first`` sit inside the ``try``, and the
     audited generator is closed before this generator's close returns:
-    relying on the loop's async-generator finalizer would lose the audit row
+    relying on the loop's async-generator finalizer would lose the anonymous usage booking
     on a disconnect.
     """
     try:

@@ -16,7 +16,7 @@ rule is written once (rule 1: both call the kernel, neither owns the rule):
   the settings service's provider update share;
 - :func:`probe_provider` — the wizard's "Verbindung prüfen": the gate first,
   one short completion through an adapter built straight from the values, and
-  no row anywhere — no provider, no profile, no audit row.
+  no row anywhere — no provider, no profile, no usage booking.
 
 A carried key with no place to be stored is a **probe problem** naming the
 remedy (a usable keychain or ``NARRE_SECRET_KEY``), not a 503: the wizard
@@ -291,7 +291,7 @@ async def probe_provider(
     short completion runs through the adapter the values build — the same
     construction the stored rows build (:func:`adapter_for`) — and whatever
     the endpoint answers is the outcome, never an exception and never a row:
-    no provider, no profile, no audit row. A probe stores nothing.
+    no provider, no profile, no usage booking. A probe stores nothing.
     """
     started = monotonic()
     base_url = base_url.rstrip("/") if base_url else None
