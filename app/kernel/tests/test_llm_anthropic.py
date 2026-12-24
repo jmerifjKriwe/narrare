@@ -8,6 +8,7 @@ adapter raises, so the surfaces above can name the mistake without knowing
 which vendor refused.
 """
 
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
@@ -34,6 +35,12 @@ from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.usage import summarise
 from app.kernel.testing.vendor import MESSAGES_DELTAS, MESSAGES_USAGE, messages_vendor
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+    from uuid import UUID
+
+    from app.kernel.llm.contract import CompletionEvent
+
 EXPECTED_EVENTS = [
     Delta(text=MESSAGES_DELTAS[0]),
     Delta(text=MESSAGES_DELTAS[1]),
@@ -54,6 +61,32 @@ def _provider(
         model=model,
         api_key=api_key,
         temperature_default=temperature_default,
+    )
+
+
+def _resolved(base_url: str) -> ResolvedProvider:
+    """The vendor model resolved as a saved anthropic profile for audit tests."""
+    return ResolvedProvider(
+        provider=_provider(base_url),
+        profile_id=None,
+        kind="anthropic",
+        model="vendor-mini",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=base_url,
+        api_key="test-key",
+    )
+
+
+def _audit_stream(resolved: ResolvedProvider, owner: UUID) -> AsyncIterator[CompletionEvent]:
+    """The audited chat stream for the vendor's single Hi request."""
+    return audited_stream(
+        resolved,
+        CompletionRequest(messages=(Message(role="user", content="Hi"),), max_tokens=512),
+        user_id=owner,
+        task_key="chat.ask",
     )
 
 
@@ -141,8 +174,11 @@ async def test_an_error_event_raises_without_done() -> None:
         with pytest.raises(RuntimeError, match="overloaded_error"):
             async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi")):
                 events.append(event)
-    # Nothing reached DONE, and the deltas streamed before the error arrived.
-    assert events == [Delta(text=delta) for delta in MESSAGES_DELTAS]
+    # Nothing reached DONE; the deltas and the reported input count streamed first.
+    assert events == [
+        *[Delta(text=delta) for delta in MESSAGES_DELTAS],
+        Usage(input_tokens=MESSAGES_USAGE[0], output_tokens=None),
+    ]
 
 
 async def test_an_error_event_names_a_missing_model() -> None:
@@ -271,27 +307,8 @@ async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_su
     await seed_user(owner)
     with messages_vendor() as vendor:
         vendor.omit_input_tokens()
-        resolved = ResolvedProvider(
-            provider=_provider(vendor.base_url),
-            profile_id=None,
-            kind="anthropic",
-            model="vendor-mini",
-            context_window=None,
-            max_output_tokens=None,
-            temperature=None,
-            request_timeout=None,
-            base_url=vendor.base_url,
-            api_key="test-key",
-        )
-        events = [
-            event
-            async for event in audited_stream(
-                resolved,
-                CompletionRequest(messages=(Message(role="user", content="Hi"),), max_tokens=512),
-                user_id=owner,
-                task_key="chat.ask",
-            )
-        ]
+        resolved = _resolved(vendor.base_url)
+        events = [event async for event in _audit_stream(resolved, owner)]
     assert Usage(input_tokens=None, output_tokens=MESSAGES_USAGE[1]) in events
     async with Session() as session:
         row = (
@@ -302,6 +319,27 @@ async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_su
     assert summary.totals.calls == 1
     assert summary.totals.input_tokens is None
     assert summary.totals.output_tokens == MESSAGES_USAGE[1]
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_a_failed_stream_books_reported_input_tokens_with_output_unknown() -> None:
+    """An in-stream failure keeps the message_start input count and leaves output NULL."""
+    owner = uuid4()
+    await seed_user(owner)
+    with messages_vendor() as vendor:
+        vendor.fail_stream("overloaded_error")
+        resolved = _resolved(vendor.base_url)
+        with pytest.raises(RuntimeError, match="overloaded_error"):
+            [event async for event in _audit_stream(resolved, owner)]
+    async with Session() as session:
+        row = (
+            await session.execute(text("SELECT status, input_tokens, output_tokens FROM llm_calls"))
+        ).one()
+    assert (row.status, row.input_tokens, row.output_tokens) == (
+        "error",
+        MESSAGES_USAGE[0],
+        None,
+    )
 
 
 async def test_a_keyless_local_endpoint_sends_no_api_key_header() -> None:

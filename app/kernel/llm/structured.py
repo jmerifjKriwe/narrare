@@ -10,9 +10,10 @@ the reason.
 
 Every call, the retry included, carries its own attempt identifier generated
 before the provider call and the resolved output limit (or the safe default
-when none is supplied). Every attempt — including one whose provider raised —
-goes through the caller's audit callback, which books it durably; a failed
-job therefore still leaves every attempt it made in the audit.
+when none is supplied). Every attempt — including one whose provider raised or
+whose task was cancelled — goes through the caller's audit callback, which
+books it durably; a failed or cancelled job therefore still leaves every
+attempt it made in the audit, with any usage reported before the failure.
 """
 
 from dataclasses import dataclass
@@ -51,8 +52,10 @@ class AuditedCall:
     is the reason this attempt's answer could not be read (``None`` when it
     parsed): the caller's audit row tells each attempt's own outcome instead of
     borrowing the turn's final one. ``failure`` is the exception the provider
-    raised during this attempt, if any, and ``failure_text`` its class-and-message
-    spelling; an attempt the provider raised on carries an empty answer.
+    raised (or cancellation) during this attempt, if any, and ``failure_text``
+    its class-and-message spelling; an attempt the provider raised on carries an
+    empty answer. ``usage`` keeps counts reported before a failure, with
+    unreported counts left ``None``.
     """
 
     prompt: str
@@ -74,16 +77,21 @@ class AuditedCall:
         return f"{type(self.failure).__name__}: {message}"
 
 
-async def _ask(provider: TextProvider, request: CompletionRequest) -> tuple[str, Usage | None]:
-    """Run one streaming call to its end and report its answer and usage."""
+async def _ask(
+    provider: TextProvider, request: CompletionRequest, usage: list[Usage | None]
+) -> str:
+    """Run one streaming call to its end; ``usage`` keeps the last Usage reported.
+
+    The box is written as events arrive, so a provider that raises after
+    reporting usage still hands that partial usage to the caller's audit row.
+    """
     pieces: list[str] = []
-    usage: Usage | None = None
     async for event in provider.stream(request):
         if isinstance(event, Delta):
             pieces.append(event.text)
         elif isinstance(event, Usage):
-            usage = event
-    return "".join(pieces), usage
+            usage[0] = event
+    return "".join(pieces)
 
 
 def _read[T](answer: str, parse: Callable[[str], T]) -> tuple[T | object, str]:
@@ -99,6 +107,53 @@ def _read[T](answer: str, parse: Callable[[str], T]) -> tuple[T | object, str]:
         except ValueError as error:
             reason = str(error) or reason
     return _UNREAD, reason
+
+
+async def _run_attempt[T](
+    provider: TextProvider,
+    request: CompletionRequest,
+    *,
+    prompt: str,
+    parse: Callable[[str], T],
+    audit: Callable[[AuditedCall], Awaitable[None]],
+    attempt_id: UUID,
+) -> tuple[T | object, str]:
+    """Run one provider attempt and audit its failure or its answer.
+
+    A raise or cancellation is audited with any usage reported first, then
+    propagates unchanged; a returned answer is read and audited under THIS
+    attempt's own outcome.
+    """
+    observed: list[Usage | None] = [None]
+    started = monotonic()
+    try:
+        answer = await _ask(provider, request, observed)
+    except BaseException as failure:
+        await audit(
+            AuditedCall(
+                prompt=prompt,
+                answer="",
+                latency_ms=round((monotonic() - started) * 1000),
+                usage=observed[0],
+                attempt_id=attempt_id,
+                failure=failure,
+            )
+        )
+        raise
+    usage = observed[0]
+    latency_ms = round((monotonic() - started) * 1000)
+    parsed, reason = _read(answer, parse)
+    await audit(
+        AuditedCall(
+            prompt=prompt,
+            answer=answer,
+            latency_ms=latency_ms,
+            usage=usage,
+            attempt_id=attempt_id,
+            parse_error=reason or None,
+        )
+    )
+    return parsed, reason
 
 
 async def ask_structured[T](
@@ -117,7 +172,9 @@ async def ask_structured[T](
     carries when even the retry cannot be read. ``max_tokens`` is the task's
     resolved output reservation; when absent the safe default applies so no
     structured call is ever unbounded. Both requests carry that same limit and
-    each gets its own attempt UUID before its provider call.
+    each gets its own attempt UUID before its provider call. An attempt's
+    failure — cancellation included — is audited before it propagates
+    unchanged, with any usage the provider reported first.
     """
     limit = max_tokens if max_tokens is not None else DEFAULT_MAX_TOKENS
     first_id = uuid4()
@@ -126,35 +183,16 @@ async def ask_structured[T](
         max_tokens=limit,
         response_schema=schema,
     )
-    started = monotonic()
-    try:
-        answer, usage = await _ask(provider, first)
-    except Exception as failure:
-        await audit(
-            AuditedCall(
-                prompt=prompt,
-                answer="",
-                latency_ms=round((monotonic() - started) * 1000),
-                usage=None,
-                attempt_id=first_id,
-                failure=failure,
-            )
-        )
-        raise
-    latency_ms = round((monotonic() - started) * 1000)
-    parsed, reason = _read(answer, parse)
     # The row is audited after the attempt's own read, so it carries whether
     # THIS answer parsed — a malformed attempt beside a raising retry keeps
     # its extraction failure instead of the retry's provider error.
-    await audit(
-        AuditedCall(
-            prompt=prompt,
-            answer=answer,
-            latency_ms=latency_ms,
-            usage=usage,
-            attempt_id=first_id,
-            parse_error=reason or None,
-        )
+    parsed, reason = await _run_attempt(
+        provider,
+        first,
+        prompt=prompt,
+        parse=parse,
+        audit=audit,
+        attempt_id=first_id,
     )
     if parsed is not _UNREAD:
         return cast("T", parsed)
@@ -170,32 +208,13 @@ async def ask_structured[T](
         max_tokens=limit,
         response_schema=schema,
     )
-    started = monotonic()
-    try:
-        answer, usage = await _ask(provider, retry)
-    except Exception as failure:
-        await audit(
-            AuditedCall(
-                prompt=retry_prompt,
-                answer="",
-                latency_ms=round((monotonic() - started) * 1000),
-                usage=None,
-                attempt_id=retry_id,
-                failure=failure,
-            )
-        )
-        raise
-    latency_ms = round((monotonic() - started) * 1000)
-    parsed, reason = _read(answer, parse)
-    await audit(
-        AuditedCall(
-            prompt=retry_prompt,
-            answer=answer,
-            latency_ms=latency_ms,
-            usage=usage,
-            attempt_id=retry_id,
-            parse_error=reason or None,
-        )
+    parsed, reason = await _run_attempt(
+        provider,
+        retry,
+        prompt=retry_prompt,
+        parse=parse,
+        audit=audit,
+        attempt_id=retry_id,
     )
     if parsed is not _UNREAD:
         return cast("T", parsed)

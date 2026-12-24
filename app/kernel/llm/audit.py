@@ -10,7 +10,7 @@ from collections.abc import AsyncGenerator  # noqa: TC003
 from datetime import UTC, datetime
 from logging import getLogger
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict, Unpack
 from uuid import uuid4
 
 from anyio import CancelScope
@@ -46,30 +46,76 @@ def _capped(text: str) -> tuple[str, bool]:
     return text[:CAP], True
 
 
+class CallFields(TypedDict):
+    """The audit row's keyword fields, shared by both writers and their callers.
+
+    ``attempt_id`` is named separately: :func:`book_call` requires it and
+    :func:`record_call` generates one when it is absent.
+    """
+
+    user_id: UUID
+    task_key: str
+    provider_kind: str
+    model: str
+    latency_ms: int
+    status: str
+    prompt_text: str
+    response_text: str
+    input_tokens: NotRequired[int | None]
+    output_tokens: NotRequired[int | None]
+    novel_id: NotRequired[UUID | None]
+    prompt_key: NotRequired[str | None]
+    job_id: NotRequired[UUID | None]
+    run_id: NotRequired[UUID | None]
+    error: NotRequired[str | None]
+    error_code: NotRequired[str | None]
+    profile_id: NotRequired[UUID | None]
+    base_url: NotRequired[str | None]
+    kind: NotRequired[str | None]
+    info: NotRequired[ModelInfo | None]
+
+
+def _call_values(attempt_id: UUID, fields: CallFields) -> dict[str, object]:
+    """The LlmCall column values one attempt's fields spell, cost included."""
+    prompt_text, prompt_clipped = _capped(fields["prompt_text"])
+    response_text, response_clipped = _capped(fields["response_text"])
+    input_tokens = fields.get("input_tokens")
+    output_tokens = fields.get("output_tokens")
+    return {
+        "id": attempt_id,
+        "user_id": fields["user_id"],
+        "task_key": fields["task_key"],
+        "provider_kind": fields["provider_kind"],
+        "model": fields["model"],
+        "latency_ms": fields["latency_ms"],
+        "status": fields["status"],
+        "prompt_text": prompt_text,
+        "response_text": response_text,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "novel_id": fields.get("novel_id"),
+        "prompt_key": fields.get("prompt_key"),
+        "job_id": fields.get("job_id"),
+        "run_id": fields.get("run_id"),
+        "error": fields.get("error"),
+        "error_code": fields.get("error_code"),
+        "truncated": prompt_clipped or response_clipped,
+        "profile_id": fields.get("profile_id"),
+        "cost_usd": compute_cost(
+            fields.get("info"),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            base_url=fields.get("base_url"),
+            kind=fields.get("kind"),
+        ),
+    }
+
+
 async def record_call(
     session: AsyncSession,
     *,
-    user_id: UUID,
-    task_key: str,
-    provider_kind: str,
-    model: str,
-    latency_ms: int,
-    status: str,
-    prompt_text: str,
-    response_text: str,
-    input_tokens: int | None = None,
-    output_tokens: int | None = None,
-    novel_id: UUID | None = None,
-    prompt_key: str | None = None,
-    job_id: UUID | None = None,
-    run_id: UUID | None = None,
-    error: str | None = None,
-    error_code: str | None = None,
-    profile_id: UUID | None = None,
-    base_url: str | None = None,
-    kind: str | None = None,
-    info: ModelInfo | None = None,
     attempt_id: UUID | None = None,
+    **fields: Unpack[CallFields],
 ) -> None:
     """Add one audit row on the caller's session; the caller's commit lands it.
 
@@ -90,63 +136,14 @@ async def record_call(
     locality — a local endpoint is free, an unknown price stays NULL, never 0
     (the truth table, design D4).
     """
-    prompt_text, prompt_clipped = _capped(prompt_text)
-    response_text, response_clipped = _capped(response_text)
-    session.add(
-        LlmCall(
-            id=attempt_id if attempt_id is not None else uuid4(),
-            user_id=user_id,
-            task_key=task_key,
-            provider_kind=provider_kind,
-            model=model,
-            latency_ms=latency_ms,
-            status=status,
-            prompt_text=prompt_text,
-            response_text=response_text,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            novel_id=novel_id,
-            prompt_key=prompt_key,
-            job_id=job_id,
-            run_id=run_id,
-            error=error,
-            error_code=error_code,
-            truncated=prompt_clipped or response_clipped,
-            profile_id=profile_id,
-            cost_usd=compute_cost(
-                info,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                base_url=base_url,
-                kind=kind,
-            ),
-        )
-    )
+    values = _call_values(attempt_id if attempt_id is not None else uuid4(), fields)
+    session.add(LlmCall(**values))
 
 
 async def book_call(
     *,
     attempt_id: UUID,
-    user_id: UUID,
-    task_key: str,
-    provider_kind: str,
-    model: str,
-    latency_ms: int,
-    status: str,
-    prompt_text: str,
-    response_text: str,
-    input_tokens: int | None = None,
-    output_tokens: int | None = None,
-    novel_id: UUID | None = None,
-    prompt_key: str | None = None,
-    job_id: UUID | None = None,
-    run_id: UUID | None = None,
-    error: str | None = None,
-    error_code: str | None = None,
-    profile_id: UUID | None = None,
-    base_url: str | None = None,
-    kind: str | None = None,
-    info: ModelInfo | None = None,
+    **fields: Unpack[CallFields],
 ) -> None:
     """Book one provider attempt durably in its own shielded short transaction.
 
@@ -155,37 +152,8 @@ async def book_call(
     attempt twice leaves one row and a new attempt gets a new UUID. A failed
     insert is logged under ``task_key``, never raised; absent tokens stay NULL.
     """
-    prompt_text, prompt_clipped = _capped(prompt_text)
-    response_text, response_clipped = _capped(response_text)
-    values: dict[str, object] = {
-        "id": attempt_id,
-        "user_id": user_id,
-        "task_key": task_key,
-        "provider_kind": provider_kind,
-        "model": model,
-        "latency_ms": latency_ms,
-        "status": status,
-        "prompt_text": prompt_text,
-        "response_text": response_text,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "novel_id": novel_id,
-        "prompt_key": prompt_key,
-        "job_id": job_id,
-        "run_id": run_id,
-        "error": error,
-        "error_code": error_code,
-        "truncated": prompt_clipped or response_clipped,
-        "profile_id": profile_id,
-        "cost_usd": compute_cost(
-            info,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            base_url=base_url,
-            kind=kind,
-        ),
-        "created_at": datetime.now(UTC),
-    }
+    values = _call_values(attempt_id, fields)
+    values["created_at"] = datetime.now(UTC)
     with CancelScope(shield=True):
         try:
             async with Session() as session:
@@ -196,7 +164,7 @@ async def book_call(
                 )
                 await session.commit()
         except Exception:
-            logger.exception("%s audit failed", task_key)
+            logger.exception("%s audit failed", fields["task_key"])
 
 
 async def audited_stream(

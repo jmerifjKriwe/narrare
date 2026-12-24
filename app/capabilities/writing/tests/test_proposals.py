@@ -186,6 +186,33 @@ async def test_create_stores_paragraph_hunks_with_run_metadata(
     assert audit.response_text == PROPOSED
 
 
+async def test_a_successful_rewrite_audit_row_rolls_back_with_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ok audit row rides the request's transaction: a failed write leaves none."""
+    _install_stub(monkeypatch, PROPOSED)
+    from app.capabilities.writing.proposal_repository import ProposalHunkRepository
+
+    async def fail_hunks(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("proposal write failed")
+
+    monkeypatch.setattr(ProposalHunkRepository, "create_many", fail_hunks)
+    async with _client() as client:
+        novel_id, _c, scene_id, read = await _setup_scene(client)
+        with pytest.raises(RuntimeError, match="proposal write failed"):
+            await client.post(
+                _proposals_path(novel_id, scene_id),
+                json={"passage": read["body"], "expected_version": read["body_version"]},
+            )
+        listed = await client.get(_proposals_path(novel_id, scene_id))
+    assert listed.json() == []
+    async with Session() as session:
+        count = await session.scalar(
+            text("SELECT count(*) FROM llm_calls WHERE task_key = 'writing.rewrite'")
+        )
+    assert count == 0
+
+
 async def test_two_sequential_accepts_in_odd_order_compose(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

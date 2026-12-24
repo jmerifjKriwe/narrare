@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.knowledge.audit_booking import book_audited_call
 from app.capabilities.knowledge.evidence import (
     PromptIdentity,
     SceneSource,
@@ -31,8 +32,6 @@ from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.evidence import Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
-from app.kernel.llm.audit import book_call
-from app.kernel.llm.contract import error_code
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, ask_structured
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
@@ -292,39 +291,17 @@ async def check_consistency(
 
     async def audit(call: AuditedCall) -> None:
         # Each real pass — malformed, raising, retried or the final failed
-        # job attempt — is booked at once in its own short transaction, so a
-        # later rollback of the job handler cannot erase it. The row names the
-        # job, the run and the prompt key so the audit joins the run record in
-        # one hop; a failed parse or raise carries its own outcome and code.
-        failure = call.failure_text
-        await book_call(
-            attempt_id=call.attempt_id,
+        # job attempt — is booked durably at once; the row names the job, the
+        # run and the prompt key so the audit joins the run record in one hop.
+        await book_audited_call(
+            call,
+            resolved,
             user_id=owner(job),
             task_key="knowledge.check-consistency",
-            provider_kind=resolved.kind,
-            model=resolved.model,
-            latency_ms=call.latency_ms,
-            status="error" if failure is not None or call.parse_error is not None else "ok",
-            prompt_text=call.prompt,
-            response_text=call.answer,
-            error=failure or call.parse_error,
-            error_code=(
-                str(error_code(call.failure))
-                if call.failure is not None
-                else ErrorCode.EXTRACTION_FAILED
-                if call.parse_error is not None
-                else None
-            ),
-            input_tokens=call.usage.input_tokens if call.usage else None,
-            output_tokens=call.usage.output_tokens if call.usage else None,
-            novel_id=novel_id,
             prompt_key=CONSISTENCY_KEY,
+            novel_id=novel_id,
             job_id=job.id,
             run_id=run.id,
-            profile_id=resolved.profile_id,
-            base_url=resolved.base_url,
-            kind=resolved.kind,
-            info=resolved.info,
         )
 
     findings: list[EvidenceFinding] = []

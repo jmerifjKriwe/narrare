@@ -58,7 +58,7 @@ from app.kernel.llm import (
     ask_structured,
     single_line,
 )
-from app.kernel.llm.audit import book_call
+from app.kernel.llm.audit import CallFields, book_call, record_call
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import PromptRenderError, render
 
@@ -399,9 +399,14 @@ class TurnMixin(InterviewServiceBase):
         if not calls:
             return
         await self._record_calls(
-            calls, resolved, novel_id, status=status, error=error, error_code=error_code
+            calls,
+            resolved,
+            novel_id,
+            status=status,
+            error=error,
+            error_code=error_code,
+            durable=True,
         )
-        await self.session.commit()
 
     async def _record_calls(
         self,
@@ -412,14 +417,16 @@ class TurnMixin(InterviewServiceBase):
         status: str = "ok",
         error: str | None = None,
         error_code: ErrorCode | None = None,
+        durable: bool = False,
     ) -> None:
-        """One durable audit row per provider attempt, keyed by its attempt id.
+        """One audit row per provider attempt, keyed by its attempt id.
 
         A completed attempt whose answer did not parse tells its own outcome:
         ``error``/``extraction-failed`` and the parse reason; a raising
         attempt is ``error``/``provider-error`` with the failure text; every
-        other row takes the caller's status. ``book_call`` makes each row
-        idempotent under the attempt's UUID and independent of the turn commit.
+        other row takes the caller's status. An ok row is added to the caller's
+        session and rides the turn commit (constraint 3); ``durable`` books
+        failed attempts in their own short transaction under the attempt UUID.
         """
         for call in calls:
             if call.failure is not None:
@@ -436,24 +443,27 @@ class TurnMixin(InterviewServiceBase):
                 )
             else:
                 row_status, row_error, row_code = status, error, error_code
-            await book_call(
-                attempt_id=call.attempt_id,
-                user_id=self.user_id,
-                task_key=CHAT_KEY,
-                prompt_key=INTERVIEW_KEY,
-                provider_kind=resolved.kind,
-                model=resolved.model,
-                latency_ms=call.latency_ms,
-                status=row_status,
-                prompt_text=call.prompt,
-                response_text=call.answer,
-                error=row_error,
-                error_code=row_code,
-                input_tokens=call.usage.input_tokens if call.usage else None,
-                output_tokens=call.usage.output_tokens if call.usage else None,
-                novel_id=novel_id,
-                profile_id=resolved.profile_id,
-                base_url=resolved.base_url,
-                kind=resolved.kind,
-                info=resolved.info,
-            )
+            fields: CallFields = {
+                "user_id": self.user_id,
+                "task_key": CHAT_KEY,
+                "prompt_key": INTERVIEW_KEY,
+                "provider_kind": resolved.kind,
+                "model": resolved.model,
+                "latency_ms": call.latency_ms,
+                "status": row_status,
+                "prompt_text": call.prompt,
+                "response_text": call.answer,
+                "error": row_error,
+                "error_code": row_code,
+                "input_tokens": call.usage.input_tokens if call.usage else None,
+                "output_tokens": call.usage.output_tokens if call.usage else None,
+                "novel_id": novel_id,
+                "profile_id": resolved.profile_id,
+                "base_url": resolved.base_url,
+                "kind": resolved.kind,
+                "info": resolved.info,
+            }
+            if durable:
+                await book_call(attempt_id=call.attempt_id, **fields)
+            else:
+                await record_call(self.session, attempt_id=call.attempt_id, **fields)

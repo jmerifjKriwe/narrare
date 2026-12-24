@@ -17,6 +17,7 @@ raises from the SDK's exceptions. Anything else stays an unclassified
 exception; the error frames (plan Task 8) are where codes become messages.
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
 from typing import Any, cast
@@ -158,10 +159,12 @@ class AnthropicMessagesProvider:
         ``max_tokens`` always travels (the wire refuses the request without
         it), the temperature only when set, and a ``response_schema`` adds
         the structured-outputs beta header beside its ``output_format``.
-        Usage is yielded once, from the counts the start and delta frames
-        report; a missing input count stays ``None`` (unknown), never 0. Both
-        the wire's own ``message_stop`` and a normal EOF end with exactly one
-        DONE; a refusal or an error event raises without one.
+        Usage is yielded once from the counts the start and delta frames
+        report; a missing count stays ``None`` (unknown), never 0. When the
+        stream ends or fails before an output count arrives, the reported input
+        count is still yielded with ``output_tokens=None`` before DONE or the
+        raise. Both the wire's own ``message_stop`` and a normal EOF end with
+        exactly one DONE; a refusal or an error event raises without one.
         """
         system = "\n".join(
             message.content for message in request.messages if message.role == "system"
@@ -199,7 +202,16 @@ class AnthropicMessagesProvider:
             headers["anthropic-beta"] = STRUCTURED_OUTPUTS_BETA
 
         input_tokens: int | None = None
-        usage: Usage | None = None
+        usage_yielded = False
+
+        def pending_usage() -> tuple[Usage, ...]:
+            """The reported input count still owed before DONE or the raise."""
+            nonlocal usage_yielded
+            if usage_yielded or input_tokens is None:
+                return ()
+            usage_yielded = True
+            return (Usage(input_tokens=input_tokens, output_tokens=None),)
+
         async with (
             httpx.AsyncClient(
                 base_url=self.base_url,
@@ -210,35 +222,42 @@ class AnthropicMessagesProvider:
             if response.status_code >= 300:
                 detail = (await response.aread()).decode("utf-8", errors="replace")
                 raise _refusal(self.model, response.status_code, detail)
-            async for line in response.aiter_lines():
-                if not line.startswith("data:"):
-                    # The ``event:`` lines repeat the payload's type; the
-                    # payload is the one authority this parser needs.
-                    continue
-                event: dict[str, Any] = json.loads(line.removeprefix("data:").strip())
-                kind = event.get("type")
-                if kind == "message_start":
-                    start: dict[str, Any] = event.get("message") or {}
-                    reported_start: dict[str, Any] = start.get("usage") or {}
-                    input_tokens = reported_start.get("input_tokens")
-                elif kind == "content_block_delta":
-                    delta: dict[str, Any] = event.get("delta") or {}
-                    text = delta.get("text")
-                    if delta.get("type") == "text_delta" and isinstance(text, str):
-                        yield Delta(text=text)
-                elif kind == "message_delta":
-                    reported_delta: dict[str, Any] = event.get("usage") or {}
-                    output = reported_delta.get("output_tokens")
-                    if output is not None and usage is None:
-                        usage = Usage(
-                            input_tokens=input_tokens,
-                            output_tokens=output,
-                        )
-                        yield usage
-                elif kind == "message_stop":
-                    break
-                elif kind == "error":
-                    raise _stream_error(self.model, event)
+            try:
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        # The ``event:`` lines repeat the payload's type; the
+                        # payload is the one authority this parser needs.
+                        continue
+                    event: dict[str, Any] = json.loads(line.removeprefix("data:").strip())
+                    kind = event.get("type")
+                    if kind == "message_start":
+                        start: dict[str, Any] = event.get("message") or {}
+                        reported_start: dict[str, Any] = start.get("usage") or {}
+                        input_tokens = reported_start.get("input_tokens")
+                    elif kind == "content_block_delta":
+                        delta: dict[str, Any] = event.get("delta") or {}
+                        text = delta.get("text")
+                        if delta.get("type") == "text_delta" and isinstance(text, str):
+                            yield Delta(text=text)
+                    elif kind == "message_delta":
+                        reported_delta: dict[str, Any] = event.get("usage") or {}
+                        output = reported_delta.get("output_tokens")
+                        if output is not None and not usage_yielded:
+                            usage_yielded = True
+                            yield Usage(
+                                input_tokens=input_tokens,
+                                output_tokens=output,
+                            )
+                    elif kind == "message_stop":
+                        break
+                    elif kind == "error":
+                        raise _stream_error(self.model, event)
+            except Exception, asyncio.CancelledError:
+                for pending in pending_usage():
+                    yield pending
+                raise
+        for pending in pending_usage():
+            yield pending
         # Exactly one terminal event, whether or not the server sent its own
         # message_stop — a proxy may close the stream without one.
         yield DONE

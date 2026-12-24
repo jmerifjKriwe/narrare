@@ -11,8 +11,9 @@ the compare-and-swap the scene update already speaks, with the stored
 stamp as ``expected_version`` and never a stamp-less write. A stamp an
 outside edit moved refuses the accept, marks the proposal ``stale`` in its
 own commit, and writes no scene text; discard stays allowed there.
-Everything runs in the request's own transaction (constraint 3): the
-generation's audit row rides the same commit as the proposal it describes.
+Everything runs in the request's own transaction (constraint 3): a
+successful generation's audit row rides the same commit as the proposal it
+describes; a failed attempt is booked durably in its own short transaction.
 
 The generation prompt is built here, not through the prompt registry: the
 purpose marker (``PURPOSE_REWRITE``, beside ``PURPOSE_PREFIX``) is the
@@ -51,7 +52,7 @@ from app.capabilities.writing.schemas import (
 from app.capabilities.writing.textdiff import apply_hunks, paragraph_hunks
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.evidence import configuration_hash, content_hash, schema_fingerprint
-from app.kernel.llm.audit import book_call
+from app.kernel.llm.audit import CallFields, book_call, record_call
 from app.kernel.llm.contract import (
     PURPOSE_PREFIX,
     PURPOSE_REWRITE,
@@ -160,34 +161,39 @@ class ProposalMixin(WritingServiceBase):
         novel_id: UUID,
         error: str | None = None,
         code: str | None = None,
+        durable: bool = False,
     ) -> None:
-        """Book one generation attempt durably, keyed by its stable attempt id.
+        """Record one generation attempt, keyed by its stable attempt id.
 
-        The row lands in its own short transaction through ``book_call`` — a
-        paid-for call is booked even when its answer is refused, and a later
-        proposal rollback cannot erase it. ``error``/``code`` carry the failure
-        on the error bookings; the ok booking leaves them NULL.
+        The ok row is added to the caller's session and rides the proposal
+        commit (constraint 3); ``durable`` books a failed attempt in its
+        own short transaction via ``book_call`` so a later rollback cannot
+        erase a paid-for call. ``error``/``code`` carry the failure on the
+        error bookings; the ok booking leaves them NULL.
         """
-        await book_call(
-            attempt_id=attempt_id,
-            user_id=self.user_id,
-            task_key=REWRITE_TASK_KEY,
-            provider_kind=resolved.kind,
-            model=resolved.model,
-            latency_ms=latency_ms,
-            status=status,
-            prompt_text=prompt,
-            response_text=response_text,
-            input_tokens=usage.input_tokens if usage else None,
-            output_tokens=usage.output_tokens if usage else None,
-            novel_id=novel_id,
-            error=error,
-            error_code=code,
-            profile_id=resolved.profile_id,
-            base_url=resolved.base_url,
-            kind=resolved.kind,
-            info=resolved.info,
-        )
+        fields: CallFields = {
+            "user_id": self.user_id,
+            "task_key": REWRITE_TASK_KEY,
+            "provider_kind": resolved.kind,
+            "model": resolved.model,
+            "latency_ms": latency_ms,
+            "status": status,
+            "prompt_text": prompt,
+            "response_text": response_text,
+            "input_tokens": usage.input_tokens if usage else None,
+            "output_tokens": usage.output_tokens if usage else None,
+            "novel_id": novel_id,
+            "error": error,
+            "error_code": code,
+            "profile_id": resolved.profile_id,
+            "base_url": resolved.base_url,
+            "kind": resolved.kind,
+            "info": resolved.info,
+        }
+        if durable:
+            await book_call(attempt_id=attempt_id, **fields)
+            return
+        await record_call(self.session, attempt_id=attempt_id, **fields)
 
     async def _proposal_scope(self, novel_id: UUID, scene_id: UUID) -> tuple[Novel, Scene, Chapter]:
         """The novel, scene and chapter the nested path names, scoped.
@@ -297,9 +303,9 @@ class ProposalMixin(WritingServiceBase):
         provider serves (or AI is off), ProposalProviderError when the
         provider dies mid-answer, and the passthrough ``KeyUnavailableError``
         (503, its own code) when a stored key cannot be produced. A call
-        that ran is always booked (``ok`` beside the proposal, ``error``
-        in its own commit on the two failure paths); a call that never ran
-        books nothing.
+        that ran is always booked (``ok`` beside the proposal or its no-change
+        commit, ``error`` in its own short transaction on the failure paths);
+        a call that never ran books nothing.
         """
         await self._require_user()
         _novel, scene, _chapter = await self._proposal_scope(novel_id, scene_id)
@@ -346,8 +352,8 @@ class ProposalMixin(WritingServiceBase):
                     usage = event
         except Exception as error:
             # The call was paid for, so it is booked — status error, the
-            # partial answer included — in its own short commit before the
-            # refusal raises (the stream finalizer's rule). Nothing else
+            # partial answer included — in its own short transaction before
+            # the refusal raises (the stream finalizer's rule). Nothing else
             # was written; the booking is the only side effect.
             await self._record_rewrite_call(
                 resolved,
@@ -360,6 +366,7 @@ class ProposalMixin(WritingServiceBase):
                 novel_id=novel_id,
                 error=str(error),
                 code=str(error_code(error)),
+                durable=True,
             )
             await self.session.commit()
             raise ProposalProviderError(str(error)) from None
@@ -369,7 +376,7 @@ class ProposalMixin(WritingServiceBase):
         current = await self.scenes.committed_body(scene.id)
         if current is None:
             # Deleted under the generation: the call still happened and is
-            # booked first (its own short commit, the neighbour branch's
+            # booked first (its own short transaction, the neighbour branch's
             # rule) — the audit row carries no scene reference, so the
             # booking stands without the row it raced.
             await self._record_rewrite_call(
@@ -382,6 +389,7 @@ class ProposalMixin(WritingServiceBase):
                 status="error",
                 novel_id=novel_id,
                 error="the scene disappeared while the rewrite was generating",
+                durable=True,
             )
             await self.session.commit()
             raise NotFoundError("scene not found")
@@ -389,8 +397,8 @@ class ProposalMixin(WritingServiceBase):
             current[base_start : base_start + len(payload.passage)] != payload.passage
         ):
             # The generation raced a save and lost: booked as the error it
-            # is for this request, in its own commit, before the refusal —
-            # the call happened and must not vanish from the audit.
+            # is for this request, in its own short transaction, before the
+            # refusal — the call happened and must not vanish from the audit.
             await self._record_rewrite_call(
                 resolved,
                 attempt_id=attempt_id,
@@ -401,6 +409,7 @@ class ProposalMixin(WritingServiceBase):
                 status="error",
                 novel_id=novel_id,
                 error="the scene changed while the rewrite was generating",
+                durable=True,
             )
             await self.session.commit()
             scene = await self._reload_scene(scene)
