@@ -47,6 +47,7 @@ from app.kernel.secrets import (
     NoKeyStoreError,
     can_store_key,
     erase_key,
+    erase_new_key,
     save_key,
 )
 from app.kernel.vendor import needs_api_key
@@ -354,7 +355,7 @@ async def create_provider(
     committed — save_key before the row is visible, the reverse order would
     let a visible row point at a key that was never written. The caller
     commits; a commit that fails after the store rolls the write back with
-    :func:`erase_provisioned_key`. A raw keyring failure between its probe
+    :func:`erase_new_key`. A raw keyring failure between its probe
     and its write is mapped into the closed vocabulary — the caller names a
     refusal, never a traceback.
     """
@@ -377,7 +378,7 @@ async def create_provider(
         # store-and-update pair owns its own window: a failure between the
         # store and the update erases the stored key before re-raising —
         # nothing orphaned behind a row the caller never saw.
-        erase_key(provider.id)
+        erase_new_key(provider.id)
         raise
     return provider
 
