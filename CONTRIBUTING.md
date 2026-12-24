@@ -259,7 +259,7 @@ history.
 2. Fill in the PR template (`.github/PULL_REQUEST_TEMPLATE.md`). For UI or
    AI-touching changes, complete the **UX review** section; delete it otherwise.
 3. **PR checklist:**
-   - [ ] `just check` passes (lint + types)
+   - [ ] `just check` passes (all five legs)
    - [ ] Tests pass (`just test`, `just test-frontend`) and the capability E2E
      proof ran (`just test-e2e-local <node>…`; partial or not-run paths named)
    - [ ] Conventional commit, and a real `User-visible:` line for `feat`, `fix`,

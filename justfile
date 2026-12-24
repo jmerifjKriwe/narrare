@@ -54,9 +54,11 @@ dev-setup:
     just dev-services
     just db-init
 
-# CI's lint-types job additionally runs check-generated (it writes files,
-# so it stays out of this fast gate) and gitleaks, on a clean checkout.
-# Fast gate: lint, types, the brand invariants and the portable design tokens.
+# CI's lint-types job additionally runs check-generated (on clean generated
+# paths it regenerates the tree, so it stays out of this fast gate) and
+# gitleaks, on a clean checkout.
+# Fast gate: lint, types, the brand invariants, the UI token gates and the
+# portable design tokens.
 [group("Gates")]
 check: lint typecheck check-brand check-ui-tokens check-design-tokens
 
@@ -75,10 +77,10 @@ check-brand:
 design-tokens:
     uv run python -m scripts.export_design_tokens
 
-# The UI token gates (design/specs D12 NEEDS-APPROVAL): token definitions
-# and the corpus call-site ratchet, targeted to the one file so the fast
-# gate stays fast. Runs before check-design-tokens, so a broken token value
-# fails here first, never masked by the byte comparison.
+# The UI token gates (design/specs D12 NEEDS-APPROVAL): token definitions,
+# contrast, cover aliases and the corpus call-site bans, targeted to the one
+# file so the fast gate stays fast. Runs before check-design-tokens, so a
+# broken token value fails here first, never masked by the byte comparison.
 [private]
 check-ui-tokens:
     pnpm --dir web exec vitest run lib/tokens.test.ts
@@ -283,9 +285,10 @@ generate:
     uv run python -m scripts.export_openapi
     pnpm --dir web generate
 
-# Compares only the generated paths, so unrelated dirt in the working tree does
-# not matter. CI runs it on every PR and every nightly.
-# Regenerate and fail when the committed generated files differ.
+# Checks only the generated paths, so unrelated dirt in the working tree does
+# not matter. Dirty generated paths fail before generation and stay untouched;
+# on a clean tree it runs `just generate` and fails when the committed
+# generated files change. CI runs it on every PR and every nightly.
 [group("Gates")]
 check-generated:
     uv run python -m scripts.check_generated
