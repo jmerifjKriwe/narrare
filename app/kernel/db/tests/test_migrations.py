@@ -29,6 +29,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
+from cryptography.fernet import Fernet
 from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, ProgrammingError
@@ -50,6 +51,7 @@ from app.kernel.db.migrate import (
     prepare_database,
 )
 from app.kernel.db.testsupport import drop_every_table
+from app.kernel.secrets import KeyUnavailableError, load_key, save_key
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -2215,13 +2217,8 @@ async def test_two_version_rows_are_refused(url: str) -> None:
     assert head_revision() in message and "ffff" in message  # both rows, named
 
 
-async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
-    """The toolchain itself: a seeded novel survives dump and restore (D5).
-
-    The repository's own snapshot and support restores need pg_dump and
-    pg_restore; a missing binary is an install with a named package, never
-    a skip.
-    """
+async def _require_matching_pg_toolchain(database_url: str) -> None:
+    """Require pg_dump/pg_restore on PATH and at the server's major version."""
     if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
         pytest.fail("pg_dump/pg_restore are not on PATH — install postgresql-client-17")
 
@@ -2234,7 +2231,7 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
     dump_version = subprocess.run(  # noqa: S603  fixed argv, resolved path
         [pg_dump_path, "--version"], capture_output=True, text=True, check=True
     ).stdout
-    engine = create_async_engine(url)
+    engine = create_async_engine(database_url)
     try:
         async with engine.connect() as connection:
             server_version = str(await connection.scalar(text("SHOW server_version")))
@@ -2246,6 +2243,81 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
         dump_version,
         server_version,
     )
+
+
+async def _restore_dump(dump: Path, target_url: str) -> None:
+    """Restore one dump into a fresh target database, failing on any refusal."""
+    if not dump.is_file():
+        raise RuntimeError(f"expected dump is missing: {dump}")
+    server_sync = target_url.replace("+asyncpg", "").rsplit("/", 1)[0]
+    database = target_url.rsplit("/", 1)[-1]
+    result = await asyncio.to_thread(
+        subprocess.run,
+        [
+            "pg_restore",
+            "--no-owner",
+            "--exit-on-error",
+            "--dbname",
+            f"{server_sync}/{database}",
+            str(dump),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        stderr = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"pg_restore failed ({result.returncode}): {stderr or 'no message'}")
+
+
+async def _restore_proof(
+    database_url: str, novel_id: Any, chapter_id: Any, provider_id: Any
+) -> dict[str, Any]:
+    """Read the prose, provider ciphertext and revision a dump must carry."""
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            revision: str | None = await connection.scalar(
+                text("SELECT version_num FROM alembic_version")
+            )
+            novel_title: str | None = await connection.scalar(
+                text("SELECT title FROM novels WHERE id = :id"), {"id": novel_id}
+            )
+            chapter_title: str | None = await connection.scalar(
+                text("SELECT title FROM chapters WHERE id = :id AND novel_id = :novel_id"),
+                {"id": chapter_id, "novel_id": novel_id},
+            )
+            scene_bodies = list(
+                (
+                    await connection.execute(
+                        text("SELECT body FROM scenes WHERE chapter_id = :id ORDER BY position"),
+                        {"id": chapter_id},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            api_key: str | None = await connection.scalar(
+                text("SELECT api_key FROM llm_providers WHERE id = :id"), {"id": provider_id}
+            )
+    finally:
+        await engine.dispose()
+    return {
+        "revision": revision,
+        "novel_title": novel_title,
+        "chapter_title": chapter_title,
+        "scene_bodies": scene_bodies,
+        "api_key": api_key,
+    }
+
+
+async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
+    """The toolchain itself: a seeded novel survives dump and restore (D5).
+
+    The repository's own snapshot and support restores need pg_dump and
+    pg_restore; a missing binary is an install with a named package, never
+    a skip.
+    """
+    await _require_matching_pg_toolchain(url)
 
     await reset_schema(url)
     novel_id, _chapter_id, title, _body = await _seed_prose_on_scenes(url)
@@ -2294,6 +2366,208 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
                 await connection.execute(text(f"DROP DATABASE IF EXISTS {scratch} WITH (FORCE)"))
     finally:
         await admin.dispose()
+
+
+REFERENCE_PREVIOUS = "ff57b3d53f67"
+REFERENCE_TARGET = "dd4b8de714ac"
+"""The historical pair: the merge of both parents before the series-scope step."""
+
+
+@pytest.fixture(scope="session")
+def synthetic_secret_key() -> str:
+    """One synthetic Fernet key for this test run: never a real secret."""
+    return Fernet.generate_key().decode()
+
+
+def _history_config_through(tmp_path: Path, target: str) -> Config:
+    """A copied history pruned to one head: the fixed reference target.
+
+    A future migration on main adds a descendant of the reference target; the
+    fixed-pair proof must keep running on the original history while the
+    separate current-head proof follows whatever main has become.
+    """
+    copied = tmp_path / "migrations_fixed"
+    shutil.copytree(
+        Path(__file__).parent.parent / "migrations",
+        copied,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    config = default_config()
+    config.set_main_option("script_location", str(copied))
+    script = ScriptDirectory.from_config(config)
+    ancestors = {revision.revision for revision in script.walk_revisions("base", target)}
+    assert target in ancestors
+    for revision in script.walk_revisions():
+        if revision.revision not in ancestors:
+            Path(revision.path).unlink()
+    assert head_revision(config) == target
+    return config
+
+
+async def _prove_upgrade_dump_restore(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+    *,
+    config: Config | None,
+    target: str,
+    label: str,
+) -> None:
+    """Seed at the pre-upgrade revision, migrate with a dump, restore it.
+
+    The source starts at the merge of both parents (ff57b3d53f67), is seeded
+    with prose on scenes and a synthetically encrypted provider value, then
+    reaches the configured target through prepare_database including its
+    pre-migration dump. The dump restores into a fresh isolated target which,
+    before any app start there, must still be at the pre-upgrade revision with
+    the prepared novel, chapter, prose and decryptable value. The migrated
+    source stays at the target revision and is untouched by the restore.
+    Missing, corrupted and wrong-key probes must all fail.
+    """
+    await _require_matching_pg_toolchain(url)
+    monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", synthetic_secret_key)
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), REFERENCE_PREVIOUS)
+    assert await _version_row(url) == REFERENCE_PREVIOUS
+
+    novel_id, chapter_id, title, body = await _seed_prose_on_scenes(url)
+    provider_id = uuid4()
+    synthetic_plaintext = "sk-a5-synthetic-test-key"
+    encrypted = save_key(provider_id, synthetic_plaintext)
+    assert encrypted and encrypted != synthetic_plaintext
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO llm_providers (id, user_id, name, kind, base_url, "
+                    "models_url, vendor, api_key, api_key_hint, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Synthetic', 'openai-chat', "
+                    "'https://example.test/v1', NULL, NULL, :api_key, :hint, now(), now())"
+                ),
+                {
+                    "id": provider_id,
+                    "user_id": LOCAL_USER_ID,
+                    "api_key": encrypted,
+                    "hint": synthetic_plaintext[-4:],
+                },
+            )
+    finally:
+        await engine.dispose()
+    assert load_key(provider_id, encrypted) == synthetic_plaintext
+
+    backup_dir = tmp_path / f"dumps-{label}"
+    outcome = await prepare_database(url, backup=True, backup_dir=backup_dir, config=config)
+    assert outcome.from_revision == REFERENCE_PREVIOUS
+    assert outcome.to_revision == target
+    assert outcome.bootstrapped is False
+    dump = outcome.backup
+    assert dump is not None and dump.is_file() and dump.parent == backup_dir
+    assert dump.read_bytes()[:5] == b"PGDMP"
+    assert await _version_row(url) == target
+
+    source_before = await _restore_proof(url, novel_id, chapter_id, provider_id)
+    assert source_before["revision"] == target
+    assert source_before["novel_title"] == title
+    assert source_before["chapter_title"] == title
+    assert source_before["scene_bodies"] == [body]
+    assert source_before["api_key"] == encrypted
+
+    server = url.rsplit("/", 1)[0]
+    target_name = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_migrations_restore_{label}"
+    )
+    corrupt_name = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_migrations_corrupt_{label}"
+    )
+    await asyncio.to_thread(testsupport.ensure_database, target_name)
+    await asyncio.to_thread(testsupport.ensure_database, corrupt_name)
+    target_url = f"{server}/{target_name}"
+    corrupt_url = f"{server}/{corrupt_name}"
+    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
+    try:
+        missing = tmp_path / f"expected-missing-{label}.dump"
+        with pytest.raises(RuntimeError, match="expected dump is missing"):
+            await _restore_dump(missing, target_url)
+
+        await _restore_dump(dump, target_url)
+        restored = await _restore_proof(target_url, novel_id, chapter_id, provider_id)
+        assert restored["revision"] == REFERENCE_PREVIOUS
+        assert restored["novel_title"] == title
+        assert restored["chapter_title"] == title
+        assert restored["scene_bodies"] == [body]
+        assert restored["api_key"] == encrypted
+        assert restored["api_key"] is not None
+        assert load_key(provider_id, restored["api_key"]) == synthetic_plaintext
+
+        source_after = await _restore_proof(url, novel_id, chapter_id, provider_id)
+        assert source_after == source_before
+        assert await _version_row(url) == target
+
+        corrupt = tmp_path / f"corrupt-{label}.dump"
+        corrupt.write_bytes(dump.read_bytes()[: int(dump.stat().st_size * 0.6)])
+        with pytest.raises(RuntimeError, match="pg_restore failed"):
+            await _restore_dump(corrupt, corrupt_url)
+
+        monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+        with pytest.raises(KeyUnavailableError):
+            load_key(provider_id, restored["api_key"])
+    finally:
+        try:
+            for name in (target_name, corrupt_name):
+                async with admin.connect() as connection:
+                    await connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        finally:
+            await admin.dispose()
+
+
+async def test_upgrade_dump_restores_reference_pair_into_fresh_target(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """The fixed reference pair stays proven even when main gains migrations."""
+    fixed_config = _history_config_through(tmp_path, REFERENCE_TARGET)
+    await _prove_upgrade_dump_restore(
+        url,
+        tmp_path,
+        monkeypatch,
+        synthetic_secret_key,
+        config=fixed_config,
+        target=REFERENCE_TARGET,
+        label="ref",
+    )
+
+
+async def test_upgrade_dump_restores_actual_current_head_into_fresh_target(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """The actual current head stays proven after the reference target."""
+    actual_head = head_revision()
+    ancestors = {
+        revision.revision
+        for revision in ScriptDirectory.from_config(default_config()).walk_revisions(
+            "base", actual_head
+        )
+    }
+    assert REFERENCE_TARGET in ancestors
+    await _prove_upgrade_dump_restore(
+        url,
+        tmp_path,
+        monkeypatch,
+        synthetic_secret_key,
+        config=None,
+        target=actual_head,
+        label="head",
+    )
 
 
 async def test_first_boot_takes_no_dump_of_the_empty_schema(

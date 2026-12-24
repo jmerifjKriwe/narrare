@@ -1977,24 +1977,36 @@ UPGRADE_SEED_STEP = "Seed a book on the previous version, then upgrade it"
 # swap — and it models the wrap migration that moved chapter prose into a
 # scene.
 _FAKE_UPGRADE_DOCKER = """#!@PYTHON@
+import base64
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 STATE = os.environ["FAKE_DOCKER_STATE"]
+DATABASE = os.environ["FAKE_UPGRADE_DB"]
+VOLUME = os.environ["FAKE_VOLUME_DIR"]
+SNAPSHOT = os.environ["FAKE_PRE_SNAPSHOT"]
+CANDIDATE = "narrare:candidate"
+PROSE = "Der Regen fiel."
+KEY = base64.urlsafe_b64encode(b"0" * 32).decode()
+WRONG_KEY = base64.urlsafe_b64encode(b"1" * 32).decode()
 
 
-def load():
+def load(path, default):
     try:
-        with open(STATE, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             return json.load(handle)
     except FileNotFoundError:
-        return {"image": ""}
+        return default
 
 
-def save(state):
-    with open(STATE, "w", encoding="utf-8") as handle:
-        json.dump(state, handle)
+def save(path, value):
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(value, handle)
 
 
 def option(arguments, name):
@@ -2005,35 +2017,276 @@ def option(arguments, name):
     return ""
 
 
+def env_from_file(path):
+    values = dict(os.environ)
+    if path and Path(path).is_file():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value
+    return values
+
+
+def mounts(arguments):
+    result = []
+    for index, argument in enumerate(arguments):
+        if argument == "-v" and index + 1 < len(arguments):
+            parts = arguments[index + 1].split(":")
+            if len(parts) >= 2:
+                result.append((parts[1], parts[0]))
+    return result
+
+
+def map_path(path, mapping):
+    for container, host in mapping:
+        if path == container or path.startswith(container.rstrip("/") + "/"):
+            return host.rstrip("/") + path[len(container.rstrip("/")) :]
+    return path
+
+
+def run_python(arguments, state):
+    script = ""
+    if "-c" in arguments:
+        index = arguments.index("-c")
+        script = arguments[index + 1]
+        extra = arguments[index + 2 :]
+    else:
+        extra = []
+    mapping = mounts(arguments)
+    extra = [map_path(argument, mapping) for argument in extra]
+    if "Fernet.generate_key" in script:
+        state["key_calls"] = state.get("key_calls", 0) + 1
+        save(STATE, state)
+        print(KEY)
+        return 0
+    if "head_revision" in script:
+        print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
+        return 0
+    if "cryptography.fernet" in script and "Path(" in script:
+        env = env_from_file(option(arguments, "--env-file"))
+        if os.environ.get("FAKE_WRONG_KEY") == "1":
+            env["NARRE_SECRET_KEY"] = WRONG_KEY
+        command = [sys.executable, "-c", script, *extra]
+        return subprocess.run(command, env=env, check=False).returncode
+    sys.stderr.write("fake docker: unexpected python script %r\\n" % script)
+    return 2
+
+
+def run_pg_restore(arguments):
+    mapping = mounts(arguments)
+    dump = ""
+    for argument in arguments:
+        if argument.startswith("/dumps/"):
+            dump = map_path(argument, mapping)
+    if not dump or not Path(dump).is_file():
+        sys.stderr.write("fake pg_restore: dump missing\\n")
+        return 1
+    if Path(dump).read_bytes()[:5] != b"PGDMP":
+        sys.stderr.write("fake pg_restore: corrupt dump\\n")
+        return 1
+    database = ""
+    for index, argument in enumerate(arguments):
+        if argument.startswith("--dbname="):
+            database = argument.split("=", 1)[1]
+        elif argument == "--dbname" and index + 1 < len(arguments):
+            database = arguments[index + 1]
+    if not database:
+        sys.stderr.write("fake pg_restore: no target database\\n")
+        return 1
+    db = load(DATABASE, default_db())
+    db.setdefault("targets", {})[database] = load(SNAPSHOT, {})
+    if os.environ.get("FAKE_MUTATE_SOURCE") == "1" and db.get("provider"):
+        db["provider"]["api_key"] = "tampered-source-ciphertext"
+    save(DATABASE, db)
+    return 0
+
+
+def default_db():
+    return {
+        "revision": "",
+        "has_scenes": False,
+        "chapter_body": "",
+        "scenes": [],
+        "provider": None,
+        "novel_id": "11111111-1111-4111-8111-111111111111",
+        "novel_title": "Upgrade",
+        "chapter_id": "22222222-2222-4222-8222-222222222222",
+        "chapter_title": "First",
+        "targets": {},
+    }
+
+
+def psql(arguments):
+    database = ""
+    sql = ""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "-d":
+            database = arguments[index + 1]
+            index += 2
+        elif argument in ("-Atqc", "-c"):
+            sql = arguments[index + 1]
+            index += 2
+        elif argument in ("-U", "-v"):
+            index += 2
+        else:
+            index += 1
+    db = load(DATABASE, default_db())
+    if "DROP DATABASE IF EXISTS upgrade_restore_target" in sql:
+        db.setdefault("targets", {}).pop("upgrade_restore_target", None)
+        save(DATABASE, db)
+        return 0
+    if "CREATE DATABASE upgrade_restore_target" in sql:
+        db.setdefault("targets", {})["upgrade_restore_target"] = default_db()
+        save(DATABASE, db)
+        return 0
+    if database == "upgrade_restore_target":
+        record = db.get("targets", {}).get("upgrade_restore_target")
+        if record is None:
+            sys.stderr.write("fake psql: target database missing\\n")
+            return 1
+    else:
+        record = db
+    predicates = dict(re.findall(r"([a-z_]+)\\s*=\\s*'([^']*)'", sql))
+    if "version_num FROM alembic_version" in sql:
+        print(record.get("revision", ""))
+        return 0
+    if "to_regclass('public.scenes')" in sql:
+        print(1 if record.get("has_scenes") else 0)
+        return 0
+    if "SELECT api_key FROM llm_providers" in sql:
+        provider = record.get("provider")
+        if provider and provider.get("id") == predicates.get("id"):
+            print(provider.get("api_key", ""))
+        else:
+            print("")
+        return 0
+    if "FROM scenes WHERE" in sql:
+        matched = sum(
+            1
+            for scene in record.get("scenes", [])
+            if scene.get("chapter_id") == predicates.get("chapter_id")
+            and scene.get("body") == predicates.get("body")
+        )
+        print(matched)
+        return 0
+    if "FROM chapters WHERE" in sql and "body =" in sql:
+        matched = (
+            record.get("chapter_id") == predicates.get("id")
+            and record.get("chapter_body") == predicates.get("body")
+        )
+        print(1 if matched else 0)
+        return 0
+    if "FROM novels WHERE" in sql:
+        matched = (
+            record.get("novel_id") == predicates.get("id")
+            and record.get("novel_title") == predicates.get("title")
+        )
+        print(1 if matched else 0)
+        return 0
+    if "FROM chapters WHERE" in sql:
+        matched = (
+            record.get("chapter_id") == predicates.get("id")
+            and record.get("novel_id") == predicates.get("novel_id")
+            and record.get("chapter_title") == predicates.get("title")
+        )
+        print(1 if matched else 0)
+        return 0
+    sys.stderr.write("fake psql: unexpected sql %r\\n" % sql)
+    return 2
+
+
+def start_app(arguments, state):
+    image = arguments[-1]
+    state["image"] = image
+    state["app"] = True
+    state.setdefault("env_files", []).append(option(arguments, "--env-file"))
+    db = load(DATABASE, default_db())
+    Path(VOLUME).mkdir(parents=True, exist_ok=True)
+    if image == CANDIDATE:
+        head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
+        if db.get("revision") != head:
+            save(SNAPSHOT, db)
+            if os.environ.get("FAKE_MISSING_DUMP") != "1":
+                target = Path(VOLUME) / "narrare-fake.dump"
+                if os.environ.get("FAKE_DUMP_CORRUPT") == "1":
+                    target.write_bytes(b"NOT-A-PG-DUMP")
+                else:
+                    target.write_bytes(b"PGDMP fake pre-migration dump")
+            db["revision"] = head
+    else:
+        db["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+        db["has_scenes"] = os.environ.get("FAKE_PREVIOUS_API") == "new"
+    save(DATABASE, db)
+    save(STATE, state)
+    print("app-container-id")
+    return 0
+
+
 def main(arguments):
+    state = load(STATE, {"image": "", "key_calls": 0})
     if arguments[:2] == ["network", "create"]:
+        state["network"] = True
+        save(STATE, state)
         print("network-id")
         return 0
+    if arguments[:2] == ["network", "rm"]:
+        state["network"] = False
+        save(STATE, state)
+        return 0
+    if arguments[:2] == ["volume", "create"]:
+        Path(VOLUME).mkdir(parents=True, exist_ok=True)
+        state["volume"] = True
+        save(STATE, state)
+        print("volume-id")
+        return 0
+    if arguments[:2] == ["volume", "rm"]:
+        state["volume"] = False
+        shutil.rmtree(VOLUME, ignore_errors=True)
+        save(STATE, state)
+        return 0
     if arguments[:1] == ["run"]:
+        if "--rm" in arguments:
+            entrypoint = option(arguments, "--entrypoint")
+            if "python" in entrypoint:
+                return run_python(arguments, state)
+            if "pg_restore" in entrypoint:
+                return run_pg_restore(arguments)
         name = option(arguments, "--name")
         if name == "upgrade-pg":
+            state["pg"] = True
+            save(STATE, state)
             print("pg-container-id")
             return 0
         if name == "upgrade-app":
-            state = load()
-            state["image"] = arguments[-1]
-            save(state)
-            print("app-container-id")
+            return start_app(arguments, state)
+    if arguments[:1] == ["exec"] and "upgrade-pg" in arguments:
+        index = arguments.index("upgrade-pg")
+        command = arguments[index + 1 :]
+        if command[:1] == ["pg_isready"]:
+            print("accepting connections")
             return 0
-        if "--rm" in arguments:
-            print("fake-fernet-key")
-            return 0
-    if arguments[:2] == ["exec", "upgrade-pg"]:
+        if command[:1] == ["psql"]:
+            return psql(command[1:])
+    if arguments[:1] == ["cp"]:
+        destination = Path(arguments[2])
+        destination.mkdir(parents=True, exist_ok=True)
+        source = Path(VOLUME)
+        if source.is_dir():
+            for child in source.iterdir():
+                if child.is_file():
+                    shutil.copy2(child, destination / child.name)
+        return 0
+    if arguments[:1] == ["rm"] and "-f" in arguments:
+        if "upgrade-app" in arguments:
+            state["app"] = False
+            state["image"] = ""
+        if "upgrade-pg" in arguments:
+            state["pg"] = False
+        save(STATE, state)
         return 0
     if arguments[:1] == ["logs"]:
-        return 0
-    if arguments[:2] == ["rm", "-f"]:
-        if "upgrade-app" in arguments[2:]:
-            state = load()
-            state["image"] = ""
-            save(state)
-        return 0
-    if arguments[:2] == ["network", "rm"]:
         return 0
     sys.stderr.write("fake docker: unexpected invocation %r\\n" % (arguments,))
     return 2
@@ -2046,10 +2299,14 @@ _FAKE_UPGRADE_CURL = """#!@PYTHON@
 import json
 import os
 import sys
+from pathlib import Path
+
+from cryptography.fernet import Fernet
 
 NOVEL = "11111111-1111-4111-8111-111111111111"
 CHAPTER = "22222222-2222-4222-8222-222222222222"
 SCENE = "33333333-3333-4333-8333-333333333333"
+PROVIDER = "44444444-4444-4444-8444-444444444444"
 CANDIDATE = "narrare:candidate"
 NOVEL_CHAPTERS = "/api/writing/novels/%s/chapters" % NOVEL
 CHAPTER_URL = "/api/writing/chapters/%s" % CHAPTER
@@ -2064,7 +2321,13 @@ def load():
         with open(DATABASE, encoding="utf-8") as handle:
             return json.load(handle)
     except FileNotFoundError:
-        return {"chapter_body": "", "scenes": []}
+        return {
+            "chapter_body": "",
+            "scenes": [],
+            "has_scenes": False,
+            "provider": None,
+            "targets": {},
+        }
 
 
 def save(database):
@@ -2080,11 +2343,19 @@ def running_image():
         return ""
 
 
+def secret_key():
+    path = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "upgrade.env"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("NARRE_SECRET_KEY="):
+            return line.split("=", 1)[1].strip()
+    raise RuntimeError("no synthetic key in upgrade.env")
+
+
 def wrap_migration(database):
     # The candidate's migration chain wraps every chapter body into one
     # untitled scene; the previous image kept it on the chapter. Modelled
     # here so the candidate is asked for scenes, as the real one is.
-    if database["chapter_body"]:
+    if database.get("chapter_body"):
         database["scenes"] = [
             {
                 "id": SCENE,
@@ -2097,15 +2368,16 @@ def wrap_migration(database):
             }
         ]
         database["chapter_body"] = ""
-        save(database)
+    database["has_scenes"] = True
+    save(database)
 
 
 def chapter_read(database):
-    bodies = [scene["body"] for scene in database["scenes"]]
+    bodies = [scene["body"] for scene in database.get("scenes", [])]
     return {
         "id": CHAPTER,
         "novel_id": NOVEL,
-        "title": "First",
+        "title": database.get("chapter_title", "First"),
         "position": 1,
         "word_count": sum(len(body.split()) for body in bodies),
         "scene_count": len(bodies),
@@ -2129,8 +2401,14 @@ def parse(arguments):
         elif argument == "-d":
             data = arguments[index + 1]
             index += 2
+        elif argument == "--data-binary":
+            value = arguments[index + 1]
+            data = Path(value[1:]).read_text(encoding="utf-8") if value.startswith("@") else value
+            index += 2
         elif argument == "-H":
             index += 2
+        elif argument.startswith("-"):
+            index += 1
         else:
             url = argument
             index += 1
@@ -2138,7 +2416,7 @@ def parse(arguments):
 
 
 def answer(status, payload, output):
-    # `curl -s -o <file>` writes the body to the file and nothing to stdout.
+    # curl -s -o <file> writes the body to the file and nothing to stdout.
     with open(output, "w", encoding="utf-8") as handle:
         json.dump(payload, handle)
     return 0 if status < 400 else 22
@@ -2153,26 +2431,52 @@ def main(arguments):
         wrap_migration(database)
     body = json.loads(data).get("body", "") if data else ""
     if method == "GET" and url.endswith("/"):
-        # `start()`'s health probe: any 2xx means the app is up.
         return 0
     if method == "POST" and url.endswith("/api/setup"):
         if new_api:
-            # Since v0.8.0, SetupRequest admits exactly one way forward: a
-            # connection or ai_disabled. The bare novel_title is a 422 there.
             payload = json.loads(data) if data else {}
             has_connection = payload.get("connection") is not None
             if (payload.get("ai_disabled") is True) == has_connection:
                 return answer(422, {"detail": "exactly one of connection or ai_disabled"}, output)
-        return answer(201, {"novel_id": NOVEL, "novel_title": "Upgrade"}, output)
-    if method == "POST" and url.endswith(NOVEL_CHAPTERS):
+        payload = json.loads(data) if data else {}
         return answer(
             201,
-            {"id": CHAPTER, "novel_id": NOVEL, "title": "First", "position": 1},
+            {
+                "novel_id": NOVEL,
+                "novel_title": payload.get("novel_title", "Upgrade"),
+            },
+            output,
+        )
+    if method == "POST" and url.endswith(NOVEL_CHAPTERS):
+        payload = json.loads(data) if data else {}
+        title = payload.get("title", "First")
+        database["novel_title"] = "Upgrade"
+        database["chapter_title"] = title
+        save(database)
+        return answer(
+            201,
+            {"id": CHAPTER, "novel_id": NOVEL, "title": title, "position": 1},
+            output,
+        )
+    if method == "POST" and url.endswith("/api/settings/providers"):
+        payload = json.loads(data) if data else {}
+        plaintext = payload.get("api_key", "")
+        if not plaintext:
+            return answer(422, {"detail": "api_key missing"}, output)
+        encrypted = Fernet(secret_key().encode()).encrypt(plaintext.encode()).decode()
+        database["provider"] = {
+            "id": PROVIDER,
+            "api_key": encrypted,
+            "hint": plaintext[-4:],
+        }
+        save(database)
+        return answer(
+            201,
+            {"id": PROVIDER, "name": payload.get("name", "Synthetic"), "api_key_mask": "sk-..."},
             output,
         )
     if method == "PUT" and url.endswith(CHAPTER_URL):
         if new_api:
-            # The candidate ignores `body` on a chapter: prose lives on scenes.
             return answer(200, chapter_read(database), output)
         database["chapter_body"] = body
         save(database)
@@ -2182,27 +2486,28 @@ def main(arguments):
     if method == "POST" and url.endswith(CHAPTER_SCENES):
         if not new_api:
             return answer(404, {"detail": "Not Found"}, output)
-        database["scenes"].append(
+        database.setdefault("scenes", []).append(
             {
                 "id": SCENE,
                 "chapter_id": CHAPTER,
-                "position": len(database["scenes"]) + 1,
+                "position": len(database.get("scenes", [])) + 1,
                 "title": "",
                 "body": body,
                 "setting": None,
                 "story_time": None,
             }
         )
+        database["has_scenes"] = True
         save(database)
         return answer(201, database["scenes"][-1], output)
     if method == "GET" and url.endswith(CHAPTER_SCENES):
         if not new_api:
             return answer(404, {"detail": "Not Found"}, output)
-        scenes = [] if os.environ.get("FAKE_PROSE_LOST") == "1" else database["scenes"]
+        scenes = [] if os.environ.get("FAKE_PROSE_LOST") == "1" else database.get("scenes", [])
         return answer(200, scenes, output)
     if method == "GET" and url.endswith(CHAPTER_URL):
         payload = chapter_read(database)
-        if not new_api and database["chapter_body"]:
+        if not new_api and database.get("chapter_body"):
             payload["body"] = database["chapter_body"]
         return answer(200, payload, output)
     sys.stderr.write("fake curl: unexpected invocation %r\\n" % (arguments,))
@@ -2213,31 +2518,51 @@ raise SystemExit(main(sys.argv[1:]))
 """
 
 
-def _run_upgrade_seed(
+def _upgrade_env(
     tmp_path: Path,
     *,
     previous_api: str,
     prose_lost: bool = False,
-) -> subprocess.CompletedProcess[str]:
-    """Run the upgrade step against fakes for the previous and candidate images."""
-    action = _load_yaml(CONTAINER_UPGRADE)
-    step = _step({"steps": action["runs"]["steps"]}, UPGRADE_SEED_STEP)
-    run = step.get("run")
-    assert isinstance(run, str), "the upgrade step has no shell script"
-
-    bin_dir = _install_fakes(tmp_path, _FAKE_UPGRADE_DOCKER, _FAKE_UPGRADE_CURL)
-    bash = shutil.which("bash")
-    assert bash is not None, "bash is required to run the workflow step"
-    env = {
+    missing_dump: bool = False,
+    corrupt_dump: bool = False,
+    wrong_key: bool = False,
+    migration_pending: bool = True,
+    mutate_source: bool = False,
+    install_fakes: bool = True,
+) -> dict[str, str]:
+    """The environment the upgrade fakes and both action steps share."""
+    bin_dir = tmp_path / "bin"
+    if install_fakes:
+        bin_dir = _install_fakes(tmp_path, _FAKE_UPGRADE_DOCKER, _FAKE_UPGRADE_CURL)
+    return {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
         "PREVIOUS": "ghcr.io/owner/repo:0.3.1",
         "RUNNER_TEMP": str(tmp_path),
         "FAKE_DOCKER_STATE": str(tmp_path / "docker-state"),
-        "FAKE_UPGRADE_DB": str(tmp_path / "upgrade-database.json"),
+        "FAKE_UPGRADE_DB": str(tmp_path / "fake-upgrade-database.json"),
+        "FAKE_VOLUME_DIR": str(tmp_path / "upgrade-backup"),
+        "FAKE_PRE_SNAPSHOT": str(tmp_path / "fake-pre-migration.json"),
         "FAKE_PREVIOUS_API": previous_api,
         "FAKE_PROSE_LOST": "1" if prose_lost else "0",
+        "FAKE_MISSING_DUMP": "1" if missing_dump else "0",
+        "FAKE_DUMP_CORRUPT": "1" if corrupt_dump else "0",
+        "FAKE_WRONG_KEY": "1" if wrong_key else "0",
+        "FAKE_MUTATE_SOURCE": "1" if mutate_source else "0",
+        "FAKE_PREVIOUS_REVISION": "dd4b8de714ac" if not migration_pending else "ff57b3d53f67",
+        "FAKE_CANDIDATE_HEAD": "dd4b8de714ac",
     }
+
+
+def _run_upgrade_step(
+    tmp_path: Path, step_name: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    action = _load_yaml(CONTAINER_UPGRADE)
+    step = _step({"steps": action["runs"]["steps"]}, step_name)
+    run = step.get("run")
+    assert isinstance(run, str), f"the upgrade step {step_name!r} has no shell script"
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
     return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
         cwd=tmp_path,
@@ -2247,6 +2572,31 @@ def _run_upgrade_seed(
         encoding="utf-8",
         env=env,
     )
+
+
+def _run_upgrade_seed(
+    tmp_path: Path,
+    *,
+    previous_api: str,
+    prose_lost: bool = False,
+    missing_dump: bool = False,
+    corrupt_dump: bool = False,
+    wrong_key: bool = False,
+    migration_pending: bool = True,
+    mutate_source: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run the upgrade step against fakes for the previous and candidate images."""
+    env = _upgrade_env(
+        tmp_path,
+        previous_api=previous_api,
+        prose_lost=prose_lost,
+        missing_dump=missing_dump,
+        corrupt_dump=corrupt_dump,
+        wrong_key=wrong_key,
+        migration_pending=migration_pending,
+        mutate_source=mutate_source,
+    )
+    return _run_upgrade_step(tmp_path, UPGRADE_SEED_STEP, env)
 
 
 def _upgrade_failure(completed: subprocess.CompletedProcess[str]) -> str:
@@ -2285,6 +2635,111 @@ def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> No
     assert "no scene carries" in completed.stdout + completed.stderr, _upgrade_failure(completed)
 
 
+def test_the_upgrade_proves_the_backup_restore_when_a_migration_is_pending(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new")
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "migration pending" in output, _upgrade_failure(completed)
+    assert "restore verified" in output, _upgrade_failure(completed)
+    assert "source database unchanged" in output, _upgrade_failure(completed)
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state["key_calls"] == 1
+    assert len(state["env_files"]) == 2
+    assert state["env_files"][0] == state["env_files"][1]
+
+
+def test_the_upgrade_fails_when_the_expected_dump_is_missing(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", missing_dump=True)
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "expected pre-migration dump" in output, _upgrade_failure(completed)
+    assert "restore verified" not in output, _upgrade_failure(completed)
+
+
+def test_the_upgrade_fails_when_the_expected_dump_copy_is_corrupt(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", corrupt_dump=True)
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "could not be restored into the fresh target" in output, _upgrade_failure(completed)
+    assert "restore verified" not in output, _upgrade_failure(completed)
+
+
+def test_the_upgrade_fails_when_the_synthetic_key_cannot_decrypt(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", wrong_key=True)
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "did not decrypt with the test key" in output, _upgrade_failure(completed)
+    assert "restore verified" not in output, _upgrade_failure(completed)
+
+
+def test_the_upgrade_fails_when_the_source_database_changes(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", mutate_source=True)
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "source database changed during restore verification" in output, _upgrade_failure(
+        completed
+    )
+    assert "restore verified" not in output, _upgrade_failure(completed)
+
+
+def test_the_upgrade_cleanup_removes_only_owned_resources(tmp_path: Path) -> None:
+    seeded = _run_upgrade_seed(tmp_path, previous_api="new")
+    assert seeded.returncode == 0, _upgrade_failure(seeded)
+    state_before = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert state_before["network"] and state_before["volume"]
+    assert state_before["app"] and state_before["pg"]
+    database_before = json.loads(
+        (tmp_path / "fake-upgrade-database.json").read_text(encoding="utf-8")
+    )
+    assert "upgrade_restore_target" in database_before["targets"]
+    assert (tmp_path / "upgrade.env").exists()
+    assert list(tmp_path.glob("upgrade-*.json"))
+    unrelated_env = tmp_path / "other.env"
+    unrelated_env.write_text("KEEP=1\n", encoding="utf-8")
+    unrelated_json = tmp_path / "other.json"
+    unrelated_json.write_text("{}\n", encoding="utf-8")
+
+    env = _upgrade_env(tmp_path, previous_api="new", install_fakes=False)
+    cleaned = _run_upgrade_step(tmp_path, "Clean up", env)
+
+    assert cleaned.returncode == 0, _upgrade_failure(cleaned)
+    state_after = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert not state_after.get("network")
+    assert not state_after.get("volume")
+    assert not state_after.get("app")
+    assert not state_after.get("pg")
+    database_after = json.loads(
+        (tmp_path / "fake-upgrade-database.json").read_text(encoding="utf-8")
+    )
+    assert "upgrade_restore_target" not in database_after.get("targets", {})
+    assert not (tmp_path / "upgrade.env").exists()
+    assert not list(tmp_path.glob("upgrade-*.json"))
+    assert not (tmp_path / "upgrade-restored-key.txt").exists()
+    assert not (tmp_path / "upgrade-synthetic-key").exists()
+    assert not (tmp_path / "upgrade-backups").exists()
+    assert unrelated_env.exists() and unrelated_json.exists()
+
+
+def test_the_upgrade_reports_no_dump_expected_without_a_migration(tmp_path: Path) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", migration_pending=False)
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "no dump expected" in output, _upgrade_failure(completed)
+    assert "migration pending" not in output, _upgrade_failure(completed)
+    assert "restore verified" not in output, _upgrade_failure(completed)
+    assert "upgraded: chapter intact, the prose is in a scene" in output, _upgrade_failure(
+        completed
+    )
+
+
 def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
     # One definition: the reusable gate is the only carrier of the seed
     # script now, so the two callers cannot drift apart again.
@@ -2306,3 +2761,12 @@ def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
     assert "inputs.previous-image" in str(seed["if"])
     cleanup = _step({"steps": steps}, "Clean up")
     assert cleanup["if"] == "always()"
+    seed_run = str(seed.get("run", ""))
+    assert "docker volume create upgrade-backup" in seed_run
+    assert "-v upgrade-backup:/backups" in seed_run
+    cleanup_run = str(cleanup.get("run", ""))
+    assert "DROP DATABASE IF EXISTS upgrade_restore_target" in cleanup_run
+    assert "docker rm -f -v upgrade-app upgrade-pg" in cleanup_run
+    assert "docker volume rm upgrade-backup" in cleanup_run
+    assert '"$work/upgrade-setup.json"' in cleanup_run
+    assert '"$work/upgrade-provider.json"' in cleanup_run

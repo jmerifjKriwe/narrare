@@ -1,8 +1,8 @@
 name: Container upgrade
 description: >-
-  Seed a book on the previous release's image, swap in the candidate, and
-  assert the prose survived in a scene. One definition, so the release
-  gates and the publisher cannot drift.
+  Seed a book and a synthetic encrypted key on the previous release's image,
+  swap in the candidate, and prove the pre-migration dump restores the
+  pre-upgrade state into a fresh target before any app start there.
 inputs:
   previous-image:
     description: The previous release's image to seed on; empty skips the upgrade.
@@ -19,16 +19,24 @@ runs:
         set -euo pipefail
         base=http://127.0.0.1:8080
         prose='Der Regen fiel.'
+        book_title='Upgrade'
+        chapter_title='First'
+        synthetic_key='sk-a5-synthetic-test-key-not-a-real-secret'
         work="${RUNNER_TEMP:-/tmp}"
+        candidate='narrare:candidate'
+        db_query() {
+          docker exec -e PGPASSWORD=narrare upgrade-pg psql -U narrare -d "$1" -Atqc "$2"
+        }
         start() {
-          key=$(docker run --rm --entrypoint .venv/bin/python "$1" \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
           # This gate boots with a configured embedding tier; the fake is the
           # development stand-in, so it carries NARRE_ALLOW_FAKE=1.
           docker run -d --name upgrade-app --network upgrade -p 8080:8000 \
+            --env-file "$work/upgrade.env" \
             -e NARRE_DB_HOST=upgrade-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake "$1"
+            -e NARRE_DB_PASSWORD=narrare -e NARRE_KEYRING=off \
+            -e NARRE_BACKUP_DIR=/backups \
+            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake \
+            -v upgrade-backup:/backups "$1" >/dev/null
           for _ in $(seq 1 90); do
             curl -sf -o /dev/null "$base/" && return 0
             sleep 1
@@ -36,29 +44,40 @@ runs:
           docker logs upgrade-app
           return 1
         }
-        docker network create upgrade
+        docker network create upgrade >/dev/null
+        docker volume create upgrade-backup >/dev/null
         docker run -d --name upgrade-pg --network upgrade -p 5439:5432 \
           -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd >/dev/null
         for _ in $(seq 1 60); do
           docker exec upgrade-pg pg_isready -U narrare -d narrare && break
           sleep 1
         done
-        # The one secret the book must keep across the upgrade.
+        # Generate the synthetic Fernet key once for both starts. It travels
+        # in a mode-0600 env file, never in a container argv or the log.
+        key=$(docker run --rm --entrypoint .venv/bin/python "$PREVIOUS" \
+          -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+        if [ -z "$key" ]; then
+          echo "::error::could not generate the synthetic Fernet key"
+          exit 1
+        fi
+        (umask 077; printf 'NARRE_SECRET_KEY=%s\n' "$key" > "$work/upgrade.env")
+        unset key
+        # Seed the previous image with a novel, chapter, prose and a synthetic
+        # encrypted provider key before any upgrade runs.
         start "$PREVIOUS"
-        # Each answer goes to a file and is parsed from there, never piped
-        # into python3: Scorecard's downloadThenRun audit flags every
-        # `curl … | <interpreter>` without reading the URL — these
-        # local-container calls were alerts #18–#20 (docs/architecture/github.md).
-        # ai_disabled is the no-AI way forward SetupRequest requires since
-        # v0.8.0; the bare novel_title alone is a 422 there.
         curl -sf -o "$work/upgrade-setup.json" -X POST "$base/api/setup" \
-          -H 'content-type: application/json' -d '{"novel_title":"Upgrade","ai_disabled":true}'
+          -H 'content-type: application/json' \
+          -d "{\"novel_title\":\"$book_title\",\"ai_disabled\":true}"
         novel=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_id"])' \
           "$work/upgrade-setup.json")
+        novel_title=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_title"])' \
+          "$work/upgrade-setup.json")
         curl -sf -o "$work/upgrade-chapter.json" -X POST "$base/api/writing/novels/$novel/chapters" \
-          -H 'content-type: application/json' -d '{"title":"First"}'
+          -H 'content-type: application/json' -d "{\"title\":\"$chapter_title\"}"
         chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$work/upgrade-chapter.json")
+        chapter_title=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["title"])' \
           "$work/upgrade-chapter.json")
         # A chapter carried its prose up to 0.5.0; since 0.6.0 the wrap
         # migration holds every body in a scene, under /scenes.
@@ -67,11 +86,47 @@ runs:
         body=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
           "$work/upgrade-seed.json")
         if [ "$body" != "$prose" ]; then
-          curl -sf -o /dev/null -X POST "$base/api/writing/chapters/$chapter/scenes" \
+          curl -sf -o "$work/upgrade-seed-scene.json" -X POST \
+            "$base/api/writing/chapters/$chapter/scenes" \
             -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+          seeded=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("body", ""))' \
+            "$work/upgrade-seed-scene.json")
+          if [ "$seeded" != "$prose" ]; then
+            echo "::error::could not seed the prose on the previous image"
+            exit 1
+          fi
         fi
-        docker rm -f upgrade-app >/dev/null
-        start narrare:candidate
+        printf '{"name":"Synthetic","kind":"openai-chat","base_url":"https://example.test/v1","api_key":"%s"}\n' \
+          "$synthetic_key" > "$work/upgrade-provider.json"
+        curl -sf -o "$work/upgrade-provider-response.json" \
+          -X POST "$base/api/settings/providers" \
+          -H 'content-type: application/json' \
+          --data-binary @"$work/upgrade-provider.json"
+        provider=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$work/upgrade-provider-response.json")
+        if [ -z "$novel" ] || [ -z "$chapter" ] || [ -z "$provider" ]; then
+          echo "::error::could not capture the seeded book, chapter or provider"
+          exit 1
+        fi
+        before_revision=$(db_query narrare "SELECT version_num FROM alembic_version")
+        pre_upgrade_key=$(db_query narrare "SELECT api_key FROM llm_providers WHERE id = '$provider'")
+        if [ -z "$pre_upgrade_key" ]; then
+          echo "::error::the previous image stored no encrypted synthetic provider key"
+          exit 1
+        fi
+        head_revision=$(docker run --rm --entrypoint .venv/bin/python "$candidate" \
+          -c 'from app.kernel.db.revisions import head_revision; print(head_revision())')
+        if [ -z "$before_revision" ] || [ -z "$head_revision" ]; then
+          echo "::error::could not read the database revision or candidate head"
+          exit 1
+        fi
+        docker rm -f -v upgrade-app >/dev/null
+        start "$candidate"
+        source_revision=$(db_query narrare "SELECT version_num FROM alembic_version")
+        if [ "$source_revision" != "$head_revision" ]; then
+          echo "::error::candidate database is at $source_revision, expected $head_revision"
+          exit 1
+        fi
         curl -sf -o "$work/upgrade-read.json" "$base/api/writing/chapters/$chapter"
         curl -sf -o "$work/upgrade-scenes.json" "$base/api/writing/chapters/$chapter/scenes"
         scenes=$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' \
@@ -82,12 +137,130 @@ runs:
           echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
           exit 1
         fi
+        if [ "$before_revision" != "$head_revision" ]; then
+          echo "migration pending: $before_revision -> $head_revision"
+          rm -rf "$work/upgrade-backups"
+          mkdir -p "$work/upgrade-backups"
+          docker cp upgrade-app:/backups/. "$work/upgrade-backups/"
+          dump_count=$(find "$work/upgrade-backups" -maxdepth 1 -type f -name '*.dump' | wc -l | tr -d ' ')
+          dump=$(find "$work/upgrade-backups" -maxdepth 1 -type f -name '*.dump' | sort | tail -n 1)
+          if [ "$dump_count" -ne 1 ] || [ -z "$dump" ]; then
+            echo "::error::migration pending ($before_revision -> $head_revision) but no single expected pre-migration dump was found (found $dump_count)"
+            exit 1
+          fi
+          dump_name=$(basename "$dump")
+          source_key_before=$(db_query narrare "SELECT api_key FROM llm_providers WHERE id = '$provider'")
+          if [ -z "$source_key_before" ] || [ "$source_key_before" != "$pre_upgrade_key" ]; then
+            echo "::error::the source database changed before restore verification"
+            exit 1
+          fi
+          source_prose_before=$(db_query narrare "SELECT count(*) FROM scenes WHERE chapter_id = '$chapter' AND body = '$prose'")
+          docker exec -e PGPASSWORD=narrare upgrade-pg psql -U narrare -d postgres \
+            -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS upgrade_restore_target WITH (FORCE)' >/dev/null
+          docker exec -e PGPASSWORD=narrare upgrade-pg psql -U narrare -d postgres \
+            -v ON_ERROR_STOP=1 -c 'CREATE DATABASE upgrade_restore_target' >/dev/null
+          if ! docker run --rm --network upgrade -e PGPASSWORD=narrare \
+            -v "$work/upgrade-backups:/dumps:ro" \
+            --entrypoint pg_restore "$candidate" \
+            --no-owner --exit-on-error --host=upgrade-pg --username=narrare \
+            --dbname=upgrade_restore_target "/dumps/$dump_name"; then
+            echo "::error::the pre-migration dump could not be restored into the fresh target"
+            exit 1
+          fi
+          target_revision=$(db_query upgrade_restore_target "SELECT version_num FROM alembic_version")
+          if [ "$target_revision" != "$before_revision" ]; then
+            echo "::error::restored target is at $target_revision, expected pre-upgrade revision $before_revision"
+            exit 1
+          fi
+          restored_novel=$(db_query upgrade_restore_target "SELECT count(*) FROM novels WHERE id = '$novel' AND title = '$novel_title'")
+          restored_chapter=$(db_query upgrade_restore_target "SELECT count(*) FROM chapters WHERE id = '$chapter' AND novel_id = '$novel' AND title = '$chapter_title'")
+          if [ "$restored_novel" != "1" ] || [ "$restored_chapter" != "1" ]; then
+            echo "::error::the restored target is missing the prepared book or chapter"
+            exit 1
+          fi
+          has_scenes=$(db_query upgrade_restore_target "SELECT CASE WHEN to_regclass('public.scenes') IS NULL THEN 0 ELSE 1 END")
+          if [ "$has_scenes" = "1" ]; then
+            restored_prose=$(db_query upgrade_restore_target "SELECT count(*) FROM scenes WHERE chapter_id = '$chapter' AND body = '$prose'")
+          else
+            restored_prose=$(db_query upgrade_restore_target "SELECT count(*) FROM chapters WHERE id = '$chapter' AND body = '$prose'")
+          fi
+          if [ "$restored_prose" != "1" ]; then
+            echo "::error::the restored target is missing the prepared prose"
+            exit 1
+          fi
+          db_query upgrade_restore_target "SELECT api_key FROM llm_providers WHERE id = '$provider'" \
+            > "$work/upgrade-restored-key.txt"
+          if [ ! -s "$work/upgrade-restored-key.txt" ]; then
+            echo "::error::the restored target is missing the synthetic provider key"
+            exit 1
+          fi
+          restored_key=$(cat "$work/upgrade-restored-key.txt")
+          if [ "$restored_key" != "$pre_upgrade_key" ]; then
+            echo "::error::the restored provider ciphertext differs from the pre-upgrade value"
+            exit 1
+          fi
+          printf '%s' "$synthetic_key" > "$work/upgrade-synthetic-key"
+          if ! docker run --rm --env-file "$work/upgrade.env" \
+            -v "$work:/upgrade-work:ro" \
+            --entrypoint .venv/bin/python "$candidate" -c '
+        from pathlib import Path
+        from cryptography.fernet import Fernet
+        import os
+        import sys
+
+        cipher = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+        expected = Path(sys.argv[2]).read_text(encoding="utf-8")
+        try:
+            decrypted = Fernet(os.environ["NARRE_SECRET_KEY"].encode()).decrypt(cipher.encode()).decode()
+        except Exception as exc:
+            print(f"decrypt failed: {type(exc).__name__}", file=sys.stderr)
+            raise SystemExit(1)
+        if decrypted != expected:
+            print("decrypted value did not match the synthetic test key", file=sys.stderr)
+            raise SystemExit(1)
+        print("provider key decrypted")
+        ' /upgrade-work/upgrade-restored-key.txt /upgrade-work/upgrade-synthetic-key; then
+            echo "::error::the synthetic provider key did not decrypt with the test key"
+            exit 1
+          fi
+          source_revision_after=$(db_query narrare "SELECT version_num FROM alembic_version")
+          source_key_after=$(db_query narrare "SELECT api_key FROM llm_providers WHERE id = '$provider'")
+          if [ -z "$source_key_after" ] || [ "$source_key_after" != "$pre_upgrade_key" ]; then
+            echo "::error::the source database changed during restore verification"
+            exit 1
+          fi
+          source_prose_after=$(db_query narrare "SELECT count(*) FROM scenes WHERE chapter_id = '$chapter' AND body = '$prose'")
+          if [ "$source_revision_after" != "$head_revision" ] \
+            || [ "$source_key_after" != "$source_key_before" ] \
+            || [ "$source_prose_after" != "$source_prose_before" ] \
+            || [ "$source_prose_after" != "1" ]; then
+            echo "::error::the source database changed during restore verification"
+            exit 1
+          fi
+          echo "restore verified: $dump_name restored into upgrade_restore_target at $before_revision with book, chapter, prose and synthetic provider key"
+          echo "source database unchanged at $head_revision"
+        else
+          echo "no dump expected: database was already at candidate revision $head_revision"
+        fi
         echo "upgraded: chapter intact, the prose is in a scene"
 
     - name: Clean up
       shell: bash
       if: always()
       run: |
+        set -euo pipefail
+        work="${RUNNER_TEMP:-/tmp}"
         docker logs upgrade-app 2>&1 | tail -60 || true
-        docker rm -f upgrade-app upgrade-pg >/dev/null 2>&1 || true
+        docker exec -e PGPASSWORD=narrare upgrade-pg psql -U narrare -d postgres \
+          -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS upgrade_restore_target WITH (FORCE)' \
+          >/dev/null 2>&1 || true
+        docker rm -f -v upgrade-app upgrade-pg >/dev/null 2>&1 || true
         docker network rm upgrade >/dev/null 2>&1 || true
+        docker volume rm upgrade-backup >/dev/null 2>&1 || true
+        rm -rf "$work/upgrade-backups"
+        rm -f "$work/upgrade.env" "$work/upgrade-setup.json" \
+          "$work/upgrade-chapter.json" "$work/upgrade-seed.json" \
+          "$work/upgrade-seed-scene.json" "$work/upgrade-provider.json" \
+          "$work/upgrade-provider-response.json" "$work/upgrade-read.json" \
+          "$work/upgrade-scenes.json" "$work/upgrade-restored-key.txt" \
+          "$work/upgrade-synthetic-key" >/dev/null 2>&1 || true
