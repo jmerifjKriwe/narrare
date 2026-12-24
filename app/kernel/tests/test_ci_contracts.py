@@ -13,10 +13,13 @@ from a new one. The executed cases need `bash`, and the resolver cases also
 
 from __future__ import annotations
 
+import hashlib
+import io
 import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of bash, no shell
+import tarfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 E2E = WORKFLOWS / "_e2e.yml"
+SETUP = ROOT / ".github" / "actions" / "setup" / "action.yml"
 
 STEP_OUTPUT_REFERENCE = re.compile(r"\$\{\{\s*steps\.([A-Za-z0-9_-]+)\.outputs\.")
 MATRIX_NAME_EXPRESSION = re.compile(r"\$\{\{\s*matrix\.")
@@ -610,3 +614,239 @@ def test_the_reusable_e2e_job_runs_one_shard_through_env_and_labels_artifacts() 
         "e2e-artifacts-${{ inputs.capability }}"
         "-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}"
     )
+
+
+# --- setup action: just download checksum ------------------------------------
+
+JUST_CHECKSUM_ENTRY = re.compile(
+    r'^\s*(\d+\.\d+\.\d+)\)\s+(?:sha256|expected_sha256)="([0-9a-f]{64})"\s*;;\s*$',
+    re.MULTILINE,
+)
+
+
+def _setup_steps() -> list[dict[str, Any]]:
+    action = _load_yaml(SETUP)
+    runs = action["runs"]
+    assert isinstance(runs, dict), "setup action has no runs mapping"
+    return _steps(cast("dict[str, Any]", runs))
+
+
+def _setup_step(fragment: str) -> dict[str, Any]:
+    matches = [step for step in _setup_steps() if fragment in str(step.get("name", ""))]
+    assert len(matches) == 1, f"expected one setup step matching {fragment!r}, got {len(matches)}"
+    return matches[0]
+
+
+def _checksum_table(script: str) -> dict[str, str]:
+    return dict(JUST_CHECKSUM_ENTRY.findall(script))
+
+
+def test_the_setup_action_pins_the_just_checksum_before_install() -> None:
+    """The checksum is the contract: lookup before download, compare before tar."""
+    action = _load_yaml(SETUP)
+    inputs = action["inputs"]
+    version = str(inputs["just-version"]["default"])
+
+    resolve = _setup_step("Resolve just checksum")
+    install = _setup_step("Install just")
+    resolve_table = _checksum_table(str(resolve["run"]))
+    install_table = _checksum_table(str(install["run"]))
+
+    assert resolve_table == install_table, "resolve and install checksum tables drifted"
+    assert version in install_table
+    assert re.fullmatch(r"[0-9a-f]{64}", install_table[version])
+
+    run = str(install["run"])
+    lookup = run.index("expected_sha256")
+    download = run.index("curl ")
+    verify = run.index("sha256sum")
+    unpack = run.index("tar -xzf")
+    assert lookup < download < verify < unpack
+    assert "checksum mismatch" in run
+    assert "exit 1" in run[verify:unpack]
+
+
+def test_the_just_cache_key_is_bound_to_the_pinned_checksum() -> None:
+    steps = _setup_steps()
+    names = [str(step.get("name", "")) for step in steps]
+    resolve = _setup_step("Resolve just checksum")
+    cache = _setup_step("Cache just binary")
+    install = _setup_step("Install just")
+
+    assert resolve.get("id") == "just-checksum"
+    assert "sha256=${sha256}" in str(resolve["run"])
+    key = str(cache["with"]["key"])
+    assert "${{ steps.just-checksum.outputs.sha256 }}" in key
+    assert "${{ inputs.just-version }}" in key
+    assert names.index(str(resolve["name"])) < names.index(str(cache["name"]))
+    assert names.index(str(cache["name"])) < names.index(str(install["name"]))
+
+
+def _stub_executable(bin_dir: Path, name: str, body: str) -> None:
+    stub = bin_dir / name
+    stub.write_text(body, encoding="utf-8")
+    stub.chmod(0o755)
+
+
+def _just_fixture_archive(tmp_path: Path, marker: Path) -> tuple[Path, str]:
+    """A minimal tar.gz shaped like the upstream release, with real sha256."""
+    archive = tmp_path / "just-fixture.tar.gz"
+    script = (f"#!/bin/sh\ntouch '{marker}'\necho \"just 1.58.0\"\n").encode()
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("just")
+        info.size = len(script)
+        info.mode = 0o755
+        tar.addfile(info, io.BytesIO(script))
+    return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def _run_just_install_step(
+    tmp_path: Path,
+    *,
+    version: str,
+    script: str,
+    archive: Path,
+    extra_stubs: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    calls = tmp_path / "curl-calls"
+    _stub_executable(
+        bin_dir,
+        "curl",
+        "#!/usr/bin/env bash\n"
+        'printf \'%s\\n\' "$*" >> "$CURL_CALLS"\n'
+        'out=""\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  case "$1" in\n'
+        '    -o) out="$2"; shift 2 ;;\n'
+        "    *) shift ;;\n"
+        "  esac\n"
+        "done\n"
+        'cp "$STUB_ARCHIVE" "$out"\n',
+    )
+    for name, body in (extra_stubs or {}).items():
+        _stub_executable(bin_dir, name, body)
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "JUST_VERSION": version,
+        "STUB_ARCHIVE": str(archive),
+        "CURL_CALLS": str(calls),
+    }
+    completed = _run_step(script, env=env, cwd=tmp_path)
+    return completed, home, calls
+
+
+def test_the_just_install_step_unpacks_only_a_matching_archive(tmp_path: Path) -> None:
+    script = str(_setup_step("Install just")["run"])
+    table = _checksum_table(script)
+    version = "1.58.0"
+    assert version in table
+    marker = tmp_path / "executed"
+    archive, digest = _just_fixture_archive(tmp_path, marker)
+    script = script.replace(table[version], digest)
+
+    completed, home, calls = _run_just_install_step(
+        tmp_path, version=version, script=script, archive=archive
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    binary = home / ".local" / "share" / "just" / "just"
+    assert binary.is_file()
+    assert os.access(binary, os.X_OK)
+    link = home / ".local" / "bin" / "just"
+    assert link.is_symlink()
+    assert link.resolve() == binary.resolve()
+    assert calls.exists()
+    assert not marker.exists(), "fixture script must not run during installation"
+    version_run = subprocess.run(  # noqa: S603  # nosec  # fixed argv, test-owned script
+        [str(binary), "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert version_run.returncode == 0
+    assert "just 1.58.0" in version_run.stdout
+    assert marker.exists()
+
+
+def test_the_just_install_step_refuses_a_checksum_mismatch_before_tar(tmp_path: Path) -> None:
+    script = str(_setup_step("Install just")["run"])
+    marker = tmp_path / "executed"
+    archive, _digest = _just_fixture_archive(tmp_path, marker)
+    tar_marker = tmp_path / "tar-ran"
+    completed, home, calls = _run_just_install_step(
+        tmp_path,
+        version="1.58.0",
+        script=script,
+        archive=archive,
+        extra_stubs={"tar": (f"#!/usr/bin/env bash\ntouch '{tar_marker}'\nexit 99\n")},
+    )
+
+    assert completed.returncode != 0
+    assert "checksum mismatch" in completed.stderr, completed.stdout + completed.stderr
+    assert calls.exists(), "curl should have run before the checksum check"
+    assert not tar_marker.exists(), "tar must not run on a checksum mismatch"
+    assert not (home / ".local" / "share" / "just" / "just").exists()
+    assert not marker.exists()
+
+
+def test_the_just_install_step_refuses_a_version_without_a_pinned_checksum(
+    tmp_path: Path,
+) -> None:
+    script = str(_setup_step("Install just")["run"])
+    marker = tmp_path / "executed"
+    archive, _digest = _just_fixture_archive(tmp_path, marker)
+    completed, home, calls = _run_just_install_step(
+        tmp_path, version="9.9.9", script=script, archive=archive
+    )
+
+    assert completed.returncode != 0
+    assert "no pinned checksum" in completed.stderr, completed.stdout + completed.stderr
+    assert not calls.exists(), "curl must not run for an unpinned version"
+    assert not (home / ".local" / "share" / "just" / "just").exists()
+    assert not marker.exists()
+
+
+def _run_just_checksum_step(
+    tmp_path: Path, version: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    step = _setup_step("Resolve just checksum")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {**os.environ, "JUST_VERSION": version, "GITHUB_OUTPUT": str(output)}
+    completed = _run_step(str(step["run"]), env=env, cwd=tmp_path)
+    return completed, output.read_text(encoding="utf-8")
+
+
+def test_the_just_checksum_step_emits_the_pinned_digest_and_rejects_unknown_versions(
+    tmp_path: Path,
+) -> None:
+    table = _checksum_table(str(_setup_step("Resolve just checksum")["run"]))
+    version = "1.58.0"
+    assert version in table
+
+    ok, output = _run_just_checksum_step(tmp_path, version)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert output == f"sha256={table[version]}\n"
+
+    missing, missing_output = _run_just_checksum_step(tmp_path, "9.9.9")
+    assert missing.returncode != 0
+    assert "no pinned checksum" in missing.stderr, missing.stdout + missing.stderr
+    assert missing_output == ""
+
+
+def test_a_changed_just_checksum_changes_the_cache_key() -> None:
+    cache = _setup_step("Cache just binary")
+    template = str(cache["with"]["key"])
+    expression = "${{ steps.just-checksum.outputs.sha256 }}"
+    assert expression in template
+
+    first = template.replace(expression, "a" * 64)
+    second = template.replace(expression, "b" * 64)
+    assert first != second
