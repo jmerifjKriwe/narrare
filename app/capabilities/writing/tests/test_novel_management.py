@@ -336,7 +336,9 @@ async def test_novel_read_carries_the_timestamp() -> None:
         assert stamp.tzinfo is not None
 
 
-async def test_an_export_leaves_the_novels_updated_at_alone(tmp_path: Path) -> None:
+async def test_an_export_leaves_the_novels_updated_at_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An export is a backup, not an edit: updated_at does not move.
 
     The column's onupdate stamps any ORM flush that touches the row without
@@ -344,6 +346,10 @@ async def test_an_export_leaves_the_novels_updated_at_alone(tmp_path: Path) -> N
     renumber idiom — or every export reads as the book's last write and the
     trace is born stale.
     """
+    root = tmp_path / "archives"
+    root.mkdir()
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", str(root))
+    target = root / "export"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         before = (await client.get(f"/api/writing/novels/{novel_id}")).json()
@@ -358,9 +364,10 @@ async def test_an_export_leaves_the_novels_updated_at_alone(tmp_path: Path) -> N
 
         filed = await client.post(
             f"/api/writing/novels/{novel_id}/export",
-            json={"mode": "path", "path": str(tmp_path / "export")},
+            json={"mode": "path", "path": str(target)},
         )
         assert filed.status_code == 200
+        assert filed.json()["path"] == str(target)
         after_path = (await client.get(f"/api/writing/novels/{novel_id}")).json()
         assert after_path["updated_at"] == written_at
         assert datetime.fromisoformat(after_path["last_exported_at"]) >= datetime.fromisoformat(
