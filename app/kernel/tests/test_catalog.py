@@ -918,6 +918,128 @@ def test_the_image_declares_the_model_directory() -> None:
     assert "VOLUME /var/lib/narrare/models" in dockerfile
 
 
+def test_the_image_declares_the_backup_directory() -> None:
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+    assert "NARRE_BACKUP_DIR=/backups" in dockerfile
+    assert "install -d -o 99 -g 100 /backups" in dockerfile
+    assert "VOLUME /backups" in dockerfile
+
+
+def _dockerignored(path: str, patterns: list[str]) -> bool:
+    """Evaluate ``path`` against .dockerignore patterns the way Docker matches.
+
+    Patterns are relative to the context root, ``**`` spans directories
+    (including none), and a directory pattern also excludes everything below
+    it. This is deliberately a small matcher, not a pattern-substring check:
+    a broad exclusion such as ``**/*.json`` or ``app/capabilities`` must
+    show up as ignoring the Dockerfile's inputs.
+    """
+
+    def matches(pattern: str, candidate: str) -> bool:
+        regex: list[str] = []
+        index = 0
+        while index < len(pattern):
+            if pattern.startswith("**/", index):
+                regex.append("(?:.*/)?")
+                index += 3
+            elif pattern.startswith("**", index):
+                regex.append(".*")
+                index += 2
+            elif pattern[index] == "*":
+                regex.append("[^/]*")
+                index += 1
+            elif pattern[index] == "?":
+                regex.append("[^/]")
+                index += 1
+            else:
+                regex.append(re.escape(pattern[index]))
+                index += 1
+        return re.fullmatch("".join(regex), candidate) is not None
+
+    segments = path.split("/")
+    prefixes = ["/".join(segments[:end]) for end in range(1, len(segments) + 1)]
+    return any(matches(pattern, prefix) for pattern in patterns for prefix in prefixes)
+
+
+def test_the_build_context_keeps_secrets_and_local_data_out() -> None:
+    ignored = [
+        line.strip().rstrip("/")
+        for line in Path(".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    for pattern in (
+        # Every exclusion added for .gitignore's secrets and local state.
+        "**/.env",
+        "**/.env.local",
+        "**/.env.*.local",
+        "**/*.pem",
+        "**/*.key",
+        "**/*.cert",
+        "docker-compose.override.yml",
+        "**/.narrare",
+        "**/*.narrare",
+        "**/*.dump",
+        "**/*.sql",
+        "**/*.log",
+        "**/logs",
+        "**/.mcp.json",
+        "**/.opencode",
+        "**/opencode.json",
+        "**/.tmp",
+        "**/test-results",
+        "**/test-results.prev-*",
+        "**/test-results-attached-*",
+        "**/.coverage",
+        "**/.coverage.*",
+        "**/coverage.*.xml",
+        "**/junit.xml",
+        "**/htmlcov",
+        "**/.hypothesis",
+        "**/*.tsbuildinfo",
+        "**/.vscode/settings.json",
+        "**/.idea",
+        "**/*.swp",
+        "**/*.swo",
+        "**/.DS_Store",
+    ):
+        assert pattern in ignored
+    # Every build-context input the Dockerfile copies (and the image metadata
+    # it reads) stays in the context under Docker's own matching rules; the
+    # root-level data exclusion is deliberately not recursive, so the model
+    # catalog under app/kernel/llm/data ships.
+    for required in (
+        "Dockerfile",
+        "alembic.ini",
+        "pyproject.toml",
+        "uv.lock",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "package.json",
+        "web/package.json",
+        "app",
+        "app/api/main.py",
+        "app/capabilities",
+        "app/capabilities/setup/web/routes.tsx",
+        "app/kernel/llm/data",
+        "app/kernel/llm/data/models.json",
+        "i18n",
+        "web",
+    ):
+        assert Path(required).exists()
+        assert not _dockerignored(required, ignored), f".dockerignore drops {required}"
+    # The two writable paths the image declares must stay pinned beside it.
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+    for line in (
+        "NARRE_BACKUP_DIR=/backups",
+        "NARRE_MODEL_DIR=/var/lib/narrare/models",
+        "install -d -o 99 -g 100 /backups",
+        "install -d -o 99 -g 100 /var/lib/narrare/models",
+        "VOLUME /backups",
+        "VOLUME /var/lib/narrare/models",
+    ):
+        assert line in dockerfile
+
+
 def test_the_test_assets_stay_out_of_the_image() -> None:
     ignored = [
         line.strip().rstrip("/")

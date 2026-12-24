@@ -315,7 +315,20 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise BackupFailed(f"could not create the dump directory {directory}: {exc}") from exc
-    database = database_url.rsplit("/", 1)[-1]
+    try:
+        url = make_url(database_url)
+    except ArgumentError as exc:
+        # SQLAlchemy's, not Python's: an unparseable URL must meet the
+        # module's contract — every failure is BackupFailed — even
+        # though prepare_database never hands one here (latent, direct
+        # callers only).
+        raise BackupFailed(f"the database URL does not parse: {exc}") from exc
+    if not url.database:
+        raise BackupFailed("the database URL names no database")
+    # The filename prefix and the retention group name the database only;
+    # connection options (TLS and other query parameters) are not part of it,
+    # so changing them keeps the same assignment and still matches old dumps.
+    database = url.database
     file = directory / f"{database}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.dump"
     partial = file.with_name(f"{file.name}.partial")
     try:

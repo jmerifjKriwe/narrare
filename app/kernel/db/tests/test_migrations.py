@@ -1852,6 +1852,13 @@ def test_scratch_database_name_is_derived_per_target() -> None:
     name_for = migrate_module._scratch_database_name  # pyright: ignore[reportPrivateUsage]
     assert name_for(one) == name_for(one)
     assert name_for(one) != name_for(two)
+    # A connection option such as TLS changes only how the target is reached,
+    # not which target the scratch belongs to.
+    assert name_for(f"{one}?ssl=require") == name_for(one)
+    assert name_for(f"{one}?sslmode=verify-full") == name_for(one)
+    # Different hosts still map to different assignments.
+    other_host = "postgresql+asyncpg://narrare:narrare@db.example:5433/one"
+    assert name_for(other_host) != name_for(one)
     for target in (one, two):
         name = name_for(target)
         assert len(name.encode()) <= 63
@@ -3271,6 +3278,19 @@ async def test_malformed_backup_command_template_is_a_named_refusal(
             await dump_database(url, tmp_path)
 
 
+async def test_unparseable_or_databaseless_url_is_a_named_refusal(tmp_path: Path) -> None:
+    """A URL that cannot parse or names no database is BackupFailed, not a raw error."""
+    for malformed, reason in (
+        ("not a url", "does not parse"),  # ArgumentError from SQLAlchemy's parser
+        ("postgresql+asyncpg://host:5432", "names no database"),  # database is None
+        ("postgresql+asyncpg://host/", "names no database"),  # database is ""
+    ):
+        with pytest.raises(BackupFailed) as failed:
+            await dump_database(malformed, tmp_path)
+        assert reason in str(failed.value)
+        assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+
+
 async def test_stdout_that_is_not_a_dump_is_refused(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3305,6 +3325,47 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     kept_anyway = await dump_database(url, tmp_path, keep=0)
     assert kept_anyway.exists()
     assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
+
+
+async def test_dump_names_ignore_url_query_options(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TLS and other URL options never enter dump names or the retention prefix.
+
+    The filename prefix is the database name alone: a URL with ``?ssl=...``
+    or ``?sslmode=...`` still yields ``<database>-<timestamp>.dump`` and shares
+    the retention group with dumps taken before the option was set. Reusing
+    the first dump's bytes keeps the test off the network for the option URLs.
+    """
+    database = make_url(url).database
+    assert database
+    first = await dump_database(url, tmp_path)
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(first.read_bytes())
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    with_ssl = await dump_database(f"{url}?ssl=require", tmp_path, keep=2)
+    # The first TLS run retains the plain-URL dump still under the same
+    # database prefix; only the second run's keep=2 evicts it.
+    assert first.exists()
+    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+        [first.name, with_ssl.name]
+    )
+    with_sslmode = await dump_database(f"{url}?sslmode=verify-full", tmp_path, keep=2)
+
+    for dump in (first, with_ssl, with_sslmode):
+        assert dump.name.startswith(f"{database}-")
+        assert dump.name.endswith(".dump")
+        assert "?" not in dump.name
+    # keep=2: each run kept itself and its predecessor, so the old dump under
+    # the plain URL was matched by the TLS runs' retention group and evicted
+    # only by the second run.
+    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+        [with_ssl.name, with_sslmode.name]
+    )
 
 
 def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
