@@ -156,6 +156,13 @@ test-cov:
 test-docs:
     uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
 
+# No database: --noconftest keeps the DB-bearing app/conftest.py and the
+# capability conftest out; list only fixture-free modules here.
+# Pure-logic unit tests that need no fixtures or PostgreSQL.
+[group("Tests")]
+test-pure:
+    uv run pytest --noconftest app/capabilities/knowledge/tests/test_chunking_properties.py -q
+
 # `all` or a capability name overrides the affected default; workers are the
 # second argument, else two with 6 GB to spare, and an attached instance (the
 # container gate) runs serially on one database. Issue #776 records the OOM
