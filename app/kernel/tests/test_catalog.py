@@ -918,6 +918,13 @@ def test_the_image_declares_the_model_directory() -> None:
     assert "VOLUME /var/lib/narrare/models" in dockerfile
 
 
+def test_the_image_declares_the_interchange_archives_root() -> None:
+    dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+    assert "NARRE_INTERCHANGE_ROOT=/archives" in dockerfile
+    assert "install -d -o 99 -g 100 /archives" in dockerfile
+    assert "VOLUME /archives" in dockerfile
+
+
 def test_the_test_assets_stay_out_of_the_image() -> None:
     ignored = [
         line.strip().rstrip("/")

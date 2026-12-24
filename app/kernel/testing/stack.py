@@ -24,6 +24,7 @@ runs a suite against a virgin instance and reads what that first boot produced.
 """
 
 import asyncio
+import atexit
 import os
 import shutil
 import signal
@@ -488,6 +489,25 @@ def _spawn_web() -> subprocess.Popen[bytes]:
 
 
 _shared_web: subprocess.Popen[bytes] | None = None
+
+_run_interchange_root_dir: str | None = None
+
+
+def _run_interchange_root() -> str:
+    """One interchange root this process owns, under the run's temp dir.
+
+    Every spawned API gets the same directory: a cache hit restarts the API
+    on the same environment, and the path-export E2E creates its target
+    below the configured root. Removed when the pytest process exits.
+    """
+    global _run_interchange_root_dir
+    if _run_interchange_root_dir is None:
+        root = tempfile.mkdtemp(prefix="narrare-e2e-interchange-")
+        atexit.register(shutil.rmtree, root, ignore_errors=True)
+        _run_interchange_root_dir = root
+    return _run_interchange_root_dir
+
+
 # Only an opt-in guarded fixture reset can quarantine a database. Keep this
 # independent of the cache so handing the port to another key cannot clear it.
 _REFUSED_RESET_DATABASES: set[str] = set()
@@ -643,6 +663,10 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
         "NARRE_DATABASE_URL": url_for(database),
         "NARRE_SECRET_KEY": E2E_SECRET_KEY,
         "NARRE_KEYRING": "off",
+        # Path mode works only under a configured root; the stack owns one
+        # per process under the run's temp directory, and a caller extra may
+        # still replace it.
+        "NARRE_INTERCHANGE_ROOT": _run_interchange_root(),
     }
     # The release check is a network call every stack must opt into, so the
     # default wins over the ambient environment; the caller's `env` below still

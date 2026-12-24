@@ -56,6 +56,9 @@ services:
       NARRE_LLM_MODEL: ${NARRE_LLM_MODEL:-}
       NARRE_LLM_API_KEY: ${NARRE_LLM_API_KEY:-}
       NARRE_BACKUP_DIR: /backups
+      # Server-side interchange paths stay inside the archives volume; an
+      # operator may point it at another mounted directory.
+      NARRE_INTERCHANGE_ROOT: ${NARRE_INTERCHANGE_ROOT:-/archives}
       # The browser origin(s) this install serves. Unset means the published
       # NARRE_PORT on both loopback spellings. An explicit value replaces that
       # derived list: include http://localhost:<NARRE_PORT> and
@@ -75,6 +78,8 @@ services:
       # The embedding models downloaded in the settings screen land here; a
       # lost volume means downloading them again, not a broken install.
       - models:/var/lib/narrare/models
+      # Server-side interchange path exports and imports stay in this volume.
+      - archives:/archives
     depends_on:
       postgres:
         condition: service_healthy
@@ -105,3 +110,4 @@ volumes:
   pgdata:
   backups:
   models:
+  archives:

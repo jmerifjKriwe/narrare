@@ -83,6 +83,15 @@ ATTACH_SKIP_SANDBOXED_APP = (
 )
 
 
+def _interchange_root(stack: Stack) -> Path:
+    """The interchange root the running E2E stack was spawned with."""
+    configured = stack.environment.get("NARRE_INTERCHANGE_ROOT", "")
+    assert configured, "the E2E stack must configure NARRE_INTERCHANGE_ROOT"
+    root = Path(configured)
+    assert root.is_absolute() and root.is_dir(), configured
+    return root
+
+
 def _stored_body(scene_id: str) -> str:
     """The scene's row as the server holds it — the race's truth, not the page."""
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
@@ -696,19 +705,58 @@ def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
     assert_accessible(page)
 
     # The export writes the stored bodies, not a re-layout: the chapter's
-    # scene section is byte-identical to the stored body.
-    with tempfile.TemporaryDirectory() as target:
+    # scene section is byte-identical to the stored body. It lands under the
+    # stack's configured interchange root.
+    root = _interchange_root(installed)
+    with tempfile.TemporaryDirectory(dir=root) as staging:
+        target = Path(staging) / "export"
         with httpx.Client(base_url=API_URL, timeout=30.0) as client:
             receipt = client.post(
                 f"/api/writing/novels/{novel_id}/export",
-                json={"mode": "path", "path": target},
+                json={"mode": "path", "path": str(target)},
             )
         receipt.raise_for_status()
-        chapter_files = sorted((Path(target) / "chapters").glob("*.md"))
+        assert Path(receipt.json()["path"]) == target
+        chapter_files = sorted((target / "chapters").glob("*.md"))
         assert len(chapter_files) == 1
         exported = chapter_files[0].read_text(encoding="utf-8")
     _, _, section = exported.partition("---\n\n")
     assert section == f"## Die Formen\n\n{stored}"
+
+
+def test_path_mode_is_confined_to_the_stack_root(installed: Stack) -> None:
+    """The running API refuses an outside path and a symlink escape with 422
+    on field `path`; the external directory keeps its bytes and gains no
+    files. The export test above proves the in-root path succeeds."""
+    root = _interchange_root(installed)
+    novel_id, _ = _seed_scene()
+    with tempfile.TemporaryDirectory() as external_name:
+        external = Path(external_name)
+        sentinel = external / "sentinel.txt"
+        sentinel.write_bytes(b"keep")
+        link = root / "external-link"
+        link.symlink_to(external, target_is_directory=True)
+        try:
+            with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+                for target in (external / "export", link / "export"):
+                    response = client.post(
+                        f"/api/writing/novels/{novel_id}/export",
+                        json={"mode": "path", "path": str(target)},
+                    )
+                    assert response.status_code == 422, response.text
+                    detail = response.json()["detail"]
+                    assert [entry["loc"] for entry in detail] == [["body", "path"]]
+                    assert detail[0]["msg"] == "path is not allowed under the interchange root"
+                    assert str(external) not in str(detail)
+                for source in (str(external), str(link)):
+                    imported = client.post("/api/writing/novels/import", data={"path": source})
+                    assert imported.status_code == 422, imported.text
+                    import_detail = imported.json()["detail"]
+                    assert [entry["loc"] for entry in import_detail] == [["body", "path"]]
+        finally:
+            link.unlink(missing_ok=True)
+        assert sentinel.read_bytes() == b"keep"
+        assert sorted(entry.name for entry in external.iterdir()) == ["sentinel.txt"]
 
 
 def test_keyboard_toggles_save_marks_and_survive_a_reload(page: Page, installed: Stack) -> None:
