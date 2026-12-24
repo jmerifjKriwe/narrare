@@ -562,6 +562,7 @@ async def test_a_malformed_first_pass_is_a_recorded_error_beside_the_retry(
         ("error", "extraction-failed"),
         ("ok", None),
     ]
+    assert [request.max_tokens for request in provider.requests] == [4_096, 4_096]
     assert detail.json()["usage"]["calls"] == 2
     assert detail.json()["usage"]["errors"] == 1
 
@@ -625,10 +626,11 @@ async def test_an_empty_novel_still_leaves_one_run() -> None:
     assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
 
 
-async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
+async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify invalid provider output exhausts retries without findings or audit rows."""
+    """Verify invalid provider output exhausts retries, leaving findings empty
+    while every provider attempt — four in all — stays in the audit."""
 
     monkeypatch.setattr(
         "app.capabilities.knowledge.consistency.require_provider", _resolving(_GarbageProvider())
@@ -652,8 +654,21 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     async with Session() as session:
         findings = await session.scalar(text("SELECT count(*) FROM consistency_findings"))
         calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        distinct_ids = await session.scalar(text("SELECT count(DISTINCT id) FROM llm_calls"))
+        runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
+        booked = (
+            await session.execute(
+                text("SELECT status, error_code, input_tokens, output_tokens FROM llm_calls")
+            )
+        ).all()
     assert findings == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    assert runs == 0
+    # MAX_ATTEMPTS = 2 x two structured attempts each: every attempt has its
+    # own durable row, and unknown consumption stays NULL.
+    assert calls == 4
+    assert distinct_ids == 4
+    assert {(row.status, row.error_code) for row in booked} == {("error", "extraction-failed")}
+    assert all(row.input_tokens is None and row.output_tokens is None for row in booked)
 
 
 async def test_a_rerun_stacks_nothing_and_a_consumed_finding_files_fresh() -> None:

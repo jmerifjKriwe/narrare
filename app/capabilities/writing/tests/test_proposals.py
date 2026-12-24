@@ -171,8 +171,9 @@ async def test_create_stores_paragraph_hunks_with_run_metadata(
         assert listed.status_code == 200
         assert [row["id"] for row in listed.json()] == [proposal["id"]]
 
-    # The generation rode the purpose marker and the source passage.
+    # The generation rode the purpose marker, the resolved limit and the source passage.
     assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
     prompt = provider.request.messages[0].content
     assert f"{PURPOSE_PREFIX}{PURPOSE_REWRITE}" in prompt
     assert f"{SOURCE_PREFIX}{read['body']}" in prompt
@@ -183,6 +184,33 @@ async def test_create_stores_paragraph_hunks_with_run_metadata(
     assert audit.task_key == "writing.rewrite"
     assert audit.status == "ok"
     assert audit.response_text == PROPOSED
+
+
+async def test_a_successful_rewrite_audit_row_rolls_back_with_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ok audit row rides the request's transaction: a failed write leaves none."""
+    _install_stub(monkeypatch, PROPOSED)
+    from app.capabilities.writing.proposal_repository import ProposalHunkRepository
+
+    async def fail_hunks(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("proposal write failed")
+
+    monkeypatch.setattr(ProposalHunkRepository, "create_many", fail_hunks)
+    async with _client() as client:
+        novel_id, _c, scene_id, read = await _setup_scene(client)
+        with pytest.raises(RuntimeError, match="proposal write failed"):
+            await client.post(
+                _proposals_path(novel_id, scene_id),
+                json={"passage": read["body"], "expected_version": read["body_version"]},
+            )
+        listed = await client.get(_proposals_path(novel_id, scene_id))
+    assert listed.json() == []
+    async with Session() as session:
+        count = await session.scalar(
+            text("SELECT count(*) FROM llm_calls WHERE task_key = 'writing.rewrite'")
+        )
+    assert count == 0
 
 
 async def test_two_sequential_accepts_in_odd_order_compose(
