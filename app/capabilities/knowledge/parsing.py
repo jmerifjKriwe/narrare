@@ -29,9 +29,9 @@ MAX_TARGET_LENGTH = 200
 MAX_RELATION_TYPE_LENGTH = 80
 
 
-def _refuse(shape: str, reason: str, shown: object) -> MalformedAnswerError:
-    """Build a parse error with at most 200 characters of the rejected value's repr."""
-    return MalformedAnswerError(f"not a JSON array of {shape}: {reason} ({repr(shown)[:200]})")
+def _refuse(shape: str, reason: str, _shown: object) -> MalformedAnswerError:
+    """Name the shape and reason, never echo the rejected answer's prose."""
+    return MalformedAnswerError(f"not a JSON array of {shape}: {reason}")
 
 
 def _items_of(shape: str, document: object) -> list[object]:
@@ -89,9 +89,7 @@ def parse_entities(answer: str) -> list[ParsedEntity]:
             raise _refuse("entities", "an item has no name", item)
         if len(name) > MAX_NAME_LENGTH:
             raise _refuse(
-                # The name's true length rides the reason: the repr below
-                # clips the shown item, so without the count a 2000-character
-                # name would look like a 200-character one.
+                # The true length rides the reason so an over-long name stays diagnosable.
                 "entities",
                 f"an item's name is {len(name)} characters, over the {MAX_NAME_LENGTH} limit",
                 item,
@@ -182,8 +180,7 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
             raise _refuse("findings", "an item has no summary", item)
         if len(summary) > MAX_SUMMARY_LENGTH:
             raise _refuse(
-                # The summary's true length rides the reason, the way the
-                # entity parse's does: the repr below clips the shown item.
+                # The true length rides the reason so an over-long summary stays diagnosable.
                 "findings",
                 f"an item's summary is {len(summary)} characters,"
                 f" over the {MAX_SUMMARY_LENGTH} limit",

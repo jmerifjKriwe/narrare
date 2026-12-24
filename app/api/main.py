@@ -19,6 +19,7 @@ from importlib import import_module
 from inspect import iscoroutinefunction
 from logging import INFO, Formatter, basicConfig, getLogger
 from pathlib import Path
+from traceback import extract_tb
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -55,7 +56,16 @@ class _JsonFormatter(Formatter):
             "message": record.getMessage(),
         }
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            exc_type, _, tb = record.exc_info
+            frames = (
+                []
+                if tb is None
+                else [
+                    f"{frame.filename}:{frame.lineno} in {frame.name}" for frame in extract_tb(tb)
+                ]
+            )
+            name = exc_type.__name__ if exc_type is not None else "Exception"
+            payload["exc"] = "\n".join([*frames, name])
         return json.dumps(payload, ensure_ascii=False)
 
 

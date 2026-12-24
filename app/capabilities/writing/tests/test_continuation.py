@@ -187,7 +187,7 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
     assert row.error == (
         None
         if frame == "event: done"
-        else "provider failed"
+        else "RuntimeError"
         if frame == "event: error"
         else "stream interrupted"
     )
@@ -311,7 +311,7 @@ class _DyingProvider:
     [
         (
             RuntimeError("the provider died"),
-            'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n',
+            'event: error\ndata: {"code": "unknown"}\n\n',
         ),
         (
             ModelNotFoundError("acme/turbo-3"),
@@ -323,7 +323,7 @@ class _DyingProvider:
             ProviderAuthError("the endpoint refused the credential (401): bad key"),
             "event: error\ndata: "
             '{"code": "provider-auth",'
-            ' "detail": "the endpoint refused the credential (401): bad key"}\n\n',
+            ' "detail": "the endpoint refused the credential (401)"}\n\n',
         ),
     ],
 )
@@ -379,7 +379,7 @@ async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
         ).one()
     assert row.task_key == "writing.continuation"
     assert row.status == "error"
-    assert "the provider died" in row.error
+    assert row.error == "RuntimeError"
     assert row.error_code == "unknown"
 
 
@@ -1989,9 +1989,7 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     assert _deltas(response.text) == ["Halb"]
     names = event_names(response.text)
     assert names.count("error") == 1
-    assert response.text.endswith(
-        'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n'
-    )
+    assert response.text.endswith('event: error\ndata: {"code": "unknown"}\n\n')
     assert "done" not in names
 
 

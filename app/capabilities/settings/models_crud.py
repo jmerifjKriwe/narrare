@@ -27,7 +27,7 @@ from app.capabilities.settings.model_types import (
 from app.kernel.configuration import fakes_allowed
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import effective_info
-from app.kernel.llm.contract import CompletionRequest
+from app.kernel.llm.contract import CompletionRequest, safe_failure_detail
 from app.kernel.llm.models import ERROR, LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.resolution import assignment_output_profile, from_profile
 
@@ -288,8 +288,9 @@ class ModelCrudMixin(ModelServiceBase):
             ):
                 pass
         except Exception as failure:
+            error = safe_failure_detail(failure) or "the provider call failed"
             return TestResult(
-                ok=False, error=str(failure), latency_ms=round((monotonic() - started) * 1000)
+                ok=False, error=error, latency_ms=round((monotonic() - started) * 1000)
             )
         return TestResult(ok=True, error=None, latency_ms=round((monotonic() - started) * 1000))
 

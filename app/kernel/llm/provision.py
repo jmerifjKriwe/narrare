@@ -36,7 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
-from app.kernel.llm.contract import CompletionRequest, TextProvider, UnknownProviderKindError
+from app.kernel.llm.contract import (
+    CompletionRequest,
+    TextProvider,
+    UnknownProviderKindError,
+    safe_failure_detail,
+)
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
@@ -321,7 +326,8 @@ async def probe_provider(
         async for _ in stream:
             pass
     except Exception as failure:
-        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=str(failure))
+        error = safe_failure_detail(failure) or "the provider call failed"
+        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=error)
     return ProbeOutcome(ok=True, latency_ms=_latency(started), error=None)
 
 
@@ -418,8 +424,8 @@ def store_key(provider_id: UUID, plaintext: str) -> tuple[str, str | None]:
         column = save_key(provider_id, plaintext)
     except NoKeyStoreError:
         raise
-    except Exception as failure:
-        raise NoKeyStoreError(f"the key store failed while saving: {failure}") from failure
+    except Exception:
+        raise NoKeyStoreError("the key store failed while saving") from None
     return column, plaintext[-4:]
 
 

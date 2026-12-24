@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator  # noqa: TC003
 
 import pytest
 
+from app.api.main import _JsonFormatter  # pyright: ignore[reportPrivateUsage]
 from app.kernel.errors import ErrorCode
 from app.kernel.llm.contract import (
     DONE,
@@ -81,10 +82,10 @@ def test_every_failure_maps_to_its_wire_code(failure: Exception, expected: str) 
     assert error_code(failure) == expected
 
 
-def test_an_unclassified_failure_is_the_unknown_frame_with_its_detail() -> None:
-    """What the reader cannot translate still rides along, behind the code."""
+def test_an_unclassified_failure_frame_carries_only_the_code() -> None:
+    """A foreign failure's raw message never enters the frame: just the code."""
     assert failure_frame(RuntimeError("the provider died")) == (
-        'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n'
+        'event: error\ndata: {"code": "unknown"}\n\n'
     )
 
 
@@ -97,15 +98,47 @@ def test_a_missing_model_frame_names_the_model_and_the_detail() -> None:
     )
 
 
-def test_a_refused_credential_frame_carries_the_refusal_detail() -> None:
-    message = "the endpoint refused the credential (401): Incorrect API key provided"
-    frame = failure_frame(ProviderAuthError(message))
-    assert frame == (f'event: error\ndata: {{"code": "provider-auth", "detail": "{message}"}}\n\n')
+def test_a_refused_credential_frame_carries_the_fixed_refusal_detail() -> None:
+    """Even an auth failure constructed with raw text frames the fixed sentence."""
+    frame = failure_frame(ProviderAuthError("the endpoint refused the credential (401): bad key"))
+    assert frame == (
+        'event: error\ndata: {"code": "provider-auth",'
+        ' "detail": "the endpoint refused the credential (401)"}\n\n'
+    )
 
 
 def test_a_silent_failure_yields_the_bare_unknown_frame() -> None:
     """An exception with nothing to say sends the code, never an empty detail."""
     assert failure_frame(Exception()) == 'event: error\ndata: {"code": "unknown"}\n\n'
+
+
+async def test_sentinel_key_and_prose_never_reach_frames_or_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Raw provider/SDK markers leak into no frame, log message or traceback; codes stay."""
+    import sys
+    from logging import ERROR, LogRecord
+
+    key, prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{key} {prose}"
+    frames = [
+        frame
+        async for frame in answer_events(
+            streamed(Delta("Halb"), fail=RuntimeError(marker)), log="probe stream failed"
+        )
+    ]
+    assert "".join(frames) == (
+        'data: {"delta": "Halb"}\n\nevent: error\ndata: {"code": "unknown"}\n\n'
+    )
+    assert key not in "".join(frames) + caplog.text and prose not in "".join(frames) + caplog.text
+    assert "probe stream failed: unknown" in caplog.text
+    try:
+        raise RuntimeError(marker)
+    except RuntimeError:
+        rendered = _JsonFormatter().format(
+            LogRecord("narrare", ERROR, __file__, 1, "failed", (), sys.exc_info())
+        )
+    assert key not in rendered and prose not in rendered and "RuntimeError" in rendered
 
 
 async def streamed(
@@ -168,7 +201,7 @@ async def test_a_failure_mid_stream_is_the_one_coded_frame(
         '{"code": "model-not-found", "model": "acme/turbo-3",'
         ' "detail": "the endpoint does not serve the model \'acme/turbo-3\'"}\n\n',
     ]
-    assert caplog.messages == ["probe stream failed"]
+    assert caplog.messages == ["probe stream failed: model-not-found"]
 
 
 @pytest.mark.parametrize(

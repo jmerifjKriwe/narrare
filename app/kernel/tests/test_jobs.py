@@ -217,7 +217,7 @@ async def test_a_failing_handler_earns_one_rerun_then_fails(a_user: None) -> Non
 
     async def exploding(_: AsyncSession, claimed: Job, report: ProgressReport) -> dict[str, object]:
         calls.append("ran")
-        raise ValueError("extraction exploded")
+        raise ValueError("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")
 
     worker = Worker(Session, {"kind": exploding})
 
@@ -225,15 +225,13 @@ async def test_a_failing_handler_earns_one_rerun_then_fails(a_user: None) -> Non
     first = await _job(job.id)
     assert first.status == QUEUED  # back in line for its one re-run
     assert first.retry_count == 1
-    assert first.error is not None
-    assert "extraction exploded" in first.error
+    assert first.error == "ValueError"
 
     assert await worker.run_once() is True  # the re-run
     second = await _job(job.id)
     assert second.status == FAILED  # terminal now
     assert second.retry_count == 2
-    assert second.error is not None
-    assert "extraction exploded" in second.error
+    assert second.error == "ValueError"
 
     assert await worker.run_once() is False  # idle: there is no third run
     assert len(calls) == 2
@@ -283,8 +281,7 @@ async def test_report_persists_progress_and_survives_a_later_raise(a_user: None)
     job_row = await _job(job.id)
     assert job_row.progress == 50
     assert job_row.status == FAILED
-    assert job_row.error is not None
-    assert "boom" in job_row.error
+    assert job_row.error == "RuntimeError"
 
 
 async def test_a_retry_that_succeeds_clears_the_earlier_error(a_user: None) -> None:

@@ -61,6 +61,7 @@ from app.kernel.llm.contract import (
     Message,
     Usage,
     error_code,
+    safe_failure_detail,
     single_line,
 )
 from app.kernel.llm.resolution import require_provider
@@ -348,6 +349,9 @@ class ProposalMixin(WritingServiceBase):
             # partial answer included — in its own short commit before the
             # refusal raises (the stream finalizer's rule). Nothing else
             # was written; the booking is the only side effect.
+            detail = safe_failure_detail(error) or (
+                f"the provider call failed ({type(error).__name__})"
+            )
             await self._record_rewrite_call(
                 resolved,
                 prompt=prompt,
@@ -356,11 +360,11 @@ class ProposalMixin(WritingServiceBase):
                 usage=usage,
                 status="error",
                 novel_id=novel_id,
-                error=str(error),
+                error=detail,
                 code=str(error_code(error)),
             )
             await self.session.commit()
-            raise ProposalProviderError(str(error)) from None
+            raise ProposalProviderError(detail) from None
         proposed = "".join(pieces)
         latency_ms = round((monotonic() - started) * 1000)
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)

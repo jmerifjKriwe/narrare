@@ -48,7 +48,13 @@ from app.kernel.db.session import get_session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, coded_detail
 from app.kernel.llm.audit import audited_stream
-from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
+from app.kernel.llm.contract import (
+    CompletionEvent,
+    CompletionRequest,
+    Message,
+    error_code,
+    safe_failure_detail,
+)
 from app.kernel.llm.streaming import FinalizingStreamingResponse, answer_events
 
 router = APIRouter(prefix="/api/prompts", tags=["prompts"])
@@ -322,9 +328,13 @@ async def live_test_prompt(
         ) from None
     except Exception as failure:
         await events.aclose()
-        logger.exception("live test provider failed before its first token")
+        logger.error("live test provider failed before its first token: %s", error_code(failure))
         raise HTTPException(
-            status_code=502, detail=coded_detail(error_code(failure), str(failure))
+            status_code=502,
+            detail=coded_detail(
+                error_code(failure),
+                safe_failure_detail(failure) or "the provider call failed",
+            ),
         ) from None
     return FinalizingStreamingResponse(
         _live_test_events(prepared, events, first),

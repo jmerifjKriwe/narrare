@@ -23,6 +23,7 @@ from typing import Any, cast
 
 import httpx
 
+from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
     DONE,
     CompletionEvent,
@@ -51,43 +52,36 @@ same split-second connect bound and patient read bound the openai-chat
 adapter's client carries."""
 
 
-def _error_detail(body: str) -> str:
-    """The vendor's own message from an error body, or the raw body itself.
-
-    The wire's envelope is ``{"type": "error", "error": {"type": …,
-    "message": …}}`` — but a proxy may hand back any JSON value, or any
-    bytes at all, and those travel verbatim rather than being swallowed or
-    crashing the parser. The status, not the body, decides the failure.
-    """
-    try:
-        payload: Any = json.loads(body)
-    except ValueError:
-        return body
-    if not isinstance(payload, dict):
-        return body
-    envelope = cast("dict[str, Any]", payload)
-    error = envelope.get("error")
-    if isinstance(error, dict):
-        message = cast("dict[str, Any]", error).get("message")
-        if isinstance(message, str):
-            return message
-    return body
-
-
-def _refusal(model: str, status: int, body: str) -> RuntimeError:
-    """The typed failure a non-2xx answer maps to, or the unclassified one.
+def _refusal(model: str, status: int) -> RuntimeError:
+    """The typed failure a non-2xx answer maps to, or the fixed one.
 
     A 404 names the model and a 401 names the credential — the contract's two
     actionable failures, raised the same way the SDK's exceptions are on the
-    openai-chat side. Anything else stays unclassified for the error frames
-    to translate (plan Task 8).
+    openai-chat side. Anything else stays unclassified with only the status:
+    the response body never enters the exception.
     """
-    detail = _error_detail(body)
     if status == 404:
         return ModelNotFoundError(model)
     if status == 401:
-        return ProviderAuthError(f"the endpoint refused the credential (401): {detail}")
-    return RuntimeError(f"the endpoint answered {status}: {detail}")
+        return ProviderAuthError("the endpoint refused the credential (401)")
+    return SafeRuntimeError(f"the endpoint answered {status}")
+
+
+def _parse_event(line: str) -> dict[str, Any]:
+    """One ``data:`` line as the wire's event object.
+
+    Invalid JSON or a payload that is not the wire's object is a fixed safe
+    refusal with no chained cause: raw stream bytes never ride along.
+    """
+    parsed: Any = None
+    failure: Exception | None = None
+    try:
+        parsed = json.loads(line.removeprefix("data:").strip())
+    except ValueError as caught:
+        failure = caught
+    if failure is not None or not isinstance(parsed, dict):
+        raise SafeRuntimeError("the provider answered malformed stream data") from None
+    return cast("dict[str, Any]", parsed)
 
 
 def _stream_error(model: str, payload: dict[str, Any]) -> RuntimeError:
@@ -96,14 +90,15 @@ def _stream_error(model: str, payload: dict[str, Any]) -> RuntimeError:
     A refusal can arrive after the headers: the status was 200 and the error
     travels as the stream's own event. The same two types map as above, and
     a body that is not the wire's object stays unclassified the same way.
+    The vendor's message and type never ride the exception's sentence.
     """
     error = payload.get("error")
     kind = cast("dict[str, Any]", error).get("type") if isinstance(error, dict) else None
     if kind == "not_found_error":
         return ModelNotFoundError(model)
     if kind == "authentication_error":
-        return ProviderAuthError(f"the endpoint refused the credential ({kind})")
-    return RuntimeError(f"the stream carried an error event ({kind})")
+        return ProviderAuthError("the endpoint refused the credential (401)")
+    return SafeRuntimeError("the stream carried an error event")
 
 
 class AnthropicMessagesProvider:
@@ -199,45 +194,52 @@ class AnthropicMessagesProvider:
 
         input_tokens: int | None = None
         usage: Usage | None = None
-        async with (
-            httpx.AsyncClient(
-                base_url=self.base_url,
-                timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
-            ) as client,
-            client.stream("POST", "/messages", headers=headers, json=body) as response,
-        ):
-            if response.status_code >= 300:
-                detail = (await response.aread()).decode("utf-8", errors="replace")
-                raise _refusal(self.model, response.status_code, detail)
-            async for line in response.aiter_lines():
-                if not line.startswith("data:"):
-                    # The ``event:`` lines repeat the payload's type; the
-                    # payload is the one authority this parser needs.
-                    continue
-                event: dict[str, Any] = json.loads(line.removeprefix("data:").strip())
-                kind = event.get("type")
-                if kind == "message_start":
-                    start: dict[str, Any] = event.get("message") or {}
-                    reported_start: dict[str, Any] = start.get("usage") or {}
-                    input_tokens = reported_start.get("input_tokens")
-                elif kind == "content_block_delta":
-                    delta: dict[str, Any] = event.get("delta") or {}
-                    text = delta.get("text")
-                    if delta.get("type") == "text_delta" and isinstance(text, str):
-                        yield Delta(text=text)
-                elif kind == "message_delta":
-                    reported_delta: dict[str, Any] = event.get("usage") or {}
-                    output = reported_delta.get("output_tokens")
-                    if output is not None and usage is None:
-                        usage = Usage(
-                            input_tokens=input_tokens if input_tokens is not None else 0,
-                            output_tokens=output,
-                        )
-                        yield usage
-                elif kind == "message_stop":
-                    break
-                elif kind == "error":
-                    raise _stream_error(self.model, event)
+        failure: SafeRuntimeError | None = None
+        try:
+            async with (
+                httpx.AsyncClient(
+                    base_url=self.base_url,
+                    timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
+                ) as client,
+                client.stream("POST", "/messages", headers=headers, json=body) as response,
+            ):
+                if response.status_code >= 300:
+                    raise _refusal(self.model, response.status_code)
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        # The ``event:`` lines repeat the payload's type; the
+                        # payload is the one authority this parser needs.
+                        continue
+                    event = _parse_event(line)
+                    kind = event.get("type")
+                    if kind == "message_start":
+                        start: dict[str, Any] = event.get("message") or {}
+                        reported_start: dict[str, Any] = start.get("usage") or {}
+                        input_tokens = reported_start.get("input_tokens")
+                    elif kind == "content_block_delta":
+                        delta: dict[str, Any] = event.get("delta") or {}
+                        text = delta.get("text")
+                        if delta.get("type") == "text_delta" and isinstance(text, str):
+                            yield Delta(text=text)
+                    elif kind == "message_delta":
+                        reported_delta: dict[str, Any] = event.get("usage") or {}
+                        output = reported_delta.get("output_tokens")
+                        if output is not None and usage is None:
+                            usage = Usage(
+                                input_tokens=input_tokens if input_tokens is not None else 0,
+                                output_tokens=output,
+                            )
+                            yield usage
+                    elif kind == "message_stop":
+                        break
+                    elif kind == "error":
+                        raise _stream_error(self.model, event)
+        except httpx.HTTPError:
+            failure = SafeRuntimeError("the provider could not be reached")
+        except ValueError, TypeError, KeyError, AttributeError:
+            failure = SafeRuntimeError("the provider answered malformed stream data")
+        if failure is not None:
+            raise failure from None
         # Exactly one terminal event, whether or not the server sent its own
         # message_stop — a proxy may close the stream without one.
         yield DONE

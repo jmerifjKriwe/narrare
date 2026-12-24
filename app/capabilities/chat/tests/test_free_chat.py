@@ -616,9 +616,7 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
 
     assert response.status_code == 200
     assert event_names(response.text) == ["message", "error"]
-    assert response.text.endswith(
-        'event: error\ndata: {"code": "provider-error", "detail": "the provider died"}\n\n'
-    )
+    assert response.text.endswith('event: error\ndata: {"code": "provider-error"}\n\n')
     assert turns == []
     rows = await _audit_rows()
     assert len(rows) == 1

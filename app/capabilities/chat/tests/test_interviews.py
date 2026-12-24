@@ -1964,16 +1964,25 @@ async def test_unparseable_twice_is_502_with_two_audit_rows_and_no_turn(
 
 @pytest.mark.usefixtures("two_users")
 @pytest.mark.parametrize(
-    "failure",
+    ("failure", "expected_detail"),
     [
-        RuntimeError("no provider is configured for chat.ask"),
-        ValueError("provider carries unknown kind 'mystery'"),
-        KeyUnavailableError("the keychain no longer holds the key"),
+        (
+            RuntimeError("no provider is configured for chat.ask"),
+            "the provider could not be resolved (RuntimeError)",
+        ),
+        (
+            ValueError("provider carries unknown kind 'mystery'"),
+            "the provider could not be resolved (ValueError)",
+        ),
+        (
+            KeyUnavailableError("the keychain no longer holds the key"),
+            "the keychain no longer holds the key",
+        ),
     ],
     ids=["runtime", "value", "key-unavailable"],
 )
 async def test_provider_missing_is_502_provider_unavailable(
-    failure: Exception, monkeypatch: pytest.MonkeyPatch
+    failure: Exception, expected_detail: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A cascade with no serving tier answers the reason it carried; nothing is written."""
     novel = await _seed_novel()
@@ -1993,7 +2002,7 @@ async def test_provider_missing_is_502_provider_unavailable(
     assert response.status_code == 502
     assert response.json()["detail"] == {
         "code": "provider-unavailable",
-        "detail": str(failure),
+        "detail": expected_detail,
     }
     assert detail.json()["turns"] == []
     assert await _audit_rows() == []
@@ -2027,7 +2036,7 @@ async def test_provider_error_is_502_provider_error(
     assert await _audit_rows() == [("chat.ask", "knowledge.entity-interview", "error")]
     [row] = await _audit_details()
     assert row["error_code"] == "provider-error"
-    assert str(failure) in cast("str", row["error"])
+    assert row["error"] == f"the provider call failed ({type(failure).__name__})"
     assert row["response_text"] == ""
     assert cast("str", row["prompt_text"])
     # The attempt slept 10 ms before raising: its row carries the measured time,
@@ -2062,7 +2071,7 @@ async def test_a_malformed_first_attempt_keeps_its_own_audit_beside_a_raising_re
     assert (malformed["status"], malformed["error_code"]) == ("error", "extraction-failed")
     assert "reply" in cast("str", malformed["error"])
     assert (failed["status"], failed["error_code"]) == ("error", "provider-error")
-    assert "the retry died" in cast("str", failed["error"])
+    assert failed["error"] == "the provider call failed (RuntimeError)"
 
 
 @pytest.mark.usefixtures("two_users")

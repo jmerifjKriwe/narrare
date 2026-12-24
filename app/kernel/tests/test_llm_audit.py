@@ -360,7 +360,7 @@ async def test_audited_stream_records_the_usage_refusal_in_the_error_column() ->
             pass
     row = await _audited_row()
     assert row.status == "error"
-    assert "prompt_tokens" in row.error
+    assert row.error == "ValueError"
     # Unclassified by contract: the code says so, never prose.
     assert row.error_code == "unknown"
 
@@ -371,7 +371,7 @@ async def test_audited_stream_records_the_usage_refusal_in_the_error_column() ->
     [
         (ModelNotFoundError("glm-5.3"), "model-not-found"),
         (
-            ProviderAuthError("the endpoint refused the credential (401): no such key"),
+            ProviderAuthError("the endpoint refused the credential (401): sk-SENTINEL-KEY-18"),
             "provider-auth",
         ),
     ],
@@ -393,6 +393,7 @@ async def test_a_typed_failure_carries_its_wire_code_on_the_row(
     row = await _audited_row()
     assert row.status == "error"
     assert row.error_code == expected_code
+    assert "sk-SENTINEL-KEY-18" not in (row.error or "")
 
 
 @pytest.mark.usefixtures("a_user")
@@ -426,7 +427,7 @@ class _RaisingAfterDoneProvider(_ScriptedProvider):
         """Yield one delta and DONE, then fail."""
         yield Delta(text="part ")
         yield DONE
-        raise RuntimeError("vendor died after its terminal frame")
+        raise RuntimeError("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")
 
 
 @pytest.mark.usefixtures("a_user")
@@ -443,7 +444,7 @@ async def test_a_raise_after_done_is_an_error_row_not_a_contradiction() -> None:
             pass
     row = await _audited_row()
     assert row.status == "error"
-    assert "after its terminal frame" in row.error
+    assert row.error == "RuntimeError"
 
 
 # The resolved kind decides the cost tier: the fake is free, a local endpoint

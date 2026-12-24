@@ -22,6 +22,7 @@ from app.kernel.llm.contract import (
     Delta,
     Usage,
     error_code,
+    safe_failure_detail,
 )
 from app.kernel.llm.models import ERROR, OK, LlmCall
 from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  audited_stream's parameter
@@ -167,9 +168,9 @@ async def audited_stream(
             yield event
     except Exception as failure:
         # A raise after a terminal event is a provider breaking its contract;
-        # the row must not claim ok while carrying an error text.
+        # the row must not claim ok while carrying an error text — safe text only.
         status = ERROR
-        error = str(failure)
+        error = safe_failure_detail(failure) or type(failure).__name__
         code = error_code(failure)
         raise
     else:

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, cast
 
 from json_repair import repair_json
 
+from app.kernel.errors import SafeError
 from app.kernel.llm.contract import CompletionRequest, Delta, Message, TextProvider, Usage
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ _UNREAD = object()
 """Marks a failed read. ``None`` is a legitimate ``T`` (``parse=loads`` on ``"null"``)."""
 
 
-class MalformedAnswerError(ValueError):
+class MalformedAnswerError(SafeError, ValueError):
     """The provider's answer is not the JSON the caller asked for.
 
     The reason travels as the exception's message; the caller decides where it

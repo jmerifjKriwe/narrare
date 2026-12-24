@@ -815,7 +815,7 @@ async def test_a_dying_provider_answers_502_and_books_the_failed_call(
             )
         ).one()
     assert audit.status == "error"
-    assert "the provider died" in audit.error
+    assert audit.error == "the provider call failed (RuntimeError)"
     assert audit.response_text == "Alpha partly."
 
 

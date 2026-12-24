@@ -8,8 +8,13 @@ adapter raises, so the surfaces above can name the mistake without knowing
 which vendor refused.
 """
 
+from typing import Any
+
+import httpx
 import pytest
 
+from app.kernel.errors import ErrorCode, SafeRuntimeError
+from app.kernel.llm import anthropic_messages
 from app.kernel.llm.anthropic_messages import (
     DEFAULT_MAX_TOKENS,
     AnthropicMessagesProvider,
@@ -23,6 +28,7 @@ from app.kernel.llm.contract import (
     ModelNotFoundError,
     ProviderAuthError,
     Usage,
+    error_code,
 )
 from app.kernel.testing.vendor import MESSAGES_DELTAS, MESSAGES_USAGE, messages_vendor
 
@@ -106,18 +112,85 @@ async def test_a_missing_model_is_named() -> None:
                 async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
             ]
     assert raised.value.model == "vendor-mini"
+    assert error_code(raised.value) is ErrorCode.MODEL_NOT_FOUND
 
 
 async def test_a_refused_key_is_the_typed_auth_failure() -> None:
     """A 401 raises :class:`ProviderAuthError` once: one request, no retry."""
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
     with messages_vendor() as vendor:
-        vendor.refuse_requests(401, {"type": "error", "error": {"type": "authentication_error"}})
-        with pytest.raises(ProviderAuthError):
+        vendor.refuse_requests(
+            401, {"type": "error", "error": {"type": "authentication_error", "message": marker}}
+        )
+        with pytest.raises(ProviderAuthError) as raised:
             [
                 event
                 async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
             ]
         assert len(vendor.received) == 1
+    assert marker not in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert error_code(raised.value) is ErrorCode.PROVIDER_AUTH
+
+
+async def test_a_transport_failure_is_a_safe_sentence_without_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transport failure is our fixed sentence; markers stay out of the whole chain."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(marker, request=request)
+
+    def transport_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(anthropic_messages.httpx, "AsyncClient", transport_client)
+    with pytest.raises(SafeRuntimeError) as raised:
+        [
+            event
+            async for event in _provider("http://vendor.example/v1").stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    failure = raised.value
+    assert str(failure) == "the provider could not be reached"
+    assert marker_key not in str(failure) and marker_prose not in str(failure)
+    assert failure.__cause__ is None
+    assert failure.__context__ is None
+    assert error_code(failure) is ErrorCode.UNKNOWN
+
+
+async def test_a_malformed_stream_frame_is_a_safe_sentence_without_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed event payload is our fixed sentence, never a raw parse crash."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=f"data: {marker}\n\n")
+
+    def transport_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(anthropic_messages.httpx, "AsyncClient", transport_client)
+    with pytest.raises(SafeRuntimeError) as raised:
+        [
+            event
+            async for event in _provider("http://vendor.example/v1").stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    failure = raised.value
+    assert str(failure) == "the provider answered malformed stream data"
+    assert marker_key not in str(failure) and marker_prose not in str(failure)
+    assert failure.__cause__ is None
+    assert failure.__context__ is None
+    assert error_code(failure) is ErrorCode.UNKNOWN
 
 
 async def test_an_error_event_raises_without_done() -> None:
@@ -130,7 +203,7 @@ async def test_an_error_event_raises_without_done() -> None:
     with messages_vendor() as vendor:
         vendor.fail_stream("overloaded_error")
         events: list[object] = []
-        with pytest.raises(RuntimeError, match="overloaded_error"):
+        with pytest.raises(RuntimeError, match="error event"):
             async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi")):
                 events.append(event)
     # Nothing reached DONE, and the deltas streamed before the error arrived.
@@ -168,14 +241,19 @@ async def test_a_non_object_refusal_body_still_names_the_status() -> None:
     under a 404 still raises the typed failure naming the model — never an
     ``AttributeError`` from the parser that read it.
     """
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
     with messages_vendor() as vendor:
         vendor.refuse_requests(503, [])
-        with pytest.raises(RuntimeError, match="503"):
+        with pytest.raises(RuntimeError, match="503") as raised:
             [
                 event
                 async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
             ]
-
+        assert raised.value.__cause__ is None
+        vendor.refuse_requests(503, {"error": {"message": marker}})
+        with pytest.raises(RuntimeError) as marked:
+            [_ async for _ in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))]
+        assert marker not in str(marked.value)
         vendor.refuse_requests(404, [])
         with pytest.raises(ModelNotFoundError) as raised:
             [
