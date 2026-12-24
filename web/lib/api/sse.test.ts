@@ -28,6 +28,22 @@ async function framesOf(chunks: readonly string[]): Promise<SseFrame[]> {
   return frames;
 }
 
+/** A stream that delivers already-encoded chunks in order, then closes. */
+function streamOfBytes(chunks: readonly Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+}
+
+async function framesOfBytes(chunks: readonly Uint8Array[]): Promise<SseFrame[]> {
+  const frames: SseFrame[] = [];
+  for await (const frame of readSse(streamOfBytes(chunks))) frames.push(frame);
+  return frames;
+}
+
 describe("readSse — the kernel's frame contract", () => {
   it("reads data frames as the default message event, one per blank line", async () => {
     const frames = await framesOf([
@@ -100,6 +116,44 @@ describe("readSse — the kernel's frame contract", () => {
   it("strips exactly one leading space after the field colon", async () => {
     const frames = await framesOf(["data:  zwei Leerzeichen\n\n"]);
     expect(frames).toEqual([{ event: "message", data: " zwei Leerzeichen" }]);
+  });
+});
+
+describe("readSse — byte-level chunk boundaries", () => {
+  // One complete message carrying two-byte umlauts (ö, ß), a four-byte emoji
+  // (😀), CRLF line endings and one terminal done frame.
+  const MESSAGE =
+    'data: {"delta": "Größe "}\r\n\r\n' +
+    'data: {"delta": "😀"}\r\n\r\n' +
+    "event: done\r\ndata: {}\r\n\r\n";
+  const BYTES = encoder.encode(MESSAGE);
+  const EXPECTED: SseFrame[] = [
+    { event: "message", data: '{"delta": "Größe "}' },
+    { event: "message", data: '{"delta": "😀"}' },
+    { event: "done", data: "{}" },
+  ];
+
+  function expectExactFrames(frames: readonly SseFrame[], context: string): void {
+    const text = frames.map((frame) => `${frame.event}: ${frame.data}`).join("\n");
+    expect(text, context).not.toContain("\uFFFD");
+    expect(frames.filter((frame) => frame.event === "done"), context).toHaveLength(1);
+    expect(frames, context).toEqual(EXPECTED);
+  }
+
+  it("decodes the unsplit reference bytes to the exact frame sequence", async () => {
+    expectExactFrames(await framesOfBytes([BYTES]), "unsplit reference");
+  });
+
+  it("decodes every two-way byte split to the same frames", async () => {
+    for (let split = 1; split < BYTES.length; split += 1) {
+      const frames = await framesOfBytes([BYTES.slice(0, split), BYTES.slice(split)]);
+      expectExactFrames(frames, `split after byte ${split} of ${BYTES.length}`);
+    }
+  });
+
+  it("decodes one byte per chunk to the same frames", async () => {
+    const chunks = Array.from(BYTES, (_, index) => BYTES.slice(index, index + 1));
+    expectExactFrames(await framesOfBytes(chunks), `single-byte chunks (${chunks.length} bytes)`);
   });
 });
 
