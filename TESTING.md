@@ -45,7 +45,10 @@ unit and integration tests exist to make failures cheap to find and fix.
 ## What is not tested
 
 - Render-only components with no logic.
-- CSS, layout, visual styling.
+- Layout and visual styling. The UI token gates in `just check-ui-tokens`
+  (`web/lib/tokens.test.ts`) do check token values, contrast, cover aliases and
+  corpus-wide call-site bans over `web/globals.css` and the web corpus; layout
+  and rendering are not covered.
 - Code already covered by E2E where a unit test would only duplicate it.
 
 E2E covers these sufficiently; adding unit tests would add maintenance cost
@@ -81,6 +84,14 @@ test file or node, `just test-frontend-changed` for affected web tests, and
 representative E2E path (`just test-e2e-local <node>`) beside the affected
 tests; CI runs every E2E suite the change owes. The evidence names the
 explicit tested paths and marks partial or not-run results as such.
+
+On a developer machine that uses it, the heavy gates are additionally
+serialized by the machine-local `heavy-slot` wrapper
+(`~/.local/bin/heavy-slot`; it lives outside the repository and CI):
+`heavy-slot run "<label>" -- <command>` waits for the one machine-wide slot,
+`heavy-slot status` shows the holder and queue, and a slot wait timeout exits
+75 — that means blocked, never run the gated command directly. Which commands
+are gated is local and listed in [AGENTS.md](AGENTS.md#verify).
 
 Capability work still owes the green E2E proof its lane demands: a new E2E leg
 for Lane A, and the capability's existing E2E leg for Lane B. PR CI runs every
@@ -133,12 +144,22 @@ submission; the PR checks are required before merge.
 
 ### Commands and CI runs
 
-- `just check` — lint, types, the brand invariants and the portable design tokens
-  (ruff and Biome for lint, pyright and tsc for types; the brand and
-  design-token legs are the private `check-brand` and `check-design-tokens`).
-- `just check-generated` — regenerates the capability views, the OpenAPI document,
-  the typed client and the docs index; fails if the committed files change (CI
-  only: the full generation run is not sub-second).
+- `just check` — lint, types, the brand invariants, the UI token gates and the
+  portable design tokens (ruff and Biome for lint, pyright and tsc for types;
+  the private legs are `check-brand`, `check-ui-tokens` and
+  `check-design-tokens`). `check-ui-tokens` runs `web/lib/tokens.test.ts`
+  over the token definitions, contrast, cover aliases and corpus call-site bans;
+  `check-design-tokens` compares the portable `docs/design/system/tokens.css`
+  with `web/globals.css`.
+- `just check-generated` — guards the generated paths (`app/generated`,
+  `web/lib/generated`, `web/lib/api/openapi.json`, `web/lib/api/schema.d.ts`,
+  `docs/user/INDEX.md`, `docs/user/help-coverage.md`). If any of them is
+  already dirty it prints them and fails with
+  `generated paths are dirty: commit or stash them first`, without running
+  generation, so existing changes are left untouched. On a clean state it runs
+  `just generate` and checks again; if generation changed anything it fails
+  with `committed generated files are stale: commit the regenerated files, or
+  revert the input change` (CI only: the full generation run is not sub-second).
 - `just test` — backend integration suite, including the script tests under
   `scripts/tests/`. It runs on xdist workers by default — four at 4 GB or
   more available, two at 2 GB or more, else one, capped at the core count;
@@ -179,10 +200,12 @@ submission; the PR checks are required before merge.
 - `just verify affected` — full check, Python suite, web suite and production build. Only
   the E2E leg is narrowed by the affected scope. `just verify all` runs every
   E2E suite too. Both omit the CI-only `check-generated`.
-- `just test-frontend-changed` — only the web tests the working tree touches;
-  the inner loop for frontend work. Full suite via `test-frontend`.
+- `just test-frontend-changed` — the web tests affected by the change
+  (`vitest run --changed HEAD` follows the dependency graph, so unchanged
+  importing tests can run too); the inner loop for frontend work. Full suite via
+  `test-frontend`.
 
-On a code PR, CI runs one `just check` step in `_lint.yml` (all four legs),
+On a code PR, CI runs one `just check` step in `_lint.yml` (all five legs),
 plus `just check-generated` on every lint run; the backend and frontend (web)
 suites run in their coverage variants, and the production build runs. Suite
 jobs are skipped on docs-only PRs: there the lint job substitutes the
