@@ -40,6 +40,8 @@ CONFIG = ROOT / "release-please-config.json"
 GATE_JOBS = ("container", "container-gates")
 INNER_GATE_JOBS = ("container-e2e", "container-upgrade", "container-external")
 DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
+HEAD_SHA = "a" * 40
+NEXT_HEAD_SHA = "b" * 40
 
 
 @pytest.fixture(autouse=True)
@@ -148,6 +150,12 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
         assert "github.event_name == 'pull_request_review'" in condition
         assert "github.event.review.state == 'approved'" in condition
         assert "needs.changes.outputs.release_pr == 'true'" in condition
+        assert "needs.changes.outputs.approved == 'true'" in condition
+
+    changes_job = release_jobs["changes"]
+    assert changes_job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert changes_job["outputs"]["approved"] == "${{ steps.approval.outputs.approved }}"
+    assert changes_job["outputs"]["head_sha"] == "${{ steps.approval.outputs.head_sha }}"
 
     # Both workflows take the release-PR verdict from the same composite.
     for workflow in (ci, release):
@@ -207,9 +215,12 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
 
     release_required = release_jobs["release-gates-required"]
     assert release_required["name"] == "release-gates-required"
+    assert release_required["permissions"] == {"pull-requests": "read"}
     assert set(_needs(release_required)) == {"changes", "version-bump", *GATE_JOBS}
     release_env = _steps(release_required)[0]["env"]
     assert isinstance(release_env, dict), "release-gates-required has no gate-result environment"
+    assert release_env["APPROVED"] == "${{ needs.changes.outputs.approved }}"
+    assert release_env["APPROVED_HEAD"] == "${{ needs.changes.outputs.head_sha }}"
     release_verdict = str(_steps(release_required)[0].get("run", ""))
     for job, variable in zip(
         GATE_JOBS,
@@ -333,6 +344,232 @@ def test_the_release_pr_action_classifies_the_release_branch(tmp_path: Path) -> 
     completed, _mixed_outputs = _run_release_pr(tmp_path, repo, base=base, head=other)
     assert completed.returncode != 0
     assert "non-release diff" in completed.stdout + completed.stderr
+
+
+def _review(login: str, state: str, commit: str = HEAD_SHA, ident: int = 1) -> dict[str, Any]:
+    return {"user": {"login": login}, "state": state, "commit_id": commit, "id": ident}
+
+
+def _gh_step(
+    tmp_path: Path,
+    run: str,
+    *,
+    head: str,
+    reviews: list[dict[str, Any]] | None = None,
+    status: int = 0,
+    extra: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "reviews.json").write_text(json.dumps(reviews or []), encoding="utf-8")
+    log = tmp_path / "gh-log"
+    log.write_text("", encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "$*" >> "$FAKE_GH_LOG"\n'
+        '[ "${FAKE_API_STATUS:-0}" = 0 ] || exit "$FAKE_API_STATUS"\n'
+        'case "$*" in *--jq*.head.sha*) printf "%s\\n" "$FAKE_HEAD";; '
+        '*/reviews*) cat "$FAKE_REVIEWS";; *) exit 1;; esac\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+    env = {
+        **os.environ,
+        **(extra or {}),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GH_TOKEN": "token-123",
+        "GH_REPO": "Owner/Repo",
+        "FAKE_GH_LOG": str(log),
+        "FAKE_HEAD": head,
+        "FAKE_REVIEWS": str(tmp_path / "reviews.json"),
+        "FAKE_API_STATUS": str(status),
+        "GITHUB_OUTPUT": str(output),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output)
+
+
+def _run_approval(
+    tmp_path: Path,
+    *,
+    state: str = "approved",
+    commit: str = HEAD_SHA,
+    head: str = HEAD_SHA,
+    status: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    step = _step(
+        _load_yaml(RELEASE_GATES)["jobs"]["changes"], "Bind the approval to the current head"
+    )
+    extra = {
+        "PR_NUMBER": "7",
+        "EVENT": "pull_request_review",
+        "REVIEW_STATE": state,
+        "REVIEW_COMMIT": commit,
+    }
+    return _gh_step(tmp_path, str(step["run"]), head=head, status=status, extra=extra)
+
+
+def test_approval_binds_the_review_commit_to_the_current_head(tmp_path: Path) -> None:
+    cases: list[tuple[str, dict[str, Any], str, str]] = [
+        ("current", {}, "true", HEAD_SHA),
+        ("comment", {"state": "commented"}, "false", ""),
+        ("older-commit", {"commit": HEAD_SHA, "head": NEXT_HEAD_SHA}, "false", NEXT_HEAD_SHA),
+        ("read-error", {"status": 1}, "false", ""),
+    ]
+    for name, overrides, approved, head in cases:
+        completed, outputs = _run_approval(tmp_path / name, **overrides)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        assert outputs == {"approved": approved, "head_sha": head}, name
+
+
+def _run_aggregator(tmp_path: Path, **overrides: Any) -> subprocess.CompletedProcess[str]:
+    step = _steps(_load_yaml(RELEASE_GATES)["jobs"]["release-gates-required"])[0]
+    config: dict[str, Any] = {
+        "CHANGES": "success",
+        "RELEASE_PR": "true",
+        "VERSION_BUMP": "skipped",
+        "CONTAINER": "success",
+        "CONTAINER_GATES": "success",
+        "APPROVED": "true",
+        "APPROVED_HEAD": HEAD_SHA,
+        "EVENT": "pull_request_review",
+        "REVIEW_STATE": "approved",
+        "PR_NUMBER": "7",
+        **overrides,
+    }
+    head = str(config.pop("API_HEAD", config["APPROVED_HEAD"]))
+    status = int(config.pop("API_STATUS", 0))
+    reviews: Any = config.pop("REVIEWS", [_review("alice", "APPROVED", head)])
+    extra = {key: str(value) for key, value in config.items()}
+    completed, _ = _gh_step(
+        tmp_path, str(step["run"]), head=head, reviews=reviews, status=status, extra=extra
+    )
+    return completed
+
+
+def test_release_gates_aggregator_judges_the_current_head(tmp_path: Path) -> None:
+    ordinary = _run_aggregator(
+        tmp_path / "ordinary",
+        RELEASE_PR="false",
+        EVENT="pull_request",
+        CONTAINER="skipped",
+        CONTAINER_GATES="skipped",
+        APPROVED="",
+        APPROVED_HEAD="",
+    )
+    assert ordinary.returncode == 0, ordinary.stdout + ordinary.stderr
+    positive = _run_aggregator(tmp_path / "positive")
+    assert positive.returncode == 0, positive.stdout + positive.stderr
+
+    red_cases: list[tuple[str, dict[str, Any]]] = [
+        (
+            "release-pr-pull-request",
+            {
+                "EVENT": "pull_request",
+                "VERSION_BUMP": "success",
+                "CONTAINER": "skipped",
+                "CONTAINER_GATES": "skipped",
+                "APPROVED": "",
+                "APPROVED_HEAD": "",
+                "REVIEW_STATE": "",
+            },
+        ),
+        (
+            "comment-review",
+            {
+                "REVIEW_STATE": "commented",
+                "APPROVED": "false",
+                "APPROVED_HEAD": "",
+                "CONTAINER": "skipped",
+                "CONTAINER_GATES": "skipped",
+            },
+        ),
+        (
+            "approval-of-older-commit",
+            {
+                "APPROVED": "false",
+                "APPROVED_HEAD": NEXT_HEAD_SHA,
+                "CONTAINER": "skipped",
+                "CONTAINER_GATES": "skipped",
+                "API_HEAD": NEXT_HEAD_SHA,
+                "REVIEWS": [_review("alice", "APPROVED", HEAD_SHA)],
+            },
+        ),
+        (
+            "head-changed-before-aggregator",
+            {
+                "APPROVED_HEAD": HEAD_SHA,
+                "API_HEAD": NEXT_HEAD_SHA,
+                "REVIEWS": [_review("alice", "APPROVED", NEXT_HEAD_SHA)],
+            },
+        ),
+        ("api-read-error", {"API_STATUS": 1}),
+        ("changes-failed", {"CHANGES": "failure"}),
+        ("release-pr-empty", {"RELEASE_PR": ""}),
+    ]
+    for name, overrides in red_cases:
+        completed = _run_aggregator(tmp_path / name, **overrides)
+        assert completed.returncode != 0, f"{name} went green: {completed.stdout}{completed.stderr}"
+    for late in ("CHANGES_REQUESTED", "DISMISSED"):
+        reviews = [_review("alice", "APPROVED"), _review("alice", late, ident=2)]
+        completed = _run_aggregator(tmp_path / late.lower(), REVIEWS=reviews)
+        assert completed.returncode != 0, f"{late} approval went green"
+
+    for field in ("CONTAINER", "CONTAINER_GATES"):
+        for value in ("skipped", "cancelled", "failure", ""):
+            completed = _run_aggregator(tmp_path / f"{field}-{value or 'empty'}", **{field: value})
+            assert completed.returncode != 0, f"{field}={value!r} went green"
+    for value in ("false", "", "true-ish"):
+        completed = _run_aggregator(tmp_path / f"approved-{value or 'empty'}", APPROVED=value)
+        assert completed.returncode != 0, f"APPROVED={value!r} went green"
+
+
+def test_release_gates_checks_out_the_approved_head_and_keeps_comments_apart() -> None:
+    workflow = _load_yaml(RELEASE_GATES)
+    jobs = workflow["jobs"]
+
+    def checkout(job: str) -> dict[str, Any]:
+        return next(
+            step
+            for step in _steps(jobs[job])
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+        )
+
+    for job in ("changes", "version-bump"):
+        assert checkout(job)["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
+    container = jobs["container"]
+    assert checkout("container")["with"]["ref"] == "${{ needs.changes.outputs.head_sha }}"
+    build = next(
+        step
+        for step in _steps(container)
+        if str(step.get("uses", "")).startswith("docker/build-push")
+    )
+    assert build["with"]["build-args"].strip() == "REVISION=${{ needs.changes.outputs.head_sha }}"
+    push = _step(container, "Push the tested image under its commit")
+    assert push["env"]["SHA"] == "${{ needs.changes.outputs.head_sha }}"
+    gates = jobs["container-gates"]
+    assert set(_needs(gates)) == {"changes", "container"}
+    assert gates["with"]["checkout-ref"] == "${{ needs.changes.outputs.head_sha }}"
+
+    # Concurrency is a static assertion on the grouping expression: an approval
+    # run and a comment run never share a group, while two approvals do.
+    group = str(workflow["concurrency"]["group"])
+    assert "-approved" in group and "'-review'" in group
+    assert "github.event.review.state == 'approved'" in group
+    assert workflow["concurrency"]["cancel-in-progress"] == "true"
 
 
 def test_publish_owns_the_container_gates_and_publishes_the_draft_last() -> None:

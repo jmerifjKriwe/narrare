@@ -21,14 +21,14 @@ WORKDIR /src
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY web/package.json web/
 # pnpm comes from its own image, pinned by digest like every base image here:
-# a bare `npm install -g pnpm@11.5.2` names a version but no hash, which was
+# a bare `npm install -g pnpm@11.29.1` names a version but no hash, which was
 # Scorecard's last Pinned-Dependencies finding (alert #21). Taking pnpm from a
 # pinned image keeps the package manager fixed by digest whatever corepack the
 # Node base happens to ship. The tag and
 # `package.json`'s `packageManager` move together — pnpm switches itself to the
 # version packageManager names (neither a CLI flag, an env var nor .npmrc stops
 # it), so bumping one alone silently downloads the other from the registry.
-COPY --from=ghcr.io/pnpm/pnpm:11.5.2@sha256:4d561daf74b0775b389a6cef94806582fa5ab3e8ce73a17cef64a4eed2b69239 /opt/pnpm /opt/pnpm
+COPY --from=ghcr.io/pnpm/pnpm:11.29.1@sha256:814b25537acb266b802e1dbbb9b0a694f3eba536a79792d4a7d24b952dfc02dd /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
 RUN pnpm install --frozen-lockfile
 # The generated registries in web/lib/generated import capability views as

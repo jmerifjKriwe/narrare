@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.contracts.user import User
 from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL
 from app.kernel.llm.catalog import ModelInfo, effective_info
 from app.kernel.llm.contract import (  # the dataclass field names the provider type
     TextProvider,
@@ -52,14 +53,10 @@ from app.kernel.llm.models import (
     TaskAssignment,
 )
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
-from app.kernel.llm.provision import adapter_for, gate_endpoint
+from app.kernel.llm.provision import adapter_for, gate_endpoint, provider_base_url
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.secrets import load_key
 from app.kernel.vendor import needs_api_key
-
-ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
-"""Where the Messages wire lives when a provider row names no endpoint of its
-own — the same fallback role openai-chat's ``DEFAULT_BASE_URL`` plays."""
 
 KNOWN_TASK_KEYS: tuple[str, ...] = (
     "writing.continuation",
@@ -361,7 +358,7 @@ def from_profile(
     disables discovery, not calls.
     """
     if provider.kind == "openai-chat":
-        base_url = (provider.base_url or DEFAULT_BASE_URL).rstrip("/")
+        base_url = provider_base_url("openai-chat", provider.base_url) or DEFAULT_BASE_URL
         api_key: str = _provider_key(provider, base_url)
         gate_endpoint(kind="openai-chat", base_url=base_url, has_key=bool(api_key))
         model = profile.model or ""
@@ -375,7 +372,7 @@ def from_profile(
         )
         kind = "openai-chat"
     elif provider.kind == "anthropic":
-        base_url = (provider.base_url or ANTHROPIC_DEFAULT_BASE_URL).rstrip("/")
+        base_url = provider_base_url("anthropic", provider.base_url) or ANTHROPIC_DEFAULT_BASE_URL
         api_key = _provider_key(provider, base_url)
         gate_endpoint(kind="anthropic", base_url=base_url, has_key=bool(api_key))
         model = profile.model or ""

@@ -15,6 +15,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import keyring
 import pytest
@@ -58,7 +59,6 @@ from app.kernel.tests.vendor_server import vendor_server
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
-    from uuid import UUID
 
     from pydantic import BaseModel
 
@@ -1102,6 +1102,94 @@ async def test_an_endpoint_probe_with_a_wrong_shape_hides_sentinels(
     assert response.json()["error"] == "the embedding endpoint answered an unexpected shape"
     assert marker_key not in response.text + caplog.text
     assert marker_prose not in response.text + caplog.text
+
+
+EMBED_ORIGIN_KEY = "sk-embed-origin-marker"
+
+
+async def _create_endpoint_profile(
+    client: AsyncClient, base_url: str, api_key: str | None = None
+) -> str:
+    body: dict[str, object] = {"name": "Origin-Profil", "base_url": base_url, "model": "test-model"}
+    if api_key:
+        body["api_key"] = api_key
+    response = await client.post("/api/settings/embedding-profiles", json=body)
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+async def _stored_profile(profile_id: UUID) -> EmbeddingProfile:
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None
+        return row
+
+
+async def test_embedding_origin_binding(client: AsyncClient, profile: EmbeddingProfile) -> None:
+    path = f"/api/settings/embedding-profiles/{profile.id}"
+    keyed = await client.patch(path, json={"api_key": EMBED_ORIGIN_KEY})
+    assert keyed.status_code == 200, keyed.text
+    before = await _stored_profile(profile.id)
+    for changed in ("http://127.0.0.2:1/v1", "https://127.0.0.1:1/v1", "http://127.0.0.1:2/v1"):
+        for extra in ({}, {"api_key": ""}):
+            refused = await client.patch(path, json={"base_url": changed, **extra})
+            assert refused.status_code == 422, refused.text
+            assert refused.json()["detail"][0]["loc"] == ["body", "base_url"]
+            row = await _stored_profile(profile.id)
+            assert row.base_url == DEAD_ENDPOINT
+            assert (row.api_key, row.api_key_hint) == (before.api_key, before.api_key_hint)
+            assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    cases = (
+        (DEAD_ENDPOINT, "http://127.0.0.1:1/v2/"),
+        ("http://127.0.0.1/v1", "http://127.0.0.1:80/v1"),
+        ("https://api.vendor.example/v1", "https://api.vendor.example:443/v2"),
+    )
+    for old, new in cases:
+        kept_id = await _create_endpoint_profile(client, old, EMBED_ORIGIN_KEY)
+        kept = await client.patch(
+            f"/api/settings/embedding-profiles/{kept_id}", json={"base_url": new}
+        )
+        assert kept.status_code == 200 and kept.json()["base_url"] == new.rstrip("/"), kept.text
+        row = await _stored_profile(UUID(kept_id))
+        assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    new = "sk-neues-ziel"
+    moved = await client.patch(path, json={"base_url": "http://127.0.0.2:1/v1", "api_key": new})
+    assert moved.status_code == 200, moved.text
+    stored = await _stored_profile(profile.id)
+    assert load_key(stored.id, stored.api_key) == new
+    keyless_id = await _create_endpoint_profile(client, DEAD_ENDPOINT)
+    free_path = f"/api/settings/embedding-profiles/{keyless_id}"
+    free = await client.patch(free_path, json={"base_url": "http://localhost:1/v1"})
+    assert free.status_code == 200 and free.json()["base_url"] == "http://localhost:1/v1", free.text
+    assert free.json()["has_key"] is False
+    legacy_id = await _create_endpoint_profile(client, REMOTE, EMBED_ORIGIN_KEY)
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, UUID(legacy_id))
+        assert row is not None
+        row.base_url = None
+        await session.commit()
+    legacy_path = f"/api/settings/embedding-profiles/{legacy_id}"
+    refused = await client.patch(legacy_path, json={"base_url": "https://api.vendor.example/v2"})
+    assert refused.status_code == 422, refused.text
+    ok = await client.patch(legacy_path, json={"base_url": "https://api.openai.com:443/v2"})
+    assert ok.status_code == 200, ok.text
+    row = await _stored_profile(UUID(legacy_id))
+    assert row.base_url == "https://api.openai.com:443/v2"
+    assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    with embeddings_vendor() as old, embeddings_vendor() as new:
+        live = await _create_endpoint_profile(client, f"{old.base_url}/v1", EMBED_ORIGIN_KEY)
+        live_path = f"/api/settings/embedding-profiles/{live}"
+        new_url, new_key = f"{new.base_url}/v1", "sk-new-embed-marker"
+        refused = await client.patch(live_path, json={"base_url": new_url})
+        assert refused.status_code == 422, refused.text
+        assert new.received_texts() == []
+        moved = await client.patch(live_path, json={"base_url": new_url, "api_key": new_key})
+        assert moved.status_code == 200, moved.text
+        tested = await client.post(f"{live_path}/test")
+        assert tested.status_code == 200 and tested.json()["ok"] is True
+        assert new.received_texts() and old.received_texts() == []
+        assert new.received_headers()[-1]["authorization"] == f"Bearer {new_key}"
+        assert EMBED_ORIGIN_KEY not in str(new.received_headers())
 
 
 async def test_the_malformed_probe_and_activation_422s_are_declared(

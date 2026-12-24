@@ -40,6 +40,10 @@ DEFAULT_BATCH_SIZE = 16
 """Texts per request: a starting point; lower it for a slow model."""
 
 
+def effective_base_url(base_url: str | None) -> str:
+    return (base_url or DEFAULT_BASE_URL).rstrip("/")
+
+
 def _positive_whole_number(name: str, value: str) -> int:
     """``value`` as a whole number of at least one, or startup refuses by name."""
     try:
@@ -66,7 +70,7 @@ class OpenAIEmbeddingSettings:
         hint = environ.get("NARRE_EMBEDDING_DIMENSIONS", "").strip()
         batch = environ.get("NARRE_EMBEDDING_BATCH_SIZE", "").strip()
         return cls(
-            base_url=environ.get("NARRE_EMBEDDING_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
+            base_url=effective_base_url(environ.get("NARRE_EMBEDDING_BASE_URL")),
             model=environ.get("NARRE_EMBEDDING_MODEL", ""),
             api_key=environ.get("NARRE_EMBEDDING_API_KEY", ""),
             dimensions=(
@@ -112,7 +116,7 @@ class OpenAICompatibleEmbeddingProvider:
         than calling out silently keyless. Neither, on a local endpoint,
         is the gate-allowed keyless configuration: no key, no header.
         """
-        base_url = (profile.base_url or DEFAULT_BASE_URL).rstrip("/")
+        base_url = effective_base_url(profile.base_url)
         if profile.api_key or profile.api_key_hint is not None or needs_api_key(base_url):
             api_key = load_key(profile.id, profile.api_key)
         else:
