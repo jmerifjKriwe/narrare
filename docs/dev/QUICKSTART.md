@@ -64,7 +64,7 @@ server do not collide. See `.env.example` (Dev database ports).
 ## Daily gates
 
 ```bash
-just check                    # lint, types, the brand invariants and the portable design tokens
+just check                    # lint, types, brand invariants, UI token gates and portable design tokens
 just test-file <path>         # one test file or node
 just test-frontend-changed    # the web tests the change reaches
 just test-e2e-local <node>…    # bounded E2E proof: 5-min budget + up to 6 s startup; cleanup may outlast the reply
