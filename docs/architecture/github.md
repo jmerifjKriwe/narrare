@@ -28,7 +28,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
 smoke-starts it, pushes the candidate as `:sha-<commit>` and emits the pushed
-registry digest. `container-gates` receives `image@digest` and the three gates
+registry digest. `container-gates` receives `image@digest` and the four gates
 pull that digest-pinned image, never the mutable candidate tag. The `publish`
 job works on the tested digest only: it signs it keyless with cosign, attests
 the Syft SBOM and build provenance with that subject digest, verifies all three
@@ -120,8 +120,8 @@ must report — so no CI run and no release-PR rewrite follows, while
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
 `e2e`) and runs only when called — `ci.yml` and `nightly.yml`
 call them with the same job names, so aggregators never had to rename a
-gate. `_container-gates.yml` is the same shape with three jobs
-(`container-e2e`, `container-upgrade`, `container-external`), called by
+gate. `_container-gates.yml` is the same shape with four jobs
+(`container-e2e`, `container-upgrade`, `container-external`, `container-readiness`), called by
 `publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
