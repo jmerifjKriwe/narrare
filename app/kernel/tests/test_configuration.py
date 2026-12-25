@@ -39,6 +39,7 @@ _ENVIRONMENT = (
     "NARRE_EMBEDDING_MODEL",
     "NARRE_EMBEDDING_MODEL_SOURCE",
     "NARRE_EMBEDDING_PROVIDER",
+    "NARRE_INTERCHANGE_ROOT",
     "NARRE_LLM_API_KEY",
     "NARRE_LLM_BASE_URL",
     "NARRE_LLM_MODEL",
@@ -334,3 +335,66 @@ def test_the_catalog_builds_every_entry_it_advertises(
         embeddings = build()
         assert isinstance(embeddings.describe(), str), name
         assert isinstance(embeddings.configuration_problems(), list), name
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_an_unset_or_blank_interchange_root_is_valid(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """Unset or whitespace-only leaves server-side path mode disabled, not invalid."""
+    if value is None:
+        monkeypatch.delenv("NARRE_INTERCHANGE_ROOT", raising=False)
+    else:
+        monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", value)
+    validate_configuration()
+
+
+@pytest.mark.parametrize(
+    "value", ["/archives", "/srv/narrare/archives", "/var/a/./b/", "/var//archives"]
+)
+def test_a_valid_interchange_root_is_accepted(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", value)
+    validate_configuration()
+
+
+@pytest.mark.parametrize("value", ["archives", "srv/narrare/archives", "./archives"])
+def test_a_relative_interchange_root_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", value)
+    with pytest.raises(RuntimeError, match="NARRE_INTERCHANGE_ROOT") as raised:
+        validate_configuration()
+    assert "absolute" in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["/srv/../archives", "/../archives", "/a/.."])
+def test_an_interchange_root_with_a_parent_segment_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", value)
+    with pytest.raises(RuntimeError, match="NARRE_INTERCHANGE_ROOT") as raised:
+        validate_configuration()
+    assert ".." in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["/archives\x00x", "/\x00"])
+def test_an_interchange_root_with_nul_refuses_at_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """POSIX environments cannot hold NUL, so the operator mapping is patched."""
+    import app.kernel.configuration as configuration
+
+    monkeypatch.setattr(configuration, "environ", {"NARRE_INTERCHANGE_ROOT": value})
+    with pytest.raises(RuntimeError, match="NARRE_INTERCHANGE_ROOT") as raised:
+        validate_configuration()
+    assert "NUL" in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["/", "///", "/./"])
+def test_the_filesystem_root_is_not_an_interchange_root(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", value)
+    with pytest.raises(RuntimeError, match="NARRE_INTERCHANGE_ROOT") as raised:
+        validate_configuration()
+    assert "root" in str(raised.value)
