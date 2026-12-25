@@ -666,17 +666,25 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     expect(sceneGrip.getAttribute("draggable")).toBe("true");
     expect(sceneGrip.getAttribute("aria-label")).toBe("Szene 1 in Kapitel 1 verschieben");
     expect(sceneGrip.getAttribute("title")).toBeNull();
-    expect(describedHint(sceneGrip)?.className).toContain("sr-only");
-    expect(describedHint(sceneGrip)?.textContent).toBe(
-      catalogText(de, "writing.workspace.tree.moveHint"),
-    );
+    const sceneHint = describedHint(sceneGrip);
+    expect(sceneHint?.hidden).toBe(true);
+    expect(sceneHint?.hasAttribute("hidden")).toBe(true);
+    expect(sceneHint?.className).not.toContain("sr-only");
+    expect(sceneHint?.textContent).toBe(catalogText(de, "writing.workspace.tree.moveHint"));
+    // The one hint in the row is the linked, hidden target — no second
+    // reading-order copy of the same text.
+    const rowHints = Array.from(
+      screen.getByTestId("tree-scene-s11").querySelectorAll("span"),
+    ).filter((element) => element.textContent === sceneHint?.textContent);
+    expect(rowHints).toEqual([sceneHint]);
     expect(screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" })).toBeTruthy();
     const chapterGrip = screen.getByRole("button", { name: "Kapitel 1 verschieben" });
     expect(chapterGrip.getAttribute("title")).toBeNull();
-    expect(describedHint(chapterGrip)?.className).toContain("sr-only");
-    expect(describedHint(chapterGrip)?.textContent).toBe(
-      catalogText(de, "writing.workspace.tree.moveHint"),
-    );
+    const chapterHint = describedHint(chapterGrip);
+    expect(chapterHint?.hidden).toBe(true);
+    expect(chapterHint?.hasAttribute("hidden")).toBe(true);
+    expect(chapterHint?.className).not.toContain("sr-only");
+    expect(chapterHint?.textContent).toBe(catalogText(de, "writing.workspace.tree.moveHint"));
     expect(screen.getByRole("button", { name: "Kapitel 2 verschieben" })).toBeTruthy();
     // Every grip links its own hint id — chapter and scene ids never collide.
     const hintIds = screen
@@ -692,10 +700,12 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     const sceneGrip = screen.getByRole("button", { name: "Move scene 1 in chapter 1" });
     expect(sceneGrip.getAttribute("aria-label")).toBe("Move scene 1 in chapter 1");
     expect(sceneGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(sceneGrip)?.hidden).toBe(true);
     expect(describedHint(sceneGrip)?.textContent).toBe(
       catalogText(en, "writing.workspace.tree.moveHint"),
     );
     const chapterGrip = screen.getByRole("button", { name: "Move chapter 1" });
+    expect(describedHint(chapterGrip)?.hidden).toBe(true);
     expect(describedHint(chapterGrip)?.textContent).toBe(
       catalogText(en, "writing.workspace.tree.moveHint"),
     );
@@ -707,10 +717,12 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     const sceneGrip = screen.getByRole("button", { name: "Déplacer la scène 1 du chapitre 1" });
     expect(sceneGrip.getAttribute("aria-label")).toBe("Déplacer la scène 1 du chapitre 1");
     expect(sceneGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(sceneGrip)?.hidden).toBe(true);
     expect(describedHint(sceneGrip)?.textContent).toBe(
       catalogText(fr, "writing.workspace.tree.moveHint"),
     );
     const chapterGrip = screen.getByRole("button", { name: "Déplacer le chapitre 1" });
+    expect(describedHint(chapterGrip)?.hidden).toBe(true);
     expect(describedHint(chapterGrip)?.textContent).toBe(
       catalogText(fr, "writing.workspace.tree.moveHint"),
     );

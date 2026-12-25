@@ -4,7 +4,7 @@
 
 **Goal:** Expose the existing reorder hint as each grip's linked accessible description and prove keyboard reordering with focus, description and locale coverage in the browser.
 
-**Architecture:** Render a visually hidden `moveHint` element and point each grip's `aria-describedby` at it, replacing `title`; keep the positional `aria-label` and keyboard bounds/busy guards. In `ExplorerColumn`, a keyboard move keeps a focus watch keyed to the moved grip and its expected arrangement, confirmed by the parent's boolean reorder acknowledgment; `WorkspacePage.commitReorder` returns `false` on early returns and `true` after applying the optimistic cache order.
+**Architecture:** Render an HTML-hidden (`hidden` attribute) `moveHint` description target outside the reading order and point each grip's `aria-describedby` at it, replacing `title`; keep the positional `aria-label` and keyboard bounds/busy guards. In `ExplorerColumn`, a keyboard move keeps a focus watch keyed to the moved grip and its expected arrangement, confirmed by the parent's boolean reorder acknowledgment; `WorkspacePage.commitReorder` returns `false` on early returns and `true` after applying the optimistic cache order.
 
 **Tech Stack:** React, TypeScript, Vitest/jsdom, Playwright, axe-core.
 
@@ -64,8 +64,9 @@ writing the optimistic cache order. Focus restoration lives in
   run `assert_accessible(page)`. Prove the description in de, en and fr
   separately (stored locale/reload, expected text from `t(..., locale=...)`).
   Record the red run before production edits.
-- [ ] In `explorerRows.tsx`, render the visually hidden hint text with a unique
-  id per grip, set `aria-describedby`, remove `title`, and keep the name,
+- [ ] In `explorerRows.tsx`, render the HTML-hidden hint text outside the
+  reading order with a unique id per grip, set `aria-describedby`, remove
+  `title`, and keep the name,
   keyboard bounds and busy guard unchanged. In `ExplorerColumn.tsx`, arm a
   focus watch with the moved grip and expected arrangement only when the
   parent callback reports it applied the order; recompute the rendered order

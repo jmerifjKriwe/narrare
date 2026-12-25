@@ -251,6 +251,17 @@ def test_the_tree_grips_describe_the_move_hint_and_reorder_by_keyboard(
     expect(chapter_grip).to_have_accessible_description(hint_de)
     expect(chapter_grip).not_to_have_attribute("title", re.compile(".+"))
 
+    # The linked description target is HTML-hidden and out of the reading
+    # order; Chromium's AccName still resolves the referenced hidden node.
+    hint_id = scene_grip.get_attribute("aria-describedby")
+    assert hint_id
+    hint_target = page.locator(f'[id="{hint_id}"]')
+    expect(hint_target).to_have_count(1)
+    expect(hint_target).to_have_attribute("hidden", "")
+    expect(hint_target).to_be_hidden()
+    expect(hint_target).to_have_text(hint_de)
+    assert hint_target.evaluate("element => element.hidden") is True
+
     # Scene level: ArrowDown on Alpha's focused grip PUTs the whole order;
     # the same grip keeps focus, reads its new position and stays described.
     scene_grip.focus()

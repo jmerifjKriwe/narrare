@@ -12,18 +12,22 @@ hint's link to the grip are missing.
 
 Keep `title` alone: rejected, because a tooltip is not a dependable accessible
 description. Add `aria-describedby` and keep `title`: rejected, because the
-hint could be announced twice. Replace `title` with a linked visually hidden
-description and leave the accessible name untouched: chosen.
+hint could be announced twice. Replace `title` with a linked HTML-hidden
+description target referenced by `aria-describedby`, outside the reading
+order and accessibility tree, so the hint is exposed exactly once as the
+accessible description; leave the accessible name untouched: chosen.
 
 ## Contract
 
 - **Name:** each grip keeps its unambiguous positional `aria-label` from
   `writing.workspace.tree.moveScene` or `writing.workspace.tree.moveChapter`.
   The hint is never folded into the name.
-- **Description:** each grip's `aria-describedby` points at a visually hidden
-  element carrying the locale's `writing.workspace.tree.moveHint`; the `title`
-  attribute is removed so the hint is exposed once, with no duplicate
-  announcement and no layout change.
+- **Description:** each grip's `aria-describedby` points at an HTML-hidden
+  description target (`hidden` attribute) carrying the locale's
+  `writing.workspace.tree.moveHint`, outside the reading order and accessibility
+  tree. AccName includes hidden nodes referenced by `aria-describedby`, so the
+  hint is exposed exactly once as the accessible description; the `title`
+  attribute is removed, with no duplicate announcement and no layout change.
 - **Keyboard move:** ArrowUp/ArrowDown on a focused grip keeps its existing
   one-step move within the chapter or chapter rail; endpoints and a busy
   reorder stay no-ops. The page's internal reorder callback reports whether

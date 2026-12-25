@@ -114,7 +114,7 @@ function DragGrip({
       >
         <Icon name="dragIndicator" size={13} />
       </button>
-      <span id={hintId} className="sr-only">
+      <span id={hintId} hidden>
         {t("writing.workspace.tree.moveHint")}
       </span>
     </>
