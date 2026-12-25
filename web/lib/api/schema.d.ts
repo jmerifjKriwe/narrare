@@ -184,6 +184,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/consistency/{novel_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Consistency
+         * @description The read-only preview of the whole-novel consistency plan.
+         *
+         *     Resolves the serving provider, loads the owned novel and its chapters,
+         *     scenes and effective canon, renders the effective prompt and computes the
+         *     plan and its digest. Makes no provider call and writes nothing; raise
+         *     HTTP 404 for an absent or unowned novel, HTTP 409 for provider refusals
+         *     or a budget that leaves no user-text room.
+         */
+        get: operations["preview_consistency_api_knowledge_consistency__novel_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/documents": {
         parameters: {
             query?: never;
@@ -508,6 +534,32 @@ export interface paths {
          *     when the novel's extraction lane holds work this request cannot reuse.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/extraction/{novel_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Extraction
+         * @description The read-only preview of one chapter's extraction plan.
+         *
+         *     Resolves the serving provider, loads the owned novel, chapter and scenes,
+         *     renders the effective prompt and computes the plan and its digest. Makes
+         *     no provider call and writes nothing; raise HTTP 404 for an absent or
+         *     unowned novel or chapter, HTTP 409 for provider refusals or a budget that
+         *     leaves no user-text room.
+         */
+        get: operations["preview_extraction_api_knowledge_extraction__novel_id__plan_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3011,6 +3063,28 @@ export interface components {
             weekly_average: number;
         };
         /**
+         * AnalysisPlanRead
+         * @description One analysis's read-only plan: the retry frame, estimated cost and slices.
+         */
+        AnalysisPlanRead: {
+            /** Analysis */
+            analysis: string;
+            /** Answer Retries */
+            answer_retries: number;
+            /** Estimated Cost Usd */
+            estimated_cost_usd: number | null;
+            /** Job Attempts */
+            job_attempts: number;
+            /** Max Calls */
+            max_calls: number;
+            /** Plan Digest */
+            plan_digest: string;
+            /** Planned Calls */
+            planned_calls: number;
+            /** Segments */
+            segments: components["schemas"]["PlannedSegmentRead"][];
+        };
+        /**
          * ArchiveInvalidRead
          * @description The 422 detail when the archive itself is unreadable or malformed.
          */
@@ -3526,6 +3600,14 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+        };
+        /**
+         * ConsistencyRequest
+         * @description The consistency enqueue's optional confirmation digest.
+         */
+        ConsistencyRequest: {
+            /** Plan Digest */
+            plan_digest?: string | null;
         };
         /**
          * DefaultProfileBody
@@ -4407,7 +4489,7 @@ export interface components {
         };
         /**
          * ExtractionRequest
-         * @description Which chapter of the novel the worker should read.
+         * @description Which chapter of the novel the worker should read, and its confirmation.
          */
         ExtractionRequest: {
             /**
@@ -4415,6 +4497,8 @@ export interface components {
              * Format: uuid
              */
             chapter_id: string;
+            /** Plan Digest */
+            plan_digest?: string | null;
         };
         /**
          * FieldRefusalRead
@@ -5290,6 +5374,49 @@ export interface components {
             field: "output_profile";
             /** Limit */
             limit: number;
+        };
+        /**
+         * PlanRefusalBody
+         * @description A plan refusal's wire body: the facts nested under ``detail``.
+         */
+        PlanRefusalBody: {
+            detail: components["schemas"]["PlanRefusalDetail"];
+        };
+        /**
+         * PlanRefusalDetail
+         * @description A plan refusal's facts: the stale, budget or prompt-refusal code and sentence.
+         */
+        PlanRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "proposal-stale" | "budget-refused" | "prompt-refused";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * PlannedSegmentRead
+         * @description One planned provider call's slice: which chapter, which span, which call.
+         */
+        PlannedSegmentRead: {
+            /** Call */
+            call: number;
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
+            /** Chars */
+            chars: number;
+            /** End */
+            end: number;
+            /** Position */
+            position: number;
+            /** Start */
+            start: number;
+            /** Title */
+            title: string;
         };
         /**
          * PlanningErrorRead
@@ -8795,7 +8922,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConsistencyRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -8815,13 +8946,71 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, the confirmation is stale, or the lane already holds a job */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["PlanRefusalBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
+                };
+            };
+        };
+    };
+    preview_consistency_api_knowledge_consistency__novel_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisPlanRead"];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Setup required, no model serves, the prompt cannot render, or the analysis does not fit the model's context window */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["PlanRefusalBody"];
                 };
             };
             /** @description Validation Error */
@@ -9620,13 +9809,73 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, the plan is stale, its budget leaves no room, or the lane already holds a job */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["PlanRefusalBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
+                };
+            };
+        };
+    };
+    preview_extraction_api_knowledge_extraction__novel_id__plan_get: {
+        parameters: {
+            query: {
+                chapter_id: string;
+            };
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisPlanRead"];
+                };
+            };
+            /** @description Novel or chapter not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Setup required, no model serves, the prompt cannot render, or the chapter does not fit the model's context window */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["PlanRefusalBody"];
                 };
             };
             /** @description Validation Error */

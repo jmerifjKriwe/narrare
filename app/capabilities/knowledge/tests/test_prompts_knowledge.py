@@ -496,13 +496,8 @@ def test_the_samples_render_through_the_contracts() -> None:
     assert consistency_contract(rendered) is True
 
 
-async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
-    """A render the chain refuses fails the job the way a malformed answer does.
-
-    No provider is resolved and no call is made: the refusal happens where
-    the prompt is built, and the row carries the named reason — the lane's
-    own record, not a silent bundled swap.
-    """
+async def test_a_refused_render_refuses_preview_and_enqueue() -> None:
+    """An override that cannot render refuses the request, never a 500 or job."""
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
 
@@ -515,7 +510,40 @@ async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
+        preview = await client.get(
+            f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+        )
+        enqueue = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+
+    for response in (preview, enqueue):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
+async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
+    """A render the chain refuses fails the job the way a malformed answer does.
+
+    No provider is resolved and no call is made: the refusal happens where
+    the prompt is built, and the row carries the named reason — the lane's
+    own record, not a silent bundled swap.
+    """
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = "Asked for: {{ ghost }}"  # an unknown variable: refused
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                "knowledge.extract-entities", override, None
+            )
+            await session.commit()
 
         # The failure earns exactly one re-run (MAX_ATTEMPTS = 2), then fails.
         assert await _run_lane_once() is True
@@ -535,6 +563,31 @@ async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
     assert calls == 0  # a failed job books no attempt (D3)
 
 
+async def test_a_refused_consistency_render_refuses_preview_and_enqueue() -> None:
+    """An override that cannot render refuses the check request, never a 500."""
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = "Checked for: {{ ghost }}"  # an unknown variable: refused
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "knowledge.check-consistency", override, None
+        )
+        await session.commit()
+
+    async with _client() as client:
+        novel_id, _chapter_id = await _chapter(client)
+        preview = await client.get(f"/api/knowledge/consistency/{novel_id}/plan")
+        enqueue = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    for response in (preview, enqueue):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
 async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing() -> None:
     """The symmetric pin for the check: a render the chain refuses fails the
     job the way a malformed answer does — same uncaught-render shape in the
@@ -548,15 +601,14 @@ async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing
     from app.kernel.prompts.models import PromptTemplateRepository
 
     override = "Checked for: {{ ghost }}"  # an unknown variable: refused
-    async with Session() as session:
-        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
-            "knowledge.check-consistency", override, None
-        )
-        await session.commit()
-
     async with _client() as client:
         novel_id, _chapter_id = await _chapter(client)
         job_id = await _enqueue_consistency(client, novel_id)
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                "knowledge.check-consistency", override, None
+            )
+            await session.commit()
 
         # The failure earns exactly one re-run (MAX_ATTEMPTS = 2), then fails.
         assert await _run_lane_once() is True

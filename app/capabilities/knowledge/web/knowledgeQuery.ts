@@ -13,6 +13,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
+import type { components } from "@shell/lib/api/schema";
 import {
   client,
   type Accept,
@@ -215,6 +216,63 @@ export const RUN_ANALYSES = {
   extraction: "knowledge.extract-entities",
 } as const;
 
+/** One analysis's computed preview plan: calls, retry frame, cost and slices. */
+export type AnalysisPlan = components["schemas"]["AnalysisPlanRead"];
+
+/**
+ * The consistency check's read-only preview. The dock keeps it click-driven
+ * (``enabled: false`` and a manual ``refetch``) so a trigger asks the
+ * preview before enqueueing; the hook still disables when the novel is
+ * absent. The key lives under the shared ``["knowledge", "plan", …]`` family.
+ */
+export function useConsistencyPlanQuery(
+  novelId: string | null,
+  enabled = true,
+): UseQueryResult<AnalysisPlan> {
+  return useQuery({
+    queryKey: ["knowledge", "plan", "consistency", novelId],
+    enabled: novelId !== null && enabled,
+    queryFn: async () => {
+      if (novelId === null) throw new ApiError("no novel selected");
+      const { data, error, response } = await client.GET(
+        "/api/knowledge/consistency/{novel_id}/plan",
+        { params: { path: { novel_id: novelId } } },
+      );
+      if (!response.ok || !data) throw refused("consistency plan unavailable", response, error);
+      return data;
+    },
+  });
+}
+
+/**
+ * One chapter's read-only extraction preview; disabled until both targets
+ * exist (the chapter absent is the dock's no-trigger state). The dock calls
+ * it click-driven like the check's preview.
+ */
+export function useExtractionPlanQuery(
+  novelId: string | null,
+  chapterId: string | null,
+  enabled = true,
+): UseQueryResult<AnalysisPlan> {
+  return useQuery({
+    queryKey: ["knowledge", "plan", "extraction", novelId, chapterId],
+    enabled: novelId !== null && chapterId !== null && enabled,
+    queryFn: async () => {
+      if (novelId === null || chapterId === null) {
+        throw new ApiError("no chapter selected");
+      }
+      const { data, error, response } = await client.GET(
+        "/api/knowledge/extraction/{novel_id}/plan",
+        {
+          params: { path: { novel_id: novelId }, query: { chapter_id: chapterId } },
+        },
+      );
+      if (!response.ok || !data) throw refused("extraction plan unavailable", response, error);
+      return data;
+    },
+  });
+}
+
 /**
  * A novel's runs, newest first, capped at the endpoint's 200 — the
  * history section's one read. No polling: runs are historical records,
@@ -368,14 +426,14 @@ export function useDeleteDocument(): UseMutationResult<void, Error, string> {
  *  a new job makes the old answers history. */
 export function useEnqueueExtraction(
   novelId: string,
-): UseMutationResult<{ job_id: string }, Error, { chapterId: string }> {
+): UseMutationResult<{ job_id: string }, Error, { chapterId: string; plan_digest: string }> {
   return useMutation({
-    mutationFn: async (input: { chapterId: string }) => {
+    mutationFn: async (input: { chapterId: string; plan_digest: string }) => {
       const { data, error, response } = await client.POST(
         "/api/knowledge/extraction/{novel_id}",
         {
           params: { path: { novel_id: novelId } },
-          body: { chapter_id: input.chapterId },
+          body: { chapter_id: input.chapterId, plan_digest: input.plan_digest },
         },
       );
       if (!response.ok || !data) throw refused("extraction refused", response, error);
@@ -392,12 +450,15 @@ export function useEnqueueExtraction(
  *  again — a new job makes the old answers history. */
 export function useEnqueueCheck(
   novelId: string,
-): UseMutationResult<{ job_id: string }, Error, void> {
+): UseMutationResult<{ job_id: string }, Error, { plan_digest: string }> {
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (input: { plan_digest: string }) => {
       const { data, error, response } = await client.POST(
         "/api/knowledge/consistency/{novel_id}",
-        { params: { path: { novel_id: novelId } } },
+        {
+          params: { path: { novel_id: novelId } },
+          body: { plan_digest: input.plan_digest },
+        },
       );
       if (!response.ok || !data) throw refused("check refused", response, error);
       return data;

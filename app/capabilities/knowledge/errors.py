@@ -254,6 +254,56 @@ class RelationTargetInvalidError(CodedError, ValueError):
         return coded_detail(self.code, str(self), row=self.index)
 
 
+class PlanStaleError(CodedError):
+    """The enqueue's confirmation does not match the plan recomputed now.
+
+    A multi-call plan's scope changed (or its confirmation was missing)
+    between preview and enqueue; the existing ``proposal-stale`` code
+    refuses with 409 and enqueues nothing. Single-call plans need no
+    confirmation and never raise this.
+    """
+
+    status = 409
+    code = ErrorCode.PROPOSAL_STALE
+
+    def __init__(
+        self, message: str = "the analysis scope changed; confirm the new plan again"
+    ) -> None:
+        super().__init__(message)
+
+
+class BudgetRefusedError(CodedError):
+    """The analysis does not fit the model's context window.
+
+    The preview and enqueue answer the existing ``budget-refused`` code with
+    a safe sentence; the worker repeats the computation and fails the job
+    deterministically before any provider call.
+    """
+
+    status = 409
+    code = ErrorCode.BUDGET_REFUSED
+
+    def __init__(
+        self, message: str = "the analysis does not fit the model's context window"
+    ) -> None:
+        super().__init__(message)
+
+
+class PromptRefusedError(CodedError):
+    """The effective prompt override cannot render.
+
+    The preview and enqueue refuse with the existing ``prompt-refused`` code
+    and a safe sentence instead of a 500; the worker keeps the named render
+    failure for an override saved after enqueue.
+    """
+
+    status = 409
+    code = ErrorCode.PROMPT_REFUSED
+
+    def __init__(self, message: str = "the prompt could not be rendered") -> None:
+        super().__init__(message)
+
+
 class InvalidVoiceProfileError(DomainError):
     """The voice-profile PATCH breaks the subject contract: the entity is
     not a character, or the body carries fields the character subject may

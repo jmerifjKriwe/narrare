@@ -59,9 +59,10 @@
  * own name and type, never an invented verified state.
  */
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Accept, Finding, Suggestion } from "@shell/lib/api/client";
+import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import {
   activeChapterFallback,
@@ -73,18 +74,26 @@ import {
 import {
   useAcceptSuggestion,
   useAcknowledgeFinding,
+  useConsistencyPlanQuery,
   useDiscardSuggestion,
   useDismissFinding,
   useEnqueueCheck,
   useEnqueueExtraction,
+  useExtractionPlanQuery,
   useJobQuery,
   usePendingSuggestionsQuery,
+  type AnalysisPlan,
 } from "./knowledgeQuery";
 import { CODE_KEY, aiSetupPath, codeOf } from "@shell/lib/api/errors";
 import type { ErrorCode } from "@shell/lib/generated/errorCodes";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
+import {
+  ConfirmBadge,
+  ConfirmFooter,
+  KnowledgeConfirmDialog,
+} from "./dialogPrimitives";
 import { entityTypeIcon, entityTypeLabel } from "./entityTypes";
 import { relationTypeLabel } from "./relations";
 import { RunHistory } from "./RunHistory";
@@ -426,6 +435,98 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
   );
 }
 
+/** The multi-call confirmation: the planned calls, the retry frame, the
+ *  estimated cost (or its unknown sentence) and every reading slice, using
+ *  the knowledge confirm dialog's own chrome. Cancel closes without an
+ *  enqueue; confirm posts the preview's digest. */
+type ExtractDialogPlan = { plan: AnalysisPlan; chapterId: string };
+
+function PlanConfirmDialog({
+  plan,
+  kind,
+  openerId,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  plan: AnalysisPlan;
+  kind: "check" | "extract";
+  openerId: string;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslation();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const isCheck = kind === "check";
+  const cost =
+    plan.estimated_cost_usd === null
+      ? t("knowledge.dock.planCostUnknown")
+      : t("knowledge.dock.planCost", {
+          cost:
+            "$" +
+            formatNumber(plan.estimated_cost_usd, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 6,
+            }),
+        });
+  return (
+    <KnowledgeConfirmDialog
+      title={t(isCheck ? "knowledge.dock.planCheckTitle" : "knowledge.dock.planExtractTitle")}
+      body={t("knowledge.dock.planBody", { count: plan.planned_calls })}
+      badge={<ConfirmBadge icon={isCheck ? "refresh" : "spark"} />}
+      openerId={openerId}
+      busy={busy}
+      onClose={onClose}
+      cancelRef={cancelRef}
+    >
+      <div className="space-y-2 text-left">
+        <p className="text-meta text-foreground">
+          {t("knowledge.dock.planFrame", {
+            max: plan.max_calls,
+            answerRetries: plan.answer_retries,
+            jobAttempts: plan.job_attempts,
+          })}
+        </p>
+        <p className="text-meta text-foreground">{cost}</p>
+        <div>
+          <span className="block text-eyebrow font-bold uppercase tracking-wider text-muted">
+            {t("knowledge.dock.planSegments")}
+          </span>
+          <ul className="mt-1 space-y-0.5">
+            {plan.segments.map((segment) => (
+              <li
+                key={`${segment.call}\u0000${segment.chapter_id}\u0000${segment.start}`}
+                className="text-eyebrow text-muted"
+              >
+                {t("knowledge.dock.planSegment", {
+                  position: segment.position + 1,
+                  title:
+                    segment.title.trim() !== ""
+                      ? segment.title
+                      : t("knowledge.dock.runUntitledChapter"),
+                  start: segment.start,
+                  end: segment.end,
+                  call: segment.call + 1,
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <ConfirmFooter
+        busy={busy}
+        confirmTitle={t("knowledge.dock.planConfirm")}
+        busyLabel={t("knowledge.dock.planBusy")}
+        confirmLabel={t("knowledge.dock.planConfirm")}
+        onCancel={onClose}
+        onConfirm={onConfirm}
+        cancelRef={cancelRef}
+      />
+    </KnowledgeConfirmDialog>
+  );
+}
+
 export function KnowledgeDock() {
   const t = useTranslation();
   // The novel is the workspace route's own param — the dock reads the
@@ -434,6 +535,12 @@ export function KnowledgeDock() {
   const navigate = useNavigate();
   const findings = useFindingsQuery(novelId);
   const enqueue = useEnqueueCheck(novelId);
+  // The preview is read on the trigger's click (the hook stays disabled
+  // here and the handler refetches it), so the click -> preview -> dialog
+  // order holds before any enqueue.
+  const checkPlanQuery = useConsistencyPlanQuery(novelId, false);
+  const [checkPlanError, setCheckPlanError] = useState<unknown>(null);
+  const [checkDialogPlan, setCheckDialogPlan] = useState<AnalysisPlan | null>(null);
   const acknowledge = useAcknowledgeFinding(novelId);
   const dismiss = useDismissFinding(novelId);
   // The decisions' per-row faces: the observer's own isPending/variables
@@ -524,17 +631,26 @@ export function KnowledgeDock() {
   // poll still answers. A dead poll cannot keep the promise of movement
   // — it unlocks the trigger and names itself instead.
   const checkPollFailed = checkJob.isError;
-  const checkBusy = enqueue.isPending || (checkJobId !== null && !checkPollFailed);
-  const checkFailed = enqueue.isError || checkJobFailed;
+  const checkPlanBusy = checkPlanQuery.isFetching;
+  const checkBusy =
+    enqueue.isPending || checkPlanBusy || (checkJobId !== null && !checkPollFailed);
+  const checkFailed = checkPlanError !== null || enqueue.isError || checkJobFailed;
   // A lane-busy refusal is not a failure: another tab's check is queued or
   // already reading the novel, so the honest face names that wait.
   const checkLaneBusy = codeOf(enqueue.error) === "job-lane-busy";
   // The setup family — the codes whose fix lives in the AI rules — names
-  // its own face, whichever door carried it: the enqueue's 409 or the race
-  // guard's failed job. `ai-disabled` is the user's own switch, and it
-  // speaks its own sentence through the same mapping.
+  // its own face, whichever door carried it: the preview's refusal, the
+  // enqueue's 409 or the race guard's failed job. `ai-disabled` is the
+  // user's own switch, and it speaks its own sentence through the same
+  // mapping.
   const checkSetupCode: ErrorCode | null =
-    setupCodeOf(codeOf(enqueue.error)) ?? setupCodeOf(checkJobFailure);
+    setupCodeOf(codeOf(checkPlanError)) ??
+    setupCodeOf(codeOf(enqueue.error)) ??
+    setupCodeOf(checkJobFailure);
+  const checkBudgetRefused =
+    codeOf(checkPlanError) === "budget-refused" || codeOf(enqueue.error) === "budget-refused";
+  const checkPromptRefused =
+    codeOf(checkPlanError) === "prompt-refused" || codeOf(enqueue.error) === "prompt-refused";
 
   // The wait's end: when the job the refusal named settles, its result is
   // reloaded into the queue it lands in (findings), then the alert leaves.
@@ -591,6 +707,53 @@ export function KnowledgeDock() {
     };
   }, [checkJobId, checkJob.data?.status, checkJob.data?.error, novelId]);
 
+  /** The preview's fresh answer, or null after naming its refusal. */
+  async function fetchCheckPlan(): Promise<AnalysisPlan | null> {
+    const result = await checkPlanQuery.refetch();
+    if (result.isError || result.data === undefined) {
+      setCheckPlanError(result.error ?? new Error("no consistency plan"));
+      return null;
+    }
+    setCheckPlanError(null);
+    return result.data;
+  }
+
+  /** Confirm and enqueue the check: a stale refusal refetches the preview
+   *  and reopens the dialog with the fresh scope instead of starting; a
+   *  fresh single-call plan gets at most one automatic retry, then the
+   *  refusal surfaces instead of looping. Any other refusal closes the dialog
+   *  and keeps the alert face. */
+  async function submitCheck(planDigest: string, autoRetry = true): Promise<void> {
+    try {
+      const accepted = await enqueue.mutateAsync({ plan_digest: planDigest });
+      adoptCheckJob(accepted.job_id);
+      setCheckDialogPlan(null);
+    } catch (error) {
+      if (codeOf(error) === "proposal-stale") {
+        enqueue.reset();
+        if (!autoRetry) {
+          setCheckDialogPlan(null);
+          setCheckPlanError(error);
+          return;
+        }
+        const fresh = await fetchCheckPlan();
+        if (fresh === null) {
+          setCheckDialogPlan(null);
+        } else if (fresh.planned_calls >= 2) {
+          setCheckDialogPlan(fresh);
+        } else {
+          setCheckDialogPlan(null);
+          await submitCheck(fresh.plan_digest, false);
+        }
+        return;
+      }
+      setCheckDialogPlan(null);
+      // A lane-busy refusal names the job to wait for; its settle clears the
+      // alert. Any other refusal keeps the mutation's own error face.
+      setCheckBlockedJobId(laneBusyJobId(error));
+    }
+  }
+
   /** The trigger's one contract: while the lane holds a job whose poll
    *  failed, the click RESUMES the poll — the job may still be running
    *  server-side, and a fresh enqueue would pile a second check onto it
@@ -599,7 +762,8 @@ export function KnowledgeDock() {
    *  the lane and enqueues fresh. A fresh enqueue also when the lane is
    *  idle or the job settled failed; a refused enqueue keeps the
    *  trigger live (the lane never heard of it — the retry is the same
-   *  button again). */
+   *  button again). A multi-call plan asks the preview first and opens
+   *  the confirmation dialog; a one-call plan enqueues at once. */
   async function check(): Promise<void> {
     if (checkJobId !== null && checkJob.isError) {
       if (!jobGone(checkJob.error)) {
@@ -612,14 +776,15 @@ export function KnowledgeDock() {
     setCheckJobFailed(false);
     setCheckJobFailure(null);
     setCheckBlockedJobId(null);
-    try {
-      const accepted = await enqueue.mutateAsync();
-      adoptCheckJob(accepted.job_id);
-    } catch (error) {
-      // A lane-busy refusal names the job to wait for; its settle clears the
-      // alert. Any other refusal keeps the mutation's own error face.
-      setCheckBlockedJobId(laneBusyJobId(error));
+    setCheckPlanError(null);
+    enqueue.reset();
+    const plan = await fetchCheckPlan();
+    if (plan === null) return;
+    if (plan.planned_calls >= 2) {
+      setCheckDialogPlan(plan);
+      return;
     }
+    await submitCheck(plan.plan_digest);
   }
 
   // The entity chips' read: the novel's whole canon, unfiltered — the
@@ -634,6 +799,11 @@ export function KnowledgeDock() {
   const chapters = useChaptersQuery(novelId);
   const chapterId = activeChapterFallback(chapters.data ?? []);
   const chapter = chapters.data?.find((row) => row.id === chapterId) ?? null;
+  // Click-driven like the check preview: disabled here, refetched by the
+  // trigger, and target-disabled when no chapter is chosen.
+  const extractPlanQuery = useExtractionPlanQuery(novelId, chapterId, false);
+  const [extractPlanError, setExtractPlanError] = useState<unknown>(null);
+  const [extractDialogPlan, setExtractDialogPlan] = useState<ExtractDialogPlan | null>(null);
 
   const suggestions = usePendingSuggestionsQuery(novelId);
   const extractEnqueue = useEnqueueExtraction(novelId);
@@ -693,14 +863,25 @@ export function KnowledgeDock() {
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
 
   const extractPollFailed = extractJob.isError;
-  const extractBusy = extractEnqueue.isPending || (extractJobId !== null && !extractPollFailed);
-  const extractFailed = extractEnqueue.isError || extractJobFailed;
+  const extractPlanBusy = extractPlanQuery.isFetching;
+  const extractBusy =
+    extractEnqueue.isPending || extractPlanBusy || (extractJobId !== null && !extractPollFailed);
+  const extractFailed =
+    extractPlanError !== null || extractEnqueue.isError || extractJobFailed;
   // The lane-busy 409 is the same wait the check trigger names: another tab
   // holds the novel's extraction lane; retry after it settles.
   const extractLaneBusy = codeOf(extractEnqueue.error) === "job-lane-busy";
   // The check lane's setup family, the extraction lane's own read.
   const extractSetupCode: ErrorCode | null =
-    setupCodeOf(codeOf(extractEnqueue.error)) ?? setupCodeOf(extractJobFailure);
+    setupCodeOf(codeOf(extractPlanError)) ??
+    setupCodeOf(codeOf(extractEnqueue.error)) ??
+    setupCodeOf(extractJobFailure);
+  const extractBudgetRefused =
+    codeOf(extractPlanError) === "budget-refused" ||
+    codeOf(extractEnqueue.error) === "budget-refused";
+  const extractPromptRefused =
+    codeOf(extractPlanError) === "prompt-refused" ||
+    codeOf(extractEnqueue.error) === "prompt-refused";
 
   useEffect(() => {
     if (extractBlockedJobId === null) return;
@@ -746,13 +927,77 @@ export function KnowledgeDock() {
     };
   }, [extractJobId, extractJob.data?.status, extractJob.data?.error, novelId]);
 
+  /** The extraction preview's fresh answer, or null after naming its refusal. */
+  async function fetchExtractPlan(): Promise<AnalysisPlan | null> {
+    const result = await extractPlanQuery.refetch();
+    if (result.isError || result.data === undefined) {
+      setExtractPlanError(result.error ?? new Error("no extraction plan"));
+      return null;
+    }
+    setExtractPlanError(null);
+    return result.data;
+  }
+
+  /** Confirm and enqueue the extraction for the chapter the dialog
+   *  previewed — never a later active-chapter change. A stale refusal
+   *  refetches the preview and reopens the dialog with the fresh scope; a
+   *  fresh single-call plan gets at most one automatic retry, then the
+   *  refusal surfaces instead of looping. Any other refusal closes the dialog
+   *  and keeps the alert face. */
+  async function submitExtract(
+    planDigest: string,
+    targetChapterId: string,
+    autoRetry = true,
+  ): Promise<void> {
+    try {
+      const accepted = await extractEnqueue.mutateAsync({
+        chapterId: targetChapterId,
+        plan_digest: planDigest,
+      });
+      setLaneJob(novelId, "extract", accepted.job_id);
+      setExtractJobId(accepted.job_id);
+      setExtractDialogPlan(null);
+    } catch (error) {
+      if (codeOf(error) === "proposal-stale") {
+        extractEnqueue.reset();
+        if (!autoRetry) {
+          setExtractDialogPlan(null);
+          setExtractPlanError(error);
+          return;
+        }
+        const fresh = await fetchExtractPlan();
+        if (fresh === null) {
+          setExtractDialogPlan(null);
+        } else if (fresh.planned_calls >= 2) {
+          setExtractDialogPlan({
+            plan: fresh,
+            chapterId: fresh.segments[0]?.chapter_id ?? targetChapterId,
+          });
+        } else {
+          setExtractDialogPlan(null);
+          await submitExtract(
+            fresh.plan_digest,
+            fresh.segments[0]?.chapter_id ?? targetChapterId,
+            false,
+          );
+        }
+        return;
+      }
+      setExtractDialogPlan(null);
+      // The lane-busy refusal names the job to wait for; its settle clears
+      // the alert. Any other refusal keeps the mutation's own error face.
+      setExtractBlockedJobId(laneBusyJobId(error));
+    }
+  }
+
   /** The extraction trigger's contract, the check's own: while the lane
    *  holds a job whose poll failed, the click resumes the poll — never a
    *  second enqueue over work the server may still be running — unless
    *  the poll answered 404 (the row itself is gone; the click clears the
    *  lane and enqueues fresh, the check's own 404 discipline). No
    *  chapter is a no-op (the trigger is not offered); a refused enqueue
-   *  keeps the trigger live. */
+   *  keeps the trigger live. A multi-call plan asks the preview first and
+   *  opens the confirmation dialog; a one-call plan enqueues at once. */
   async function extract(): Promise<void> {
     if (extractJobId !== null && extractJob.isError) {
       if (!jobGone(extractJob.error)) {
@@ -767,15 +1012,16 @@ export function KnowledgeDock() {
     setExtractJobFailure(null);
     setSkippedNote(null);
     setExtractBlockedJobId(null);
-    try {
-      const accepted = await extractEnqueue.mutateAsync({ chapterId });
-      setLaneJob(novelId, "extract", accepted.job_id);
-      setExtractJobId(accepted.job_id);
-    } catch (error) {
-      // The lane-busy refusal names the job to wait for; its settle clears
-      // the alert. Any other refusal keeps the mutation's own error face.
-      setExtractBlockedJobId(laneBusyJobId(error));
+    setExtractPlanError(null);
+    extractEnqueue.reset();
+    const plan = await fetchExtractPlan();
+    if (plan === null) return;
+    const previewedChapter = plan.segments[0]?.chapter_id ?? chapterId;
+    if (plan.planned_calls >= 2) {
+      setExtractDialogPlan({ plan, chapterId: previewedChapter });
+      return;
     }
+    await submitExtract(plan.plan_digest, previewedChapter);
   }
 
   /** The accept's answer: the skipped relations are announced once, in
@@ -814,6 +1060,7 @@ export function KnowledgeDock() {
           </span>
         </div>
         <button
+          id="knowledge-check-trigger"
           type="button"
           onClick={() => void check()}
           disabled={checkBusy}
@@ -827,6 +1074,14 @@ export function KnowledgeDock() {
           (checkLaneBusy ? (
             <p role="alert" className="text-meta text-danger">
               {t("errors.jobLaneBusy")}
+            </p>
+          ) : checkBudgetRefused ? (
+            <p role="alert" className="text-meta text-danger">
+              {t(CODE_KEY["budget-refused"])}
+            </p>
+          ) : checkPromptRefused ? (
+            <p role="alert" className="text-meta text-danger">
+              {t(CODE_KEY["prompt-refused"])}
             </p>
           ) : checkSetupCode !== null ? (
             <SetupNotice code={checkSetupCode} />
@@ -982,6 +1237,7 @@ export function KnowledgeDock() {
         ) : (
           <>
             <button
+              id="knowledge-extract-trigger"
               type="button"
               onClick={() => void extract()}
               disabled={extractBusy}
@@ -1002,6 +1258,14 @@ export function KnowledgeDock() {
           (extractLaneBusy ? (
             <p role="alert" className="text-meta text-danger">
               {t("errors.jobLaneBusy")}
+            </p>
+          ) : extractBudgetRefused ? (
+            <p role="alert" className="text-meta text-danger">
+              {t(CODE_KEY["budget-refused"])}
+            </p>
+          ) : extractPromptRefused ? (
+            <p role="alert" className="text-meta text-danger">
+              {t(CODE_KEY["prompt-refused"])}
             </p>
           ) : extractSetupCode !== null ? (
             <SetupNotice code={extractSetupCode} />
@@ -1062,6 +1326,33 @@ export function KnowledgeDock() {
         onJumpToFinding={(findingId) => jumpToFinding(findingId)}
         presentFindingIds={new Set(findings.data?.map((finding) => finding.id) ?? [])}
       />
+
+      {checkDialogPlan !== null && (
+        <PlanConfirmDialog
+          plan={checkDialogPlan}
+          kind="check"
+          openerId="knowledge-check-trigger"
+          busy={enqueue.isPending || checkPlanBusy}
+          onClose={() => {
+            if (!enqueue.isPending && !checkPlanBusy) setCheckDialogPlan(null);
+          }}
+          onConfirm={() => void submitCheck(checkDialogPlan.plan_digest)}
+        />
+      )}
+      {extractDialogPlan !== null && (
+        <PlanConfirmDialog
+          plan={extractDialogPlan.plan}
+          kind="extract"
+          openerId="knowledge-extract-trigger"
+          busy={extractEnqueue.isPending || extractPlanBusy}
+          onClose={() => {
+            if (!extractEnqueue.isPending && !extractPlanBusy) setExtractDialogPlan(null);
+          }}
+          onConfirm={() =>
+            void submitExtract(extractDialogPlan.plan.plan_digest, extractDialogPlan.chapterId)
+          }
+        />
+      )}
     </div>
   );
 }

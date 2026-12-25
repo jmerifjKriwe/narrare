@@ -10,13 +10,17 @@ from uuid import UUID  # noqa: TC003
 from fastapi import APIRouter
 
 from app.capabilities.knowledge.deps import ServiceDep  # noqa: TC001
+from app.capabilities.knowledge.extraction import plan_read
 from app.capabilities.knowledge.schemas import (
+    AnalysisPlanRead,
     ConsistencyAccepted,
+    ConsistencyRequest,
     FindingRead,
     JobLaneBusyBody,
     KeyUnavailableBody,
     KnowledgeErrorRead,
     LlmNotConfiguredBody,
+    PlanRefusalBody,
 )
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
@@ -29,8 +33,11 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
     responses={
         404: {"model": KnowledgeErrorRead, "description": "Novel not found"},
         409: {
-            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody,
-            "description": "Setup required, no model serves, or the lane already holds a job",
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody | PlanRefusalBody,
+            "description": (
+                "Setup required, no model serves, the prompt cannot render,"
+                " the confirmation is stale, or the lane already holds a job"
+            ),
         },
         503: {
             "model": KeyUnavailableBody,
@@ -38,7 +45,11 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
         },
     },
 )
-async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyAccepted:
+async def start_consistency(
+    novel_id: UUID,
+    service: ServiceDep,
+    payload: ConsistencyRequest | None = None,
+) -> ConsistencyAccepted:
     """Enqueue the whole-novel consistency check. The worker does the rest;
     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
@@ -52,8 +63,41 @@ async def start_consistency(novel_id: UUID, service: ServiceDep) -> ConsistencyA
     HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
     required, or while the novel's check lane holds a running job.
     """
-    job = await service.enqueue_consistency(novel_id)
+    job = await service.enqueue_consistency(
+        novel_id, payload.plan_digest if payload is not None else None
+    )
     return ConsistencyAccepted(job_id=job.id)
+
+
+@router.get(
+    "/consistency/{novel_id}/plan",
+    response_model=AnalysisPlanRead,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Novel not found"},
+        409: {
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | PlanRefusalBody,
+            "description": (
+                "Setup required, no model serves, the prompt cannot render,"
+                " or the analysis does not fit the model's context window"
+            ),
+        },
+        503: {
+            "model": KeyUnavailableBody,
+            "description": "The serving profile's key cannot be produced",
+        },
+    },
+)
+async def preview_consistency(novel_id: UUID, service: ServiceDep) -> AnalysisPlanRead:
+    """The read-only preview of the whole-novel consistency plan.
+
+    Resolves the serving provider, loads the owned novel and its chapters,
+    scenes and effective canon, renders the effective prompt and computes the
+    plan and its digest. Makes no provider call and writes nothing; raise
+    HTTP 404 for an absent or unowned novel, HTTP 409 for provider refusals
+    or a budget that leaves no user-text room.
+    """
+    plan = await service.plan_consistency(novel_id)
+    return plan_read(plan)
 
 
 @router.get(

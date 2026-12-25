@@ -10,8 +10,10 @@ from uuid import UUID  # noqa: TC003
 from fastapi import APIRouter
 
 from app.capabilities.knowledge.deps import ServiceDep  # noqa: TC001
+from app.capabilities.knowledge.extraction import plan_read
 from app.capabilities.knowledge.schemas import (
     AcceptRead,
+    AnalysisPlanRead,
     EntityRead,
     ExtractionAccepted,
     ExtractionRequest,
@@ -19,6 +21,7 @@ from app.capabilities.knowledge.schemas import (
     KeyUnavailableBody,
     KnowledgeErrorRead,
     LlmNotConfiguredBody,
+    PlanRefusalBody,
     SkippedRelationRead,
     SuggestionRead,
 )
@@ -33,8 +36,12 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
     responses={
         404: {"model": KnowledgeErrorRead, "description": "Novel or chapter not found"},
         409: {
-            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody,
-            "description": "Setup required, no model serves, or the lane already holds a job",
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody | PlanRefusalBody,
+            "description": (
+                "Setup required, no model serves, the prompt cannot render,"
+                " the plan is stale, its budget leaves no room, or the lane"
+                " already holds a job"
+            ),
         },
         503: {
             "model": KeyUnavailableBody,
@@ -60,8 +67,41 @@ async def start_extraction(
     from a different novel. Respond with HTTP 409 when setup is required, or
     when the novel's extraction lane holds work this request cannot reuse.
     """
-    job = await service.enqueue_extraction(novel_id, payload.chapter_id)
+    job = await service.enqueue_extraction(novel_id, payload.chapter_id, payload.plan_digest)
     return ExtractionAccepted(job_id=job.id)
+
+
+@router.get(
+    "/extraction/{novel_id}/plan",
+    response_model=AnalysisPlanRead,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Novel or chapter not found"},
+        409: {
+            "model": KnowledgeErrorRead | LlmNotConfiguredBody | PlanRefusalBody,
+            "description": (
+                "Setup required, no model serves, the prompt cannot render,"
+                " or the chapter does not fit the model's context window"
+            ),
+        },
+        503: {
+            "model": KeyUnavailableBody,
+            "description": "The serving profile's key cannot be produced",
+        },
+    },
+)
+async def preview_extraction(
+    novel_id: UUID, chapter_id: UUID, service: ServiceDep
+) -> AnalysisPlanRead:
+    """The read-only preview of one chapter's extraction plan.
+
+    Resolves the serving provider, loads the owned novel, chapter and scenes,
+    renders the effective prompt and computes the plan and its digest. Makes
+    no provider call and writes nothing; raise HTTP 404 for an absent or
+    unowned novel or chapter, HTTP 409 for provider refusals or a budget that
+    leaves no user-text room.
+    """
+    plan = await service.plan_extraction(novel_id, chapter_id)
+    return plan_read(plan)
 
 
 @router.get(

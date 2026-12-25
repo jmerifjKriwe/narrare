@@ -117,9 +117,31 @@ function skippedChapters(run: Run): SkippedChapter[] {
   );
 }
 
+type PartialOutcome = { failedCall: number; completedCalls: number; plannedCalls: number };
+
+/** A partial failure's counts (``outcome.partial === true``): the call
+ *  that failed (stored zero-based) and what completed before it. Malformed
+ *  entries are dropped, never guessed into a partial claim. */
+function partialOutcome(run: Run): PartialOutcome | null {
+  const outcome = run.outcome;
+  if (outcome === null || outcome["partial"] !== true) return null;
+  const failedCall = outcome["failed_call"];
+  const completedCalls = outcome["completed_calls"];
+  const plannedCalls = outcome["planned_calls"];
+  if (
+    typeof failedCall !== "number" ||
+    typeof completedCalls !== "number" ||
+    typeof plannedCalls !== "number"
+  ) {
+    return null;
+  }
+  return { failedCall, completedCalls, plannedCalls };
+}
+
 /** The trust notes an outcome carries beside its count: the chapters a
- *  check did not read, and an extraction's cut input. A run that filed
- *  nothing because whole chapters went unchecked must not read as clean. */
+ *  check did not read, an extraction's cut input, and a partial failure's
+ *  failed call with its completed count. A run that filed nothing because
+ *  whole chapters went unchecked or a call failed must not read as clean. */
 function outcomeNotes(t: T, run: Run): string[] {
   const notes: string[] = [];
   const skipped = skippedChapters(run);
@@ -128,6 +150,16 @@ function outcomeNotes(t: T, run: Run): string[] {
   }
   if (run.outcome?.["truncated"] === true) {
     notes.push(t("knowledge.dock.runOutcomeTruncated"));
+  }
+  const partial = partialOutcome(run);
+  if (partial !== null) {
+    notes.push(
+      t("knowledge.dock.runPartialNote", {
+        failed: partial.failedCall + 1,
+        completed: partial.completedCalls,
+        planned: partial.plannedCalls,
+      }),
+    );
   }
   return notes;
 }

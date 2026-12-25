@@ -9,7 +9,7 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: TC003
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -253,17 +253,41 @@ async def _run_lane_once() -> bool:
     return await Worker(Session, handlers).run_once()
 
 
-async def _enqueue_extraction(client: AsyncClient, novel_id: str, chapter_id: str) -> str:
+async def _extraction_preview(
+    client: AsyncClient, novel_id: str, chapter_id: str
+) -> dict[str, Any]:
+    """The read-only extraction preview, asserting the contract's 200."""
+    response = await client.get(
+        f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+    )
+    assert response.status_code == 200, response.text
+    preview: dict[str, Any] = response.json()
+    return preview
+
+
+async def _enqueue_extraction(
+    client: AsyncClient,
+    novel_id: str,
+    chapter_id: str,
+    *,
+    plan_digest: str | None = None,
+    send_digest: bool = True,
+) -> str:
     """Enqueue one extraction run, asserting the contract's 202.
 
     Every test expecting the 202 goes through here, so a refusal is caught as
     the wrong status where it happens — not later as a KeyError on a body
-    that never carried a job id.
+    that never carried a job id. The request confirms the preview's digest
+    the way the dock does; a multi-call plan refuses without it.
     """
-    response = await client.post(
-        f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
-    )
-    assert response.status_code == 202
+    digest = plan_digest
+    if digest is None and send_digest:
+        digest = (await _extraction_preview(client, novel_id, chapter_id))["plan_digest"]
+    body: dict[str, object] = {"chapter_id": chapter_id}
+    if digest is not None:
+        body["plan_digest"] = digest
+    response = await client.post(f"/api/knowledge/extraction/{novel_id}", json=body)
+    assert response.status_code == 202, response.text
     return response.json()["job_id"]
 
 
@@ -1923,3 +1947,292 @@ async def test_build_extraction_plan_digest_tracks_scope_facts() -> None:
         chapter_id, _resolved(provider, context_window=16_384)
     )
     assert changed_limits.plan_digest != base.plan_digest
+
+
+async def test_extraction_preview_plans_one_call_without_provider_call_or_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preview reads the plan: one call, exact span, fake cost 0.0, no write."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        preview = await _extraction_preview(client, novel_id, chapter_id)
+
+    assert preview["analysis"] == "knowledge.extract-entities"
+    assert preview["planned_calls"] == 1
+    assert preview["max_calls"] == preview["planned_calls"] * 4 == 4
+    assert preview["answer_retries"] == 1
+    assert preview["job_attempts"] == 2
+    assert preview["estimated_cost_usd"] == 0.0
+    assert len(preview["plan_digest"]) == 64
+    [segment] = preview["segments"]
+    assert segment == {
+        "chapter_id": chapter_id,
+        "position": 0,
+        "title": "Ankunft",
+        "start": 0,
+        "end": len(CHAPTER_BODY),
+        "chars": len(CHAPTER_BODY),
+        "call": 0,
+    }
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
+
+
+async def test_extraction_preview_splits_a_long_multibyte_chapter_gap_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A chapter past the old 20 000 bound plans calls covering it gap-free."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    marker = "MARKER-BEYOND-THE-OLD-BOUND"
+    body = "Anfang. " + "é" * 10_000 + "😀" * 10_000 + marker
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        preview = await _extraction_preview(client, novel_id, chapter_id)
+
+    planned = preview["planned_calls"]
+    segments = preview["segments"]
+    assert planned >= 2
+    assert preview["max_calls"] == planned * 4
+    assert len(segments) == planned
+    assert segments[0]["start"] == 0
+    assert segments[-1]["end"] == len(body)
+    for index, segment in enumerate(segments):
+        assert segment["call"] == index
+        assert segment["chars"] == segment["end"] - segment["start"]
+        assert body[segment["start"] : segment["end"]]
+        if index:
+            assert segments[index - 1]["end"] == segment["start"]
+    assert "".join(body[s["start"] : s["end"]] for s in segments) == body
+    assert marker in body[segments[-1]["start"] : segments[-1]["end"]]
+    assert provider.requests == []
+
+
+async def test_extraction_preview_reports_unknown_cost_and_refuses_impossible_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unpriced remote model answers null; a zero-room profile refuses 409."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider",
+        _resolving(provider),
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        monkeypatch.setattr(
+            "app.capabilities.knowledge.enqueues.require_provider",
+            _resolving_resolved(_priced_resolved(provider, base_url=LOCAL_BASE_URL)),
+        )
+        local = await _extraction_preview(client, novel_id, chapter_id)
+        assert local["estimated_cost_usd"] == 0.0
+
+        monkeypatch.setattr(
+            "app.capabilities.knowledge.enqueues.require_provider",
+            _resolving_resolved(_resolved_unknown_cost(provider)),
+        )
+        unknown = await _extraction_preview(client, novel_id, chapter_id)
+        assert unknown["estimated_cost_usd"] is None
+
+        monkeypatch.setattr(
+            "app.capabilities.knowledge.enqueues.require_provider",
+            _resolving_resolved(_resolved_tiny_room(provider)),
+        )
+        refused = await client.get(
+            f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+        )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "budget-refused"
+    assert refused.json()["detail"]["detail"]
+    assert provider.requests == []
+
+
+def _resolving_resolved(
+    resolved: ResolvedProvider,
+) -> Callable[[AsyncSession, UUID, str], Awaitable[ResolvedProvider]]:
+    """A resolve_provider stand-in that always serves the given resolution."""
+
+    async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return resolved
+
+    return resolve
+
+
+def _resolved_unknown_cost(provider: TextProvider) -> ResolvedProvider:
+    return ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind="openai-chat",
+        model="unknown/model",
+        context_window=100_000,
+        max_output_tokens=4_096,
+        temperature=None,
+        request_timeout=None,
+        base_url=PRICED_BASE_URL,
+        api_key=None,
+        info=None,
+        resolved_output_tokens=4_096,
+    )
+
+
+def _resolved_tiny_room(provider: TextProvider) -> ResolvedProvider:
+    return ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind="openai-chat",
+        model="acme/turbo-3",
+        context_window=1_040,
+        max_output_tokens=1_024,
+        temperature=None,
+        request_timeout=None,
+        base_url=PRICED_BASE_URL,
+        api_key=None,
+        info=None,
+        resolved_output_tokens=1_024,
+    )
+
+
+async def test_extraction_preview_answers_404_for_absent_or_foreign_novel_and_chapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ownership and absence are one scoped 404, never a leak or plan."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        foreign = Novel(user_id=OTHER_USER, title="Fremder Roman")
+        session.add(foreign)
+        await session.flush()
+        foreign_chapter = Chapter(
+            user_id=OTHER_USER, novel_id=foreign.id, title="Fremd", position=0
+        )
+        session.add(foreign_chapter)
+        await session.commit()
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        cases = [
+            (str(uuid4()), chapter_id),
+            (novel_id, str(uuid4())),
+            (str(foreign.id), chapter_id),
+            (novel_id, str(foreign_chapter.id)),
+        ]
+        responses = [
+            await client.get(
+                f"/api/knowledge/extraction/{novel}/plan", params={"chapter_id": chapter}
+            )
+            for novel, chapter in cases
+        ]
+    assert [response.status_code for response in responses] == [404, 404, 404, 404]
+    assert provider.requests == []
+
+
+async def test_enqueue_extraction_refuses_missing_or_stale_digest_for_multi_call_plans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A multi-call enqueue needs the current digest; nothing lands without it."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, "x" * 20_000)
+        preview = await _extraction_preview(client, novel_id, chapter_id)
+        assert preview["planned_calls"] >= 2
+        missing = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+        stale = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": chapter_id, "plan_digest": "stale-digest"},
+        )
+        assert rows("SELECT count(*) FROM jobs") == [(0,)]
+        accepted = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": chapter_id, "plan_digest": preview["plan_digest"]},
+        )
+        assert rows("SELECT count(*) FROM jobs") == [(1,)]
+
+    for refused in (missing, stale):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "proposal-stale"
+    assert accepted.status_code == 202
+    [(payload,)] = rows("SELECT payload FROM jobs")
+    assert payload["plan_digest"] == preview["plan_digest"]
+    assert payload["planned_calls"] == preview["planned_calls"]
+    assert provider.requests == []
+
+
+async def test_single_call_extraction_enqueues_without_body_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A one-call plan keeps today's direct enqueue without confirmation."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        response = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+    assert response.status_code == 202
+    [(payload,)] = rows("SELECT payload FROM jobs")
+    assert isinstance(payload["plan_digest"], str)
+    assert len(payload["plan_digest"]) == 64
+    assert payload["planned_calls"] == 1
+    assert provider.requests == []
+
+
+async def test_a_changed_scope_replaces_the_queued_extractions_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A queued job's stale digest is refreshed by the fresh confirmation."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "b" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, "a" * 20_000)
+        first = await _extraction_preview(client, novel_id, chapter_id)
+        assert first["planned_calls"] >= 2
+        accepted = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": chapter_id, "plan_digest": first["plan_digest"]},
+        )
+        assert accepted.status_code == 202
+        first_job_id = accepted.json()["job_id"]
+        await _write_body(client, chapter_id, body)
+        fresh = await _extraction_preview(client, novel_id, chapter_id)
+        assert fresh["plan_digest"] != first["plan_digest"]
+        refreshed = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": chapter_id, "plan_digest": fresh["plan_digest"]},
+        )
+        assert refreshed.status_code == 202
+        assert refreshed.json()["job_id"] == first_job_id
+        [(payload,)] = rows("SELECT payload FROM jobs")
+        assert payload["plan_digest"] == fresh["plan_digest"]
+        assert payload["planned_calls"] == fresh["planned_calls"]
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{first_job_id}")).json()
+
+    assert done["status"] == "done"
+    assert done["error"] is None
+    done["result"].pop("run_id")
+    _assert_extraction_coverage(done["result"], body, provider.requests)

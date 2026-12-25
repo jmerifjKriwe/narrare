@@ -305,15 +305,27 @@ async def _run_lane_once() -> bool:
     return await Worker(Session, handlers).run_once()
 
 
-async def _enqueue_check(client: AsyncClient, novel_id: str) -> str:
+async def _consistency_preview(client: AsyncClient, novel_id: str) -> dict[str, Any]:
+    """The read-only consistency preview, asserting the contract's 200."""
+    response = await client.get(f"/api/knowledge/consistency/{novel_id}/plan")
+    assert response.status_code == 200, response.text
+    preview: dict[str, Any] = response.json()
+    return preview
+
+
+async def _enqueue_check(client: AsyncClient, novel_id: str, *, send_digest: bool = True) -> str:
     """Enqueue one consistency run, asserting the contract's 202.
 
     Every test expecting the 202 goes through here, so a refusal is caught
     as the wrong status where it happens — not later as a KeyError on a
-    body that never carried a job id.
+    body that never carried a job id. The request confirms the preview's
+    digest the way the dock does; a multi-call plan refuses without it.
     """
-    response = await client.post(f"/api/knowledge/consistency/{novel_id}")
-    assert response.status_code == 202
+    body: dict[str, object] | None = None
+    if send_digest:
+        body = {"plan_digest": (await _consistency_preview(client, novel_id))["plan_digest"]}
+    response = await client.post(f"/api/knowledge/consistency/{novel_id}", json=body)
+    assert response.status_code == 202, response.text
     return response.json()["job_id"]
 
 
@@ -2182,3 +2194,241 @@ async def test_build_consistency_plan_digest_tracks_scope_facts() -> None:
         novel_id, _resolved(provider, context_window=16_384)
     )
     assert changed_limits.plan_digest != base.plan_digest
+
+
+async def test_consistency_preview_plans_one_call_without_provider_call_or_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preview reads the plan: both chapters, one call, fake cost 0.0, no write."""
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        preview = await _consistency_preview(client, novel_id)
+
+    assert preview["analysis"] == CONSISTENCY_KEY
+    assert preview["planned_calls"] == 1
+    assert preview["max_calls"] == preview["planned_calls"] * 4 == 4
+    assert preview["answer_retries"] == 1
+    assert preview["job_attempts"] == 2
+    assert preview["estimated_cost_usd"] == 0.0
+    assert len(preview["plan_digest"]) == 64
+    assert [(s["position"], s["title"]) for s in preview["segments"]] == [
+        (0, CHAPTER_TITLES[0]),
+        (1, CHAPTER_TITLES[1]),
+    ]
+    _assert_consistency_coverage(
+        {"calls": preview["planned_calls"], "segments": preview["segments"]},
+        novel_id,
+        CONTRADICTING_BODIES,
+    )
+    assert all(s["chars"] == s["end"] - s["start"] for s in preview["segments"])
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
+
+
+async def test_consistency_preview_covers_long_multibyte_chapters_gap_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chapters past the old bound plan calls covering every chapter gap-free."""
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    bodies = (
+        "Anfang. " + "é" * 10_000 + "😀" * 10_000 + " MARKER-A",
+        "Ende. " + "Mira ist 34. " + "x" * 12_000,
+    )
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, bodies)
+        preview = await _consistency_preview(client, novel_id)
+
+    planned = preview["planned_calls"]
+    assert planned >= 2
+    assert preview["max_calls"] == planned * 4
+    assert len(preview["segments"]) >= planned
+    _assert_consistency_coverage(
+        {"calls": planned, "segments": preview["segments"]}, novel_id, bodies
+    )
+    assert all(s["chars"] == s["end"] - s["start"] for s in preview["segments"])
+    assert provider.requests == []
+
+
+async def test_consistency_preview_reports_unknown_cost_and_refuses_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unpriced model answers null; an impossible budget refuses preview and enqueue."""
+    provider = _ScriptedProvider(())
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
+        unknown_resolved = _priced_resolved(provider, unknown_model=True, model="unknown/model")
+
+        async def resolve_unknown(
+            session: AsyncSession, user_id: UUID, task_key: str
+        ) -> ResolvedProvider:
+            return unknown_resolved
+
+        monkeypatch.setattr("app.capabilities.knowledge.enqueues.require_provider", resolve_unknown)
+        unknown = await _consistency_preview(client, novel_id)
+        assert unknown["estimated_cost_usd"] is None
+
+        local_resolved = _priced_resolved(provider, base_url=LOCAL_BASE_URL)
+
+        async def resolve_local(
+            session: AsyncSession, user_id: UUID, task_key: str
+        ) -> ResolvedProvider:
+            return local_resolved
+
+        monkeypatch.setattr("app.capabilities.knowledge.enqueues.require_provider", resolve_local)
+        local = await _consistency_preview(client, novel_id)
+        assert local["estimated_cost_usd"] == 0.0
+
+        tiny_resolved = _resolved(
+            provider,
+            context_window=1_040,
+            max_output_tokens=1_024,
+            resolved_output_tokens=1_024,
+        )
+
+        async def resolve_tiny(
+            session: AsyncSession, user_id: UUID, task_key: str
+        ) -> ResolvedProvider:
+            return tiny_resolved
+
+        monkeypatch.setattr("app.capabilities.knowledge.enqueues.require_provider", resolve_tiny)
+        refused = await client.get(f"/api/knowledge/consistency/{novel_id}/plan")
+        refused_enqueue = await client.post(f"/api/knowledge/consistency/{novel_id}")
+    for response in (refused, refused_enqueue):
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "budget-refused"
+        assert response.json()["detail"]["detail"]
+    assert rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert provider.requests == []
+
+
+async def test_consistency_preview_answers_404_for_absent_or_foreign_novel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ownership and absence are one scoped 404, never a plan."""
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        foreign = Novel(user_id=OTHER_USER, title="Fremder Roman")
+        session.add(foreign)
+        await session.commit()
+    async with _client() as client:
+        absent = await client.get(f"/api/knowledge/consistency/{uuid4()}/plan")
+        owned_by_other = await client.get(f"/api/knowledge/consistency/{foreign.id}/plan")
+    assert absent.status_code == 404
+    assert owned_by_other.status_code == 404
+    assert provider.requests == []
+
+
+async def test_enqueue_consistency_refuses_missing_or_stale_digest_for_multi_call_plans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A multi-call enqueue needs the current digest; nothing lands without it."""
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    bodies = ("x" * 20_000, "Mira ist 34.")
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, bodies)
+        preview = await _consistency_preview(client, novel_id)
+        assert preview["planned_calls"] >= 2
+        missing = await client.post(f"/api/knowledge/consistency/{novel_id}")
+        empty_body = await client.post(f"/api/knowledge/consistency/{novel_id}", json={})
+        stale = await client.post(
+            f"/api/knowledge/consistency/{novel_id}", json={"plan_digest": "stale-digest"}
+        )
+        assert rows("SELECT count(*) FROM jobs") == [(0,)]
+        accepted = await client.post(
+            f"/api/knowledge/consistency/{novel_id}",
+            json={"plan_digest": preview["plan_digest"]},
+        )
+        assert rows("SELECT count(*) FROM jobs") == [(1,)]
+
+    for refused in (missing, empty_body, stale):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "proposal-stale"
+    assert accepted.status_code == 202
+    [(payload,)] = rows("SELECT payload FROM jobs")
+    assert payload["plan_digest"] == preview["plan_digest"]
+    assert payload["planned_calls"] == preview["planned_calls"]
+    assert provider.requests == []
+
+
+async def test_single_call_consistency_enqueues_without_body_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A one-call plan keeps today's direct enqueue without confirmation."""
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
+        response = await client.post(f"/api/knowledge/consistency/{novel_id}")
+    assert response.status_code == 202
+    [(payload,)] = rows("SELECT payload FROM jobs")
+    assert isinstance(payload["plan_digest"], str)
+    assert len(payload["plan_digest"]) == 64
+    assert payload["planned_calls"] == 1
+    assert provider.requests == []
+
+
+async def test_a_changed_scope_replaces_the_queued_checks_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A queued check's stale digest is refreshed by the fresh confirmation."""
+    provider = _ScriptedProvider(tuple('{"items": []}' for _ in range(10)))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
+    bodies = ("x" * 11_000, "y" * 11_000, "z" * 11_000)
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, bodies[:2])
+        first = await _consistency_preview(client, novel_id)
+        assert first["planned_calls"] >= 2
+        accepted = await client.post(
+            f"/api/knowledge/consistency/{novel_id}",
+            json={"plan_digest": first["plan_digest"]},
+        )
+        assert accepted.status_code == 202
+        first_job_id = accepted.json()["job_id"]
+        chapter = await client.post(
+            f"/api/writing/novels/{novel_id}/chapters", json={"title": "Danach"}
+        )
+        await client.post(
+            f"/api/writing/chapters/{chapter.json()['id']}/scenes",
+            json={"body": bodies[2]},
+        )
+        fresh = await _consistency_preview(client, novel_id)
+        assert fresh["plan_digest"] != first["plan_digest"]
+        refreshed = await client.post(
+            f"/api/knowledge/consistency/{novel_id}",
+            json={"plan_digest": fresh["plan_digest"]},
+        )
+        assert refreshed.status_code == 202
+        assert refreshed.json()["job_id"] == first_job_id
+        [(payload,)] = rows("SELECT payload FROM jobs")
+        assert payload["plan_digest"] == fresh["plan_digest"]
+        assert payload["planned_calls"] == fresh["planned_calls"]
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{first_job_id}")).json()
+
+    assert done["status"] == "done"
+    assert done["error"] is None
+    assert len(provider.requests) == fresh["planned_calls"]
+    _assert_consistency_coverage(done["result"], novel_id, bodies)

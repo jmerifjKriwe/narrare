@@ -222,15 +222,18 @@ async def test_two_concurrent_extractions_for_one_chapter_adopt_one_job(
 
     assert waiting is True, "the second enqueue must wait for the first's lane lock"
     assert second_job.id == first_job.id
-    assert [(job.id, job.user_id, job.kind, job.status, job.payload) for job in await _jobs()] == [
-        (
-            first_job.id,
-            LOCAL_USER_ID,
-            KIND,
-            QUEUED,
-            {"chapter_id": str(chapter_id), "novel_id": str(novel_id)},
-        )
-    ]
+    [stored] = await _jobs()
+    assert (stored.id, stored.user_id, stored.kind, stored.status) == (
+        first_job.id,
+        LOCAL_USER_ID,
+        KIND,
+        QUEUED,
+    )
+    assert stored.payload["chapter_id"] == str(chapter_id)
+    assert stored.payload["novel_id"] == str(novel_id)
+    assert stored.payload["planned_calls"] == 1
+    digest = stored.payload["plan_digest"]
+    assert isinstance(digest, str) and len(digest) == 64
 
 
 async def test_a_concurrent_cross_chapter_extraction_is_refused(
@@ -267,9 +270,13 @@ async def test_a_concurrent_cross_chapter_extraction_is_refused(
     assert isinstance(first_job, Job)
     assert isinstance(second_result, JobLaneBusyError)
     assert second_result.job.id == first_job.id
-    assert [(job.id, job.payload) for job in await _jobs()] == [
-        (first_job.id, {"chapter_id": str(first_chapter), "novel_id": str(novel_id)})
-    ]
+    [stored] = await _jobs()
+    assert stored.id == first_job.id
+    assert stored.payload["chapter_id"] == str(first_chapter)
+    assert stored.payload["novel_id"] == str(novel_id)
+    assert stored.payload["planned_calls"] == 1
+    digest = stored.payload["plan_digest"]
+    assert isinstance(digest, str) and len(digest) == 64
 
 
 async def test_a_queued_check_is_adopted_instead_of_stacked() -> None:

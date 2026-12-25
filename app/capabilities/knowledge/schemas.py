@@ -299,10 +299,55 @@ class EmbeddingStateRead(BaseModel):
     job: EmbeddingJobRead | None
 
 
-class ExtractionRequest(BaseModel):
-    """Which chapter of the novel the worker should read."""
+class PlannedSegmentRead(BaseModel):
+    """One planned provider call's slice: which chapter, which span, which call."""
 
     chapter_id: UUID
+    position: int
+    title: str
+    start: int
+    end: int
+    chars: int
+    call: int
+
+
+class AnalysisPlanRead(BaseModel):
+    """One analysis's read-only plan: the retry frame, estimated cost and slices."""
+
+    analysis: str
+    planned_calls: int
+    max_calls: int
+    answer_retries: int
+    job_attempts: int
+    estimated_cost_usd: float | None
+    segments: list[PlannedSegmentRead]
+    plan_digest: str
+
+
+class PlanRefusalDetail(BaseModel):
+    """A plan refusal's facts: the stale, budget or prompt-refusal code and sentence."""
+
+    code: Literal["proposal-stale", "budget-refused", "prompt-refused"]
+    detail: str | None = None
+
+
+class PlanRefusalBody(BaseModel):
+    """A plan refusal's wire body: the facts nested under ``detail``."""
+
+    detail: PlanRefusalDetail
+
+
+class ExtractionRequest(BaseModel):
+    """Which chapter of the novel the worker should read, and its confirmation."""
+
+    chapter_id: UUID
+    plan_digest: str | None = None
+
+
+class ConsistencyRequest(BaseModel):
+    """The consistency enqueue's optional confirmation digest."""
+
+    plan_digest: str | None = None
 
 
 class ExtractionAccepted(BaseModel):
