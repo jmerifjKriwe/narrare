@@ -2,9 +2,11 @@ name: Container smoke
 description: >-
   Start the image against a throwaway pgvector server and assert what a first
   boot must produce: the shell, an asset, the notices file, a root favicon and
-  font, migrations to head, the three extensions and the startup line that
-  names the connection. One definition, so the nightly build and the release
-  gate cannot drift.
+  font, migrations to head through the separate migrate command, the three
+  extensions, the startup line that names the connection, an unprivileged
+  runtime role that cannot administer the database, and prose written and read
+  through the API. One definition, so the nightly build and the release gate
+  cannot drift.
 
 inputs:
   image:
@@ -25,35 +27,97 @@ runs:
         PORT: ${{ inputs.port }}
       run: |
         set -euo pipefail
+        work="${RUNNER_TEMP:-/tmp}/narrare-smoke"
+        rm -rf "$work"
+        mkdir -m 700 "$work"
         docker network create narrare-smoke
-        docker run -d --name smoke-pg --network narrare-smoke \
-          -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
-        for _ in $(seq 1 60); do
-          docker exec smoke-pg pg_isready -U narrare -d narrare && break
-          sleep 1
-        done
+        pg_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        app_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        if [ "$pg_pw" = "$app_pw" ]; then
+          echo "::error::generated database passwords collided"
+          exit 1
+        fi
         # The image's own Python mints the key: the runner needs no toolchain,
         # and the key is the one the container will actually use.
         key=$(docker run --rm --entrypoint .venv/bin/python "$IMAGE" \
           -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+        if [ -z "$key" ] || [ -z "$pg_pw" ] || [ -z "$app_pw" ]; then
+          echo "::error::could not generate the smoke credentials"
+          exit 1
+        fi
+        # Passwords and the secret key travel in mode-0600 env files, never in
+        # a container argv or the log.
+        (
+          umask 077
+          cat > "$work/pg.env" <<EOF
+        POSTGRES_USER=narrare
+        POSTGRES_PASSWORD=$pg_pw
+        POSTGRES_DB=narrare
+        EOF
+          cat > "$work/migrate.env" <<EOF
+        NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:$pg_pw@smoke-pg:5432/narrare
+        NARRE_DB_USER=narrare_app
+        NARRE_DB_PASSWORD=$app_pw
+        EOF
+          cat > "$work/app.env" <<EOF
+        NARRE_DB_HOST=smoke-pg
+        NARRE_DB_PORT=5432
+        NARRE_DB_NAME=narrare
+        NARRE_DB_USER=narrare_app
+        NARRE_DB_PASSWORD=$app_pw
+        NARRE_SECRET_KEY=$key
+        NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+        EOF
+          cat > "$work/bare.env" <<EOF
+        NARRE_DB_HOST=smoke-pg
+        NARRE_DB_PORT=5432
+        NARRE_DB_NAME=narrare
+        NARRE_DB_USER=narrare_app
+        NARRE_DB_PASSWORD=$app_pw
+        NARRE_SECRET_KEY=$key
+        NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+        EOF
+        )
+        docker run -d --name smoke-pg --network narrare-smoke \
+          --env-file "$work/pg.env" \
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        pg_up=""
+        for _ in $(seq 1 60); do
+          if docker exec smoke-pg pg_isready -U narrare -d narrare >/dev/null 2>&1; then
+            pg_up=1
+            break
+          fi
+          sleep 1
+        done
+        if [ -z "$pg_up" ]; then
+          echo "::error::the smoke database never became ready"
+          docker logs smoke-pg || true
+          exit 1
+        fi
+        # Schema, extensions, runtime role and grants run through the separate
+        # privileged command; the app never migrates on startup.
+        if ! docker run --rm --name smoke-migrate --network narrare-smoke \
+          --env-file "$work/migrate.env" \
+          --entrypoint .venv/bin/python "$IMAGE" -m app.kernel.db.migrate; then
+          echo "::error::the migration command failed on a fresh database"
+          exit 1
+        fi
         # The fake is the development stand-in: naming it requires the switch,
         # so the smoke proves the first boot with a configured AI tier and
         # never inherits word hashing by accident.
         docker run -d --name smoke-app --network narrare-smoke -p "$PORT:8000" \
-          -e NARRE_DB_HOST=smoke-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-          -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+          --env-file "$work/app.env" \
           -e NARRE_ALLOW_FAKE=1 \
           -e NARRE_LLM_PROVIDER=fake \
           -e NARRE_EMBEDDING_PROVIDER=fake \
           "$IMAGE"
         up=""
         for _ in $(seq 1 90); do
-          if curl -sf -o /dev/null "http://127.0.0.1:$PORT/"; then up=1; break; fi
+          if curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/health"; then up=1; break; fi
           sleep 1
         done
         if [ -z "$up" ]; then
-          echo "::error::the image never answered on :$PORT"
+          echo "::error::the image never answered on :$PORT/api/health"
           docker logs smoke-app
           exit 1
         fi
@@ -71,7 +135,7 @@ runs:
         # the pipe on the first match, and the writer then dies of SIGPIPE
         # under `pipefail` (the v0.6.2 release lost exactly that race).
         log=$(docker logs smoke-app 2>&1)
-        [[ $log == *'database NARRE_DB_* → narrare@smoke-pg:5432/narrare'* ]]
+        [[ $log == *'database NARRE_DB_* → narrare_app@smoke-pg:5432/narrare'* ]]
         shell=$(curl -sf "$base/")
         asset_re='/assets/[^"]*\.js'
         asset=""
@@ -100,17 +164,15 @@ runs:
       run: |
         set -euo pipefail
         bare_port="$((PORT + 1))"
+        work="${RUNNER_TEMP:-/tmp}/narrare-smoke"
         # The image ships no fake floor: no provider and no switch is a valid
         # start, and the driver must say so instead of guessing.
-        key=$(docker run --rm --entrypoint .venv/bin/python "$IMAGE" \
-          -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
         docker run -d --name smoke-bare --network narrare-smoke -p "$bare_port:8000" \
-          -e NARRE_DB_HOST=smoke-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-          -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
+          --env-file "$work/bare.env" \
           "$IMAGE"
         up=""
         for _ in $(seq 1 90); do
-          if curl -sf -o /dev/null "http://127.0.0.1:$bare_port/"; then up=1; break; fi
+          if curl -sf -o /dev/null "http://127.0.0.1:$bare_port/api/health"; then up=1; break; fi
           sleep 1
         done
         if [ -z "$up" ]; then
@@ -129,6 +191,86 @@ runs:
           exit 1
         fi
 
+    - name: Prove the runtime role cannot administer the database
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="${RUNNER_TEMP:-/tmp}/narrare-smoke"
+        app_pw=$(sed -n 's/^NARRE_DB_PASSWORD=//p' "$work/app.env")
+        if [ -z "$app_pw" ]; then
+          echo "::error::missing the runtime password for the privilege probe"
+          exit 1
+        fi
+        export PGPASSWORD="$app_pw"
+        runtime_psql() {
+          docker exec -e PGPASSWORD smoke-pg \
+            psql -h 127.0.0.1 -U narrare_app -d narrare -v ON_ERROR_STOP=1 "$@"
+        }
+        if [ "$(runtime_psql -tAc 'SELECT 1')" != "1" ]; then
+          echo "::error::the runtime role could not connect"
+          exit 1
+        fi
+        schema_create=$(runtime_psql -tAc \
+          "SELECT has_schema_privilege(current_user, 'public', 'CREATE')")
+        if [ "$schema_create" != "f" ]; then
+          echo "::error::the runtime role has CREATE on schema public"
+          exit 1
+        fi
+        for sql in \
+          'CREATE TABLE runtime_probe (id integer)' \
+          'CREATE SCHEMA runtime_probe' \
+          'CREATE EXTENSION IF NOT EXISTS pgcrypto' \
+          'CREATE ROLE runtime_probe LOGIN' \
+          'CREATE DATABASE runtime_probe'; do
+          if runtime_psql -tAc "$sql" >/dev/null 2>&1; then
+            echo "::error::the runtime role unexpectedly succeeded: $sql"
+            exit 1
+          fi
+        done
+        unset PGPASSWORD
+
+    - name: Write and read prose through the API
+      shell: bash
+      env:
+        PORT: ${{ inputs.port }}
+      run: |
+        set -euo pipefail
+        base="http://127.0.0.1:$PORT"
+        work="${RUNNER_TEMP:-/tmp}/narrare-smoke"
+        prose='Der Regen fiel.'
+        updated='Der Regen fiel nicht.'
+        curl -sf -o "$work/setup.json" -X POST "$base/api/setup" \
+          -H 'content-type: application/json' \
+          -d '{"novel_title":"Smoke","ai_disabled":true}'
+        novel=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["novel_id"])' \
+          "$work/setup.json")
+        curl -sf -o "$work/chapter.json" -X POST \
+          "$base/api/writing/novels/$novel/chapters" \
+          -H 'content-type: application/json' -d '{"title":"First"}'
+        chapter=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$work/chapter.json")
+        curl -sf -o "$work/scene.json" -X POST \
+          "$base/api/writing/chapters/$chapter/scenes" \
+          -H 'content-type: application/json' -d "{\"body\":\"$prose\"}"
+        scene=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' \
+          "$work/scene.json")
+        read_body() {
+          curl -sf "$base/api/writing/scenes/$scene" |
+            python3 -c 'import json, sys; print(json.load(sys.stdin).get("body", ""))'
+        }
+        if [ "$(read_body)" != "$prose" ]; then
+          echo "::error::the runtime role could not read back the written prose"
+          exit 1
+        fi
+        curl -sf -o "$work/scene-updated.json" -X PUT \
+          "$base/api/writing/scenes/$scene" \
+          -H 'content-type: application/json' -d "{\"body\":\"$updated\"}"
+        if [ "$(read_body)" != "$updated" ]; then
+          echo "::error::the runtime role could not update the prose"
+          exit 1
+        fi
+        echo "prose written, read and updated through the runtime role"
+
     - name: Log the container's output when something failed
       if: failure()
       shell: bash
@@ -140,5 +282,7 @@ runs:
       if: always()
       shell: bash
       run: |
-        docker rm -f smoke-app smoke-bare smoke-pg >/dev/null 2>&1 || true
+        work="${RUNNER_TEMP:-/tmp}/narrare-smoke"
+        docker rm -f smoke-app smoke-bare smoke-migrate smoke-pg >/dev/null 2>&1 || true
         docker network rm narrare-smoke >/dev/null 2>&1 || true
+        rm -rf "$work" || true

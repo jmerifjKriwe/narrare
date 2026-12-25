@@ -17,6 +17,7 @@ from os import environ
 from typing import TYPE_CHECKING
 
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -42,6 +43,14 @@ _OPTIONAL = ("port", "password", "sslmode")
 
 class DatabaseConfigurationError(RuntimeError):
     """The parts cannot be completed; the message names every missing variable."""
+
+
+class MigrationConfigurationError(RuntimeError):
+    """The privileged migration connection or runtime role configuration is unusable."""
+
+
+MIGRATION_URL_ENV = "NARRE_MIGRATION_DATABASE_URL"
+"""The privileged connection variable: read only by the migration command."""
 
 
 @dataclass(frozen=True)
@@ -113,6 +122,56 @@ def _build_url(parts: Mapping[str, str], port: int) -> URL:
         database=parts["name"],
         query=query,
     )
+
+
+def resolve_dev_migration_url(env: Mapping[str, str] | None = None) -> str:
+    """The privileged URL `just db-init` uses for the bundled dev server.
+
+    An explicit `NARRE_MIGRATION_DATABASE_URL` is returned unchanged. Otherwise
+    the URL is derived from the development compose file's owner credentials
+    (`narrare:narrare@localhost:5432/narrare_v2_dev`, honouring only
+    `NARRE_DEV_DB_PORT`) — never from the runtime `NARRE_DATABASE_URL` or
+    `NARRE_DB_*` settings, which may name a remote server or the unprivileged
+    runtime role.
+    """
+    source = environ if env is None else env
+    given = (source.get(MIGRATION_URL_ENV) or "").strip()
+    if given:
+        return given
+    port = _dev_port(source) or DEFAULT_PORT
+    base = make_url(DEFAULT_URL)
+    return base.set(port=port).render_as_string(hide_password=False)
+
+
+def resolve_migration_url(env: Mapping[str, str] | None = None) -> URL:
+    """The privileged migration connection; there is no fallback to the runtime URL.
+
+    Only ``python -m app.kernel.db.migrate`` (and tests/development recipes
+    that set it explicitly) call this. A missing or blank value refuses by
+    variable name instead of quietly promoting ``NARRE_DATABASE_URL`` or the
+    ``NARRE_DB_*`` parts to a privileged connection. The value is never echoed
+    in an error, because it may carry a password.
+    """
+    source = environ if env is None else env
+    given = (source.get(MIGRATION_URL_ENV) or "").strip()
+    if not given:
+        raise MigrationConfigurationError(
+            f"{MIGRATION_URL_ENV} is required for the migration command; it has no "
+            "fallback to the runtime database URL"
+        )
+    try:
+        url = make_url(given)
+    except ArgumentError:
+        raise MigrationConfigurationError(
+            f"{MIGRATION_URL_ENV} is not a valid SQLAlchemy database URL"
+        ) from None
+    if url.drivername != DRIVERNAME:
+        raise MigrationConfigurationError(f"{MIGRATION_URL_ENV} must use the {DRIVERNAME} driver")
+    if not url.database:
+        raise MigrationConfigurationError(f"{MIGRATION_URL_ENV} names no database")
+    if not url.username:
+        raise MigrationConfigurationError(f"{MIGRATION_URL_ENV} names no privileged role")
+    return url
 
 
 def resolve(env: Mapping[str, str] | None = None) -> DatabaseConfig:

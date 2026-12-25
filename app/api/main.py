@@ -28,7 +28,7 @@ from app.api import error_handlers, static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, hostnames_of, validate_configuration
-from app.kernel.db.migrate import prepare_database
+from app.kernel.db.roles import verify_database_ready
 from app.kernel.db.session import CONFIG, DATABASE_URL, Session
 from app.kernel.jobs.router import router as jobs_router
 from app.kernel.jobs.runtime import start_worker, stop_worker
@@ -159,24 +159,24 @@ def _startup_hooks() -> list[StartupHook]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Bring the database to the history's head, then validate configuration
-    and run the jobs worker for the app's lifetime.
+    """Verify the database head, then validate configuration and run the jobs
+    worker for the app's lifetime.
 
-    The migration runs first: a configuration check against an older schema
-    reports the wrong problem — a missing column reads as bad configuration
-    when the real answer is an upgrade that has not run yet. Capability
-    start-up hooks then run in registry order, before the worker starts;
-    they stop in reverse after the worker drains, so jobs may still use
-    hooked resources while they finish. Startup errors (a refused
-    database, bad configuration, a handler collision, a failed hook)
-    propagate; after a successful startup, exiting the context stops the
-    worker and then the hooks.
+    The readiness check runs first and performs no DDL and no migration: a
+    missing or behind Alembic head is refused by name, so a configuration
+    check never reports a missing column as bad configuration instead of an
+    upgrade that has not run. Capability start-up hooks then run in registry
+    order, before the worker starts; they stop in reverse after the worker
+    drains, so jobs may still use hooked resources while they finish.
+    Startup errors (a refused database, bad configuration, a handler
+    collision, a failed hook) propagate; after a successful startup, exiting
+    the context stops the worker and then the hooks.
     """
-    # Before the migration: when it fails, this line is how the operator learns
+    # Before the head check: when it fails, this line is how the operator learns
     # which database the app tried — the default included.
     getLogger("narrare").info("database %s", CONFIG.source)
     # The try opens before the hooks start, and ctx stays None until the
-    # context exists: a failure in the migration, the validation or the
+    # context exists: a failure in the readiness check, the validation or the
     # handler collection then stops nothing, while a failure after the
     # hooks started stops exactly the hooks start_hooks returned. When
     # start_hooks itself raises it has already unwound internally and
@@ -184,7 +184,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     started: list[StartupHook] = []
     ctx: StartupContext | None = None
     try:
-        await prepare_database(DATABASE_URL)
+        await verify_database_ready(DATABASE_URL)
         validate_configuration()
         handlers = _job_handlers()
         ctx = StartupContext(session_factory=Session)
