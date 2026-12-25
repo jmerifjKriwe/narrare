@@ -237,6 +237,42 @@ def test_the_suite_sets_the_backup_skip() -> None:
     assert os.environ.get("NARRE_MIGRATION_BACKUP") == "skip"
 
 
+def test_the_json_formatter_logs_exception_frames_but_never_its_message() -> None:
+    """The formatter carries exception class and frames, never the sentinel message.
+
+    Finding 18's sentinel guarantee lives at the API layer because the
+    formatter belongs to application assembly: the kernel streaming suite
+    must not import `app.api.main`. The log record's own message stays as
+    written while the exception's message (the sentinel) is discarded in
+    favour of the stack frames and class name.
+    """
+    import json
+    import sys
+    from logging import ERROR, LogRecord
+
+    key, prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{key} {prose}"
+
+    def raises_marker() -> None:
+        raise RuntimeError(marker)
+
+    rendered: str | None = None
+    try:
+        raises_marker()
+    except RuntimeError:
+        rendered = main._JsonFormatter().format(  # pyright: ignore[reportPrivateUsage]
+            LogRecord("narrare", ERROR, __file__, 1, "failed", (), sys.exc_info())
+        )
+    assert rendered is not None
+    assert key not in rendered and prose not in rendered
+    payload = json.loads(rendered)
+    assert payload["message"] == "failed"
+    exception_log = payload["exc"]
+    assert exception_log.endswith("\nRuntimeError")
+    assert __file__ in exception_log
+    assert " in raises_marker" in exception_log
+
+
 async def test_the_lifespan_starts_and_stops_the_jobs_lane() -> None:
     # The lane is part of startup: the lifespan starts the worker (whose
     # stuck-row reset writes to jobs) with whatever handlers the capability

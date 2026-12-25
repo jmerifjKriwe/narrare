@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 
 from json_repair import repair_json
 
+from app.kernel.errors import SafeError
 from app.kernel.llm.contract import CompletionRequest, Delta, Message, TextProvider, Usage
 from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 
@@ -34,12 +35,13 @@ _UNREAD = object()
 """Marks a failed read. ``None`` is a legitimate ``T`` (``parse=loads`` on ``"null"``)."""
 
 
-class MalformedAnswerError(ValueError):
+class MalformedAnswerError(SafeError, ValueError):
     """The provider's answer is not the JSON the caller asked for.
 
-    The reason travels as the exception's message; the caller decides where it
-    lands — knowledge writes it to ``Job.error``, so the user reads what the
-    model sent rather than "the job failed".
+    The reason travels as the exception's message; it is our own safe sentence
+    naming the contract refusal, never the rejected answer's text. The caller
+    decides where it lands — knowledge writes it to ``Job.error``, so the
+    user reads why the job refused the answer rather than "the job failed".
     """
 
 

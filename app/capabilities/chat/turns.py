@@ -49,7 +49,7 @@ from app.capabilities.chat.prompts import (
 )
 from app.capabilities.chat.schemas import TurnCreate, TurnReadback
 from app.kernel.contracts.models import Entity  # noqa: TC001
-from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.errors import ErrorCode, NotConfiguredError, safe_error_text
 from app.kernel.llm import (
     ASSISTANT_PREFIX,
     USER_PREFIX,
@@ -126,7 +126,8 @@ class TurnMixin(InterviewServiceBase):
                 # the generic 502: the writer can fix it in Settings, and no call ran.
                 raise
             except Exception as error:
-                raise ProviderUnavailableError(str(error)) from None
+                fallback = f"the provider could not be resolved ({type(error).__name__})"
+                raise ProviderUnavailableError(safe_error_text(error, fallback=fallback)) from None
             # The prompt's override read and resolution end here: nothing
             # reads the database while the provider is answering.
             await self.session.commit()

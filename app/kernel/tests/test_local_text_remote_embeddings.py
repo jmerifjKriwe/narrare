@@ -77,7 +77,7 @@ def _embedding_client(
         async def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> Any:
             calls.append((url, json, headers))
             return SimpleNamespace(
-                raise_for_status=lambda: None,
+                status_code=200,
                 json=lambda: {"data": [{"index": 0, "embedding": [0.25, 0.5]}]},
             )
 
