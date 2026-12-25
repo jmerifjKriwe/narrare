@@ -27,6 +27,12 @@ def test_word_band_and_structured_body() -> None:
     assert len(body.split()) == 1_000
     assert "\n\n" in body and body.startswith("Silbe0 ")
     assert mw.structured_body(0) == ""
+    prefixed = mw.structured_body(1_000, "Szene-2-1-")
+    assert len(prefixed.split()) == 1_000
+    assert prefixed.startswith("Szene-2-1-Silbe0 ")
+    assert prefixed.split() != body.split() and prefixed.split()[1:] == body.split()[1:]
+    assert prefixed.count("\n\n") == body.count("\n\n")
+    assert mw.structured_body(0, "Szene-2-1-") == ""
 
 
 def test_text_fields_counts_nested_body_and_text_bytes() -> None:
@@ -346,6 +352,12 @@ def test_seed_data_imports_demos_and_builds_synthetic_books(
     assert http.posts[0][1]["files"]["archive"][0] == "demo-a.zip"
     assert len(helpers.chapters) == 4 and len(helpers.scenes) == 8
     assert [len(scene["body"].split()) for scene in helpers.scenes] == [1, 1, 1, 0, 0, 0, 0, 0]
+    assert [scene["body"] for scene in helpers.scenes[:4]] == [
+        "Szene-1-1-w0",
+        "Szene-1-2-w0",
+        "Szene-2-1-w0",
+        "",
+    ]
     assert helpers.novels[0]["title"] == "Messbuch 3"
     assert helpers.scenes[0]["title"] == "Szene 1.1"
 
@@ -689,9 +701,12 @@ def flow_hooks(monkeypatch: pytest.MonkeyPatch) -> FlowHooks:
     return hooks
 
 
-def test_open_workspace_waits_for_editor_and_network(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_workspace_waits_for_editor_and_drains_requests(
+    flow_hooks: FlowHooks,
+) -> None:
     page = FakeFlowPage()
-    mw.open_workspace(cast("Any", page), {"novel_id": "n1"})
+    capture = mw.Capture(cast("Any", page))
+    mw.open_workspace(cast("Any", page), {"novel_id": "n1"}, capture)
     assert page.calls[0] == (
         "goto",
         f"{mw.WEB_URL}/novels/n1",
@@ -699,7 +714,9 @@ def test_open_workspace_waits_for_editor_and_network(monkeypatch: pytest.MonkeyP
     )
     assert page.calls[1] == ("role", "textbox", {"name": mw.PROSE})
     assert page.calls[2] == ("wait_for", "role:textbox", {"state": "visible"})
-    assert page.calls[3] == ("load_state", "networkidle")
+    assert not any(call[0] == "load_state" for call in page.calls)
+    assert flow_hooks.settle == [capture]
+    assert capture.active is True
 
 
 def test_run_flow_shelf_measures_navigation_and_card_titles(flow_hooks: FlowHooks) -> None:
@@ -720,6 +737,7 @@ def test_run_flow_chapter_switch_clicks_chapter_and_records_prefix(flow_hooks: F
     metrics, observed = mw.run_flow(cast("Any", page), book, "chapter_switch")
     assert ("nth", 1) in page.calls
     assert ("click", "test_id:tree-chapter-c2>button") in page.calls
+    assert len(flow_hooks.settle) == 2
     assert flow_hooks.wait_js[0][1] == "Neue Szene"
     assert observed == {"target_prefix": "Neue Szene"}
     assert metrics["latency_ms"] >= 0
@@ -731,6 +749,7 @@ def test_run_flow_version_list_records_rows_and_live_flags(flow_hooks: FlowHooks
     metrics, observed = mw.run_flow(cast("Any", page), book, "version_list")
     assert ("click", "test_id:version-history-door") in page.calls
     assert observed == {"version_rows": 3, "live_flags": 1}
+    assert len(flow_hooks.settle) == 2
     assert flow_hooks.wait_js[0][1] is None
     assert metrics["latency_ms"] >= 0
 
@@ -751,7 +770,7 @@ def test_run_flow_typing_without_zen_types_waits_save_and_restores(
     assert [entry["body"] for entry in helpers.patched] == ["Original", "Original"]
     assert "entry_latency_ms" not in metrics
     assert metrics["latency_ms"] >= 0
-    assert len(flow_hooks.settle) == 1
+    assert len(flow_hooks.settle) == 2
 
 
 def test_run_flow_typing_with_zen_presses_f9_and_records_entry_latency(
@@ -769,6 +788,7 @@ def test_run_flow_typing_with_zen_presses_f9_and_records_entry_latency(
     assert "entry_latency_ms" in metrics and metrics["entry_latency_ms"] >= 0
     assert len(flow_hooks.wait_js) == 2
     assert "zen-mode" in flow_hooks.wait_js[0][0]
+    assert len(flow_hooks.settle) == 2
     assert helpers.stored == [("s1", mw.TOKEN)]
 
 
@@ -864,6 +884,7 @@ class MeasureFakes:
         self.snapshot_calls: list[int] = []
         self.repo_calls: list[tuple[str, dict[str, str]]] = []
         self.flow_calls: list[tuple[str, str]] = []
+        self.flow_pages: list[Any] = []
         self.playwrights: list[FakeSyncPlaywright] = []
 
 
@@ -924,9 +945,10 @@ def measure_fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MeasureFak
         return {"demo": {"rows": 1}, "synthetic": {"rows": 2}}
 
     def fake_run_flow(
-        _page: Any, book: dict[str, Any], flow: str
+        page: Any, book: dict[str, Any], flow: str
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         fakes.flow_calls.append((str(book["key"]), flow))
+        fakes.flow_pages.append(page)
         return {"requests": 1, "latency_ms": 2.5, "entry_latency_ms": 1.0}, {"flow": flow}
 
     def fake_sync_playwright() -> FakeSyncPlaywright:
@@ -963,6 +985,8 @@ def test_measure_orchestrates_data_flows_playwright_and_output(
     assert path == tmp_path / "before" / "measurements.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["variant"] == "before"
+    assert data["definitions"]["cold"].startswith("fresh browser context")
+    assert data["definitions"]["warm"].startswith("same browser context and page")
     assert data["definitions"]["hygiene"] == {
         "typing_advances_updated_at_and_shelf_order": True,
         "same_deterministic_sequence_per_variant": True,
@@ -1019,6 +1043,9 @@ def test_measure_orchestrates_data_flows_playwright_and_output(
     assert len(measure_fakes.flow_calls) == 60
     assert measure_fakes.flow_calls[:6] == [("demo", "shelf")] * 6
     assert measure_fakes.flow_calls[-6:] == [("synthetic", "typing_with_zen")] * 6
+    cold_page = measure_fakes.flow_pages[0]
+    assert measure_fakes.flow_pages[:6] == [cold_page] * 6
+    assert measure_fakes.flow_pages[6] is not cold_page
     assert data["verification"] == {
         "content_sha256": mw.digest(measure_fakes.snapshot),
         "snapshot_unchanged_during_run": True,
@@ -1039,8 +1066,9 @@ def test_measure_orchestrates_data_flows_playwright_and_output(
             assert cell["warm"][0]["observed"] == {"flow": flow}
     playwright = measure_fakes.playwrights[0]
     assert playwright.browser.closed is True
-    assert len(playwright.browser.contexts) == 1 + 2 * len(measure_fakes.books) * len(mw.FLOWS)
+    assert len(playwright.browser.contexts) == 1 + len(measure_fakes.books) * len(mw.FLOWS)
     assert all(context.closed for context in playwright.browser.contexts)
+    assert all(len(context.pages) == 1 for context in playwright.browser.contexts)
     warmup_page = playwright.browser.contexts[0].pages[0]
     assert warmup_page.goto_calls == [f"{mw.WEB_URL}/"]
     assert warmup_page.role_calls[0][0] == "heading"

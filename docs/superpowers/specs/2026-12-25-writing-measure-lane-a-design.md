@@ -22,14 +22,26 @@ unmerged with a reference to the replacement PR once that PR exists.
 - The deterministic before/after measurement series and evidence from #1557
   remain the basis: 3 demo books + 10k/50k/100k synthetic books, cold + 5 warm,
   shelf/chapter switch/version list/typing with and without Zen; requests,
-  bytes, loaded text fields, latency medians/spread; network values identical,
-  repository-loaded version text fields/bytes drop to zero, content hash and
-  observations/cursors unchanged. The measurement script stays byte-identical
-  so its recorded script hash (`049f6e84...`) and raw runs retain provenance;
-  the runs record #1557's original test-file hash (`4ee3255c...`), while the
-  expanded test file has a different hash that does not affect the
-  measurements. If a script change becomes unavoidable it must be minimal and
-  the before/after series rerun with the final script hashes.
+  bytes, loaded text fields, latency medians/spread; repository-loaded version
+  text fields/bytes drop to zero, content hash and observations/cursors
+  unchanged. Review fixes changed only the maintainer measurement script: (a)
+  synthetic scenes carry deterministic distinct per-scene prefixes while
+  preserving exact word counts and paragraph structure, so chapter-switch waits
+  prove the destination scene; (b) each flow cold-starts in one fresh browser
+  context and reuses that same context/page for five warm repetitions; and (c)
+  workspace drain uses the request-counter settle before each capture window.
+  The final script hash is `c5f7731259e0e22591e1990702401e7d475c1505c5d43c54d6169f03b55b49c5`
+  and test-file hash `8ca80399e26646ad5991d45970230d1031225631ab40d4c7e039788735ffec0f`;
+  the full before/after series was rerun with the final script. The selected
+  cleanest preserved pair is `.superpowers/sdd/lane7-13-la/remeasure2-run2/`
+  (start loads 1.66/1.76; foreign pytest appeared only near the end of the after
+  run, load ended 4.00; content hash
+  `8e1756f4087367d464d91728f171425a0dfaf65edf9f316a193754d27e33400c`, raw
+  network/API metrics identical, server version-list text 3 -> 0). Its worst
+  median degradation is +25% = 1.72σ combined spread, within measurement spread;
+  other reruns (remeasure-contended/, remeasure2-run1/, remeasure2-run3/ and
+  latest remeasure2/) are preserved as contaminated evidence and the
+  systematic-offset latest run is not used.
 
 ## Test additions (only new work beyond #1557)
 

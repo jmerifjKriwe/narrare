@@ -19,7 +19,7 @@ Files: `scripts/tests/test_measure_writing.py` (expanded),
 - [ ] Add red proof for core measurement logic: temporarily break a core
   function (e.g. text_fields or digest) on a scratch copy/mutation, run the new
   tests to see failure, save log, restore script byte-identically (verify
-  sha256 049f6e84...), and confirm tests green.
+  the final script hash c5f77312...), and confirm tests green.
 - [ ] Expand `scripts/tests/test_measure_writing.py` to cover all helper,
   capture, settle, seeding, dataset, repository, flow and measure/main paths
   with deterministic fakes/monkeypatching; no stack/browser/DB startup. Aim for

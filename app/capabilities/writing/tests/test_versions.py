@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import inspect, select, text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
@@ -290,7 +290,7 @@ async def test_failed_restore_rolls_back_preserved_body_and_restore() -> None:
         async def _reresolve_scene(self, scene: Scene) -> None:
             rows = list(
                 await self.session.scalars(
-                    select(SceneVersion)
+                    self.scene_versions.query()
                     .where(SceneVersion.scene_id == scene.id)
                     .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
                 )

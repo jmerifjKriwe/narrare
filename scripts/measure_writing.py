@@ -6,7 +6,8 @@
 Seeds three bundled demos and deterministic 10k/50k/100k-word synthetic books
 (word_body, structured paragraphs), drives real browser flows on the real stack,
 and writes raw JSON to <out>/<variant>/measurements.json without overwriting an
-existing variant. Measurements, not usage limits.
+existing variant. Measurements, not usage limits. Each flow cold-starts in one fresh
+browser context and reuses that same context and page for five warm repetitions.
 """
 from __future__ import annotations
 
@@ -51,10 +52,13 @@ def get_json(path: str) -> Any:
 _BANDS = ((10_000, "short"), (50_000, "novella"), (100_000, "novel"))
 def word_band(words: int) -> str:
     return next((label for limit, label in _BANDS if words < limit), "epic")
-def structured_body(count: int) -> str:
-    """Exactly count words from word_body split into demo-like paragraphs."""
+def structured_body(count: int, prefix: str = "") -> str:
+    """Exactly count words from word_body split into demo-like paragraphs.
+    A whitespace-free prefix decorates the first word so each scene is distinguishable."""
     if count == 0: return ""
-    tokens = helpers.word_body(count).split(" "); paragraphs: list[str] = []; at = 0
+    tokens = helpers.word_body(count).split(" ")
+    if prefix: tokens[0] = prefix + tokens[0]
+    paragraphs: list[str] = []; at = 0
     while at < len(tokens):
         end = min(len(tokens), at + (83, 127, 61)[len(paragraphs) % 3])
         paragraphs.append(" ".join(tokens[at:end])); at = end
@@ -150,7 +154,7 @@ def seed_data() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
             chapter = helpers.create_chapter(str(novel["id"]), f"Kapitel {chapter_number}")
             for scene_number in range(1, 3):
                 words = base + (1 if index < extra else 0); index += 1
-                helpers.write_scene(str(chapter["id"]), structured_body(words), title=f"Szene {chapter_number}.{scene_number}")
+                helpers.write_scene(str(chapter["id"]), structured_body(words, f"Szene-{chapter_number}-{scene_number}-"), title=f"Szene {chapter_number}.{scene_number}")
         books.append({"key": key, "kind": "synthetic", "title": novel["title"], "novel_id": str(novel["id"]), "requested_words": count, "band": word_band(count)})
     return books, demo_raw_stats()
 def load_book_state(book: dict[str, Any]) -> None:
@@ -194,10 +198,11 @@ async def repo_version_measures(database: str, scene_ids: dict[str, str]) -> dic
         loaded_bytes = sum(len(row.__dict__["text"].encode()) for row in loaded)
         out[key] = {"rows": len(rows), "repository_loaded_text_fields": len(loaded), "repository_loaded_text_bytes": loaded_bytes, "sql_selects_text_column": any("scene_versions.text" in s for s in statements), "repository_sql": statements}
     await engine.dispose(); return out
-def open_workspace(page: Page, book: dict[str, Any]) -> None:
+def open_workspace(page: Page, book: dict[str, Any], capture: Capture) -> None:
+    capture.start()
     page.goto(f"{WEB_URL}/novels/{book['novel_id']}", wait_until="domcontentloaded")
     page.get_by_role("textbox", name=PROSE).wait_for(state="visible")
-    page.wait_for_load_state("networkidle")
+    settle(page, capture)
 def run_flow(page: Page, book: dict[str, Any], flow: str) -> tuple[dict[str, Any], dict[str, Any]]:
     capture = Capture(page); observed: dict[str, Any] = {}; extra: dict[str, Any] = {}; page.set_default_timeout(60000)
     editable = "document.querySelector('[role=textbox][contenteditable=true]')"
@@ -208,18 +213,18 @@ def run_flow(page: Page, book: dict[str, Any], flow: str) -> tuple[dict[str, Any
         latency = (time.perf_counter() - start) * 1000; settle(page, capture)
         observed["card_titles"] = page.locator("article h3").all_inner_texts()
     elif flow == "chapter_switch":
-        open_workspace(page, book); capture.start(); start = time.perf_counter()
+        open_workspace(page, book, capture); capture.start(); start = time.perf_counter()
         page.get_by_test_id(f"tree-chapter-{book['switch_chapter_id']}").locator("button").nth(1).click()
         wait_js(page, "(p) => " + editable + "?.textContent?.includes(p)", book["switch_scene_prefix"])
         latency = (time.perf_counter() - start) * 1000; settle(page, capture); observed["target_prefix"] = book["switch_scene_prefix"]
     elif flow == "version_list":
-        open_workspace(page, book); capture.start(); start = time.perf_counter()
+        open_workspace(page, book, capture); capture.start(); start = time.perf_counter()
         page.get_by_test_id("version-history-door").click()
         wait_js(page, "() => document.querySelectorAll('[data-testid=version-row]').length === 3", None)
         latency = (time.perf_counter() - start) * 1000; settle(page, capture)
         observed = {"version_rows": page.locator('[data-testid="version-row"]').count(), "live_flags": page.locator('[data-testid="version-live-flag"]').count()}
     else:
-        helpers.patch_scene(book["target_scene_id"], body=book["original_body"]); open_workspace(page, book); zen = flow == "typing_with_zen"
+        helpers.patch_scene(book["target_scene_id"], body=book["original_body"]); open_workspace(page, book, capture); zen = flow == "typing_with_zen"
         capture.start(); start = time.perf_counter()
         if zen:
             page.keyboard.press("F9")
@@ -245,7 +250,7 @@ def measure(variant: str, out: str) -> Path:
         books, raw_stats = seed_data()
         for book in books: load_book_state(book); seed_versions(book)
         snapshot = dataset_snapshot()
-        measurements: dict[str, Any] = {"variant": variant, "definitions": {"cold": "fresh browser context, first load; API/Vite started and warmed once", "warm": "same browser context, five repetitions after cold", "network_text_fields": "body/text string fields in HTTP JSON payloads", "latency_ms": "wall clock action to rendered target; automation overhead included", "typing_with_zen": "network window spans F9 entry through save; entry_latency_ms separate", "server_side": "direct SceneVersionRepository.list_for_scene on same Postgres rows", "hygiene": {"typing_advances_updated_at_and_shelf_order": True, "same_deterministic_sequence_per_variant": True, "workspace_drained_before_capture": True, "flow_order_per_book": FLOWS, "typing_body_restored_between_reps": True}}, "environment": environment(), "data": {"demo_raw_vs_imported": raw_stats, "books": []}, "books": {}, "server_version_list": {}, "verification": {}}
+        measurements: dict[str, Any] = {"variant": variant, "definitions": {"cold": "fresh browser context, first load; API/Vite started and warmed once", "warm": "same browser context and page, five repetitions after cold; cold is a fresh context first load", "network_text_fields": "body/text string fields in HTTP JSON payloads", "latency_ms": "wall clock action to rendered target; automation overhead included", "typing_with_zen": "network window spans F9 entry through save; entry_latency_ms separate", "server_side": "direct SceneVersionRepository.list_for_scene on same Postgres rows", "hygiene": {"typing_advances_updated_at_and_shelf_order": True, "same_deterministic_sequence_per_variant": True, "workspace_drained_before_capture": True, "flow_order_per_book": FLOWS, "typing_body_restored_between_reps": True}}, "environment": environment(), "data": {"demo_raw_vs_imported": raw_stats, "books": []}, "books": {}, "server_version_list": {}, "verification": {}}
         for book in books:
             novel = get_json(f"/api/writing/novels/{book['novel_id']}")
             entry = {"key": book["key"], "kind": book["kind"], "title": book["title"], "band": book["band"], "word_count": novel["word_count"], "chapter_count": novel["chapter_count"], "target_scene_id": book["target_scene_id"]}
@@ -262,11 +267,10 @@ def measure(variant: str, out: str) -> Path:
             for book in books:
                 measurements["books"][book["key"]] = {}
                 for flow in FLOWS:
-                    cold = browser.new_context(**args); metrics, observed = run_flow(cold.new_page(), book, flow); cold.close()
-                    warm = browser.new_context(**args); warm_page = warm.new_page(); runs: list[dict[str, Any]] = []
+                    context = browser.new_context(**args); page = context.new_page(); metrics, observed = run_flow(page, book, flow); runs: list[dict[str, Any]] = []
                     for _ in range(5):
-                        run_metrics, run_observed = run_flow(warm_page, book, flow); runs.append({**run_metrics, "observed": run_observed})
-                    warm.close(); measurements["books"][book["key"]][flow] = {"cold": {**metrics, "observed": observed}, "warm": runs}
+                        run_metrics, run_observed = run_flow(page, book, flow); runs.append({**run_metrics, "observed": run_observed})
+                    context.close(); measurements["books"][book["key"]][flow] = {"cold": {**metrics, "observed": observed}, "warm": runs}
             browser.close()
         final_snapshot = dataset_snapshot()
         measurements["verification"] = {"content_sha256": digest(final_snapshot), "snapshot_unchanged_during_run": final_snapshot == snapshot, "dataset": final_snapshot}
