@@ -8,6 +8,7 @@ becomes; every other endpoint failure propagates unclassified.
 """
 
 import re
+from asyncio import CancelledError
 from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
 from enum import StrEnum
@@ -274,16 +275,19 @@ class UnknownProviderKindError(ValueError):
 def error_code(failure: BaseException) -> ErrorCode:
     """The wire code a stream failure becomes: a member of the closed list, never prose.
 
-    The typed failures map to their codes; anything else — an endpoint
-    answering the wrong shape, a wire that died mid-frame — is unclassified
-    by contract, so it rides as ``unknown`` and the surfaces say the one
-    generic sentence.
+    The typed failures and task cancellation map to their codes; anything else
+    — an endpoint answering the wrong shape, a wire that died mid-frame — is
+    unclassified by contract, so it rides as ``unknown`` and the surfaces say
+    the one generic sentence.
     """
     if isinstance(failure, ModelNotFoundError):
         return ErrorCode.MODEL_NOT_FOUND
     if isinstance(failure, ProviderAuthError):
         return ErrorCode.PROVIDER_AUTH
-    if isinstance(failure, IncompleteStreamError | ProviderTimeoutError | StreamTimeBudgetError):
+    if isinstance(
+        failure,
+        IncompleteStreamError | ProviderTimeoutError | StreamTimeBudgetError | CancelledError,
+    ):
         return ErrorCode.PROVIDER_ERROR
     return ErrorCode.UNKNOWN
 

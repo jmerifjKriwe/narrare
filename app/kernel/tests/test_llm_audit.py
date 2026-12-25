@@ -586,7 +586,10 @@ async def test_audited_stream_records_ok_when_consumer_stops_at_done() -> None:
 
 
 @pytest.mark.usefixtures("a_user")
-async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
+async def test_audited_stream_books_a_raising_call_by_closed_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG", logger="narrare")
     provider = _ScriptedProvider(
         (),
         fail=ValueError("reported usage field prompt_tokens sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"),
@@ -606,6 +609,8 @@ async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
     assert "sk-SENTINEL-KEY-18" not in stored
     assert "SENTINEL-PROSE-18" not in stored
     assert "prompt_tokens" not in stored
+    assert "test.stream: stream attempt failed (unknown)" in caplog.messages
+    assert not any("(aborted)" in message for message in caplog.messages)
 
 
 @pytest.mark.usefixtures("a_user")
@@ -739,6 +744,46 @@ async def test_a_consumer_abort_books_one_coded_error_attempt(
         profile = await session.get(ProviderProfile, profile_id)
         assert profile is not None
         assert profile.last_error_code == "provider-error"
+    assert "test.stream: stream attempt ended (aborted)" in caplog.messages
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_a_cancelled_stream_logs_aborted_and_books_one_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Task cancellation logs aborted, books one provider-error and propagates."""
+    caplog.set_level("DEBUG", logger="narrare")
+    profile_id, _ = await _make_profile()
+    started = asyncio.Event()
+
+    class _WaitingProvider(_ScriptedProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            started.set()
+            await asyncio.Event().wait()
+            yield DONE  # pragma: no cover — cancellation ends the wait
+
+    async def consume() -> None:
+        async for _ in audited_stream(
+            _resolved(_WaitingProvider(()), profile_id=profile_id),
+            CompletionRequest.user("SECRET PROMPT"),
+            user_id=OWNER,
+            task_key="test.stream",
+        ):
+            pass
+
+    task = asyncio.create_task(consume())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    bucket = await _bucket(task_key="test.stream")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+    assert "test.stream: stream attempt ended (aborted)" in caplog.messages
 
 
 @pytest.mark.usefixtures("a_user")

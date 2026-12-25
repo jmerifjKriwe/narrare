@@ -148,7 +148,7 @@ async def audited_stream(
     status = ERROR
     code: str | None = None
     done = False
-    reason = CompletionReason.ABORTED
+    reason: CompletionReason | None = None
     provider_events: AsyncIterator[CompletionEvent] | None = None
     try:
         provider_events = resolved.provider.stream(request)
@@ -184,6 +184,7 @@ async def audited_stream(
         # the row must not claim ok while carrying an error.
         status = ERROR
         code = str(error_code(failure))
+        reason = None
         raise
     finally:
         if provider_events is not None:
@@ -197,7 +198,11 @@ async def audited_stream(
             # stream attempt: the profile mark names the closed provider code
             # rather than clearing to NULL.
             code = str(ErrorCode.PROVIDER_ERROR)
-        logger.debug("%s: stream attempt ended (%s)", task_key, reason)
+            reason = CompletionReason.ABORTED
+        if reason is not None:
+            logger.debug("%s: stream attempt ended (%s)", task_key, reason)
+        else:
+            logger.debug("%s: stream attempt failed (%s)", task_key, code)
         await book_attempt(
             attempt_id=attempt_id,
             user_id=user_id,

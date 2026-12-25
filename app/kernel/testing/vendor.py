@@ -44,7 +44,7 @@ import math
 import re
 import threading
 import time
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -228,8 +228,8 @@ def _chat_frames(*, done_line: bool, answer: tuple[str, ...]) -> str:
     return frames + (DONE_LINE if done_line else "")
 
 
-class ChatVendor:
-    """The chat stand-in's address, its switches, and every request it received."""
+class _VendorBase:
+    """Shared address, recording and switches of the two SSE stand-ins."""
 
     def __init__(self, base_url: str, server: Any, thread: threading.Thread) -> None:
         self.base_url = base_url
@@ -242,6 +242,35 @@ class ChatVendor:
         return self._server.received
 
     @property
+    def last(self) -> dict[str, Any]:
+        """The most recent request the vendor saw."""
+        return self._server.received[-1]
+
+    @property
+    def client_closed(self) -> threading.Event:
+        """Set when a write fails because the client closed the connection."""
+        return self._server.client_closed
+
+    def pace_chunks(self, seconds: float) -> None:
+        """Write the answer's SSE frames one by one with ``seconds`` between them."""
+        self._server.pace = seconds
+
+    def stream_endlessly(self, interval: float = 0.05) -> None:
+        """Send endless SSE frames every ``interval`, never a terminal marker."""
+        self._server.endless = True
+        self._server.endless_interval = interval
+
+    def close(self) -> None:
+        self._server.stop.set()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+class ChatVendor(_VendorBase):
+    """The chat stand-in's address, its switches, and every request it received."""
+
+    @property
     def completions(self) -> int:
         """How many chat completions the vendor finished serving.
 
@@ -250,11 +279,6 @@ class ChatVendor:
         that the answer never arrived.
         """
         return self._server.completions
-
-    @property
-    def last(self) -> dict[str, Any]:
-        """The most recent request the vendor saw."""
-        return self._server.received[-1]
 
     def refuse_requests(self, status: int = 401, payload: dict[str, Any] | None = None) -> None:
         """Answer every chat completion with ``status`` from now on.
@@ -271,20 +295,6 @@ class ChatVendor:
     def omit_done_marker(self) -> None:
         """End the SSE answer without the wire's ``[DONE]`` line, like a local server."""
         self._server.done_line = False
-
-    @property
-    def client_closed(self) -> threading.Event:
-        """Set when a write fails because the client closed the connection."""
-        return self._server.client_closed
-
-    def pace_chunks(self, seconds: float) -> None:
-        """Write the answer's SSE frames one by one with ``seconds`` between them."""
-        self._server.pace = seconds
-
-    def stream_endlessly(self, interval: float = 0.05) -> None:
-        """Send a data delta every ``interval`` forever, never sending [DONE]."""
-        self._server.endless = True
-        self._server.endless_interval = interval
 
     def set_answer(self, text: str) -> None:
         """Answer every chat completion with ``text`` from now on, in pieces.
@@ -335,12 +345,6 @@ class ChatVendor:
     def list_requests(self) -> int:
         """How many requests arrived at any served models path."""
         return sum(1 for entry in self.received if entry["path"] in self._server.model_paths)
-
-    def close(self) -> None:
-        self._server.stop.set()
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=5)
 
 
 class _JsonHandler(BaseHTTPRequestHandler):
@@ -399,6 +403,38 @@ class _JsonHandler(BaseHTTPRequestHandler):
         self.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n")
         self.wfile.flush()
 
+    def _read_json_body(self) -> dict[str, Any] | None:
+        """Read one POST body and decode its JSON, or none when it is empty."""
+        length = int(self.headers.get("content-length", 0))
+        raw = self.rfile.read(length)
+        return json.loads(raw) if raw else None
+
+    def _stream_endless(
+        self,
+        server: Any,
+        frame: Callable[[int], bytes],
+        *,
+        count_chunks: bool = False,
+    ) -> None:
+        """Hold a chunked SSE response open until stopped or the client is gone."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        index = 0
+        try:
+            while not server.stop.is_set():
+                self._write_chunk(frame(index))
+                if count_chunks:
+                    server.endless_chunks += 1
+                index += 1
+                if server.stop.wait(server.endless_interval):
+                    break
+        except BrokenPipeError, ConnectionResetError, OSError:
+            server.client_closed.set()
+        finally:
+            self.close_connection = True
+
     def _record(self, body: dict[str, Any] | None) -> None:
         server: Any = self.server
         # Header names fold to lowercase: httpx and httpx2 spell them
@@ -415,31 +451,18 @@ class _ChatHandler(_JsonHandler):
 
     def _stream_endlessly(self, server: Any) -> None:
         """Hold a chunked SSE response open, writing deltas until stopped or gone."""
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.end_headers()
-        index = 0
-        try:
-            while not server.stop.is_set():
-                payload = json.dumps(
-                    {"choices": [{"index": 0, "delta": {"content": f"Teil {index} "}}]}
-                ).encode()
-                self._write_chunk(b"data: " + payload + b"\n\n")
-                server.endless_chunks += 1
-                index += 1
-                if server.stop.wait(server.endless_interval):
-                    break
-        except BrokenPipeError, ConnectionResetError, OSError:
-            server.client_closed.set()
-        finally:
-            self.close_connection = True
+
+        def frame(index: int) -> bytes:
+            payload = json.dumps(
+                {"choices": [{"index": 0, "delta": {"content": f"Teil {index} "}}]}
+            ).encode()
+            return b"data: " + payload + b"\n\n"
+
+        self._stream_endless(server, frame, count_chunks=True)
 
     def do_POST(self) -> None:
         server: Any = self.server
-        length = int(self.headers.get("content-length", 0))
-        raw = self.rfile.read(length)
-        body: dict[str, Any] | None = json.loads(raw) if raw else None
+        body = self._read_json_body()
         if self.path != "/v1/chat/completions":
             self._record(None)
             self._reply(404, "application/json", b"{}")
@@ -607,23 +630,8 @@ def _messages_frames(
     return start + deltas + (error if error_type else stop)
 
 
-class MessagesVendor:
+class MessagesVendor(_VendorBase):
     """The Messages stand-in's address, its switches, and every request it received."""
-
-    def __init__(self, base_url: str, server: Any, thread: threading.Thread) -> None:
-        self.base_url = base_url
-        self._server = server
-        self._thread = thread
-
-    @property
-    def received(self) -> list[dict[str, Any]]:
-        """Every request the vendor saw, in arrival order."""
-        return self._server.received
-
-    @property
-    def last(self) -> dict[str, Any]:
-        """The most recent request the vendor saw."""
-        return self._server.received[-1]
 
     def refuse_requests(self, status: int = 401, payload: Any = None) -> None:
         """Answer every message request with ``status`` from now on.
@@ -658,82 +666,51 @@ class MessagesVendor:
         """Leave input tokens out of the message_start usage frame."""
         self._server.include_input_tokens = False
 
-    @property
-    def client_closed(self) -> threading.Event:
-        """Set when a write fails because the client closed the connection."""
-        return self._server.client_closed
-
-    def pace_chunks(self, seconds: float) -> None:
-        """Write the answer's SSE frames one by one with ``seconds`` between them."""
-        self._server.pace = seconds
-
-    def stream_endlessly(self, interval: float = 0.05) -> None:
-        """Send Messages delta frames forever, never sending message_stop."""
-        self._server.endless = True
-        self._server.endless_interval = interval
-
-    def close(self) -> None:
-        self._server.stop.set()
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=5)
-
 
 class _MessagesHandler(_JsonHandler):
     """Answers the Anthropic Messages shape from the server object's switches."""
 
     def _stream_endlessly(self, server: Any) -> None:
         """Hold a chunked Messages SSE response open, writing deltas forever."""
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Transfer-Encoding", "chunked")
-        self.end_headers()
-        try:
-            start = (
-                "event: message_start\ndata: "
-                + json.dumps(
-                    {
-                        "type": "message_start",
-                        "message": {
-                            "id": "msg_vendor",
-                            "role": "assistant",
-                            "usage": {
-                                "input_tokens": MESSAGES_USAGE[0],
-                                "output_tokens": 0,
-                            },
-                        },
-                    }
-                )
-                + "\n\n"
-            )
-            self._write_chunk(start.encode())
-            index = 0
-            while not server.stop.is_set():
-                delta = (
-                    "event: content_block_delta\ndata: "
+
+        def frame(index: int) -> bytes:
+            if index == 0:
+                start = (
+                    "event: message_start\ndata: "
                     + json.dumps(
                         {
-                            "type": "content_block_delta",
-                            "index": 0,
-                            "delta": {"type": "text_delta", "text": f"Teil {index} "},
+                            "type": "message_start",
+                            "message": {
+                                "id": "msg_vendor",
+                                "role": "assistant",
+                                "usage": {
+                                    "input_tokens": MESSAGES_USAGE[0],
+                                    "output_tokens": 0,
+                                },
+                            },
                         }
                     )
                     + "\n\n"
                 )
-                self._write_chunk(delta.encode())
-                index += 1
-                if server.stop.wait(server.endless_interval):
-                    break
-        except BrokenPipeError, ConnectionResetError, OSError:
-            server.client_closed.set()
-        finally:
-            self.close_connection = True
+                return start.encode()
+            delta = (
+                "event: content_block_delta\ndata: "
+                + json.dumps(
+                    {
+                        "type": "content_block_delta",
+                        "index": 0,
+                        "delta": {"type": "text_delta", "text": f"Teil {index - 1} "},
+                    }
+                )
+                + "\n\n"
+            )
+            return delta.encode()
+
+        self._stream_endless(server, frame)
 
     def do_POST(self) -> None:
         server: Any = self.server
-        length = int(self.headers.get("content-length", 0))
-        raw = self.rfile.read(length)
-        body: dict[str, Any] | None = json.loads(raw) if raw else None
+        body = self._read_json_body()
         if self.path != "/v1/messages":
             self._record(None)
             self._reply(404, "application/json", b"{}")
@@ -824,13 +801,8 @@ parse is pinned against what actually went out — its answer is the sorted,
 deduplicated ids, or the client never parsed it at all."""
 
 
-class ListVendor:
+class ListVendor(_VendorBase):
     """The second-host stand-in's address, and whether a key arrived there."""
-
-    def __init__(self, base_url: str, server: Any, thread: threading.Thread) -> None:
-        self.base_url = base_url
-        self._server = server
-        self._thread = thread
 
     @property
     def loopback_url(self) -> str:
@@ -845,16 +817,6 @@ class ListVendor:
         return f"http://127.0.0.1:{self._server.server_port}"
 
     @property
-    def received(self) -> list[dict[str, Any]]:
-        """Every request the vendor saw, in arrival order."""
-        return self._server.received
-
-    @property
-    def last(self) -> dict[str, Any]:
-        """The most recent request the vendor saw."""
-        return self._server.received[-1]
-
-    @property
     def authorization(self) -> str | None:
         """The Authorization header the last request carried, ``None`` without one."""
         return self.last["headers"].get("authorization")
@@ -867,11 +829,6 @@ class ListVendor:
         parse does with it is pinned against real bytes, not a mocked raise.
         """
         self._server.payload = payload
-
-    def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=5)
 
 
 class _ListHandler(_JsonHandler):
@@ -902,6 +859,8 @@ def list_vendor() -> Generator[ListVendor]:
     """
     server: Any = _VendorServer(("127.0.0.1", 0), _ListHandler)
     server.received = []
+    server.stop = threading.Event()
+    server.client_closed = threading.Event()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -909,6 +868,7 @@ def list_vendor() -> Generator[ListVendor]:
             base_url=f"http://localhost:{server.server_port}", server=server, thread=thread
         )
     finally:
+        server.stop.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)

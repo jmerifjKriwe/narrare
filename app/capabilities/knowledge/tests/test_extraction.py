@@ -5,9 +5,10 @@ handler, on the handler's own transaction. A malformed model answer fails the
 job loudly and writes nothing: no half-written review queue.
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: TC003
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -15,14 +16,18 @@ from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
+from app.capabilities.knowledge.audit_booking import book_audited_call
 from app.capabilities.knowledge.repository import EntityRepository
+from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
 from app.kernel.contracts.models import Chapter, Entity, EntitySuggestion, Novel, Scene, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, TextProvider
+from app.kernel.llm.models import LLMProvider, ProviderProfile
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.structured import AuditedCall
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -1185,3 +1190,63 @@ async def test_a_malformed_first_attempt_is_a_recorded_error_beside_the_retry(
         done = (await client.get(f"/api/jobs/{job_id}")).json()
     assert done["status"] == "done"
     assert rows("SELECT calls, errors FROM llm_usage_daily") == [(2, 1)]
+
+
+async def test_a_cancelled_structured_attempt_books_provider_error_and_marks_profile() -> None:
+    """Knowledge's booking maps structured cancellation to provider-error."""
+    provider_id, profile_id = uuid4(), uuid4()
+    async with Session() as session:
+        session.add(
+            LLMProvider(
+                id=provider_id,
+                user_id=LOCAL_USER_ID,
+                name="provider",
+                kind="fake",
+                base_url=None,
+                api_key="",
+            )
+        )
+        await session.flush()
+        session.add(
+            ProviderProfile(
+                id=profile_id,
+                user_id=LOCAL_USER_ID,
+                name="model",
+                provider_id=provider_id,
+                model="fake",
+            )
+        )
+        await session.commit()
+    resolved = ResolvedProvider(
+        provider=_NoEntitiesProvider(),
+        profile_id=profile_id,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+    accumulator = RunUsageAccumulator()
+    call = AuditedCall(
+        attempt_id=uuid4(),
+        latency_ms=5,
+        usage=None,
+        failure=asyncio.CancelledError(),
+    )
+    await book_audited_call(
+        call,
+        resolved,
+        user_id=LOCAL_USER_ID,
+        task_key="knowledge.extract-entities",
+        accumulator=accumulator,
+    )
+    assert accumulator.snapshot().errors == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+        assert profile.last_error_at is not None
+    assert rows("SELECT calls, errors FROM llm_usage_daily") == [(1, 1)]

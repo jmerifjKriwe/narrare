@@ -124,18 +124,36 @@ def _assign_chat_to_standin(
 
 def _standin_rows(
     model_id: str,
-) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
     audit = rows(
         DATABASE,
         "SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'chat.ask'",
     )
-    turns = rows(DATABASE, "SELECT count(*) FROM assistant_turns")
     marks = rows(
         DATABASE,
         "SELECT last_error_code FROM provider_profiles WHERE id = :id",
         {"id": model_id},
     )
-    return audit, turns, marks
+    return audit, marks
+
+
+def _stored_free_chat_turns(novel_id: str) -> list[Any]:
+    """Read every free-chat session's turns through the public chat detail API."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        listed = client.get("/api/chat/sessions", params={"novel_id": novel_id})
+        listed.raise_for_status()
+        sessions = [
+            item
+            for item in cast("list[dict[str, Any]]", listed.json()["items"])
+            if item["mode"] == "chat.free"
+        ]
+        assert sessions, "the failed turn's free-chat session is listed"
+        turns: list[Any] = []
+        for item in sessions:
+            detail = client.get(f"/api/chat/sessions/{item['id']}")
+            detail.raise_for_status()
+            turns.extend(cast("list[Any]", detail.json()["turns"]))
+        return turns
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:
@@ -1480,9 +1498,9 @@ def test_a_markerless_stream_keeps_its_partial_visible_as_a_failure_and_stores_n
         expect(page.get_by_test_id("chat-partial")).to_contain_text(prose)
         expect(page.get_by_test_id("chat-partial-mark")).to_have_text(t("writing.chat.partialMark"))
         expect(composer).to_have_value(question)
-        audit, turns, marks = _standin_rows(model_id)
+        audit, marks = _standin_rows(model_id)
         assert audit == [(1, 1)]
-        assert turns == [(0,)]
+        assert _stored_free_chat_turns(novel_id) == []
         assert marks == [("provider-error",)]
         assert_accessible(page)
 
@@ -1513,8 +1531,8 @@ def test_an_endless_stream_times_out_coded_and_keeps_its_partial_visible(
         expect(page.get_by_test_id("chat-partial-mark")).to_have_text(t("writing.chat.partialMark"))
         expect(composer).to_have_value(question)
         assert vendor.client_closed.wait(timeout=3.0)
-        audit, turns, marks = _standin_rows(model_id)
+        audit, marks = _standin_rows(model_id)
         assert audit == [(1, 1)]
-        assert turns == [(0,)]
+        assert _stored_free_chat_turns(novel_id) == []
         assert marks == [("provider-error",)]
         assert_accessible(page)

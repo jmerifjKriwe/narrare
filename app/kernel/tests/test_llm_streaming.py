@@ -85,9 +85,10 @@ async def test_the_default_ending_says_unknown_never_prose() -> None:
         (IncompleteStreamError(), "provider-error"),
         (ProviderTimeoutError(), "provider-error"),
         (StreamTimeBudgetError(), "provider-error"),
+        (asyncio.CancelledError(), "provider-error"),
     ],
 )
-def test_every_failure_maps_to_its_wire_code(failure: Exception, expected: str) -> None:
+def test_every_failure_maps_to_its_wire_code(failure: BaseException, expected: str) -> None:
     """The typed failures map to their codes; the rest is unknown."""
     assert error_code(failure) == expected
 
@@ -97,6 +98,7 @@ def test_the_typed_stream_failures_keep_the_closed_provider_error_code() -> None
     assert error_code(IncompleteStreamError()) is ErrorCode.PROVIDER_ERROR
     assert error_code(ProviderTimeoutError()) is ErrorCode.PROVIDER_ERROR
     assert error_code(StreamTimeBudgetError()) is ErrorCode.PROVIDER_ERROR
+    assert error_code(asyncio.CancelledError()) is ErrorCode.PROVIDER_ERROR
     assert IncompleteStreamError().reason is CompletionReason.EOF
     assert StreamTimeBudgetError().reason is CompletionReason.TIME_BUDGET
     assert CompletionReason.ABORTED == "aborted"
