@@ -10,26 +10,35 @@ prompt, answer, error sentence, book, run, job or prompt-key fact can enter the
 writer: its signature has no text or subject parameters.
 """
 
-from collections.abc import AsyncGenerator  # noqa: TC003
+from collections.abc import AsyncGenerator, AsyncIterator  # noqa: TC003
 from datetime import UTC, datetime, timedelta
 from logging import getLogger
 from time import monotonic
+from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
 
 from app.kernel.db.session import Session
+from app.kernel.errors import ErrorCode
 from app.kernel.llm.catalog import ModelInfo, compute_cost
 from app.kernel.llm.contract import (
     CompletionEvent,
+    CompletionReason,
     CompletionRequest,
-    Delta,
+    Done,
+    IncompleteStreamError,
+    ProviderTimeoutError,
+    StreamTimeBudgetError,
     Usage,
     error_code,
 )
 from app.kernel.llm.models import ERROR, OK
 from app.kernel.llm.repositories import ProfileRepository, UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  audited_stream's parameter
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 logger = getLogger("narrare")
 
@@ -103,6 +112,16 @@ async def book_attempt(
             logger.exception("%s audit failed", task_key)
 
 
+async def _close_provider_stream(provider_events: AsyncIterator[CompletionEvent]) -> None:
+    """Close the inner provider generator explicitly, never leaving it to GC."""
+    close = cast(
+        "Callable[[], Awaitable[object]] | None",
+        getattr(provider_events, "aclose", None),
+    )
+    if close is not None:
+        await close()
+
+
 async def audited_stream(
     resolved: ResolvedProvider,
     request: CompletionRequest,
@@ -116,27 +135,50 @@ async def audited_stream(
     before the provider call; the shielded ``finally`` books it through
     :func:`book_attempt` with the resolved facts, status, closed failure code
     and any usage reported before the end. ``ok`` names a provider that
-    ended cleanly (a ``Done`` event); ``error`` names a provider that
-    raised or a consumer that walked away before either happened, with the
-    closed wire code for a raise and no code for a walk-away. No prompt or
-    response text is collected for storage; a failed booking is logged, never
-    raised into a finished response.
+    ended cleanly (a ``Done`` event after its completion marker); ``error``
+    names a provider that raised, ended without ``Done``, or a consumer that
+    walked away before either happened, with the closed wire code for the
+    failure (``provider-error`` when a stream ends incomplete or is aborted).
+    No prompt or response text is collected for storage; a failed booking is
+    logged, never raised into a finished response.
     """
     attempt_id = uuid4()
     usage: Usage | None = None
     started = monotonic()
     status = ERROR
     code: str | None = None
+    done = False
+    reason = CompletionReason.ABORTED
+    provider_events: AsyncIterator[CompletionEvent] | None = None
     try:
-        async for event in resolved.provider.stream(request):
+        provider_events = resolved.provider.stream(request)
+        async for event in provider_events:
             if isinstance(event, Usage):
                 usage = event
-            elif not isinstance(event, Delta):
-                # The union is closed: the remaining event is Done, the
-                # terminal event by contract — the call ended cleanly even if
-                # the consumer stops here instead of draining the generator.
+            elif isinstance(event, Done):
+                # The terminal event by contract — the call ended cleanly even
+                # if the consumer stops here instead of draining the generator.
                 status = OK
+                done = True
+                reason = CompletionReason.MARKER
             yield event
+        if not done:
+            raise IncompleteStreamError
+    except IncompleteStreamError as failure:
+        status = ERROR
+        code = str(error_code(failure))
+        reason = failure.reason
+        raise
+    except StreamTimeBudgetError as failure:
+        status = ERROR
+        code = str(error_code(failure))
+        reason = failure.reason
+        raise
+    except ProviderTimeoutError as failure:
+        status = ERROR
+        code = str(error_code(failure))
+        reason = CompletionReason.TIME_BUDGET
+        raise
     except Exception as failure:
         # A raise after a terminal event is a provider breaking its contract;
         # the row must not claim ok while carrying an error.
@@ -144,6 +186,18 @@ async def audited_stream(
         code = str(error_code(failure))
         raise
     finally:
+        if provider_events is not None:
+            with CancelScope(shield=True):
+                try:
+                    await _close_provider_stream(provider_events)
+                except Exception:
+                    logger.warning("%s: provider stream close failed", task_key)
+        if status == ERROR and code is None:
+            # A walk-away or cancellation before completion is still a failed
+            # stream attempt: the profile mark names the closed provider code
+            # rather than clearing to NULL.
+            code = str(ErrorCode.PROVIDER_ERROR)
+        logger.debug("%s: stream attempt ended (%s)", task_key, reason)
         await book_attempt(
             attempt_id=attempt_id,
             user_id=user_id,

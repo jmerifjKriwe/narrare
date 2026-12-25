@@ -16,29 +16,47 @@ answer that quietly stopped.
 Wire semantics are the ones the deleted hand-rolled parser had: delta frames
 in arrival order, one Usage when the server reports it (requested always —
 without ``stream_options.include_usage`` the stream carries no token counts,
-and the audit would have nothing to record), and exactly one terminal DONE
-whether or not the server sent its own ``[DONE]`` line. Errors propagate
-without DONE.
+and the audit would have nothing to record), and one terminal DONE only after
+the wire's own ``[DONE]`` line arrived. A stream ending at EOF without it
+raises the typed incomplete failure after its deltas; the whole attempt is
+bounded by one wall-clock budget that closes the transport and raises the
+typed budget failure. Errors propagate without DONE.
 """
 
 from collections.abc import AsyncIterator, Mapping  # noqa: TC003
 from os import environ
-from typing import TYPE_CHECKING, cast
+from time import monotonic
+from typing import TYPE_CHECKING, Any, cast
 
 import openai
-from openai import AsyncOpenAI, AuthenticationError, NotFoundError, Omit, Timeout, omit  # nosemgrep
+from anyio import CancelScope
+from openai import (  # nosemgrep
+    AsyncOpenAI,
+    AsyncStream,
+    AuthenticationError,
+    NotFoundError,
+    Omit,
+    Timeout,
+    omit,
+)
+from openai.types.chat import ChatCompletionChunk
 
 from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
+    DEFAULT_REQUEST_TIMEOUT,
     DONE,
     CompletionEvent,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     ModelNotFoundError,
     ProviderAuthError,
+    ProviderTimeoutError,
+    StreamTimeBudgetError,
     Usage,
 )
 from app.kernel.llm.discovery import fetch_model_ids
+from app.kernel.llm.streaming import attempt_budget
 from app.kernel.vendor import needs_api_key
 
 if TYPE_CHECKING:
@@ -47,7 +65,7 @@ if TYPE_CHECKING:
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
-TIMEOUT = Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
+TIMEOUT = Timeout(connect=10.0, read=DEFAULT_REQUEST_TIMEOUT, write=10.0, pool=10.0)
 """Reading waits: a completion streams for as long as the model takes.
 
 ``Timeout`` is the SDK's own re-export of its HTTP layer's type — the same
@@ -64,9 +82,26 @@ _KEYLESS_HEADERS: Mapping[str, Omit] = {"Authorization": Omit()}
 """Per-request headers that drop the placeholder's Authorization header."""
 
 
+class _ObservedStream(AsyncStream[ChatCompletionChunk]):
+    """The SDK's decoded stream, noting whether the wire sent ``[DONE]``.
+
+    The SDK's own ``AsyncStream`` consumes the marker and breaks silently;
+    watching the decoded SSE events before that break is what tells a complete
+    answer from a server or proxy that simply closed at EOF.
+    """
+
+    saw_done: bool = False
+
+    async def _iter_events(self) -> AsyncIterator[Any]:  # pyright: ignore[reportPrivateUsage]
+        async for sse in super()._iter_events():
+            if sse.data.startswith("[DONE]"):
+                self.saw_done = True
+            yield sse
+
+
 def _sdk_failure(failure: Exception) -> SafeRuntimeError:
     if isinstance(failure, openai.APITimeoutError):
-        return SafeRuntimeError("the provider call timed out")
+        return ProviderTimeoutError()
     if isinstance(failure, openai.APIConnectionError):
         return SafeRuntimeError("the provider could not be reached")
     return SafeRuntimeError("the provider call failed")
@@ -154,14 +189,18 @@ class OpenAIChatProvider:
         return problems
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Stream text and reported usage, then DONE on normal completion.
+        """Stream text and reported usage, then DONE when the wire says [DONE].
 
         Messages retain their roles; optional completion settings travel only
         when set — the request's temperature over the configured default, and
         neither when both are absent. Usage is yielded only when the server
-        reports it. Both the wire's ``[DONE]`` marker and a normal EOF end
-        with one DONE. Transport and response-parsing errors (the SDK's own
-        validation included) propagate without yielding DONE.
+        reports it. The whole attempt — connect, headers and every chunk — is
+        bounded by one wall-clock budget (the profile's ``request_timeout``
+        or the shared default); expiry closes the transport and raises the
+        typed budget error. The wire's ``[DONE]`` marker is observed: a stream
+        that ends without it keeps its deltas and usage, then raises
+        :class:`IncompleteStreamError` without DONE. Transport and parsing
+        errors propagate without yielding DONE.
         """
         temperature = (
             request.temperature if request.temperature is not None else self.temperature_default
@@ -177,14 +216,21 @@ class OpenAIChatProvider:
                     "json_schema": {"name": "answer", "schema": request.response_schema},
                 },
             )
+        budget = (
+            self.request_timeout if self.request_timeout is not None else DEFAULT_REQUEST_TIMEOUT
+        )
+        deadline = monotonic() + budget
         client = client_for(
             self.base_url,
             self.api_key,
             timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
         )
+        entered = False
+        seen_done = False
+        stream: _ObservedStream | None = None
         try:
             try:
-                completion = await client.chat.completions.create(
+                response_cm = client.chat.completions.with_streaming_response.create(
                     model=self.model,
                     # The wire carries the roles verbatim (contract: "system" |
                     # "user"); the cast states that contract over the SDK's literals.
@@ -204,31 +250,53 @@ class OpenAIChatProvider:
                     response_format=response_format if response_format is not None else omit,
                     extra_headers=keyless_headers(self.api_key),
                 )
+                try:
+                    with attempt_budget(deadline):
+                        response = await response_cm.__aenter__()
+                    entered = True
+                    with attempt_budget(deadline):
+                        stream = await response.parse(to=_ObservedStream)
+                    iterator = stream.__aiter__()
+                    while True:
+                        try:
+                            with attempt_budget(deadline):
+                                chunk = await anext(iterator)
+                        except StopAsyncIteration:
+                            break
+                        if chunk.usage is not None:
+                            # A usage frame yields its counts; the same frame's
+                            # text deltas still follow below — both events yield,
+                            # neither takes precedence. The counts arrive
+                            # validated by the SDK.
+                            yield Usage(
+                                input_tokens=chunk.usage.prompt_tokens,
+                                output_tokens=chunk.usage.completion_tokens,
+                            )
+                        for choice in chunk.choices:
+                            content = choice.delta.content
+                            if isinstance(content, str):
+                                yield Delta(text=content)
+                    seen_done = stream.saw_done
+                finally:
+                    with CancelScope(shield=True):
+                        if stream is not None:
+                            await stream.close()
+                        if entered:
+                            await response_cm.__aexit__(None, None, None)
             except NotFoundError:
                 raise ModelNotFoundError(self.model) from None
             except AuthenticationError:
                 raise ProviderAuthError("the endpoint refused the credential (401)") from None
+            except StreamTimeBudgetError:
+                raise
             except openai.OpenAIError as failure:
                 raise _sdk_failure(failure) from None
-            async for chunk in completion:
-                if chunk.usage is not None:
-                    # A usage frame yields its counts; the same frame's text
-                    # deltas still follow below — both events yield, neither
-                    # takes precedence. The counts arrive validated by the SDK.
-                    yield Usage(
-                        input_tokens=chunk.usage.prompt_tokens,
-                        output_tokens=chunk.usage.completion_tokens,
-                    )
-                for choice in chunk.choices:
-                    content = choice.delta.content
-                    if isinstance(content, str):
-                        yield Delta(text=content)
-        except openai.OpenAIError as failure:
-            raise _sdk_failure(failure) from None
         finally:
-            await client.close()
-        # Exactly one terminal event, whether or not the server sent its own
-        # [DONE] line — local servers close the stream without one.
+            with CancelScope(shield=True):
+                await client.close()
+        if not seen_done:
+            raise IncompleteStreamError
+        # Exactly one terminal event, only after the wire's own [DONE] arrived.
         yield DONE
 
     async def list_models(self) -> list[str]:

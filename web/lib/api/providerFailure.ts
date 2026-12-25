@@ -31,6 +31,8 @@ const KEY_STORE_REMEDY =
 
 const EXACT: Readonly<Record<string, MessageKey>> = {
   "the provider call timed out": "errors.providerTimeout",
+  "the provider call timed out (time budget exceeded)": "errors.providerTimeout",
+  "the provider stream ended before its completion marker": "errors.providerStreamError",
   "the provider could not be reached": "errors.providerUnreachable",
   "the provider call failed": "errors.providerFailed",
   "the endpoint refused the credential (401)": "errors.providerCredentialRefused",

@@ -14,7 +14,7 @@ from sqlalchemy import text
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.audit import book_attempt
-from app.kernel.llm.contract import Delta, Usage
+from app.kernel.llm.contract import Delta, IncompleteStreamError, Usage
 from app.kernel.llm.structured import (
     AuditedCall,
     MalformedAnswerError,
@@ -272,6 +272,38 @@ async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> Non
     assert calls[0].attempt_id is not None
     assert isinstance(calls[0].failure, RuntimeError)
     assert "the provider died" in str(calls[0].failure)
+
+
+class _IncompleteProvider(StubProvider):
+    """Reports an input count from a markerless stream, then raises incomplete."""
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        yield Delta("partial")
+        yield Usage(input_tokens=7, output_tokens=None)
+        raise IncompleteStreamError
+
+
+async def test_an_incomplete_stream_is_audited_with_its_partial_usage_and_reason() -> None:
+    """An adapter's incomplete EOF propagates as its typed error and audits once."""
+    provider = _IncompleteProvider([])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(IncompleteStreamError) as raised:
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+            max_tokens=512,
+        )
+
+    assert len(calls) == 1
+    assert calls[0].attempt_id is not None
+    assert isinstance(calls[0].failure, IncompleteStreamError)
+    assert raised.value.reason == calls[0].failure.reason
+    assert calls[0].usage == Usage(input_tokens=7, output_tokens=None)
 
 
 class _CancellingProvider(StubProvider):

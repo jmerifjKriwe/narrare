@@ -10,9 +10,10 @@ becomes; every other endpoint failure propagates unclassified.
 import re
 from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
-from typing import Protocol
+from enum import StrEnum
+from typing import Final, Protocol
 
-from app.kernel.errors import DomainError, ErrorCode, SafeError, safe_error_text
+from app.kernel.errors import DomainError, ErrorCode, SafeError, SafeRuntimeError, safe_error_text
 
 SOURCE_PREFIX = "SOURCE: "
 """A prompt that wants its answer to quote a supplied passage marks it with this
@@ -169,6 +170,54 @@ class Done:
 DONE = Done()
 """The singleton terminal event, so ``is DONE`` identifies it."""
 
+DEFAULT_REQUEST_TIMEOUT: Final = 300.0
+"""The shared default total budget for one provider attempt in seconds.
+
+The same 300 s read bound both adapters carried before the attempt-wide budget:
+a profile's ``request_timeout`` overrides it, and when unset this bound covers
+the whole attempt — connect, response headers and every streamed chunk.
+"""
+
+
+class CompletionReason(StrEnum):
+    """Why one provider attempt's stream ended; internal, never persisted.
+
+    ``MARKER`` is the provider's own completion marker arriving (the wire's
+    ``[DONE]`` or ``message_stop``); ``EOF`` is input ending without it;
+    ``ABORTED`` is a consumer closing or cancelling the stream; ``TIME_BUDGET``
+    is the attempt's wall-clock budget expiring.
+    """
+
+    MARKER = "marker"
+    EOF = "eof"
+    ABORTED = "aborted"
+    TIME_BUDGET = "time-budget"
+
+
+class IncompleteStreamError(SafeRuntimeError):
+    """The provider stream ended at EOF without its completion marker."""
+
+    reason: Final = CompletionReason.EOF
+
+    def __init__(self) -> None:
+        super().__init__("the provider stream ended before its completion marker")
+
+
+class ProviderTimeoutError(SafeRuntimeError):
+    """A transport wait (connect or read) timed out before the total budget did."""
+
+    def __init__(self) -> None:
+        super().__init__("the provider call timed out")
+
+
+class StreamTimeBudgetError(SafeRuntimeError):
+    """The provider attempt exhausted its total wall-clock budget."""
+
+    reason: Final = CompletionReason.TIME_BUDGET
+
+    def __init__(self) -> None:
+        super().__init__("the provider call timed out (time budget exceeded)")
+
 
 type CompletionEvent = Delta | Usage | Done
 
@@ -225,7 +274,7 @@ class UnknownProviderKindError(ValueError):
 def error_code(failure: BaseException) -> ErrorCode:
     """The wire code a stream failure becomes: a member of the closed list, never prose.
 
-    The two typed failures map to their codes; anything else — an endpoint
+    The typed failures map to their codes; anything else — an endpoint
     answering the wrong shape, a wire that died mid-frame — is unclassified
     by contract, so it rides as ``unknown`` and the surfaces say the one
     generic sentence.
@@ -234,6 +283,8 @@ def error_code(failure: BaseException) -> ErrorCode:
         return ErrorCode.MODEL_NOT_FOUND
     if isinstance(failure, ProviderAuthError):
         return ErrorCode.PROVIDER_AUTH
+    if isinstance(failure, IncompleteStreamError | ProviderTimeoutError | StreamTimeBudgetError):
+        return ErrorCode.PROVIDER_ERROR
     return ErrorCode.UNKNOWN
 
 

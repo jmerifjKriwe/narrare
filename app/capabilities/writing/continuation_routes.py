@@ -39,8 +39,8 @@ def _continuation_events(
     ceiling where one exists (W8). A profile always answers a number, so no
     default is invented when the facts leave the ceiling unknown. However the
     stream ends — done, error, disconnect, cancel — the attempt is booked
-    anonymously (§3.4): success, failure and disconnect alike count, with a
-    disconnect carrying no failure code.
+    anonymously (§3.4): success and failure alike count, with incomplete,
+    timed-out and disconnected attempts carrying ``provider-error``.
     """
     request = CompletionRequest(
         messages=(Message(role="user", content=prompt),),
