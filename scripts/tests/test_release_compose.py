@@ -198,3 +198,96 @@ def test_cli_refuses_a_template_with_another_image_nonzero(tmp_path: Path) -> No
     assert completed.returncode != 0
     assert not output.exists()
     assert "release_compose" in completed.stderr
+
+
+def test_main_in_process_renders_and_writes_the_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "docker-compose.release.yml"
+    exit_code = release_compose.main(
+        ["--template", str(TEMPLATE), "--digest", DIGEST, "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.err == ""
+    expected = release_compose.render(TEMPLATE.read_text(encoding="utf-8"), DIGEST)
+    assert output.read_bytes() == expected.encode("utf-8")
+
+
+def test_main_in_process_refuses_a_bad_digest_without_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "docker-compose.release.yml"
+    exit_code = release_compose.main(
+        ["--template", str(TEMPLATE), "--digest", "sha256:ABC", "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert not output.exists()
+    assert "release_compose" in captured.err
+    assert "digest" in captured.err
+
+
+def test_main_in_process_refuses_an_unreadable_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    template = tmp_path / "missing.yml"
+    output = tmp_path / "out.yml"
+    exit_code = release_compose.main(
+        ["--template", str(template), "--digest", DIGEST, "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert not output.exists()
+    assert "release_compose" in captured.err
+    assert "cannot read template" in captured.err
+    assert str(template) in captured.err
+
+
+def test_main_in_process_refuses_invalid_utf8_template(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    template = tmp_path / "template.yml"
+    template.write_bytes(b"\xff\xfe")
+    output = tmp_path / "out.yml"
+    exit_code = release_compose.main(
+        ["--template", str(template), "--digest", DIGEST, "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert not output.exists()
+    assert "release_compose" in captured.err
+    assert "not valid UTF-8" in captured.err
+
+
+def test_main_in_process_refuses_a_render_refusal_without_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    template = tmp_path / "template.yml"
+    template.write_text(
+        "services:\n  app:\n    image: ghcr.io/jmerifjkriwe/narrare:latest\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "out.yml"
+    exit_code = release_compose.main(
+        ["--template", str(template), "--digest", DIGEST, "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert not output.exists()
+    assert "release_compose" in captured.err
+    assert "app-image default" in captured.err
+
+
+def test_main_in_process_refuses_an_unwritable_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "missing-dir" / "out.yml"
+    exit_code = release_compose.main(
+        ["--template", str(TEMPLATE), "--digest", DIGEST, "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert not output.exists()
+    assert "release_compose" in captured.err
+    assert "cannot write output" in captured.err
