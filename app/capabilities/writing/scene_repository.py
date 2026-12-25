@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import and_, func, literal, select, update
+from sqlalchemy.orm import defer
 
 from app.capabilities.writing.models import SceneComment, SceneVersion
 from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
@@ -255,9 +256,15 @@ class SceneVersionRepository(ScopedRepository[SceneVersion]):
         )
 
     async def list_for_scene(self, scene_id: UUID) -> Sequence[SceneVersion]:
-        """Every version of a scene, newest first (the history order)."""
+        """Every version of a scene, newest first (the history order).
+
+        History metadata only: the snapshot text stays deferred, so this
+        list read never loads or transfers prose the list face does not
+        show; get()/get_by_id() and every writer still load it whole.
+        """
         result = await self.session.scalars(
             self.query()
+            .options(defer(SceneVersion.text))
             .where(SceneVersion.scene_id == scene_id)
             .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
         )
