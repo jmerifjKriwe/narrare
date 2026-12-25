@@ -28,20 +28,34 @@ unmerged with a reference to the replacement PR once that PR exists.
   synthetic scenes carry deterministic distinct per-scene prefixes while
   preserving exact word counts and paragraph structure, so chapter-switch waits
   prove the destination scene; (b) each flow cold-starts in one fresh browser
-  context and reuses that same context/page for five warm repetitions; and (c)
-  workspace drain uses the request-counter settle before each capture window.
-  The final script hash is `c5f7731259e0e22591e1990702401e7d475c1505c5d43c54d6169f03b55b49c5`
-  and test-file hash `8ca80399e26646ad5991d45970230d1031225631ab40d4c7e039788735ffec0f`;
-  the full before/after series was rerun with the final script. The selected
-  cleanest preserved pair is `.superpowers/sdd/lane7-13-la/remeasure2-run2/`
-  (start loads 1.66/1.76; foreign pytest appeared only near the end of the after
-  run, load ended 4.00; content hash
-  `8e1756f4087367d464d91728f171425a0dfaf65edf9f316a193754d27e33400c`, raw
-  network/API metrics identical, server version-list text 3 -> 0). Its worst
-  median degradation is +25% = 1.72σ combined spread, within measurement spread;
-  other reruns (remeasure-contended/, remeasure2-run1/, remeasure2-run3/ and
-  latest remeasure2/) are preserved as contaminated evidence and the
-  systematic-offset latest run is not used.
+  context and reuses that same context/page for five warm repetitions; (c)
+  workspace drain uses the request-counter settle before each capture window;
+  and (d) a measurement whose workspace network does not drain before a capture
+  window or at the end of a flow is refused (`DrainTimeoutError`, one stderr
+  line, exit code 2, no `measurements.json`, no variant directory; commit
+  3080e85d18). The final script hash is
+  `0b048d05e8b96a8327f5bdb43a8fee063b99775e5713693e146521184954e6f8`, the
+  test-file hash
+  `4a682950a3adb77c8e47a80ddb865e8a4de42b21cfd47deee72a4c18211cba15`
+  (43 tests, 98% coverage); the before/after pair was rerun with this final
+  script after the fix. The selected pair is
+  `.superpowers/sdd/lane7-13-la/remeasure3-run1/` (recorded in
+  `.superpowers/sdd/lane7-13-la/remeasure3-evidence.md`): start load 1.47
+  (before) and 4.26 (after, the one-minute average still decaying from the
+  before run), no foreign test runner in either run, load 1.86 at the end;
+  content hash
+  `8e1756f4087367d464d91728f171425a0dfaf65edf9f316a193754d27e33400c`
+  identical; API metrics identical; raw network metrics identical except 4
+  bytes of shelf response volume lower after in every book and repetition, in
+  responses outside the recorded API requests (cause not investigated); server
+  version-list text 3 -> 0. Its worst median degradation is +21% = 1.25σ
+  combined spread (dead-signal version list 78.3 -> 94.8 ms); max |z| is 1.58
+  and the smallest ratio 0.86 (im-stillen-wald typing without Zen 523.4 ->
+  449.7 ms), so every median shift stays within measurement spread.
+  `remeasure2-run2/` is the superseded pair, measured with the pre-fix script
+  (`c5f77312...` / `8ca80399...`). Other reruns (remeasure-contended/,
+  remeasure2-run1/, remeasure2-run3/ and latest remeasure2/) are preserved as
+  contaminated evidence and the systematic-offset latest run is not used.
 
 ## Test additions (only new work beyond #1557)
 
