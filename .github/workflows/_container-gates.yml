@@ -1,8 +1,9 @@
-# Reusable container gates: the single definition of the three artefact
-# gates (container-e2e, container-upgrade, container-external), called as
+# Reusable container gates: the single definition of the four artefact
+# gates (container-e2e, container-upgrade, container-external,
+# container-readiness), called as
 # `./.github/workflows/_container-gates.yml` from release-gates.yml (the
 # approval-triggered pre-merge candidate) and publish.yml (the tag-driven
-# release). The two callers were two copies of the same three jobs; they
+# release). The two callers were two copies of the same four jobs; they
 # differ only in where the candidate image comes from, which checkout the
 # suite drives, and how the previous release's image is found — those are
 # the inputs below. This file declares no trigger of its own
@@ -497,4 +498,200 @@ jobs:
           work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
           docker rm -f ext-migrate ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
           docker network rm ext >/dev/null 2>&1 || true
+          rm -rf "$work" || true
+
+  container-readiness:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 20
+    steps:
+      # The ref is an allowlist-validated step output, never the raw caller
+      # input: CodeQL's cache-poisoning query tracks inputs.* into a
+      # checkout (fromJSON decoding does not break that flow — verified on
+      # #1349), while a value a validated step emits is the documented seam.
+      - name: Resolve the checkout ref
+        id: ref
+        env:
+          REF_INPUT: ${{ inputs.checkout-ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a full commit SHA or a release tag like v1.2.3, or empty)"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          persist-credentials: false
+      # The bytes under test are the bytes the smoke passed, not a second
+      # build: this job pulls the digest the caller's `container` job
+      # pushed, so every gate starts the same candidate.
+      - name: Pull the image the smoke passed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$SOURCE"
+          docker tag "$SOURCE" narrare:candidate
+      - name: Start the migrated stack and prove readiness
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-readiness"
+          rm -rf "$work"
+          mkdir -m 700 "$work"
+          docker network create readiness
+          pg_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          app_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          if [ "$pg_pw" = "$app_pw" ]; then
+            echo "::error::generated database passwords collided"
+            exit 1
+          fi
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          if [ -z "$key" ] || [ -z "$pg_pw" ] || [ -z "$app_pw" ]; then
+            echo "::error::could not generate the readiness credentials"
+            exit 1
+          fi
+          (
+            umask 077
+            cat > "$work/pg.env" <<EOF
+          POSTGRES_USER=narrare
+          POSTGRES_PASSWORD=$pg_pw
+          POSTGRES_DB=narrare
+          EOF
+            cat > "$work/migrate.env" <<EOF
+          NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:$pg_pw@readiness-pg:5432/narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          EOF
+            cat > "$work/app.env" <<EOF
+          NARRE_DB_HOST=readiness-pg
+          NARRE_DB_PORT=5432
+          NARRE_DB_NAME=narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          NARRE_SECRET_KEY=$key
+          NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+          NARRE_UPDATE_CHECK_URL=off
+          EOF
+          )
+          docker run -d --name readiness-pg --network readiness \
+            --env-file "$work/pg.env" \
+            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+          pg_ready=""
+          for _ in $(seq 1 60); do
+            if docker exec readiness-pg pg_isready -U narrare -d narrare; then pg_ready=1; break; fi
+            sleep 1
+          done
+          if [ -z "$pg_ready" ]; then
+            echo "::error::the readiness database never became ready"
+            docker logs readiness-pg
+            exit 1
+          fi
+          # The privileged migration command creates the extensions and the
+          # unprivileged runtime role narrare_app, then brings the schema to
+          # head. The app receives runtime credentials only, never the
+          # migration URL, and refuses a privileged runtime role.
+          if ! docker run --rm --name readiness-migrate --network readiness \
+            --env-file "$work/migrate.env" \
+            --entrypoint .venv/bin/python narrare:candidate -m app.kernel.db.migrate; then
+            echo "::error::the migration command failed before the readiness app start"
+            exit 1
+          fi
+          # No model provider and no development fake switch: this gate makes no
+          # provider request. The release update check is off as well.
+          docker run -d --name readiness-app --network readiness -p 8092:8000 \
+            --restart unless-stopped \
+            --env-file "$work/app.env" \
+            narrare:candidate
+          for _ in $(seq 1 90); do
+            if curl -sf -o /dev/null http://127.0.0.1:8092/api/health \
+              && curl -sf -o /dev/null http://127.0.0.1:8092/api/ready; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the readiness app never answered health and ready 200"
+          docker logs readiness-app
+          docker logs readiness-pg
+          exit 1
+      - name: Readiness follows a database outage without restarting the app
+        run: |
+          set -euo pipefail
+          base="http://127.0.0.1:8092"
+          started_before=$(docker inspect --format '{{.State.StartedAt}}' readiness-app)
+          restarts_before=$(docker inspect --format '{{.RestartCount}}' readiness-app)
+          check() {
+            local message="$1"
+            shift
+            if ! "$@"; then
+              echo "::error::$message"
+              exit 1
+            fi
+          }
+
+          docker pause readiness-pg
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          code=""
+          for _ in $(seq 1 20); do
+            code=$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 5 "$base/api/ready" || true)
+            if [ "$code" = 503 ]; then break; fi
+            sleep 1
+          done
+          if [ "$code" != 503 ]; then
+            echo "::error::/api/ready answered $code while the database was paused, wanted 503"
+            exit 1
+          fi
+          if [ "$(cat "$body_file")" != '{"status":"not ready"}' ]; then
+            echo "::error::/api/ready 503 body carried details: $(cat "$body_file")"
+            exit 1
+          fi
+          # Repeated probes across the outage window: health stays process-only
+          # 200, readiness stays 503, and the app container was never restarted.
+          for _ in 1 2; do
+            health=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$base/api/health")
+            check "/api/health answered $health during the database outage, wanted 200" [ "$health" = 200 ]
+            code=$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 5 "$base/api/ready" || true)
+            check "/api/ready answered $code during the database outage, wanted 503" [ "$code" = 503 ]
+            check "/api/ready 503 body during the database outage was $(cat "$body_file"), wanted {\"status\":\"not ready\"}" [ "$(cat "$body_file")" = '{"status":"not ready"}' ]
+            sleep 1
+          done
+          started_during=$(docker inspect --format '{{.State.StartedAt}}' readiness-app)
+          check "the app container restarted during the database outage (StartedAt $started_before -> $started_during)" [ "$started_during" = "$started_before" ]
+          restarts_during=$(docker inspect --format '{{.RestartCount}}' readiness-app)
+          check "the app container RestartCount changed during the database outage ($restarts_before -> $restarts_during)" [ "$restarts_during" = "$restarts_before" ]
+
+          docker unpause readiness-pg
+          code=""
+          for _ in $(seq 1 30); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$base/api/ready" || true)
+            if [ "$code" = 200 ]; then break; fi
+            sleep 1
+          done
+          if [ "$code" != 200 ]; then
+            echo "::error::/api/ready answered $code after the database returned, wanted 200"
+            exit 1
+          fi
+          health=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$base/api/health")
+          check "/api/health answered $health after the database returned, wanted 200" [ "$health" = 200 ]
+          started_after=$(docker inspect --format '{{.State.StartedAt}}' readiness-app)
+          check "the app container restarted while recovering from the database outage (StartedAt $started_before -> $started_after)" [ "$started_after" = "$started_before" ]
+          restarts_after=$(docker inspect --format '{{.RestartCount}}' readiness-app)
+          check "the app container RestartCount changed while recovering from the database outage ($restarts_before -> $restarts_after)" [ "$restarts_after" = "$restarts_before" ]
+      - name: Clean up
+        if: always()
+        run: |
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-readiness"
+          docker logs readiness-app 2>&1 | tail -60 || true
+          docker rm -f readiness-migrate >/dev/null 2>&1 || true
+          docker rm -f readiness-app readiness-pg >/dev/null 2>&1 || true
+          docker network rm readiness >/dev/null 2>&1 || true
           rm -rf "$work" || true

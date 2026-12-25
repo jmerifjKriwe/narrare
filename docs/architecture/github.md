@@ -27,8 +27,8 @@ why each piece is shaped the way it is lives in the design spec, not here.
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
-smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
-gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
+smoke-starts it and pushes the candidate as `:sha-<commit>`; the four gates
+pull that same `:sha-<commit>` candidate. The final `publish` job reads
 the package's active GHCR version tags and decides which shared tags may move:
 `:<version>` is always promoted first from the tested candidate; in a second
 call, `:<major.minor>` is copied from `:<version>` only when the candidate is at
@@ -99,8 +99,8 @@ must report — so no CI run and no release-PR rewrite follows, while
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
 `e2e`) and runs only when called — `ci.yml` and `nightly.yml`
 call them with the same job names, so aggregators never had to rename a
-gate. `_container-gates.yml` is the same shape with three jobs
-(`container-e2e`, `container-upgrade`, `container-external`), called by
+gate. `_container-gates.yml` is the same shape with four jobs
+(`container-e2e`, `container-upgrade`, `container-external`, `container-readiness`), called by
 `publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
