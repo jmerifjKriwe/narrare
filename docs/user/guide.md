@@ -337,6 +337,14 @@ short fixed probe text to the configured provider. Switching on needs no
 confirmation; without a configured provider the card then shows **No model
 configured** („Kein Modell eingerichtet") and links to the provider section.
 
+Narrare's AI usage accounting stores no prompts, answers or per-call logs.
+Usage shows only anonymous per-day totals, and deleting a book removes its AI
+data and jobs from the database. Saved conversations, proposals, scenes and
+other generated book content stay as book or session content until you delete
+them or their book/session; backups and logs outside the app are yours to
+expire. See
+[retention, deletion, and the limits of backups](install.md#retention-deletion-and-the-limits-of-backups).
+
 ## Knowledge, planning, settings, and prompts
 
 The four remaining areas are narrower than the writing surface, but each is

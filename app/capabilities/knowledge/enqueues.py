@@ -54,7 +54,7 @@ class EnqueueMixin(KnowledgeServiceBase):
         # cannot work never lands. The handler repeats the check as the race
         # guard for a provider removed between enqueue and run.
         await require_provider(self.session, self.user_id, "knowledge.extract-entities")
-        await self._own_novel(novel_id, message="novel or chapter not found")
+        await self._own_novel(novel_id, message="novel or chapter not found", lock_for_enqueue=True)
         chapter = await self.session.scalar(
             select(Chapter).where(
                 Chapter.id == chapter_id,
@@ -135,5 +135,5 @@ class EnqueueMixin(KnowledgeServiceBase):
         # No model, no job: the enqueue refuses before the lane; the handler
         # repeats the check as the race guard.
         await require_provider(self.session, self.user_id, "knowledge.check-consistency")
-        await self._own_novel(novel_id)
+        await self._own_novel(novel_id, lock_for_enqueue=True)
         return await self._enqueue_once(KIND_CHECK, novel_id, {})

@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.llm.audit import book_call
+from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.contract import Delta, Usage
 from app.kernel.llm.structured import (
     AuditedCall,
@@ -136,7 +136,7 @@ async def test_a_valid_answer_parses_with_one_call_and_one_audit() -> None:
     assert len(provider.requests) == 1
     assert provider.requests[0].response_schema == SCHEMA
     assert len(calls) == 1
-    assert calls[0].answer == '["a", "b"]'
+    assert calls[0].parse_error is None
 
 
 async def test_a_repairable_answer_needs_no_retry() -> None:
@@ -269,10 +269,9 @@ async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> Non
         )
 
     assert len(calls) == 1
-    assert calls[0].answer == ""
     assert calls[0].attempt_id is not None
-    assert calls[0].failure_text is not None
-    assert "the provider died" in calls[0].failure_text
+    assert isinstance(calls[0].failure, RuntimeError)
+    assert "the provider died" in str(calls[0].failure)
 
 
 class _CancellingProvider(StubProvider):
@@ -310,7 +309,7 @@ async def test_a_cancelled_attempt_is_audited_then_propagated(cancel_on: int) ->
     assert len(calls) == cancel_on
     assert len({call.attempt_id for call in calls}) == cancel_on
     assert isinstance(calls[-1].failure, asyncio.CancelledError)
-    assert calls[-1].failure_text == "CancelledError"
+    assert isinstance(calls[-1].failure, asyncio.CancelledError)
 
 
 @pytest.mark.usefixtures("schema", "empty_tables")
@@ -332,7 +331,7 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
 
     async def audit(call: AuditedCall) -> None:
         calls.append(call)
-        await book_call(
+        await book_attempt(
             attempt_id=call.attempt_id,
             user_id=owner,
             task_key="knowledge.extract-entities",
@@ -340,9 +339,8 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
             model="stub",
             latency_ms=call.latency_ms,
             status="error",
-            prompt_text=call.prompt,
-            response_text=call.answer,
-            error=call.failure_text,
+            error_code="unknown",
+            kind="fake",
         )
 
     task = asyncio.create_task(
@@ -362,10 +360,15 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
     assert len(calls) == 1
     assert isinstance(calls[0].failure, asyncio.CancelledError)
     async with Session() as session:
-        row = (await session.execute(text("SELECT id, status, error FROM llm_calls"))).one()
-    assert row.id == calls[0].attempt_id
-    assert row.status == "error"
-    assert "CancelledError" in row.error
+        key_id = await session.scalar(text("SELECT attempt_id FROM llm_attempt_keys"))
+        bucket = (
+            await session.execute(
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = :task_key"),
+                {"task_key": "knowledge.extract-entities"},
+            )
+        ).one()
+    assert key_id == calls[0].attempt_id
+    assert (bucket.calls, bucket.errors) == (1, 1)
 
 
 class _PartialUsageProvider(StubProvider):

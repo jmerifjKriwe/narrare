@@ -457,6 +457,43 @@ survive. `pgdata` alone is not a backup. Keep these separately:
   on a new host [re-enter those provider keys](troubleshooting.md#the-secret-key-is-missing-changed-or-lost)
   in **Settings → AI rules**.
 
+### Retention, deletion, and the limits of backups
+
+Narrare's AI usage accounting stores only anonymous usage data for AI calls:
+daily totals per user, UTC day, task, provider kind and model (calls, errors,
+known token and cost sums, and counts of unknown or unpriced calls); a per-run
+usage snapshot on each analysis run; and one safe failure code with its time
+on a model profile. For those AI calls it stores no prompts, answers, error
+sentences or per-call logs. Saved conversations, proposals, scene versions and
+other generated book content are not usage accounting: they stay as book or
+session content until you delete them or their book/session.
+
+- **Retention.** Daily usage totals stay until the user or the whole
+  installation is deleted. An opaque attempt ledger (attempt id, owning
+  user and booking time, with no task, model, status or cost) keeps its
+  rows for 30 days; rows older than 30 days are pruned on the next booking by
+  that user, so an idle instance or a user who does not book keeps them until
+  then. Each run's usage snapshot stays with the book until that book is
+  deleted. A profile's failure mark stays until a newer call replaces it, it
+  is cleared, or the profile is deleted.
+- **Book deletion.** Deleting a book removes its content, its AI runs
+  (including their usage snapshots) and its job rows in one database
+  transaction. Book deletion does not reduce the anonymous daily totals, and
+  other books are untouched. An upgrade scrubs legacy failed book-related AI
+  job error text so rejected model-answer excerpts are not retained.
+- **Outside the app's reach.** Narrare cannot reach copies made before a
+  deletion: the automatic pre-upgrade dumps in `/backups`, the daily dumps and
+  off-host copies or snapshots described below, and server stdout/stderr logs
+  captured by Docker, journald or the operator. Narrare writes no log files and
+  rotates no logs; their retention is the container runtime's or operator's.
+  Restoring an old dump brings deleted data back. An upgrade aggregates the
+  legacy per-call rows into the anonymous daily totals, deletes them and scrubs
+  legacy failed book-related AI job error text, but a pre-upgrade dump still
+  holds the old per-call rows and job error text until it is rotated. Cloud
+  model providers keep what they receive under their own terms. If a future
+  release adds reset-undo for book AI data, it will follow the same deletion
+  rule and remove those rows with the book in the same transaction.
+
 ### Daily copy
 
 This Linux example uses the release Compose project, its default database

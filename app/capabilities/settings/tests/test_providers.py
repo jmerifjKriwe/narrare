@@ -31,7 +31,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import load_catalog, snapshot_date, vendor_models
-from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
+from app.kernel.llm.models import LlmAttemptKey, LLMProvider, LlmUsageDaily, ProviderProfile
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
@@ -1702,7 +1702,7 @@ async def test_a_probe_refuses_an_unknown_kind(client: AsyncClient) -> None:
 
 
 async def test_a_probe_stores_nothing(client: AsyncClient) -> None:
-    """A green probe leaves no provider, no profile, no audit row anywhere."""
+    """A green probe leaves no provider, no profile, no usage booking anywhere."""
     with chat_vendor() as vendor:
         green = await client.post(
             "/api/settings/providers/probe",
@@ -1717,7 +1717,7 @@ async def test_a_probe_stores_nothing(client: AsyncClient) -> None:
 
     assert (await client.get("/api/settings/providers")).json() == []
     async with Session() as session:
-        for model in (LLMProvider, ProviderProfile, LlmCall):
+        for model in (LLMProvider, ProviderProfile, LlmUsageDaily, LlmAttemptKey):
             count = await session.scalar(select(func.count()).select_from(model))
             assert (count or 0) == 0
 

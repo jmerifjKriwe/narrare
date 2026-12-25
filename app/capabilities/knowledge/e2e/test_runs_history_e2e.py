@@ -2,9 +2,9 @@
 
 A check clicked in the dock settles, and the history section lists its
 run — findings count and usage line against the API's own read, the cost
-against the `llm_calls` audit sum. Opening the row shows the detail the
-read carries (outcome, sources, calls, findings references) and no prompt
-text; the findings reference jumps to its card; and, with the detail
+against the anonymous usage bucket sum. Opening the row shows the detail the
+read carries (outcome, sources, snapshot usage, findings references) and no
+prompt text; the findings reference jumps to its card; and, with the detail
 closed, the card's own door opens the same run even with the extraction
 filter hiding check runs. A second leg pins the honest outcome: a check
 over chapters too long to read files nothing, and the history says so.
@@ -72,15 +72,19 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
 
     # The API's own read is the expectation: one check run, its findings
-    # reference, at least one audited call, and the usage cost the audit
-    # rows sum to (where the provider reported one).
+    # reference, its snapshot usage and no per-call list, with the cost the
+    # anonymous buckets sum to (where the provider reported one).
     [run] = [r for r in _runs(novel_id) if r["analysis"] == "knowledge.check-consistency"]
     assert run["findings_count"] == 1
     detail = _run_detail(str(run["id"]))
-    assert detail["findings"] and detail["calls"] and len(detail["sources"]) == 2
+    assert detail["findings"] and "calls" not in detail and len(detail["sources"]) == 2
     cost = detail["usage"]["cost_usd"]
     if cost is not None:
-        [(sql_cost,)] = rows(DATABASE, "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls")
+        [(sql_cost,)] = rows(
+            DATABASE,
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_usage_daily"
+            " WHERE task_key = 'knowledge.check-consistency'",
+        )
         assert cost == pytest.approx(float(sql_cost))
 
     befunde = "1 Befund" if run["findings_count"] == 1 else f"{run['findings_count']} Befunde"
@@ -96,7 +100,7 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     if cost is not None:
         expect(row).to_contain_text(f"${cost:.4f}")
 
-    # Opening the row shows the detail: outcome, sources, calls, findings.
+    # Opening the row shows the detail: outcome, sources, snapshot usage, findings.
     row.click()
     detail_box = section.get_by_test_id("knowledge-run-detail")
     expect(detail_box).to_be_visible()
@@ -104,8 +108,7 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(detail_box).to_contain_text(t("knowledge.dock.runSources"))
     expect(detail_box).to_contain_text(detail["sources"][0]["scene_id"][:8])
     expect(detail_box).to_contain_text(_de_number(detail["sources"][0]["char_count"]))
-    expect(detail_box).to_contain_text(t("knowledge.dock.runCallsHeading"))
-    expect(detail_box).to_contain_text(detail["calls"][0]["model"])
+    expect(detail_box).to_contain_text(t("knowledge.dock.runUsage"))
     expect(detail_box).to_contain_text(t("knowledge.dock.runFindingsHeading"))
     reference = detail_box.get_by_role("button", name=detail["findings"][0]["summary"])
     expect(reference).to_be_visible()

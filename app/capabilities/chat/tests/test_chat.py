@@ -98,7 +98,7 @@ async def test_audit_failure_does_not_truncate_the_response(
     assert "audit-private-prompt" not in logged
     assert "partial" not in logged
     assert "IntegrityError" in logged
-    assert "INSERT INTO llm_calls" in logged
+    assert "INSERT INTO llm_attempt_keys" in logged
 
 
 @pytest.mark.parametrize("interruption", ["waiting", "send"])
@@ -155,26 +155,20 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
         row = (
             await session.execute(
                 text(
-                    "SELECT status, error, error_code, response_text, input_tokens,"
-                    " output_tokens FROM llm_calls"
+                    "SELECT calls, errors, input_tokens, input_tokens_unknown,"
+                    " output_tokens, output_tokens_unknown FROM llm_usage_daily"
                 )
             )
         ).one()
-    assert row.response_text == "partial"
-    assert row.status == ("ok" if frame == "event: done" else "error")
-    assert row.error == (
-        None
-        if frame == "event: done"
-        else "provider failed"
-        if frame == "event: error"
-        else "stream interrupted"
-    )
-    # The code names a failure of the call: the provider's raise is
-    # unclassified (unknown), a clean end and a consumer walking away carry
-    # none — today's semantics, plus the one column.
-    assert row.error_code == ("unknown" if frame == "event: error" else None)
-    expected_usage = (None, None) if frame == "delta" else (3, 2)
-    assert (row.input_tokens, row.output_tokens) == expected_usage
+    assert row.calls == 1
+    assert row.errors == (0 if frame == "event: done" else 1)
+    expected_usage = (0, 1, 0, 1) if frame == "delta" else (3, 0, 2, 0)
+    assert (
+        row.input_tokens,
+        row.input_tokens_unknown,
+        row.output_tokens,
+        row.output_tokens_unknown,
+    ) == expected_usage
 
 
 async def test_a_disconnect_after_the_sources_frame_leaves_no_audit_row() -> None:
@@ -187,7 +181,7 @@ async def test_a_disconnect_after_the_sources_frame_leaves_no_audit_row() -> Non
     )
     await interrupt_response(response, spec_version="2.0", frame="sources", disconnected=Event())
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_the_route_hands_back_the_finalizing_response() -> None:
@@ -255,25 +249,24 @@ async def test_answer_comes_back_with_the_passage_as_source() -> None:
         answer = "".join(str(frame["delta"]) for frame in frames if "delta" in frame)
         assert PASSAGE in answer
 
-    # The call is audited (plan §3.4) — with no novel context until §9.2,
-    # the row carries NULL for it.
+    # The call is booked anonymously (plan §3.4): task, counts, tokens and
+    # cost; no novel link or prompt/response text exists in the table.
     async with Session() as session:
         row = (
             await session.execute(
                 text(
-                    "SELECT task_key, novel_id, status, input_tokens, output_tokens,"
-                    " response_text, cost_usd FROM llm_calls"
+                    "SELECT task_key, calls, errors, input_tokens, output_tokens,"
+                    " cost_usd, priced_calls FROM llm_usage_daily"
                 )
             )
         ).one()
     assert row.task_key == "chat.ask"
-    assert row.novel_id is None
-    assert row.status == "ok"
+    assert (row.calls, row.errors) == (1, 0)
     assert row.input_tokens > 0
     assert row.output_tokens > 0
-    assert PASSAGE in row.response_text
     # The fake kind is free by the truth table (design D4): 0.0, not unknown.
     assert row.cost_usd == 0.0
+    assert row.priced_calls == 1
 
 
 async def test_prompt_carries_the_question_and_the_passage() -> None:
@@ -372,7 +365,7 @@ async def test_a_profile_whose_key_is_lost_ends_the_stream_with_the_one_error_fr
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "key-unavailable"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 class _DyingProvider:

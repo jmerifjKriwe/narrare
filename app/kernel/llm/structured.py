@@ -45,36 +45,22 @@ class MalformedAnswerError(ValueError):
 
 @dataclass(frozen=True)
 class AuditedCall:
-    """One provider attempt as the handler audits it: what was asked, what came back.
+    """One provider attempt as the handler audits it: its facts, never its text.
 
     ``attempt_id`` is the stable identifier generated before this attempt's
-    provider call, so a durable booking is idempotent under it. ``parse_error``
-    is the reason this attempt's answer could not be read (``None`` when it
-    parsed): the caller's audit row tells each attempt's own outcome instead of
-    borrowing the turn's final one. ``failure`` is the exception the provider
-    raised (or cancellation) during this attempt, if any, and ``failure_text``
-    its class-and-message spelling; an attempt the provider raised on carries an
-    empty answer. ``usage`` keeps counts reported before a failure, with
-    unreported counts left ``None``.
+    provider call, so a durable booking is idempotent under it. ``latency_ms``
+    and ``usage`` are the measured facts (unreported token counts stay
+    ``None``). ``parse_error`` is the reason this attempt's answer could not
+    be read (``None`` when it parsed); ``failure`` is the exception the provider
+    raised (or cancellation) during this attempt, if any. Prompt and answer
+    text stay local to the provider request and parse path.
     """
 
-    prompt: str
-    answer: str
+    attempt_id: UUID
     latency_ms: int
     usage: Usage | None
-    attempt_id: UUID
     parse_error: str | None = None
     failure: BaseException | None = None
-
-    @property
-    def failure_text(self) -> str | None:
-        """The failure's class and message, matching the API's failure spelling."""
-        if self.failure is None:
-            return None
-        message = str(self.failure)
-        if not message:
-            return type(self.failure).__name__
-        return f"{type(self.failure).__name__}: {message}"
 
 
 async def _ask(
@@ -83,7 +69,7 @@ async def _ask(
     """Run one streaming call to its end; ``usage`` keeps the last Usage reported.
 
     The box is written as events arrive, so a provider that raises after
-    reporting usage still hands that partial usage to the caller's audit row.
+    reporting usage still hands that partial usage to the caller's booking.
     """
     pieces: list[str] = []
     async for event in provider.stream(request):
@@ -113,7 +99,6 @@ async def _run_attempt[T](
     provider: TextProvider,
     request: CompletionRequest,
     *,
-    prompt: str,
     parse: Callable[[str], T],
     audit: Callable[[AuditedCall], Awaitable[None]],
     attempt_id: UUID,
@@ -131,11 +116,9 @@ async def _run_attempt[T](
     except BaseException as failure:
         await audit(
             AuditedCall(
-                prompt=prompt,
-                answer="",
+                attempt_id=attempt_id,
                 latency_ms=round((monotonic() - started) * 1000),
                 usage=observed[0],
-                attempt_id=attempt_id,
                 failure=failure,
             )
         )
@@ -145,11 +128,9 @@ async def _run_attempt[T](
     parsed, reason = _read(answer, parse)
     await audit(
         AuditedCall(
-            prompt=prompt,
-            answer=answer,
+            attempt_id=attempt_id,
             latency_ms=latency_ms,
             usage=usage,
-            attempt_id=attempt_id,
             parse_error=reason or None,
         )
     )
@@ -189,7 +170,6 @@ async def ask_structured[T](
     parsed, reason = await _run_attempt(
         provider,
         first,
-        prompt=prompt,
         parse=parse,
         audit=audit,
         attempt_id=first_id,
@@ -201,7 +181,6 @@ async def ask_structured[T](
         f"The previous answer was invalid: {reason}. "
         "Answer again with the JSON only, no prose and no code fences."
     )
-    retry_prompt = f"{prompt}\n\n{correction}"
     retry_id = uuid4()
     retry = CompletionRequest(
         messages=(Message("user", prompt), Message("user", correction)),
@@ -211,7 +190,6 @@ async def ask_structured[T](
     parsed, reason = await _run_attempt(
         provider,
         retry,
-        prompt=retry_prompt,
         parse=parse,
         audit=audit,
         attempt_id=retry_id,

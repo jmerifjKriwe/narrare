@@ -2,10 +2,10 @@
 
 One job kind, one function (spec §9 D10). A handler receives its own session
 and owns its terminal transaction: the rows it files land in one commit at the
-end. Each real provider attempt is booked in its own short transaction via
-``book_call``, so a malformed answer raises before any filed row exists — no
-run, entities or findings land — while the failed attempt keeps its audit row
-and the lane records the failure.
+end. Each real provider attempt is booked anonymously in its own short
+transaction via ``book_attempt``, so a malformed answer raises before any
+filed row exists — no run, entities or findings land — while the failed
+attempt is still counted in the usage buckets and the lane records the failure.
 
 The handlers live in extraction.py, consistency.py and reembed.py, their
 shared parsing in parsing.py and their prose assembly in prose.py; this

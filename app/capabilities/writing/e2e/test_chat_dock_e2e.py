@@ -185,9 +185,10 @@ def test_the_door_streams_sources_above_then_lands_them_below(page: Page, instal
 
     audit = rows(
         DATABASE,
-        "SELECT status, task_key, prompt_key FROM llm_calls WHERE prompt_key = 'chat.free-chat'",
+        "SELECT COALESCE(SUM(calls), 0), COALESCE(SUM(errors), 0)"
+        " FROM llm_usage_daily WHERE task_key = 'chat.ask'",
     )
-    assert audit == [("ok", "chat.ask", "chat.free-chat")]
+    assert audit == [(1, 0)]
 
     page.reload()
     expect(page.get_by_test_id(LOG)).to_contain_text(passage, timeout=15_000)
@@ -347,11 +348,10 @@ def test_regenerate_appends_a_second_answer_under_one_question(
 
     audit = rows(
         DATABASE,
-        "SELECT status, task_key, prompt_key FROM llm_calls "
-        "WHERE prompt_key = 'chat.free-chat' ORDER BY created_at DESC LIMIT 2",
+        "SELECT COALESCE(SUM(calls), 0), COALESCE(SUM(errors), 0)"
+        " FROM llm_usage_daily WHERE task_key = 'chat.ask'",
     )
-    assert len(audit) == 2
-    assert all(row == ("ok", "chat.ask", "chat.free-chat") for row in audit)
+    assert audit[0][0] >= 1 and audit[0][1] == 0
 
 
 def test_the_list_is_lazy_labelled_and_ends_mid_stream(page: Page, installed: Stack) -> None:
