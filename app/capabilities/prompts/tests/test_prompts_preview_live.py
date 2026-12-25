@@ -19,6 +19,7 @@ already-primed call's row, marked interrupted.
 """
 
 import json
+import logging
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -851,27 +852,33 @@ class _DyingProvider:
 
 
 async def test_a_provider_that_dies_before_its_first_token_is_the_502_face(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The upstream failed before the stream could start: 502, and the audit row."""
     novel_id = await _novel()
     chapter_id = await _chapter(novel_id)
     await _scene(chapter_id, "Der Hafen lag im Dunkel.")
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
 
     async def dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return _resolved(_DyingProvider(RuntimeError("the provider died")))
+        return _resolved(_DyingProvider(RuntimeError(marker)))
 
     monkeypatch.setattr(prompts_service, "resolve_provider", dying)
-    async with _client() as client:
-        response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
-        assert response.status_code == 502, response.text
-        body = response.json()["detail"]
-        assert body["code"] == "unknown"
-        assert body["detail"] == "the provider died"
+    with caplog.at_level(logging.ERROR, logger="narrare"):
+        async with _client() as client:
+            response = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
+            assert response.status_code == 502, response.text
+            assert marker not in response.text
+            body = response.json()["detail"]
+            assert body["code"] == "unknown"
+            assert body["detail"] == "the provider call failed"
 
     # The call ran — its attempt is what failed — so the audit carries the row.
     [row] = await _audit_rows()
     assert row["status"] == "error"
+    assert marker not in str(row)
+    assert marker not in caplog.text
+    assert "live test provider failed before its first token: unknown" in caplog.text
 
 
 async def test_no_manuscript_context_is_a_named_409() -> None:

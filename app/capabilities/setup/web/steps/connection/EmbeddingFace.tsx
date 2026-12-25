@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { client } from "@shell/lib/api/client";
+import { useProviderFailureText } from "@shell/lib/api/providerFailure";
 import type { components } from "@shell/lib/api/schema";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
@@ -98,6 +99,7 @@ export function EmbeddingFace({
   onGreen: (green: boolean) => void;
 }) {
   const t = useTranslation();
+  const failureText = useProviderFailureText();
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [probe, setProbe] = useState<Probe>(IDLE);
@@ -613,7 +615,7 @@ export function EmbeddingFace({
                                 {t("setup.connection.embed.failed")}
                               </span>
                               {probe.error !== null && probe.error !== "" && (
-                                <span className="text-meta text-danger">{probe.error}</span>
+                                <span className="text-meta text-danger">{failureText(probe.error)}</span>
                               )}
                             </span>
                           </div>
@@ -733,7 +735,7 @@ export function EmbeddingFace({
                       {t("setup.connection.embed.failed")}
                     </span>
                     {probe.error !== null && probe.error !== "" && (
-                      <span className="text-meta text-danger">{probe.error}</span>
+                      <span className="text-meta text-danger">{failureText(probe.error)}</span>
                     )}
                   </span>
                 </div>

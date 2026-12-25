@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.kernel.errors import DomainError, ErrorCode
+from app.kernel.errors import DomainError, ErrorCode, SafeError, safe_error_text
 
 SOURCE_PREFIX = "SOURCE: "
 """A prompt that wants its answer to quote a supplied passage marks it with this
@@ -173,7 +173,7 @@ DONE = Done()
 type CompletionEvent = Delta | Usage | Done
 
 
-class ModelNotFoundError(RuntimeError):
+class ModelNotFoundError(SafeError, RuntimeError):
     """The endpoint answered "no such model": the configured name does not exist there.
 
     ``model`` carries the asked-for string, so a message can name the row to
@@ -235,6 +235,17 @@ def error_code(failure: BaseException) -> ErrorCode:
     if isinstance(failure, ProviderAuthError):
         return ErrorCode.PROVIDER_AUTH
     return ErrorCode.UNKNOWN
+
+
+def safe_failure_detail(failure: BaseException) -> str:
+    """The display-and-log-safe sentence for a provider failure, or "" for a foreign one.
+
+    The auth refusal is always the fixed sentence and every :class:`SafeError`
+    keeps our own text; a foreign SDK or transport error yields "".
+    """
+    if isinstance(failure, ProviderAuthError):
+        return "the endpoint refused the credential (401)"
+    return safe_error_text(failure)
 
 
 class TextProvider(Protocol):

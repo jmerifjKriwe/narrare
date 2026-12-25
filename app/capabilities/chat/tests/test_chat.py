@@ -399,8 +399,8 @@ class _DyingProvider:
     ("failure", "frame"),
     [
         (
-            RuntimeError("the provider died"),
-            'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n',
+            RuntimeError("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"),
+            'event: error\ndata: {"code": "unknown"}\n\n',
         ),
         (
             ModelNotFoundError("acme/turbo-3"),
@@ -409,15 +409,18 @@ class _DyingProvider:
             ' "detail": "the endpoint does not serve the model \'acme/turbo-3\'"}\n\n',
         ),
         (
-            ProviderAuthError("the endpoint refused the credential (401): bad key"),
+            ProviderAuthError("the endpoint refused the credential (401): sk-SENTINEL-KEY-18"),
             "event: error\ndata: "
             '{"code": "provider-auth",'
-            ' "detail": "the endpoint refused the credential (401): bad key"}\n\n',
+            ' "detail": "the endpoint refused the credential (401)"}\n\n',
         ),
     ],
 )
 async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
-    failure: Exception, frame: str, monkeypatch: pytest.MonkeyPatch
+    failure: Exception,
+    frame: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Whatever killed the answer, the frame names it: code, facts, exact bytes.
 
@@ -434,14 +437,22 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
         return _resolved(provider)
 
     monkeypatch.setattr(chat_router, "resolve_provider", _dying)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
-        response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
+    with caplog.at_level("ERROR", logger="narrare"):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            response = await client.post(
+                "/api/chat/ask", json={"question": "Wo war der Leuchtturm?"}
+            )
 
     assert response.status_code == 200
     # The sources frame went out first; the error frame is the terminal one.
     assert event_names(response.text) == ["message", "error"]
     assert set(_frames(response.text)[0]) == {"sources"}
     assert response.text.endswith(frame)
+    assert "sk-SENTINEL-KEY-18" not in response.text
+    assert "SENTINEL-PROSE-18" not in response.text
+    assert "sk-SENTINEL-KEY-18" not in caplog.text
     assert provider.request is not None
     assert provider.request.max_tokens == 4_096
 

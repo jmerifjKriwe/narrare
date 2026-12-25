@@ -20,10 +20,11 @@ the order of the texts either way.
 from collections.abc import Sequence  # noqa: TC003
 from dataclasses import dataclass
 from os import environ
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
+from app.kernel.errors import SafeRuntimeError
 from app.kernel.secrets import load_key
 from app.kernel.vendor import needs_api_key
 
@@ -171,17 +172,27 @@ class OpenAICompatibleEmbeddingProvider:
                 body: dict[str, Any] = {"model": self.settings.model, "input": batch}
                 if self.settings.dimensions is not None:
                     body["dimensions"] = self.settings.dimensions
-                response = await client.post(
-                    f"{self.settings.base_url}/embeddings", json=body, headers=headers
-                )
-                response.raise_for_status()
-                vectors.extend(self._vectors(response.json(), len(batch)))
+                try:
+                    response = await client.post(
+                        f"{self.settings.base_url}/embeddings", json=body, headers=headers
+                    )
+                except httpx.HTTPError:
+                    raise SafeRuntimeError("the embedding endpoint could not be reached") from None
+                if response.status_code >= 300:
+                    raise SafeRuntimeError(
+                        f"the embedding endpoint answered {response.status_code}"
+                    )
+                try:
+                    payload = response.json()
+                except ValueError:
+                    raise SafeRuntimeError("the embedding endpoint answered invalid JSON") from None
+                vectors.extend(self._vectors(payload, len(batch)))
         # ``_vectors`` keeps one width inside a batch; this keeps it across
         # batches, so a vendor that changes width mid-list is still refused
         # instead of corrupting the corpus with two widths in one column.
         widths = {len(vector) for vector in vectors}
         if len(widths) != 1:
-            raise RuntimeError(f"the embedding vendor answered {len(widths)} different widths")
+            raise SafeRuntimeError(f"the embedding vendor answered {len(widths)} widths")
         return vectors
 
     def _vectors(self, payload: Any, expected: int) -> list[list[float]]:
@@ -189,16 +200,42 @@ class OpenAICompatibleEmbeddingProvider:
 
         Vendors may answer in their own order, so the ``index`` decides; the
         caller pairs vectors with chunks by position and would otherwise store
-        every chunk under another chunk's meaning. Two widths in one batch would
-        silently corrupt the corpus, so that is a refusal, not a shrug.
+        every chunk under another chunk's meaning. A body of another shape is
+        a fixed safe refusal, never a raw parse exception; two widths in one
+        batch would silently corrupt the corpus, so that is a refusal too.
         """
-        rows = sorted(payload["data"], key=lambda row: row["index"])
-        vectors: list[list[float]] = [row["embedding"] for row in rows]
+        wrong_shape = "the embedding endpoint answered an unexpected shape"
+        if not isinstance(payload, dict):
+            raise SafeRuntimeError(wrong_shape)
+        rows = cast("dict[str, object]", payload).get("data")
+        if not isinstance(rows, list):
+            raise SafeRuntimeError(wrong_shape)
+        ordered: list[dict[str, object]] = []
+        for candidate in cast("list[object]", rows):
+            if not isinstance(candidate, dict):
+                raise SafeRuntimeError(wrong_shape)
+            row = cast("dict[str, object]", candidate)
+            index = row.get("index")
+            embedding = row.get("embedding")
+            if (
+                not isinstance(index, int)
+                or isinstance(index, bool)
+                or not isinstance(embedding, list)
+            ):
+                raise SafeRuntimeError(wrong_shape)
+            values = cast("list[object]", embedding)
+            if not all(
+                isinstance(value, int | float) and not isinstance(value, bool) for value in values
+            ):
+                raise SafeRuntimeError(wrong_shape)
+            ordered.append(row)
+        ordered.sort(key=lambda row: cast("int", row["index"]))
+        vectors: list[list[float]] = [cast("list[float]", row["embedding"]) for row in ordered]
         if len(vectors) != expected:
-            raise RuntimeError(
+            raise SafeRuntimeError(
                 f"the embedding vendor returned {len(vectors)} vectors for {expected} texts"
             )
         widths = {len(vector) for vector in vectors}
         if len(widths) != 1:
-            raise RuntimeError(f"the embedding vendor answered {len(widths)} different widths")
+            raise SafeRuntimeError(f"the embedding vendor answered {len(widths)} widths")
         return vectors

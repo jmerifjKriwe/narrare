@@ -24,10 +24,11 @@ from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from keyring.backend import KeyringBackend
 from keyring.compat import properties
-from keyring.errors import PasswordDeleteError
+from keyring.errors import KeyringError, PasswordDeleteError
 from sqlalchemy import select
 
 from app.api.main import app
+from app.capabilities.settings import profiles as profiles_module
 from app.capabilities.settings.embedding_service import EmbeddingService
 from app.capabilities.settings.schemas import (
     EmbeddingNotReadyBody,
@@ -55,6 +56,7 @@ from app.kernel.testing.vendor import (
     embeddings_vendor,
     files_vendor,
 )
+from app.kernel.tests.vendor_server import vendor_server
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
@@ -511,6 +513,28 @@ async def test_delete_removes_an_unused_profile(
     response = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
     assert response.status_code == 204
     assert await _list(client) == []
+
+
+async def test_a_failed_erase_on_delete_hides_sentinels(
+    client: AsyncClient,
+    profile: EmbeddingProfile,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A key-store failure while erasing is a fixed 503, never raw backend text."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+
+    def broken_erase(profile_id: UUID) -> None:
+        raise KeyringError(marker)
+
+    monkeypatch.setattr(profiles_module, "erase_key", broken_erase)
+    refused = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "the key store failed while erasing"
+    assert marker_key not in refused.text + caplog.text
+    assert marker_prose not in refused.text + caplog.text
+    assert [row["id"] for row in await _list(client)] == [str(profile.id)]
 
 
 async def test_a_create_refuses_a_remote_endpoint_without_a_key(client: AsyncClient) -> None:
@@ -1024,6 +1048,61 @@ async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
     )
     rows = await _list(client)
     assert rows == []
+
+
+async def test_a_catalogue_probe_failure_hides_sentinels(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    pinned_catalog: None,
+    vendor: FilesVendor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The catalogue probe's 422 carries a fixed sentence, never provider markers."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    await _download(client, ENTRY_ID)
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(onnx_embeddings.OnnxEmbeddingProvider, "embed", exploding_embed)
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": ENTRY_ID}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "the embedding model could not be probed"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"},
+        {"data": [None]},
+        {"data": [{"index": 0}]},
+    ],
+)
+async def test_an_endpoint_probe_with_a_wrong_shape_hides_sentinels(
+    client: AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+    payload: object,
+) -> None:
+    """The by-value endpoint probe turns a wrong JSON shape into a fixed sentence."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    with vendor_server(body=json.dumps(payload)) as vendor:
+        response = await client.post(
+            "/api/settings/embedding-profiles/probe",
+            json={"name": "Form", "base_url": vendor.base_url, "model": "m"},
+        )
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert response.json()["error"] == "the embedding endpoint answered an unexpected shape"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
 
 
 EMBED_ORIGIN_KEY = "sk-embed-origin-marker"
