@@ -320,3 +320,45 @@ async def test_create_app_refuses_a_get_with_a_non_configured_host(
     assert refused.status_code == 403
     assert refused.json() == REFUSAL
     assert validated.status_code == 200
+
+
+async def test_create_app_refuses_ready_for_a_non_configured_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.main import create_app
+
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://narrare.example")
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://evil.example") as client:
+        refused = await client.get("/api/ready")
+    assert refused.status_code == 403
+    assert refused.json() == REFUSAL
+
+
+async def test_create_app_reaches_ready_on_a_configured_host_without_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.main import create_app
+
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://narrare.example")
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://narrare.example") as client:
+        response = await client.get("/api/ready")
+    assert response.status_code in {200, 503}
+    assert response.json() == {"status": "ready" if response.status_code == 200 else "not ready"}
+
+
+async def test_create_app_reaches_ready_from_the_loopback_probe_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.main import create_app
+
+    monkeypatch.delenv("NARRE_ALLOWED_ORIGINS", raising=False)
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+        response = await client.get("/api/ready")
+    assert response.status_code in {200, 503}
+    assert response.json() == {"status": "ready" if response.status_code == 200 else "not ready"}
