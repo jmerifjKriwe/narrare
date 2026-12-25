@@ -2605,6 +2605,53 @@ async def _prove_upgrade_dump_restore(
     synthetic_key_file = tmp_path / f"synthetic-key-{label}.txt"
     synthetic_key_file.write_text(synthetic_plaintext, encoding="utf-8")
 
+    key_args = [
+        "verify-key",
+        "--database",
+        source_database,
+        "--provider",
+        str(provider_id),
+        "--snapshot",
+        str(snapshot_path),
+        "--synthetic-key-file",
+        str(synthetic_key_file),
+    ]
+    key_check = await asyncio.to_thread(
+        _run_verify_restore,
+        key_args,
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert key_check.returncode == 0, key_check.stderr
+    assert "provider key decrypted" in key_check.stdout
+    assert "provider key verified against pre-upgrade snapshot" in key_check.stdout
+
+    changed_snapshot = tmp_path / f"changed-snapshot-{label}.json"
+    changed_snapshot.write_text(
+        json.dumps({"revision": REFERENCE_PREVIOUS, "api_key": "tampered-ciphertext"}),
+        encoding="utf-8",
+    )
+    changed_snapshot.chmod(0o600)
+    changed_key_args = list(key_args)
+    changed_key_args[changed_key_args.index("--snapshot") + 1] = str(changed_snapshot)
+    changed_key = await asyncio.to_thread(
+        _run_verify_restore,
+        changed_key_args,
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert changed_key.returncode != 0
+    assert "differs from the pre-upgrade snapshot" in changed_key.stderr
+
+    wrong_secret_key = await asyncio.to_thread(
+        _run_verify_restore,
+        key_args,
+        database_url=url,
+        secret_key=Fernet.generate_key().decode(),
+    )
+    assert wrong_secret_key.returncode != 0
+    assert "did not decrypt with the test key" in wrong_secret_key.stderr
+
     def verify_args(target_database: str, dump_path: Path) -> list[str]:
         return [
             "verify-restore",

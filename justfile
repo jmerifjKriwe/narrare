@@ -262,11 +262,12 @@ video-check:
     pnpm --dir video test
 
 # Create or upgrade the development database to the migration history's head.
-# The development server's role is the explicit privileged migration connection.
+# An explicit NARRE_MIGRATION_DATABASE_URL wins; otherwise the development
+# server's owner credentials are derived independently of runtime settings.
 # The runtime role defaults to the dedicated ``narrare_app`` login in dev.
 [group("DB")]
 db-init:
-    NARRE_MIGRATION_DATABASE_URL="$(uv run python -c 'from app.kernel.db.session import DATABASE_URL; print(DATABASE_URL)')" \
+    NARRE_MIGRATION_DATABASE_URL="$(uv run python -c 'from app.kernel.db.url import resolve_dev_migration_url; print(resolve_dev_migration_url())')" \
     NARRE_DB_USER="${NARRE_DB_USER:-narrare_app}" \
     NARRE_DB_PASSWORD="${NARRE_DB_PASSWORD:-narrare}" \
         uv run python -m app.kernel.db.migrate

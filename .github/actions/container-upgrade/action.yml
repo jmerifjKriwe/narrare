@@ -125,12 +125,18 @@ runs:
             -v "$ACTION_PATH:/action:ro" \
             "$@"
         }
+        run_migrate_image() {
+          local image="$1"
+          local env_file="$2"
+          shift 2
+          docker run --rm --network "$network" --env-file "$env_file" \
+            -v "$volume:/backups" \
+            --entrypoint .venv/bin/python "$image" -m app.kernel.db.migrate "$@"
+        }
         run_migrate() {
           local env_file="$1"
           shift
-          docker run --rm --network "$network" --env-file "$env_file" \
-            -v "$volume:/backups" \
-            --entrypoint .venv/bin/python "$candidate" -m app.kernel.db.migrate "$@"
+          run_migrate_image "$candidate" "$env_file" "$@"
         }
         psql_privileged() {
           local database="$1"
@@ -230,6 +236,16 @@ runs:
         NARRE_ROLE_PASSWORD="$privileged_pw" PGPASSWORD="$former_pw" docker exec -i \
           -e PGPASSWORD -e NARRE_ROLE_PASSWORD "$pg" \
           psql -U "$former_role" -d postgres -v ON_ERROR_STOP=1 <<<"$create_role_sql" >/dev/null
+        # A previous release with the split migration command no longer runs
+        # startup DDL; run its migration before starting it on the empty
+        # database. Legacy single-role images keep seeding through startup DDL.
+        if docker run --rm --entrypoint .venv/bin/python "$PREVIOUS" \
+          -c 'import app.kernel.db.migrate, app.kernel.db.roles' >/dev/null 2>&1; then
+          if ! run_migrate_image "$PREVIOUS" "$workdir/migrate.env"; then
+            echo "::error::the previous image's migration command failed before seeding"
+            exit 1
+          fi
+        fi
         # Seed the previous image with a novel, chapter, prose and a synthetic
         # encrypted provider key before any upgrade runs.
         start "$PREVIOUS"
@@ -327,6 +343,19 @@ runs:
           echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
           exit 1
         fi
+        # The stored provider key is verified after every upgrade, not only
+        # when a schema revision was pending: compare it with the pre-upgrade
+        # snapshot and decrypt it with the test key before any rollback/retire.
+        printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
+        chmod 644 "$workdir/upgrade-synthetic-key"
+        if ! helper -v "$workdir:/upgrade-work:ro" \
+          --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-key \
+          --database narrare --provider "$provider" \
+          --snapshot /upgrade-work/snapshot.json \
+          --synthetic-key-file /upgrade-work/upgrade-synthetic-key; then
+          echo "::error::the stored provider key verification failed after the upgrade"
+          exit 1
+        fi
         if [ "$before_revision" != "$head_revision" ]; then
           echo "migration pending: $before_revision -> $head_revision"
           mkdir -m 755 "$workdir/upgrade-backups"
@@ -340,8 +369,6 @@ runs:
           fi
           dump_name=$(basename "$dump")
           psql_privileged postgres -c "CREATE DATABASE \"$target_db\"" >/dev/null
-          printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
-          chmod 644 "$workdir/upgrade-synthetic-key"
           if ! helper -v "$workdir:/upgrade-work:ro" \
             --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-restore \
             --source-db narrare --target-db "$target_db" \

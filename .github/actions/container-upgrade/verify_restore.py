@@ -205,6 +205,34 @@ async def capture_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+async def verify_key(args: argparse.Namespace) -> int:
+    """Compare and decrypt the stored provider key after an upgrade.
+
+    This check runs for every upgrade, including a role-only upgrade with no
+    pending revision and therefore no pre-migration dump to restore.
+    """
+    snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    snapshot_key = snapshot.get("api_key")
+    if not isinstance(snapshot_key, str) or not snapshot_key:
+        fail("pre-upgrade snapshot has no provider key")
+    actual_key = await provider_key(args.database, args.provider)
+    if actual_key != snapshot_key:
+        fail("stored provider key differs from the pre-upgrade snapshot")
+    expected_value = Path(args.synthetic_key_file).read_text(encoding="utf-8")
+    secret = os.environ.get("NARRE_SECRET_KEY")
+    if not secret:
+        fail("NARRE_SECRET_KEY is not set; cannot decrypt the synthetic provider key")
+    try:
+        decrypted = Fernet(secret.encode()).decrypt(actual_key.encode()).decode()
+    except Exception as exc:
+        fail(f"synthetic provider key did not decrypt with the test key ({type(exc).__name__})")
+    if decrypted != expected_value:
+        fail("decrypted synthetic provider key does not match the expected test value")
+    print("provider key decrypted")
+    print("provider key verified against pre-upgrade snapshot")
+    return 0
+
+
 async def verify_restore(args: argparse.Namespace) -> int:
     snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
     pre_revision = snapshot.get("revision")
@@ -296,6 +324,14 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot_parser.add_argument("--provider", required=True)
     snapshot_parser.add_argument("--out", required=True)
 
+    key_parser = subcommands.add_parser(
+        "verify-key", help="compare and decrypt the stored provider key after upgrade"
+    )
+    key_parser.add_argument("--database", required=True)
+    key_parser.add_argument("--provider", "--provider-id", dest="provider", required=True)
+    key_parser.add_argument("--snapshot", required=True)
+    key_parser.add_argument("--synthetic-key-file", required=True)
+
     verify_parser = subcommands.add_parser(
         "verify-restore", help="restore a dump into a fresh target and prove the state"
     )
@@ -320,6 +356,8 @@ async def run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "snapshot":
         return await capture_snapshot(args)
+    if args.command == "verify-key":
+        return await verify_key(args)
     return await verify_restore(args)
 
 

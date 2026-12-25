@@ -28,8 +28,6 @@ VARIABLES = frozenset(
         "NARRE_DB_PASSWORD",
         "NARRE_DB_PORT",
         "NARRE_DB_SSLMODE",
-        "NARRE_MIGRATION_DATABASE_URL",
-        "NARRE_FORMER_DB_USER",
         "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME",
         "NARRE_SECRET_KEY",
         "NARRE_INTERCHANGE_ROOT",
@@ -101,11 +99,11 @@ def test_secrets_are_masked() -> None:
     for name in (
         "NARRE_SECRET_KEY",
         "NARRE_DB_PASSWORD",
-        "NARRE_MIGRATION_DATABASE_URL",
         "NARRE_EMBEDDING_API_KEY",
         "NARRE_LLM_API_KEY",
     ):
         assert configs[name].get("Mask") == "true", f"{name} is visible in the template"
+    assert "NARRE_MIGRATION_DATABASE_URL" not in configs
 
 
 def test_the_shipped_artifacts_never_set_the_switch() -> None:
@@ -329,16 +327,25 @@ def test_release_compose_app_has_only_runtime_credentials() -> None:
     assert app["healthcheck"]["test"][0] == "CMD"
 
 
-def test_unraid_template_names_both_connections_and_the_runtime_role() -> None:
+def test_unraid_template_carries_runtime_credentials_only() -> None:
     configs = _configs()
     assert configs["NARRE_DB_USER"].get("Default") == "narrare_app"
     assert configs["NARRE_DB_PASSWORD"].get("Required") == "true"
     assert configs["NARRE_DB_PASSWORD"].get("Default") == ""
-    migration = configs["NARRE_MIGRATION_DATABASE_URL"]
-    assert migration.get("Required") == "true"
-    assert migration.get("Mask") == "true"
-    assert migration.get("Default") == ""
-    assert "no fallback" in (migration.get("Description") or "").lower()
+    raw = TEMPLATE.read_text(encoding="utf-8")
+    for migration_only in ("NARRE_MIGRATION_DATABASE_URL", "NARRE_FORMER_DB_USER"):
+        assert migration_only not in configs, f"{migration_only} reaches the long-lived app"
+        assert migration_only not in raw, f"{migration_only} is named in the app template"
+
+
+def test_unraid_docs_keep_the_privileged_url_in_a_migration_only_env_file() -> None:
+    install = (ROOT / "docs/user/install.md").read_text(encoding="utf-8")
+    unraid = install.partition("## Unraid")[2].partition("## Upgrading")[0]
+    assert "/mnt/user/appdata/narrare/migrate.env" in unraid
+    assert "migration-only" in unraid.lower()
+    assert "docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env" in unraid
+    assert "never the privileged migration URL" in unraid
+    assert "mode 600" in unraid
 
 
 def test_container_smoke_runs_migrate_before_app_and_probes_runtime_denials() -> None:

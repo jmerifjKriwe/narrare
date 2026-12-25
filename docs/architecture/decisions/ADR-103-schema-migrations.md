@@ -122,11 +122,16 @@ are unchanged.*
 > runtime role. `python -m app.kernel.db.migrate` is the privileged command:
 > it reads `NARRE_MIGRATION_DATABASE_URL` only (no fallback to
 > `NARRE_DATABASE_URL` or `NARRE_DB_*`), provisions the runtime role from
-> `NARRE_DB_USER`/`NARRE_DB_PASSWORD`, applies exact grants, optionally
-> reassigns objects from `NARRE_FORMER_DB_USER`, takes the pre-migration dump,
+> `NARRE_DB_USER`/`NARRE_DB_PASSWORD`, applies exact grants (with
+> `alembic_version` read-only to the runtime role), optionally reassigns objects
+> from `NARRE_FORMER_DB_USER` (for the initdb bootstrap superuser only public
+> application objects, keeping system ownership), takes the pre-migration dump,
 > upgrades and checks the head; `retire --former <role>` sets a former role to
 > `NOLOGIN` only after a runtime probe and is reversible with
-> `ALTER ROLE <role> LOGIN PASSWORD ...`. Where the text below says "applied on
+> `ALTER ROLE <role> LOGIN PASSWORD ...`. Runtime roles with administrative
+> memberships are refused, and a fresh-host restore omits ACLs then runs the
+> migration command after promotion to provision the runtime role and grants.
+> Where the text below says "applied on
 > startup" or that the lifespan calls `prepare_database`, this amendment
 > supersedes it; `prepare_database` remains the implementation entry point
 > called by the migration command.

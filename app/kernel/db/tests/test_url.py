@@ -8,6 +8,8 @@ type so no password has to be escaped by hand, and the source of the connection
 is a line an operator can read in the log.
 """
 
+from pathlib import Path
+
 import pytest
 from sqlalchemy.engine import make_url
 
@@ -15,6 +17,7 @@ from app.kernel.db.url import (
     DatabaseConfigurationError,
     MigrationConfigurationError,
     resolve,
+    resolve_dev_migration_url,
     resolve_migration_url,
 )
 
@@ -232,3 +235,51 @@ def test_an_unparseable_migration_url_is_refused_without_echoing_it() -> None:
     message = str(refused.value)
     assert "NARRE_MIGRATION_DATABASE_URL" in message
     assert "secret" not in message
+
+
+def test_dev_migration_url_respects_an_explicit_migration_url() -> None:
+    explicit = "postgresql+asyncpg://owner:secret@remote:5432/books"
+    assert (
+        resolve_dev_migration_url(
+            {
+                "NARRE_MIGRATION_DATABASE_URL": explicit,
+                "NARRE_DATABASE_URL": "postgresql+asyncpg://runtime:pw@elsewhere:5432/other",
+                "NARRE_DB_USER": "narrare_app",
+            }
+        )
+        == explicit
+    )
+
+
+def test_dev_migration_url_derives_dev_owner_independently_of_runtime_settings() -> None:
+    rendered = resolve_dev_migration_url(
+        {
+            "NARRE_DATABASE_URL": "postgresql+asyncpg://runtime:pw@elsewhere:5432/other",
+            "NARRE_DB_HOST": "remote",
+            "NARRE_DB_NAME": "books",
+            "NARRE_DB_USER": "narrare_app",
+            "NARRE_DB_PASSWORD": "runtime-password",
+        }
+    )
+    url = make_url(rendered)
+    assert (url.username, url.password, url.host, url.port, url.database) == (
+        "narrare",
+        "narrare",
+        "localhost",
+        5432,
+        "narrare_v2_dev",
+    )
+
+
+def test_dev_migration_url_honours_the_dev_port_knob() -> None:
+    url = make_url(resolve_dev_migration_url({"NARRE_DEV_DB_PORT": "5442"}))
+    assert url.port == 5442
+
+
+def test_just_db_init_uses_the_developer_owner_independent_of_runtime_settings() -> None:
+    justfile = (Path(__file__).resolve().parents[4] / "justfile").read_text(encoding="utf-8")
+    recipe = justfile.partition("db-init:")[2].partition("\n\n")[0]
+    assert "resolve_dev_migration_url" in recipe
+    assert "session import DATABASE_URL" not in recipe
+    assert "NARRE_MIGRATION_DATABASE_URL=" in recipe
+    assert "app.kernel.db.migrate" in recipe

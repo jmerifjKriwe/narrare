@@ -4,14 +4,14 @@
 
   Narrare needs a PostgreSQL with the pgvector extension, and this template
   deliberately does not provide one: the point of it is to sit beside the
-  database a user already runs. The Configuration section asks for both
-  connections — the runtime login (NARRE_DB_USER/NARRE_DB_PASSWORD, narrare_app
-  by default) and the privileged migration connection
-  (NARRE_MIGRATION_DATABASE_URL) — plus the database address. The app never
-  runs schema DDL itself: run `python -m app.kernel.db.migrate` once before
-  the first start and on every upgrade with the same environment. Both
-  containers have to share a Docker network for the container name to resolve;
-  the host's address works as well.
+  database a user already runs. The Configuration section asks only for the
+  runtime login (NARRE_DB_USER/NARRE_DB_PASSWORD, narrare_app by default) and
+  the database address; the privileged migration connection lives in a
+  separate migration-only env file (mode 600), never in this app container.
+  The app never runs schema DDL itself: run `python -m app.kernel.db.migrate`
+  with that private migration env file once before the first start and on
+  every upgrade. Both containers have to share a Docker network for the
+  container name to resolve; the host's address works as well.
 -->
 <Container version="2">
   <Name>Narrare</Name>
@@ -23,7 +23,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/jmerifjKriwe/narrare/issues</Support>
   <Project>https://github.com/jmerifjKriwe/narrare</Project>
-  <Overview>Local-first, AI-assisted creative writing. Bring your own model, cloud or local. REQUIRES an existing PostgreSQL that can CREATE EXTENSION vector (pgvector); this template starts no database of its own. Set NARRE_DB_* to reach yours with the dedicated unprivileged runtime role (narrare_app by default), and set NARRE_MIGRATION_DATABASE_URL to a privileged connection used only by `python -m app.kernel.db.migrate` (run once before the first start and on every upgrade). Keep NARRE_SECRET_KEY with your backups.</Overview>
+  <Overview>Local-first, AI-assisted creative writing. Bring your own model, cloud or local. REQUIRES an existing PostgreSQL that can CREATE EXTENSION vector (pgvector); this template starts no database of its own. Set NARRE_DB_* to reach yours with the dedicated unprivileged runtime role (narrare_app by default); the privileged migration connection is kept in a separate migration-only env file used by `python -m app.kernel.db.migrate` once before the first start and on every upgrade, never in the app container. Keep NARRE_SECRET_KEY with your backups.</Overview>
   <Category>Productivity: Tools:Other</Category>
   <WebUI>http://[IP]:[PORT:8000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/jmerifjKriwe/narrare/main/deploy/unraid/narrare.xml</TemplateURL>
@@ -53,12 +53,6 @@
   <Config Name="NARRE_DB_PASSWORD" Target="NARRE_DB_PASSWORD" Default="" Mode=""
           Description="Required password for the runtime role; set a unique value (never a shared default). Used by the migration command to provision the role and by the app to connect."
           Type="Variable" Display="always" Required="true" Mask="true"></Config>
-  <Config Name="NARRE_MIGRATION_DATABASE_URL" Target="NARRE_MIGRATION_DATABASE_URL" Default="" Mode=""
-          Description="Required privileged SQLAlchemy async URL, for example postgresql+asyncpg://OWNER:PASSWORD@HOST:5432/narrare. Read only by `python -m app.kernel.db.migrate`; run that command once before the first start and on every upgrade. There is no fallback to the runtime URL."
-          Type="Variable" Display="always" Required="true" Mask="true"></Config>
-  <Config Name="NARRE_FORMER_DB_USER" Target="NARRE_FORMER_DB_USER" Default="" Mode=""
-          Description="Optional: former single runtime role on an existing volume. The migration command reassigns its objects to the privileged owner."
-          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_REQUIRE_UNPRIVILEGED_RUNTIME" Target="NARRE_REQUIRE_UNPRIVILEGED_RUNTIME" Default="1" Mode=""
           Description="Keep at 1 so the app refuses a privileged runtime role (superuser, CREATEDB, CREATEROLE or CREATE in the schema)."
           Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>

@@ -124,6 +124,25 @@ def _build_url(parts: Mapping[str, str], port: int) -> URL:
     )
 
 
+def resolve_dev_migration_url(env: Mapping[str, str] | None = None) -> str:
+    """The privileged URL `just db-init` uses for the bundled dev server.
+
+    An explicit `NARRE_MIGRATION_DATABASE_URL` is returned unchanged. Otherwise
+    the URL is derived from the development compose file's owner credentials
+    (`narrare:narrare@localhost:5432/narrare_v2_dev`, honouring only
+    `NARRE_DEV_DB_PORT`) — never from the runtime `NARRE_DATABASE_URL` or
+    `NARRE_DB_*` settings, which may name a remote server or the unprivileged
+    runtime role.
+    """
+    source = environ if env is None else env
+    given = (source.get(MIGRATION_URL_ENV) or "").strip()
+    if given:
+        return given
+    port = _dev_port(source) or DEFAULT_PORT
+    base = make_url(DEFAULT_URL)
+    return base.set(port=port).render_as_string(hide_password=False)
+
+
 def resolve_migration_url(env: Mapping[str, str] | None = None) -> URL:
     """The privileged migration connection; there is no fallback to the runtime URL.
 

@@ -448,6 +448,304 @@ async def test_existing_volume_reassigns_owned_objects_and_preserves_data() -> N
             await _drop_role(role)
 
 
+async def test_runtime_password_with_colon_tokens_survives_create_and_rotation() -> None:
+    """A PostgreSQL-quoted password such as p:x:word is never parsed as a bind token."""
+    roles: list[str] = []
+    runtime = _role_name("colon")
+    first_password = "p:x:word"
+    second_password = "a:bc"
+    try:
+        async with _isolated_database(prefix="roles_colon") as (_database, database_url):
+            roles.append(runtime)
+            env = _migration_env(database_url, runtime, first_password)
+            outcome = await migrate_database(resolve_migration_settings(env), backup=False)
+            assert outcome.to_revision == head_revision()
+            assert await _can_connect(
+                _with_credentials(database_url, user=runtime, password=first_password)
+            )
+            rotated = await migrate_database(
+                resolve_migration_settings(_migration_env(database_url, runtime, second_password)),
+                backup=False,
+            )
+            assert rotated.to_revision == head_revision()
+            assert await _can_connect(
+                _with_credentials(database_url, user=runtime, password=second_password)
+            )
+            assert not await _can_connect(
+                _with_credentials(database_url, user=runtime, password=first_password)
+            )
+            await verify_database_ready(
+                _with_credentials(database_url, user=runtime, password=second_password),
+                env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"},
+            )
+    finally:
+        for role in roles:
+            await _drop_role(role)
+
+
+async def test_runtime_role_with_non_inherited_admin_membership_is_refused() -> None:
+    """A SET ROLE membership to the privileged owner is admin even without INHERIT."""
+    roles: list[str] = []
+    runtime = _role_name("member_app")
+    owner = _role_name("owner")
+    owner_password = f"owner-{token_hex(6)}"
+    runtime_password = f"rt-{token_hex(6)}"
+    try:
+        roles.append(runtime)
+        roles.append(owner)
+        await _create_role(owner, password=owner_password, superuser=True)
+        async with _isolated_database(prefix="roles_membership") as (
+            _database,
+            database_url,
+        ):
+            await migrate_database(
+                resolve_migration_settings(_migration_env(database_url, runtime, runtime_password)),
+                backup=False,
+            )
+            await _server_execute(
+                f'GRANT "{owner}" TO "{runtime}" WITH INHERIT FALSE, SET TRUE',
+                database=_database,
+            )
+            runtime_url = _with_credentials(database_url, user=runtime, password=runtime_password)
+            engine = create_async_engine(
+                runtime_url, isolation_level="AUTOCOMMIT", hide_parameters=True
+            )
+            try:
+                async with engine.connect() as connection:
+                    await connection.execute(text(f'SET ROLE "{owner}"'))
+                    assert await connection.scalar(text("SELECT current_user")) == owner
+                    await connection.execute(text("RESET ROLE"))
+            finally:
+                await engine.dispose()
+
+            with pytest.raises(PrivilegedRuntimeRole) as verify_refused:
+                await verify_database_ready(
+                    runtime_url, env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"}
+                )
+            assert owner in str(verify_refused.value)
+            assert "SET ROLE" in str(verify_refused.value)
+
+            with pytest.raises(RoleProvisioningRefused) as provision_refused:
+                await migrate_database(
+                    resolve_migration_settings(
+                        _migration_env(database_url, runtime, runtime_password)
+                    ),
+                    backup=False,
+                )
+            assert owner in str(provision_refused.value)
+            assert "administrative role memberships" in str(provision_refused.value)
+    finally:
+        for role in roles:
+            await _drop_role(role)
+
+
+async def test_bootstrap_superuser_former_role_reassigns_application_objects_only() -> None:
+    """Upgrade from POSTGRES_USER=former (initdb OID 10) preserves system ownership."""
+    roles: list[str] = []
+    admin_role = make_url(testsupport.admin_url("postgres")).username
+    assert admin_role is not None
+    admin_oid = await _scalar(
+        testsupport.admin_url("postgres"),
+        "SELECT oid FROM pg_roles WHERE rolname = :role",
+        {"role": admin_role},
+    )
+    assert admin_oid == 10, "the test server's admin role must be initdb's bootstrap superuser"
+    privileged = _role_name("migrator")
+    privileged_password = f"mig-{token_hex(6)}"
+    runtime = _role_name("app")
+    runtime_password = f"rt-{token_hex(6)}"
+    try:
+        await _create_role(privileged, password=privileged_password, superuser=True)
+        roles.append(privileged)
+        roles.append(runtime)
+        async with _isolated_database(prefix="roles_bootstrap") as (
+            database,
+            database_url,
+        ):
+            await _server_execute(
+                "CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)",
+                database=database,
+            )
+            await _server_execute(
+                "INSERT INTO alembic_version (version_num) VALUES (:head)",
+                {"head": head_revision()},
+                database=database,
+            )
+            await _server_execute(
+                "CREATE TABLE bootstrap_probe (id serial PRIMARY KEY, value text)",
+                database=database,
+            )
+            await _server_execute(
+                "INSERT INTO bootstrap_probe (value) VALUES ('legacy')", database=database
+            )
+            await _server_execute("CREATE SEQUENCE bootstrap_extra_seq", database=database)
+            await _server_execute(
+                "CREATE VIEW bootstrap_probe_view AS SELECT value FROM bootstrap_probe",
+                database=database,
+            )
+            await _server_execute(
+                "CREATE MATERIALIZED VIEW bootstrap_probe_matview AS"
+                " SELECT value FROM bootstrap_probe",
+                database=database,
+            )
+            await _server_execute(
+                "CREATE FUNCTION bootstrap_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 42'",
+                database=database,
+            )
+            await _server_execute(
+                "CREATE TYPE bootstrap_probe_enum AS ENUM ('one', 'two')",
+                database=database,
+            )
+            await _server_execute(
+                "CREATE TYPE bootstrap_probe_composite AS (a integer, b text)",
+                database=database,
+            )
+            await ensure_extensions(database_url)
+
+            privileged_url = _with_credentials(
+                database_url, user=privileged, password=privileged_password
+            )
+            env = _migration_env(privileged_url, runtime, runtime_password, former=admin_role)
+            outcome = await migrate_database(resolve_migration_settings(env), backup=False)
+            assert outcome.to_revision == head_revision()
+
+            public_relations = await _rows(
+                database_url,
+                "SELECT c.relname, c.relowner::regrole::text, c.relkind"
+                " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE n.nspname = 'public'"
+                " AND c.relkind IN ('r', 'p', 'S', 'v', 'm')"
+                " ORDER BY c.relname",
+            )
+            assert public_relations
+            for _name, owner, _kind in public_relations:
+                assert owner == privileged, public_relations
+            public_routines = await _rows(
+                database_url,
+                "SELECT p.proname, p.proowner::regrole::text"
+                " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+                " WHERE n.nspname = 'public' AND p.proname LIKE 'bootstrap_probe%'",
+            )
+            assert public_routines == [("bootstrap_probe_fn", privileged)]
+            public_types = await _rows(
+                database_url,
+                "SELECT t.typname, t.typowner::regrole::text"
+                " FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace"
+                " WHERE n.nspname = 'public' AND t.typname LIKE 'bootstrap_probe%'"
+                " AND t.typcategory <> 'A' AND t.typtype IN ('e', 'd', 'c')"
+                " AND (t.typrelid = 0 OR EXISTS (SELECT 1 FROM pg_class c"
+                "   WHERE c.oid = t.typrelid AND c.relkind = 'c'))"
+                " ORDER BY t.typname",
+            )
+            assert public_types == [
+                ("bootstrap_probe_composite", privileged),
+                ("bootstrap_probe_enum", privileged),
+            ]
+            # System schemas, catalogs and shared database ownership stay with
+            # the bootstrap role; only public application objects moved.
+            assert await _rows(
+                database_url,
+                "SELECT nspname, nspowner::regrole::text FROM pg_namespace"
+                " WHERE nspname IN ('pg_catalog', 'information_schema')"
+                " ORDER BY nspname",
+            ) == [("information_schema", admin_role), ("pg_catalog", admin_role)]
+            assert (
+                await _scalar(
+                    database_url,
+                    "SELECT count(*) FROM pg_class c"
+                    " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE n.nspname = 'pg_catalog' AND c.relowner <> :admin",
+                    {"admin": admin_oid},
+                )
+                == 0
+            )
+            assert (
+                await _scalar(
+                    database_url,
+                    "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :db",
+                    {"db": database},
+                )
+                == admin_role
+            )
+            assert (
+                await _scalar(
+                    database_url,
+                    "SELECT value FROM bootstrap_probe WHERE id = 1",
+                )
+                == "legacy"
+            )
+            runtime_url = _with_credentials(database_url, user=runtime, password=runtime_password)
+            assert await _scalar(runtime_url, "SELECT value FROM bootstrap_probe_view") == "legacy"
+            await verify_database_ready(
+                runtime_url, env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"}
+            )
+    finally:
+        for role in roles:
+            await _drop_role(role)
+
+
+async def test_runtime_role_cannot_rewrite_migration_history() -> None:
+    """alembic_version is read-only to the runtime; application tables keep DML."""
+    roles: list[str] = []
+    runtime = _role_name("app")
+    password = f"rt-{token_hex(6)}"
+    try:
+        async with _isolated_database(prefix="roles_history_guard") as (
+            _database,
+            database_url,
+        ):
+            roles.append(runtime)
+            env = _migration_env(database_url, runtime, password)
+            await migrate_database(resolve_migration_settings(env), backup=False)
+            runtime_url = _with_credentials(database_url, user=runtime, password=password)
+            engine = create_async_engine(
+                runtime_url, isolation_level="AUTOCOMMIT", hide_parameters=True
+            )
+            try:
+                async with engine.connect() as connection:
+                    assert (
+                        await connection.scalar(text("SELECT version_num FROM alembic_version"))
+                        == head_revision()
+                    )
+                for statement in (
+                    "UPDATE alembic_version SET version_num = 'forged'",
+                    "INSERT INTO alembic_version (version_num) VALUES ('forged')",
+                    "DELETE FROM alembic_version",
+                ):
+                    with pytest.raises(ProgrammingError) as refused:
+                        async with engine.connect() as connection:
+                            await connection.execute(text(statement))
+                    assert getattr(refused.value.__cause__, "sqlstate", None) == "42501", statement
+            finally:
+                await engine.dispose()
+            await verify_database_ready(
+                runtime_url, env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"}
+            )
+
+            # Re-running the migration (rotation) keeps the version guard.
+            await migrate_database(resolve_migration_settings(env), backup=False)
+            engine = create_async_engine(
+                runtime_url, isolation_level="AUTOCOMMIT", hide_parameters=True
+            )
+            try:
+                with pytest.raises(ProgrammingError) as refused:
+                    async with engine.connect() as connection:
+                        await connection.execute(
+                            text("UPDATE alembic_version SET version_num = 'forged'")
+                        )
+                assert getattr(refused.value.__cause__, "sqlstate", None) == "42501"
+                async with engine.connect() as connection:
+                    await connection.execute(
+                        text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                        {"id": uuid4()},
+                    )
+            finally:
+                await engine.dispose()
+    finally:
+        for role in roles:
+            await _drop_role(role)
+
+
 async def test_password_rotation_with_rollback_and_no_secret_in_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -865,7 +1163,7 @@ async def test_privileged_role_without_createrole_refuses_without_leaking_passwo
     limited_password = f"lim-{token_hex(6)}"
     new_runtime = _role_name("new")
     existing_runtime = _role_name("existing")
-    marker = f"rt-secret-{token_hex(6)}"
+    marker = f"rt:p:x:secret-{token_hex(6)}"
     caplog.set_level(logging.INFO)
     try:
         await _create_role(limited, password=limited_password)

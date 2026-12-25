@@ -2251,6 +2251,7 @@ def default_state():
         "former_password": "",
         "former_login": True,
         "migrations": [],
+        "previous_migrations": [],
         "retires": [],
     }
 
@@ -2337,7 +2338,13 @@ def start_app(arguments, state):
             sys.stderr.write("DatabaseNotReady: run the migration command first\\n")
             return 1
     else:
-        database["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+        if os.environ.get("FAKE_PREVIOUS_SPLIT") == "1":
+            expected = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+            if database.get("revision") != expected:
+                sys.stderr.write("DatabaseNotReady: run the migration command first\\n")
+                return 1
+        else:
+            database["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
         database["has_scenes"] = os.environ.get("FAKE_PREVIOUS_API") == "new"
     save_database(database)
     save_state(state)
@@ -2372,6 +2379,11 @@ def ephemeral(arguments, state):
         if "head_revision" in script:
             print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
             return 0
+        if "app.kernel.db.roles" in script or "app.kernel.db.migrate" in script:
+            if os.environ.get("FAKE_PREVIOUS_SPLIT") == "1":
+                return 0
+            sys.stderr.write("ModuleNotFoundError: No module named 'app.kernel.db.roles'\\n")
+            return 1
     for index, argument in enumerate(arguments):
         if argument.endswith("/verify_restore.py"):
             subcommand = arguments[index + 1] if index + 1 < len(arguments) else ""
@@ -2381,6 +2393,13 @@ def ephemeral(arguments, state):
                 return 0
             if subcommand == "revision":
                 print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
+                return 0
+            if subcommand == "verify-key":
+                if os.environ.get("FAKE_KEY_VERIFY_FAIL") == "1":
+                    sys.stderr.write("error: simulated provider key verification failure\\n")
+                    return 1
+                print("provider key decrypted")
+                print("provider key verified against pre-upgrade snapshot")
                 return 0
             if subcommand == "verify-restore":
                 if os.environ.get("FAKE_VERIFY_FAIL") == "1":
@@ -2401,6 +2420,27 @@ def ephemeral(arguments, state):
         values = env_values(option(arguments, "--env-file"))
         database = load_database()
         head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
+        image = ""
+        if "-m" in arguments:
+            position = arguments.index("-m")
+            if position > 0:
+                image = arguments[position - 1]
+        if image != CANDIDATE:
+            if os.environ.get("FAKE_PREVIOUS_MIGRATE_FAIL") == "1":
+                sys.stderr.write("previous migration failed\\n")
+                return 1
+            if not database.get("revision"):
+                database["revision"] = os.environ.get(
+                    "FAKE_PREVIOUS_REVISION", "ff57b3d53f67"
+                )
+                save_database(database)
+            state.setdefault("previous_migrations", []).append(values)
+            save_state(state)
+            print(
+                "database narrare at %s; runtime role %s ready"
+                % (database["revision"], values.get("NARRE_DB_USER", ""))
+            )
+            return 0
         if "retire" in arguments:
             if values.get("NARRE_DB_USER") != "narrare_app":
                 sys.stderr.write("retire: wrong runtime role\\n")
@@ -2839,6 +2879,9 @@ def _upgrade_env(
     prose_lost: bool = False,
     missing_dump: bool = False,
     verify_fail: bool = False,
+    key_verify_fail: bool = False,
+    previous_split: bool = False,
+    previous_migrate_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -2865,6 +2908,9 @@ def _upgrade_env(
         "FAKE_PROSE_LOST": "1" if prose_lost else "0",
         "FAKE_MISSING_DUMP": "1" if missing_dump else "0",
         "FAKE_VERIFY_FAIL": "1" if verify_fail else "0",
+        "FAKE_KEY_VERIFY_FAIL": "1" if key_verify_fail else "0",
+        "FAKE_PREVIOUS_SPLIT": "1" if previous_split else "0",
+        "FAKE_PREVIOUS_MIGRATE_FAIL": "1" if previous_migrate_fail else "0",
         "FAKE_PREVIOUS_REVISION": "dd4b8de714ac" if not migration_pending else "ff57b3d53f67",
         "FAKE_CANDIDATE_HEAD": "dd4b8de714ac",
     }
@@ -2954,6 +3000,9 @@ def _run_upgrade_seed(
     prose_lost: bool = False,
     missing_dump: bool = False,
     verify_fail: bool = False,
+    key_verify_fail: bool = False,
+    previous_split: bool = False,
+    previous_migrate_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -2965,6 +3014,9 @@ def _run_upgrade_seed(
         prose_lost=prose_lost,
         missing_dump=missing_dump,
         verify_fail=verify_fail,
+        key_verify_fail=key_verify_fail,
+        previous_split=previous_split,
+        previous_migrate_fail=previous_migrate_fail,
         migration_pending=migration_pending,
         run_id=run_id,
         github_env=github_env,
@@ -2999,6 +3051,49 @@ def test_the_upgrade_seeds_prose_as_a_scene_on_a_newer_previous_image(
     completed = _run_upgrade_seed(tmp_path, previous_api="new")
 
     assert completed.returncode == 0, _upgrade_failure(completed)
+
+
+def test_the_upgrade_migrates_a_split_previous_image_before_seeding_it(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", previous_split=True)
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert len(state["previous_migrations"]) == 1
+    previous_env = state["previous_migrations"][0]
+    assert previous_env["NARRE_MIGRATION_DATABASE_URL"].startswith("postgresql+asyncpg://")
+    assert previous_env["NARRE_DB_USER"] == "narrare_app"
+    calls = [
+        json.loads(line)
+        for line in (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    ]
+    previous = "ghcr.io/owner/repo:0.3.1"
+    migrated_at = next(
+        index
+        for index, call in enumerate(calls)
+        if "-m" in call and "app.kernel.db.migrate" in call and previous in call
+    )
+    started_at = next(
+        index for index, call in enumerate(calls) if "--name" in call and call[-1] == previous
+    )
+    assert migrated_at < started_at
+
+
+def test_the_upgrade_stops_before_seeding_when_the_previous_migration_fails(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path,
+        previous_api="new",
+        previous_split=True,
+        previous_migrate_fail=True,
+    )
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    assert "previous image's migration command failed" in completed.stdout + completed.stderr
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert not any(entry.get("kind") == "app" for entry in state["containers"].values())
 
 
 def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> None:
@@ -3095,6 +3190,40 @@ def test_the_upgrade_reports_no_dump_expected_without_a_migration(tmp_path: Path
     )
     calls = (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
     assert not any("verify-restore" in line for line in calls)
+    assert any("verify-key" in line for line in calls)
+
+
+def test_the_upgrade_verifies_the_stored_key_without_pending_revisions(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path, previous_api="new", migration_pending=False, run_id="key-check"
+    )
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "no dump expected" in output, _upgrade_failure(completed)
+    assert "provider key verified against pre-upgrade snapshot" in output, _upgrade_failure(
+        completed
+    )
+    calls = (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    assert any("verify-key" in line for line in calls)
+    assert not any("verify-restore" in line for line in calls)
+
+
+def test_the_upgrade_fails_when_the_stored_key_check_fails_without_pending_revisions(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path,
+        previous_api="new",
+        migration_pending=False,
+        key_verify_fail=True,
+        run_id="key-check-fail",
+    )
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    assert "stored provider key verification failed" in completed.stdout + completed.stderr
 
 
 def _stale_resources() -> dict[str, Any]:
@@ -3465,6 +3594,19 @@ def test_the_upgrade_runs_migrate_first_uses_env_files_and_retires_after_readine
     assert "PGPASSWORD=narrare" not in seed_run
     assert seed_run.index('run_migrate "$workdir/migrate.env"') < seed_run.index(
         'start "$candidate"'
+    )
+    assert "import app.kernel.db.migrate, app.kernel.db.roles" in seed_run
+    assert seed_run.index('run_migrate_image "$PREVIOUS" "$workdir/migrate.env"') < (
+        seed_run.index('start "$PREVIOUS"')
+    )
+    assert seed_run.index("/action/verify_restore.py verify-key") < seed_run.index(
+        'if [ "$before_revision" != "$head_revision" ]'
+    )
+    assert seed_run.index('printf \'%s\' "$synthetic_key" > "$workdir/upgrade-synthetic-key"') < (
+        seed_run.index("/action/verify_restore.py verify-key")
+    )
+    assert seed_run.index('if [ "$before_revision" != "$head_revision" ]') < seed_run.index(
+        "/action/verify_restore.py verify-restore"
     )
     assert seed_run.index("upgrade-scenes.json") < seed_run.index(
         'run_migrate "$workdir/retire.env"'
