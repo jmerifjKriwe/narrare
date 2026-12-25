@@ -23,8 +23,10 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
+    chapter_ids,
     create_chapter,
     create_novel,
+    scene_ids,
     set_theme,
     word_body,
     write_scene,
@@ -54,21 +56,6 @@ def _open(page: Page, novel_id: str) -> None:
     expect(
         page.get_by_test_id("explorer-tree").or_(page.get_by_test_id("explorer-empty-book"))
     ).to_be_visible()
-
-
-def _scene_ids(chapter_id: str) -> list[str]:
-    """The stored scene order — the server's truth, read through the API."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-        response = client.get(f"/api/writing/chapters/{chapter_id}/scenes")
-    response.raise_for_status()
-    return [scene["id"] for scene in response.json()]
-
-
-def _chapter_ids(novel_id: str) -> list[str]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-        response = client.get(f"/api/writing/novels/{novel_id}/chapters")
-    response.raise_for_status()
-    return [chapter["id"] for chapter in response.json()]
 
 
 def _drag_below(grip: Locator, target: Locator) -> None:
@@ -140,7 +127,7 @@ def test_create_chapter_then_scene_and_the_counts_go_live(page: Page, installed:
     expect(
         page.get_by_role("heading", name=t("writing.workspace.emptyChapter.title"))
     ).to_be_visible()
-    assert _chapter_ids(novel_id) and len(_chapter_ids(novel_id)) == 2
+    assert chapter_ids(novel_id) and len(chapter_ids(novel_id)) == 2
 
     # The words survive the reload — the row, not the in-memory body.
     page.reload()
@@ -174,7 +161,7 @@ def test_reorder_both_levels_by_real_drag(page: Page, installed: Stack) -> None:
     card = page.get_by_test_id(f"tree-chapter-{c1}")
     expect(card.get_by_text("Szene 1 · Beta")).to_be_visible()
     expect(card.get_by_text("Szene 2 · Alpha")).to_be_visible()
-    assert _scene_ids(c1) == [str(beta["id"]), str(alpha["id"])]
+    assert scene_ids(c1) == [str(beta["id"]), str(alpha["id"])]
 
     # Chapter level: drag the first chapter's grip onto the second card.
     order_url = f"/api/writing/novels/{novel_id}/chapter-order"
@@ -186,7 +173,7 @@ def test_reorder_both_levels_by_real_drag(page: Page, installed: Stack) -> None:
     assert moved.value.status == 204
     expect(page.get_by_text("Kapitel 1 — Zweites")).to_be_visible()
     expect(page.get_by_text("Kapitel 2 — Erstes")).to_be_visible()
-    assert _chapter_ids(novel_id) == [c2, c1]
+    assert chapter_ids(novel_id) == [c2, c1]
     assert_accessible(page)
 
     # Both arrangements are the server's rows — the reload carries them.
@@ -224,7 +211,7 @@ def test_a_reorder_conflict_surfaces_and_reconciles(page: Page, installed: Stack
     notice = page.get_by_test_id("explorer-notice")
     expect(notice.get_by_text(CONFLICT_NOTE)).to_be_visible()
     expect(page.get_by_text("Szene 3 · Gamma")).to_be_visible()
-    assert _scene_ids(chapter_id) == [str(alpha["id"]), str(beta["id"]), str(gamma["id"])]
+    assert scene_ids(chapter_id) == [str(alpha["id"]), str(beta["id"]), str(gamma["id"])]
     assert_accessible(page)
 
     # The retry asks the truth again — a refetch, no stale PUT re-sent.
@@ -240,7 +227,7 @@ def test_a_reorder_conflict_surfaces_and_reconciles(page: Page, installed: Stack
             page.get_by_role("button", name="Szene 3 in Kapitel 1 verschieben", exact=True),
             page.get_by_test_id(f"tree-scene-{alpha['id']}"),
         )
-    assert _scene_ids(chapter_id) == [str(alpha["id"]), str(gamma["id"]), str(beta["id"])]
+    assert scene_ids(chapter_id) == [str(alpha["id"]), str(gamma["id"]), str(beta["id"])]
     page.reload()
     expect(page.get_by_text("Szene 2 · Gamma")).to_be_visible()
     assert_accessible(page)
@@ -274,7 +261,7 @@ def test_delete_the_last_scene_leaves_the_chapter_empty(page: Page, installed: S
     expect(page.get_by_text(t("writing.workspace.tree.emptyChapter"))).to_be_visible()
     expect(page.get_by_text("Kapitel 1 — Erstes Kapitel")).to_be_visible()
     expect(page.get_by_text("Gesamt: 0 W.")).to_be_visible()
-    assert _scene_ids(chapter_id) == []
+    assert scene_ids(chapter_id) == []
     assert_accessible(page)
 
     page.reload()
@@ -320,7 +307,7 @@ def test_delete_a_chapter_cascades_its_scenes(page: Page, installed: Stack) -> N
     expect(page.get_by_text("Szene 1 · Alpha")).to_have_count(0)
     expect(page.get_by_text("Szene 2 · Beta")).to_have_count(0)
     expect(page.get_by_text("Gesamt: 5 W.")).to_be_visible()
-    assert _chapter_ids(novel_id) == [c2]
+    assert chapter_ids(novel_id) == [c2]
     assert_accessible(page)
 
     page.reload()
