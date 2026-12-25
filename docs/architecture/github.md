@@ -22,7 +22,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
 | `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
 | `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (collect the films and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate, emit its digest), `container-gates` (calls `_container-gates.yml` on the tested digest), `publish` (sign, attest and verify the tested digest, promote the immutable version tag, record the digest, publish the draft last), `shared-tags` (recompute `:latest` and every active `:<major.minor>` line and set the Latest designation on the newest published release in the global lane), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate, emit its digest), `container-gates` (calls `_container-gates.yml` on the tested digest), `publish` (sign, attest and verify the tested digest, promote the immutable version tag, record the digest, attach the digest-pinned compose asset, publish the draft last), `shared-tags` (recompute `:latest` and every active `:<major.minor>` line and set the Latest designation on the newest published release in the global lane), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -35,8 +35,11 @@ the Syft SBOM and build provenance with that subject digest, verifies all three
 against the workflow identity before any tag moves, then promotes
 `:<version>` from the digest. An existing version tag naming other bytes is
 refused; one already naming the digest resumes idempotently, and every move is
-read back and compared. It records the digest in the draft notes and publishes
-the draft as its last step with `--draft=false --latest=false`. `publish`
+read back and compared. It records the digest in the draft notes, renders
+`docker-compose.release.yml` with `scripts/release_compose.py` from the tested
+digest (never by resolving a tag), uploads it to the still-draft Release as
+the `docker-compose.release.yml` asset with `--clobber`, and publishes the
+draft as its last step with `--draft=false --latest=false`. `publish`
 carries no job-level concurrency lane and runs in the `release` environment;
 that environment currently has no protection rules, so publication is automatic
 once every gate succeeds — the human gate is the release-PR approval and the tag
