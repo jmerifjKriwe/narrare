@@ -306,7 +306,7 @@ def accepted_text(text: str, settled: str | None) -> str:
     return settled
 
 
-def failure_name(error: Exception) -> str:
+def failure_name(error: BaseException) -> str:
     """A safe failure sentence; a foreign exception contributes only its class name."""
     detail = safe_failure_detail(error)
     return detail or f"the provider call failed ({type(error).__name__})"

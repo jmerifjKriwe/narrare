@@ -34,7 +34,7 @@ from uuid import UUID  # noqa: TC003  the functions' parameter annotations name 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
+from app.kernel.errors import FieldRefusalError
 from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL, AnthropicMessagesProvider
 from app.kernel.llm.contract import (
     CompletionRequest,
@@ -43,7 +43,12 @@ from app.kernel.llm.contract import (
     safe_failure_detail,
 )
 from app.kernel.llm.fake import FakeProvider
-from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
+from app.kernel.llm.models import (
+    DEFAULT_MAX_TOKENS,
+    PROVIDER_KINDS,
+    LLMProvider,
+    ProviderProfile,
+)
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
@@ -52,6 +57,7 @@ from app.kernel.secrets import (
     NoKeyStoreError,
     can_store_key,
     erase_key,
+    erase_new_key,
     save_key,
 )
 from app.kernel.vendor import needs_api_key
@@ -148,41 +154,8 @@ def endpoint_url_problem(
     return None
 
 
-class ProviderProvisionRefusedError(DomainError, ValueError):
-    """The gate refuses this configuration; ``fields`` names the columns.
-
-    ``field_messages`` names a field's own reason when the shared sentence
-    would be wrong for it — a present, syntactically valid ``base_url``
-    refused for its scheme is not "missing or unusable". ``cleartext_fields``
-    marks the fields whose refusal is the cleartext scheme rule, carried as
-    the machine-readable detail type.
-    """
-
-    status = 422
-
-    def __init__(
-        self,
-        fields: tuple[str, ...],
-        message: str,
-        *,
-        field_messages: dict[str, str] | None = None,
-        cleartext_fields: tuple[str, ...] = (),
-    ) -> None:
-        super().__init__(message)
-        self.fields = fields
-        self.field_messages = field_messages or {}
-        self.cleartext_fields = cleartext_fields
-
-    def message_for(self, field: str) -> str:
-        """The refusal to show for one field; the shared sentence when it has none."""
-        return self.field_messages.get(field, str(self))
-
-    def type_for(self, field: str) -> str:
-        """The 422 detail type for one field; the cleartext rule has its own."""
-        return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
-
-    def response_detail(self) -> list[dict[str, object]]:
-        return field_refusal_detail(self.fields, self.message_for, self.type_for)
+class ProviderProvisionRefusedError(FieldRefusalError):
+    """The language-model gate's refusal: ``fields`` names the refused columns."""
 
 
 def gate_endpoint(
@@ -332,7 +305,7 @@ async def probe_provider(
         return ProbeOutcome(ok=False, latency_ms=_latency(started), error=PROBE_KEY_STORE_REMEDY)
     adapter = adapter_for(kind=kind, base_url=base_url or "", api_key=api_key or "", model=model)
     try:
-        stream = adapter.stream(CompletionRequest.user(PROBE_PROMPT))
+        stream = adapter.stream(CompletionRequest.user(PROBE_PROMPT, max_tokens=DEFAULT_MAX_TOKENS))
         async for _ in stream:
             pass
     except Exception as failure:
@@ -360,7 +333,7 @@ async def create_provider(
     committed — save_key before the row is visible, the reverse order would
     let a visible row point at a key that was never written. The caller
     commits; a commit that fails after the store rolls the write back with
-    :func:`erase_provisioned_key`. A raw keyring failure between its probe
+    :func:`erase_new_key`. A raw keyring failure between its probe
     and its write is mapped into the closed vocabulary — the caller names a
     refusal, never a traceback.
     """
@@ -383,7 +356,7 @@ async def create_provider(
         # store-and-update pair owns its own window: a failure between the
         # store and the update erases the stored key before re-raising —
         # nothing orphaned behind a row the caller never saw.
-        erase_key(provider.id)
+        erase_new_key(provider.id)
         raise
     return provider
 

@@ -282,7 +282,7 @@ class ModelCrudMixin(ModelServiceBase):
             resolved = from_profile(profile, provider)
             async for _ in audited_stream(
                 resolved,
-                CompletionRequest.user(PROBE_PROMPT),
+                CompletionRequest.user(PROBE_PROMPT, max_tokens=resolved.resolved_output_tokens),
                 user_id=self.user_id,
                 task_key="settings.test",
             ):

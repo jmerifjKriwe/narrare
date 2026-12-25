@@ -150,7 +150,7 @@ class FreeChatService:
         events = answer_events(
             audited_stream(
                 resolved,
-                CompletionRequest.user(prompt),
+                CompletionRequest.user(prompt, max_tokens=resolved.resolved_output_tokens),
                 user_id=self.user_id,
                 task_key=CHAT_KEY,
                 prompt_key=FREE_CHAT_KEY,

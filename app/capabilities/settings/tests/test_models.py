@@ -762,6 +762,7 @@ async def test_the_connection_test_hits_the_provider_and_audits_settings_test(
     [request] = vendor.received
     assert request["path"] == "/v1/chat/completions"
     assert request["body"]["model"] == "vendor-mini"
+    assert request["body"].get("max_tokens") == 4_096
     assert request["headers"]["authorization"] == f"Bearer {SECRET}"
 
     async with Session() as session:

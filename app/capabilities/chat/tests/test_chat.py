@@ -381,6 +381,7 @@ class _DyingProvider:
     def __init__(self, failure: Exception) -> None:
         """Script the failure the stream dies with."""
         self.failure = failure
+        self.request: CompletionRequest | None = None
 
     def describe(self) -> str:
         """Identify the provider that refuses to answer at all."""
@@ -391,7 +392,8 @@ class _DyingProvider:
         return []
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Raise the scripted failure before a single event."""
+        """Record the request and raise the scripted failure before a single event."""
+        self.request = request
         raise self.failure
         yield  # pragma: no cover — the raise above makes this an async generator
 
@@ -436,8 +438,10 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
     """
     await _seed(LOCAL_USER_ID, "Notizen", PASSAGE)
 
+    provider = _DyingProvider(failure)
+
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return _resolved(_DyingProvider(failure))
+        return _resolved(provider)
 
     monkeypatch.setattr(chat_router, "resolve_provider", _dying)
     with caplog.at_level("ERROR", logger="narrare"):
@@ -456,6 +460,8 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
     assert "sk-SENTINEL-KEY-18" not in response.text
     assert "SENTINEL-PROSE-18" not in response.text
     assert "sk-SENTINEL-KEY-18" not in caplog.text
+    assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
 
 
 class _OtherModel:

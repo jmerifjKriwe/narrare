@@ -9,6 +9,7 @@ on an in-memory backend installed per test, the Fernet tier on
 NARRE_KEYRING=off.
 """
 
+import logging
 from collections.abc import Iterator  # noqa: TC003
 from uuid import uuid4
 
@@ -180,3 +181,44 @@ def test_erasing_in_the_fernet_tier_has_nothing_to_touch(
     secrets.save_key(uuid4(), KEY)
 
     secrets.erase_key(uuid4())  # the ciphertext lives in the column, not here
+
+
+def _broken(*_: object) -> None:
+    raise RuntimeError(f"backend failed holding {KEY}")
+
+
+def test_compensation_restores_prior_and_erases_new_keychain_keys(
+    memory_keyring: _MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    profile_id = uuid4()
+    memory_keyring.entries[(secrets.SERVICE, str(profile_id))] = "new"
+    secrets.rollback_key(profile_id, "", KEY[-4:], KEY, "")
+    assert memory_keyring.get_password(secrets.SERVICE, str(profile_id)) == KEY
+    secrets.rollback_key(profile_id, "", None, None, "")
+    assert memory_keyring.get_password(secrets.SERVICE, str(profile_id)) is None
+
+
+def test_compensation_failure_logs_id_stage_type_only(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    profile_id = uuid4()
+    monkeypatch.setattr(secrets.keyring, "set_password", _broken)
+    with caplog.at_level(logging.ERROR, logger="narrare"):
+        secrets.rollback_key(profile_id, "", KEY[-4:], KEY, "")
+        monkeypatch.setenv("NARRE_KEYRING", "off")
+        secrets.erase_new_key(profile_id)
+        monkeypatch.setenv("NARRE_KEYRING", "on")
+        monkeypatch.setattr(secrets.keyring, "delete_password", _broken)
+        secrets.erase_new_key(profile_id)
+        assert secrets.previous_key(profile_id, "", KEY[-4:]) is None
+    assert caplog.messages == [
+        f"key store restore failed for {profile_id} (RuntimeError)",
+        f"key store erase failed for {profile_id} (NoKeyStoreError)",
+        f"key store erase failed for {profile_id} (RuntimeError)",
+        f"key store capture failed for {profile_id} (KeyUnavailableError)",
+    ]
+    assert KEY not in caplog.text and KEY[-4:] not in caplog.text

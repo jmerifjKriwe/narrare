@@ -8,7 +8,7 @@ of in later work's evidence.
 
 from collections.abc import AsyncIterator  # noqa: TC003
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.llm.audit import CAP, audited_stream, record_call
+from app.kernel.llm.audit import CAP, audited_stream, book_call, record_call
 from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.contract import (
     DONE,
@@ -260,6 +260,68 @@ async def test_record_call_rides_the_callers_commit_and_never_commits_alone() ->
     async with Session() as reader:
         after = await reader.scalar(text("SELECT count(*) FROM llm_calls"))
     assert after == 1
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_record_call_carries_the_caller_supplied_attempt_identifier() -> None:
+    """The caller's stable attempt UUID becomes the row's primary key."""
+    attempt = uuid4()
+    async with Session() as session:
+        await record_call(
+            session,
+            attempt_id=attempt,
+            user_id=OWNER,
+            task_key="knowledge.extract-entities",
+            provider_kind="fake",
+            model="fake",
+            latency_ms=3,
+            status="ok",
+            prompt_text="PURPOSE: extract-entities",
+            response_text="[]",
+        )
+        await session.commit()
+
+    row = await _the_row()
+    assert row.id == attempt
+
+
+async def _book_attempt(attempt: UUID) -> None:
+    """Book one minimal attempt through the durable idempotent helper."""
+    await book_call(
+        attempt_id=attempt,
+        user_id=OWNER,
+        task_key="knowledge.extract-entities",
+        provider_kind="fake",
+        model="fake",
+        latency_ms=3,
+        status="ok",
+        prompt_text="PURPOSE: extract-entities",
+        response_text="[]",
+    )
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_book_call_is_idempotent_for_the_same_attempt_identifier() -> None:
+    """Booking the same stable attempt twice leaves exactly one durable row."""
+    attempt = uuid4()
+    await _book_attempt(attempt)
+    await _book_attempt(attempt)
+
+    async with Session() as session:
+        ids = (await session.execute(text("SELECT id FROM llm_calls"))).scalars().all()
+    assert ids == [attempt]
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_each_new_attempt_identifier_books_its_own_row() -> None:
+    """A fresh attempt UUID is a new row, never collapsed into the first."""
+    first, second = uuid4(), uuid4()
+    await _book_attempt(first)
+    await _book_attempt(second)
+
+    async with Session() as session:
+        ids = (await session.execute(text("SELECT id FROM llm_calls"))).scalars().all()
+    assert set(ids) == {first, second}
 
 
 class _ScriptedProvider:

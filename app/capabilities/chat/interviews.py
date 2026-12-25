@@ -5,8 +5,9 @@ A short read hands back the session, its proposal and the newest turns, and
 ends. The prompt renders and the provider resolves; that transaction ends too.
 Then one transaction takes the session's lock, allocates the two turns' ``seq``,
 merges the model's changes into the proposal as it stands under the lock and
-writes the audit rows. A failed turn writes its collected audit rows alone, in
-one short transaction, before the named refusal.
+commits the turn together with its successful attempt audit rows. A failed
+turn books its collected attempts alone, in their own short transactions via
+``book_call``, so a failed attempt stays durable even though no turn lands.
 
 The proposal is merged, not replaced: the model's answer is compared with the
 proposal it was given, and only what it changed is written; untouched parts
