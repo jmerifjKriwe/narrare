@@ -1,6 +1,8 @@
 """Startup configuration is observable and fails fast on a mismatch."""
 
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -52,6 +54,41 @@ _ENVIRONMENT = (
 def _clean_configuration_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in _ENVIRONMENT:
         monkeypatch.delenv(name, raising=False)
+
+
+def test_the_development_switch_has_its_own_flag_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fake switch reads by itself, independent of the validation module."""
+    from app.kernel.config_flags import fakes_allowed
+
+    for value, expected in (("1", True), (" 1 ", True), ("true", False), ("", False)):
+        monkeypatch.setenv("NARRE_ALLOW_FAKE", value)
+        assert fakes_allowed() is expected
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import app.kernel.configuration; import app.kernel.llm.resolution",
+        "import app.kernel.llm.resolution; import app.kernel.configuration",
+        "import app.kernel.config_flags; import app.kernel.llm.resolution",
+        "import app.kernel.embeddings.state; import app.kernel.configuration",
+        "import app.kernel.configuration; import app.kernel.embeddings.state",
+        "import app.api.main",
+    ],
+)
+def test_fresh_process_import_orders_succeed(statement: str) -> None:
+    """Either fresh import order boots without the configuration cycle."""
+    root = Path(__file__).resolve().parents[3]
+    result = subprocess.run(  # noqa: S603  fixed argv, this interpreter, no shell
+        [sys.executable, "-c", statement],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_active_providers_are_logged(

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from httpx import URL, InvalidURL
 
+from app.kernel.config_flags import fakes_allowed as fakes_allowed
 from app.kernel.embeddings import get_embedding_provider_from_environment
 from app.kernel.interchange.rooted import INTERCHANGE_ROOT_ENV, parse_interchange_root
 from app.kernel.llm.resolution import environment_provider
@@ -206,16 +207,6 @@ def normalize_host_header(value: str) -> str:
     ):
         raise ValueError(f"not a host header: {value!r}")
     return _canonical_hostname(hostname)
-
-
-def fakes_allowed() -> bool:
-    """Whether the development switch permits the fake providers.
-
-    Only the exact value ``1`` counts, after stripping surrounding whitespace.
-    ``true``, ``yes`` and ``0`` are refusals, not a silent admission: a user who
-    types one into a field gets a named error instead of a fake answer.
-    """
-    return environ.get("NARRE_ALLOW_FAKE", "").strip() == "1"
 
 
 def _validate_operator_variables() -> None:

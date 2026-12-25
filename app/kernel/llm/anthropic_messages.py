@@ -5,8 +5,10 @@ The protocol is one POST with its own headers (``x-api-key``,
 mandatory ``max_tokens`` — one request, no SDK between it and the socket. The
 openai-chat adapter's invariants carry over unchanged: one raise (``httpx``
 gets no retry count to spend), delta pieces in arrival order, one Usage from
-the frames the server reports, and exactly one terminal DONE whether or not
-the stream sent its own ``message_stop``. Errors propagate without DONE.
+the frames the server reports, and one terminal DONE only after the stream
+sent its own ``message_stop``. EOF without it raises the typed incomplete
+failure after the deltas; one wall-clock budget bounds the attempt and closes
+the transport on expiry. Errors propagate without DONE.
 
 The refusal path maps the two failures a user can act on into the contract's
 typed vocabulary — a 404 (or an in-stream ``not_found_error``) names the
@@ -20,22 +22,28 @@ exception; the error frames (plan Task 8) are where codes become messages.
 import asyncio
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
+from time import monotonic
 from typing import Any, cast
 
 import httpx
+from anyio import CancelScope
 
 from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
+    DEFAULT_REQUEST_TIMEOUT,
     DONE,
     CompletionEvent,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     ModelNotFoundError,
     ProviderAuthError,
+    ProviderTimeoutError,
     Usage,
 )
 from app.kernel.llm.discovery import fetch_model_ids
 from app.kernel.llm.models import DEFAULT_MAX_TOKENS
+from app.kernel.llm.streaming import attempt_budget
 
 ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
 """Where the Messages wire lives when a provider row names no endpoint of its own."""
@@ -47,7 +55,7 @@ STRUCTURED_OUTPUTS_BETA = "structured-outputs-2025-11-13"
 """The beta feature a ``response_schema`` request needs, sent as
 ``anthropic-beta`` beside the ``output_format`` body field it unlocks."""
 
-TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
+TIMEOUT = httpx.Timeout(connect=10.0, read=DEFAULT_REQUEST_TIMEOUT, write=10.0, pool=10.0)
 """Reading waits: a completion streams for as long as the model takes — the
 same split-second connect bound and patient read bound the openai-chat
 adapter's client carries."""
@@ -146,7 +154,7 @@ class AnthropicMessagesProvider:
         return problems
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Stream text and reported usage, then DONE on normal completion.
+        """Stream text and reported usage, then DONE when the wire says message_stop.
 
         System turns are hoisted out of the message list and joined with one
         newline — the wire wants them in a ``system`` field, and a prompt
@@ -158,8 +166,13 @@ class AnthropicMessagesProvider:
         report; a missing count stays ``None`` (unknown), never 0. When the
         stream ends or fails before an output count arrives, the reported input
         count is still yielded with ``output_tokens=None`` before DONE or the
-        raise. Both the wire's own ``message_stop`` and a normal EOF end with
-        exactly one DONE; a refusal or an error event raises without one.
+        raise. The whole attempt — headers and every chunk — is bounded by one
+        wall-clock budget (the profile's ``request_timeout`` or the shared
+        default); expiry closes the transport and raises the typed budget
+        error. ``message_stop`` is the completion marker: EOF without it
+        keeps the received deltas and usage, then raises
+        :class:`IncompleteStreamError` without DONE. A refusal or an error
+        event raises without one.
         """
         system = "\n".join(
             message.content for message in request.messages if message.role == "system"
@@ -198,6 +211,7 @@ class AnthropicMessagesProvider:
 
         input_tokens: int | None = None
         usage_yielded = False
+        marker_seen = False
 
         def pending_usage() -> tuple[Usage, ...]:
             """The reported input count still owed before DONE or the raise."""
@@ -207,22 +221,35 @@ class AnthropicMessagesProvider:
             usage_yielded = True
             return (Usage(input_tokens=input_tokens, output_tokens=None),)
 
+        budget = (
+            self.request_timeout if self.request_timeout is not None else DEFAULT_REQUEST_TIMEOUT
+        )
+        deadline = monotonic() + budget
         failure: SafeRuntimeError | None = None
+        client = httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
+        )
         try:
-            async with (
-                httpx.AsyncClient(
-                    base_url=self.base_url,
-                    timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
-                ) as client,
-                client.stream("POST", "/messages", headers=headers, json=body) as response,
-            ):
+            response_cm = client.stream("POST", "/messages", headers=headers, json=body)
+            entered = False
+            try:
+                with attempt_budget(deadline):
+                    response = await response_cm.__aenter__()
+                entered = True
                 if response.status_code >= 300:
                     raise _refusal(self.model, response.status_code)
                 try:
-                    async for line in response.aiter_lines():
+                    lines = response.aiter_lines()
+                    while True:
+                        try:
+                            with attempt_budget(deadline):
+                                line = await anext(lines)
+                        except StopAsyncIteration:
+                            break
                         if not line.startswith("data:"):
-                            # The ``event:`` lines repeat the payload's type; the
-                            # payload is the one authority this parser needs.
+                            # The ``event:`` lines repeat the payload's type;
+                            # the payload is the one authority this parser needs.
                             continue
                         event = _parse_event(line)
                         kind = event.get("type")
@@ -245,6 +272,7 @@ class AnthropicMessagesProvider:
                                     output_tokens=output,
                                 )
                         elif kind == "message_stop":
+                            marker_seen = True
                             break
                         elif kind == "error":
                             raise _stream_error(self.model, event)
@@ -252,18 +280,28 @@ class AnthropicMessagesProvider:
                     for pending in pending_usage():
                         yield pending
                     raise
+            finally:
+                with CancelScope(shield=True):
+                    if entered:
+                        await response_cm.__aexit__(None, None, None)
+        except httpx.TimeoutException:
+            failure = ProviderTimeoutError()
         except httpx.HTTPError:
             failure = SafeRuntimeError("the provider could not be reached")
         except ValueError, TypeError, KeyError, AttributeError:
             failure = SafeRuntimeError("the provider answered malformed stream data")
+        finally:
+            with CancelScope(shield=True):
+                await client.aclose()
         if failure is not None:
             for pending in pending_usage():
                 yield pending
             raise failure from None
         for pending in pending_usage():
             yield pending
-        # Exactly one terminal event, whether or not the server sent its own
-        # message_stop — a proxy may close the stream without one.
+        if not marker_seen:
+            raise IncompleteStreamError
+        # Exactly one terminal event, only after the wire's own message_stop.
         yield DONE
 
     async def list_models(self) -> list[str]:

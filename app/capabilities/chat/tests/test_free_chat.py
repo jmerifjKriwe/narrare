@@ -38,6 +38,7 @@ from app.kernel.llm.contract import (
     CompletionEvent,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     Usage,
 )
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
@@ -680,6 +681,48 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     assert rows[0]["status"] == "error"
     assert provider.request is not None
     assert provider.request.max_tokens == 4_096
+
+
+async def test_an_incomplete_stream_keeps_its_partial_text_but_stores_no_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A markerless EOF streams its partial delta then provider-error; no turn is stored."""
+    await _seed_passage()
+    novel = await _seed_novel()
+
+    class _IncompleteProvider:
+        def describe(self) -> str:
+            return "incomplete"
+
+        def configuration_problems(self) -> list[str]:
+            return []
+
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            yield Delta("Teilantwort")
+            raise IncompleteStreamError
+
+        async def list_models(self) -> list[str]:
+            return []
+
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_IncompleteProvider()))
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert _answer(response.text) == "Teilantwort"
+    assert event_names(response.text) == ["message", "message", "error"]
+    assert response.text.endswith(
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider stream ended before its completion marker"}\n\n'
+    )
+    assert turns == []
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["status"] == "error"
 
 
 async def test_a_closed_session_answers_409_json_before_any_stream() -> None:

@@ -15,7 +15,7 @@ dies before its first token the named 502 face; the second immediate call
 is refused with the 429 and the wait. The audit lands under the key's task
 — every provider call's row — while no domain table ever carries the draft
 or the answer. A reader who walks away at the context frame leaves the
-already-primed call's row, marked interrupted.
+already-primed call's row, booked as a ``provider-error`` failure.
 """
 
 import json
@@ -394,13 +394,13 @@ async def test_a_walkaway_at_the_context_frame_audits_the_primed_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The context frame arrives after the call was primed: a reader who walks
-    away there leaves exactly that call's row, marked interrupted.
+    away there leaves exactly that call's row, coded ``provider-error``.
 
     D1 of the streaming-seams design keeps the live test's context frame inside
     ``answer_events``' ``try``, so closing the response closes the audited
-    stream before the close returns. The row is the interrupted stream's — the
-    primed delta as its text, ``stream interrupted`` as its error — not a row
-    the loop's finalizer might have lost.
+    stream before the close returns. The row is the walk-away attempt's — the
+    primed delta as its text, the closed ``provider-error`` code as its
+    failure — not a row the loop's finalizer might have lost.
     """
     novel_id = await _novel()
     chapter_id = await _chapter(novel_id)
@@ -428,7 +428,7 @@ async def test_a_walkaway_at_the_context_frame_audits_the_primed_call(
     row = rows[0]
     assert row["task_key"] == CONTINUATION
     assert row["status"] == "error"
-    assert row["error_code"] is None
+    assert row["error_code"] == "provider-error"
     async with Session() as session:
         tables = set(
             (

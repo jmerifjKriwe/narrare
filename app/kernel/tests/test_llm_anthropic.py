@@ -8,6 +8,9 @@ adapter raises, so the surfaces above can name the mistake without knowing
 which vendor refused.
 """
 
+from collections.abc import Generator  # noqa: TC003
+from contextlib import contextmanager
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -18,7 +21,7 @@ from sqlalchemy import text
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import ErrorCode, SafeRuntimeError
-from app.kernel.llm import anthropic_messages
+from app.kernel.llm import anthropic_messages, streaming
 from app.kernel.llm.anthropic_messages import (
     DEFAULT_MAX_TOKENS,
     AnthropicMessagesProvider,
@@ -27,11 +30,15 @@ from app.kernel.llm.anthropic_messages import (
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import (
     DONE,
+    CompletionReason,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     Message,
     ModelNotFoundError,
     ProviderAuthError,
+    ProviderTimeoutError,
+    StreamTimeBudgetError,
     Usage,
     error_code,
 )
@@ -53,11 +60,31 @@ EXPECTED_EVENTS = [
 ]
 
 
+@contextmanager
+def _instant_fail_after(seconds: float) -> Generator[None]:
+    """Controlled timing seam for the budget guard's fail_after."""
+    assert seconds > 0
+    yield
+
+
+class _RisingClock:
+    """Returns 0 for the first guard, then the deadline onwards."""
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return 0.0 if self.calls == 1 else self.deadline
+
+
 def _provider(
     base_url: str,
     model: str = "vendor-mini",
     api_key: str = "test-key",
     temperature_default: float | None = None,
+    request_timeout: float | None = None,
 ) -> AnthropicMessagesProvider:
     """Build a provider for the test endpoint with optional overrides."""
     return AnthropicMessagesProvider(
@@ -65,6 +92,7 @@ def _provider(
         model=model,
         api_key=api_key,
         temperature_default=temperature_default,
+        request_timeout=request_timeout,
     )
 
 
@@ -103,19 +131,24 @@ async def test_the_adapter_maps_the_messages_stream() -> None:
     assert events == EXPECTED_EVENTS
 
 
-async def test_done_is_last_without_the_wires_stop_frame_too() -> None:
-    """A stream closing without ``message_stop`` still ends with exactly one DONE.
+async def test_a_stream_closing_without_the_wires_stop_frame_is_incomplete() -> None:
+    """A stream closing without ``message_stop`` keeps its deltas, but raises.
 
-    The mirror of the openai adapter's no-``[DONE]`` pin: a proxy may close
-    the stream after the usage frame, and EOF is a normal ending, not an
-    answer that quietly stopped.
+    The mirror of the openai adapter's marker pin: EOF is not completion. The
+    deltas and reported usage stay readable, no DONE follows, and the typed
+    failure maps to provider-error.
     """
     with messages_vendor() as vendor:
         vendor.omit_stop_frame()
-        events = [
-            event async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
-        ]
-    assert events == EXPECTED_EVENTS
+        events: list[object] = []
+        with pytest.raises(IncompleteStreamError) as raised:
+            async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi")):
+                events.append(event)
+        assert len(vendor.received) == 1
+    assert events == EXPECTED_EVENTS[:-1]
+    assert raised.value.reason is CompletionReason.EOF
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert "the provider stream ended before its completion marker" in str(raised.value)
 
 
 async def test_the_request_carries_the_headers_the_model_and_the_hoisted_system() -> None:
@@ -200,6 +233,30 @@ async def test_a_transport_failure_is_a_safe_sentence_without_the_marker(
     assert failure.__cause__ is None
     assert failure.__context__ is None
     assert error_code(failure) is ErrorCode.UNKNOWN
+
+
+async def test_a_transport_timeout_uses_the_general_timeout_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read/connect timeout before the total budget is ProviderTimeoutError."""
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    def transport_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(anthropic_messages.httpx, "AsyncClient", transport_client)
+    with pytest.raises(ProviderTimeoutError) as raised:
+        [
+            event
+            async for event in _provider("http://vendor.example/v1").stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    assert str(raised.value) == "the provider call timed out"
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
 
 
 async def test_a_malformed_stream_frame_is_a_safe_sentence_without_the_marker(
@@ -317,6 +374,94 @@ def test_an_in_stream_error_with_a_non_object_field_stays_unclassified() -> None
     assert isinstance(failure, RuntimeError)
     assert not isinstance(failure, ModelNotFoundError | ProviderAuthError)
     assert "error event" in str(failure)
+
+
+async def test_a_paced_stream_inside_the_total_budget_completes() -> None:
+    """A slow Messages stream that ends before the total budget completes."""
+    budget = 1.0
+    with messages_vendor() as vendor:
+        vendor.pace_chunks(0.05)
+        provider = _provider(vendor.base_url, request_timeout=budget)
+        started = monotonic()
+        events = [event async for event in provider.stream(CompletionRequest.user("Hi"))]
+        elapsed = monotonic() - started
+    assert events == EXPECTED_EVENTS
+    assert elapsed < budget
+
+
+async def test_a_stream_finishing_just_inside_the_budget_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: a positive remaining budget lets the marker stream finish."""
+    budget = 10.0
+    with messages_vendor() as vendor:
+        monkeypatch.setattr(anthropic_messages, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", lambda: budget - 0.001)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events = [
+            event
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    assert events == EXPECTED_EVENTS
+
+
+async def test_a_stream_at_the_budget_boundary_stops_with_the_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: remaining zero stops the stream with StreamTimeBudgetError."""
+    budget = 10.0
+    clock = _RisingClock(budget)
+    with messages_vendor() as vendor:
+        monkeypatch.setattr(anthropic_messages, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            ):
+                events.append(event)
+    assert clock.calls > 1
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert DONE not in events
+
+
+async def test_an_endless_stream_exhausts_the_total_budget_and_closes_the_transport() -> None:
+    """Chunks arriving forever hit the total budget: typed failure, transport closed."""
+    budget = 0.4
+    with messages_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        provider = _provider(vendor.base_url, request_timeout=budget)
+        started = monotonic()
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in provider.stream(CompletionRequest.user("Hi")):
+                events.append(event)
+        elapsed = monotonic() - started
+        assert vendor.client_closed.wait(timeout=3.0)
+        assert len(vendor.received) == 1
+    assert elapsed >= budget * 0.75
+    assert elapsed < budget + 1.5
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert any(isinstance(event, Delta) for event in events)
+    assert DONE not in events
+
+
+async def test_closing_the_stream_early_closes_the_transport_promptly() -> None:
+    """A consumer abort closes the connection without yielding DONE."""
+    with messages_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        stream = _provider(vendor.base_url, request_timeout=5.0).stream(
+            CompletionRequest.user("Hi")
+        )
+        first = await anext(stream)
+        assert isinstance(first, Delta)
+        await stream.aclose()  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+        assert vendor.client_closed.wait(timeout=3.0)
+        assert len(vendor.received) == 1
 
 
 async def test_unset_optionals_are_absent_and_max_tokens_gets_the_default() -> None:

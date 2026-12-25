@@ -12,6 +12,16 @@ const KEY_STORE_REMEDY =
 describe("the bounded provider failure vocabulary", () => {
   it.each([
     ["the provider call timed out", "errors.providerTimeout", undefined],
+    [
+      "the provider call timed out (time budget exceeded)",
+      "errors.providerTimeout",
+      undefined,
+    ],
+    [
+      "the provider stream ended before its completion marker",
+      "errors.providerStreamError",
+      undefined,
+    ],
     ["the provider could not be reached", "errors.providerUnreachable", undefined],
     ["the provider call failed", "errors.providerFailed", undefined],
     ["the endpoint refused the credential (401)", "errors.providerCredentialRefused", undefined],

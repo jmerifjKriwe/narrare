@@ -17,7 +17,7 @@ from app.capabilities.settings.schemas import (
     SettingsErrorRead,
     TaskEffectiveRead,
 )
-from app.kernel.configuration import fakes_allowed
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.llm.models import DEFAULT_OUTPUT_PROFILE
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
