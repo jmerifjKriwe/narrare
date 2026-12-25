@@ -36,8 +36,9 @@ services:
       # unconfigured, and AI actions say no model is configured. The values
       # below the provider matter only for openai-compatible, which reaches a
       # model through an endpoint you run or rent (Ollama, llama.cpp, vLLM, a
-      # cloud API); a non-loopback endpoint needs NARRE_EMBEDDING_API_KEY even
-      # when the server ignores it.
+      # cloud API). Only localhost, 127.0.0.1, ::1 and host.docker.internal
+      # may omit NARRE_EMBEDDING_API_KEY; every other host needs one even when
+      # the server ignores it or the endpoint is http://.
       # granite-embedding:278m measured best in the embedding bench (R@1 0.833
       # on corpus v2). NARRE_EMBEDDING_PROVIDER still decides.
       NARRE_EMBEDDING_PROVIDER: ${NARRE_EMBEDDING_PROVIDER:-}
@@ -48,11 +49,15 @@ services:
       NARRE_EMBEDDING_BATCH_SIZE: ${NARRE_EMBEDDING_BATCH_SIZE:-16}
       # The chat model can also come from the environment instead of a provider
       # profile in the app. Optional like embeddings: an install that sets none
-      # of these starts unconfigured. The environment tier does not demand TLS:
-      # an http:// model on any host works here with a key (use a placeholder
-      # over cleartext http://). A provider profile in the app needs https://
-      # for public and suffix-named hosts; plain http:// is accepted only for a
-      # private IP literal or an exact local name, with a key.
+      # of these starts unconfigured. Only localhost, 127.0.0.1, ::1 and
+      # host.docker.internal work without a key; every other host — another
+      # private IP literal included — needs NARRE_LLM_API_KEY even over http://
+      # (use a placeholder there). The environment tier applies no TLS check and
+      # accepts http:// on any host, keyless for those four and with a key
+      # elsewhere. A provider profile in the app requires a key for any host
+      # outside those four local names, requires https:// for a public or
+      # suffix-named host, and accepts http:// only for a private IP literal or
+      # an exact local name.
       NARRE_LLM_PROVIDER: ${NARRE_LLM_PROVIDER:-}
       NARRE_LLM_BASE_URL: ${NARRE_LLM_BASE_URL:-https://api.openai.com/v1}
       NARRE_LLM_MODEL: ${NARRE_LLM_MODEL:-}

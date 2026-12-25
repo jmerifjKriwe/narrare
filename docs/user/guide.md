@@ -29,9 +29,10 @@ prose stays where it is.
 A fresh instance lands on the welcome screen. You do not have to configure a
 model first: the setup wizard's connection step can connect one, and its
 „Ohne KI fortfahren" (continue without AI) way sets Narrare up without one —
-every AI action then reports that AI is switched off and links to
-**Settings → AI rules**. Connect a real provider there when you want the model
-to write with you;
+normal AI actions then report that AI is switched off and link to
+**Settings → AI rules**, while explicitly clicked connection tests there can
+still probe a configured provider with a short fixed diagnostic text. Connect a
+real provider there when you want the model to write with you;
 that is described under [Providers, models, and output profiles](#providers-models-and-output-profiles).
 
 Some controls are visible but disabled and carry a "Not available yet" note.
@@ -328,11 +329,13 @@ The driver card also carries the master switch for AI itself. **Turn AI off**
 the „Ohne KI fortfahren?" dialog names what stays off — continuation,
 extraction, the consistency check, the interview and the source search — and
 only its acknowledged **Continue** switches off. While AI is off, the card
-wears the warning face „KI ist ausgeschaltet" (AI is switched off), every AI
-action reports that AI is switched off, and the card's switch reads **Turn AI
-back on** („KI wieder einschalten"). Switching on needs no confirmation;
-without a configured provider the card then shows **No model configured**
-(„Kein Modell eingerichtet") and links to the provider section.
+wears the warning face „KI ist ausgeschaltet" (AI is switched off), normal AI
+actions report that AI is switched off, and the card's switch reads **Turn AI
+back on** („KI wieder einschalten"). The explicit model and embedding
+connection tests in this page are not gated by the switch: they still send a
+short fixed probe text to the configured provider. Switching on needs no
+confirmation; without a configured provider the card then shows **No model
+configured** („Kein Modell eingerichtet") and links to the provider section.
 
 ## Knowledge, planning, settings, and prompts
 

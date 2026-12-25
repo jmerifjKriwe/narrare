@@ -116,24 +116,43 @@ independently:
 automatic switch between cloud and local and does not retry a failed call on
 another provider.
 
-- **Text, per task:** with AI switched off every AI action is refused;
-  otherwise the task's own assignment wins, then an assignment on another task
-  of the same capability segment, then the default model, then the environment
-  tier, then nothing and the surface says no model is configured.
-- **Embeddings:** with AI switched off every embedding action is refused;
-  otherwise the active embedding profile serves, then the environment tier,
-  then unconfigured and search and ingestion say so.
+- **Text, per task:** with AI switched off, the user's switch answers before
+  every tier: every task row reads as not configured with no token allowance,
+  normal AI actions (continuation, chat, extraction, the consistency check, the
+  interview) are refused with the AI-switched-off error, and the diagnostics
+  driver reads *AI disabled*. Explicitly clicked connection tests in
+  **Settings → AI rules** are not gated by the switch: they still send a short
+  fixed probe text to the configured model. Otherwise the task's own assignment
+  wins, then an assignment on another task of the same capability segment, then
+  the default model, then the environment tier, then nothing and the surface
+  says no model is configured.
+- **Embeddings:** with AI switched off, embedding resolution answers AI disabled
+  before the active profile or the environment tier, so source search and
+  ingestion are refused; explicitly clicked embedding tests in **Settings → AI
+  rules** are not gated by the switch and still send a short fixed probe text to
+  the configured endpoint. Otherwise the active embedding profile serves, then
+  the environment tier, then unconfigured and search and ingestion say so.
 
-**Endpoint rules.** LAN endpoints may use `http://` on a private address; the
-exact rules are in the
+**Endpoint rules.** Only `localhost`, `127.0.0.1`, `::1` and
+`host.docker.internal` work without a key; every other host needs one,
+including another private IP literal on the LAN even over `http://`. For a
+provider profile, `http://` is accepted only for a private IP literal or an
+exact local name, while public and suffix-named hosts need `https://`; the
+environment tier accepts `http://` on any host, keyless for those four and
+with a key elsewhere. The exact rules are in the
 [installation guide](docs/user/install.md#data-paths-and-providers).
 
 **Settings → AI rules** shows what answers: the tasks section resolves each
 task row through the same cascade and shows its effective chip (a stored model's
 name on hover, the offline fake mark, or *Not configured*); **Embeddings** shows
 the active profile or that the environment serves; and the diagnostics panel
-reports the driver state (configured, fake, unconfigured or AI disabled). The
-setup details and endpoint examples are in
+reports the driver state (configured, fake, unconfigured or AI disabled). A task
+row that falls through to an environment-backed real text model has no stored
+profile name, so its chip shows only the effective token allowance (the balanced
+4,096-token default) with no hover name, no fake mark and no *Not configured*
+label, and the diagnostics driver reads *configured*; verify that model and
+endpoint in the deployment's `NARRE_LLM_MODEL` and `NARRE_LLM_BASE_URL`.
+The setup details and endpoint examples are in
 [Installation](docs/user/install.md#data-paths-and-providers).
 [Watch: From first open to ready](assets/video/first-start.mp4)
 
