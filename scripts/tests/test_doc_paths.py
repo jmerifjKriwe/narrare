@@ -533,7 +533,7 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
         "target=restore_${id//-/}",
         "old=previous_${id//-/}",
         'createdb -U narrare -T template0 "$target"',
-        "pg_restore --exit-on-error --single-transaction --no-owner",
+        "pg_restore --exit-on-error --single-transaction --no-owner --no-acl",
         '-d "$target" < "$archive"',
         "ON_ERROR_STOP=1",
         "BEGIN READ ONLY",
@@ -571,6 +571,9 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
         "pgsslmode",
         "pgport",
         "transaction_timeout",
+        "--no-acl",
+        "runtime role",
+        "does not exist yet",
     ):
         if term not in prose:
             pytest.fail(f"missing restore precaution: {term}")
@@ -603,5 +606,6 @@ def test_external_restore_uses_distinct_maintenance_db_and_missing_original() ->
         "absent",
         "createdb --maintenance-db=maintenance -U narrare -T template0 books",
     )
+    _ordered(prose, "--no-acl", "verified promotion", "migrate.env", "runtime role")
     if re.search(r"\bcreatedb\b[^.]*\|\|", prose):
         pytest.fail("never ignore a creation failure")
