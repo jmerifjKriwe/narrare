@@ -81,6 +81,13 @@ jobs:
             *) echo "::error::release tag '$tag' does not start with v"; exit 1 ;;
           esac
           version="${tag#v}"
+          # Validate the version before anything is built or published: a tag
+          # the shared-tags job would reject later must fail here, before the
+          # version tag moves and the draft becomes public.
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::release tag '$tag' is not strict MAJOR.MINOR.PATCH"
+            exit 1
+          fi
           commit=$(git rev-parse HEAD)
           # The event commit must be the tag's commit: on a tag push it is
           # the sha the tag pointed at when the push landed, and on a manual
@@ -219,15 +226,32 @@ jobs:
           docker tag narrare:candidate "$SOURCE"
           docker push "$SOURCE"
 
-      # Read the pushed digest from the registry: the gates name these bytes by
-      # digest, never by re-resolving the candidate tag.
+      # Read the digest this run's push recorded on the local image: the gates
+      # name these bytes by digest, never by re-resolving the mutable
+      # `sha-<commit>` candidate tag another run on the same commit can move.
       - name: Read the pushed digest
         id: digest
         env:
           SOURCE: ${{ needs.resolve.outputs.source }}
         run: |
           set -euo pipefail
-          digest=$(docker buildx imagetools inspect "$SOURCE" --format '{{.Manifest.Digest}}')
+          repository="${SOURCE%:*}"
+          pushed=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          digest=""
+          matches=0
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            case "$ref" in
+              "$repository@"*)
+                digest="${ref#*@}"
+                matches=$((matches + 1))
+                ;;
+            esac
+          done <<< "$pushed"
+          if [ "$matches" -ne 1 ]; then
+            echo "::error::expected one pushed digest for $SOURCE under $repository, found $matches"
+            exit 1
+          fi
           if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::registry returned an invalid digest '$digest' for $SOURCE"
             exit 1
@@ -585,10 +609,13 @@ jobs:
   # Shared tags are recomputed inside one global lane from the active version
   # tags, after the version's immutable publication finished in `publish`. A
   # late or older run therefore never downgrades `:latest`, and a queued run
-  # cancelled from the pending slot is harmless: the executing run sees every
-  # published version tag, including the displaced release's own, and places
-  # the shared tags accordingly. The lane is global and non-cancelling: a
-  # queued release must not cancel a shared-tag move already in progress.
+  # cancelled from the pending slot is harmless when the executing run lists
+  # the displaced release's published tag; a running job that listed tags
+  # before that release published leaves the line tag for a retry or a later
+  # release. GitHub Latest is chosen separately from the newest published
+  # release so a newer draft is never selected. The lane is global and
+  # non-cancelling: a queued release must not cancel a shared-tag move already
+  # in progress.
   shared-tags:
     needs: publish
     runs-on: ubuntu-latest
@@ -614,6 +641,9 @@ jobs:
       # sha-* tags, prereleases and malformed tags are ignored; a malformed
       # candidate fails closed. The candidate's own published version is always
       # included so a lagging package listing cannot resolve an older newest.
+      # GitHub Latest is chosen separately from the published (non-draft)
+      # releases: a newer version tag whose draft publication failed must keep
+      # the registry alias placement without being selected as Latest.
       - name: Choose the shared tags to move
         id: shared
         env:
@@ -652,11 +682,14 @@ jobs:
               ;;
           esac
           tags_file=$(mktemp)
-          trap 'rm -f "$tags_file"' EXIT
+          releases_file=$(mktemp)
+          trap 'rm -f "$tags_file" "$releases_file"' EXIT
           gh api --paginate \
             "$scope/$owner/packages/container/$package/versions$filter" \
             --jq '.[].metadata.container.tags[]?' > "$tags_file"
-          python3 - "$tags_file" "$version" "$image" <<'PY' >> "$GITHUB_OUTPUT"
+          gh release list --exclude-drafts --limit 100 --json tagName \
+            --jq '.[].tagName' > "$releases_file"
+          python3 - "$tags_file" "$releases_file" "$version" "$image" <<'PY' >> "$GITHUB_OUTPUT"
           import re
           import sys
 
@@ -670,7 +703,7 @@ jobs:
               return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
-          path, version, image = sys.argv[1:4]
+          path, releases_path, version, image = sys.argv[1:5]
           candidate = parse(version)
           if candidate is None:
               print(
@@ -693,13 +726,30 @@ jobs:
               "%d.%d=%d.%d.%d" % (line[0], line[1], entry[0], entry[1], entry[2])
               for line, entry in sorted(newest_by_line.items())
           )
+          with open(releases_path, encoding="utf-8") as handle:
+              published = []
+              for raw in handle:
+                  tag = raw.strip()
+                  if not tag.startswith("v"):
+                      continue
+                  parsed = parse(tag[1:])
+                  if parsed is not None:
+                      published.append(parsed)
+          if not published:
+              print(
+                  "no published release with a strict MAJOR.MINOR.PATCH tag",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          latest_release_version = "%d.%d.%d" % max(published)
           print(
-              "candidate=%s newest-overall=%s lines=%s"
-              % (candidate, newest_overall, line_tags),
+              "candidate=%s newest-overall=%s latest-release=%s lines=%s"
+              % (candidate, newest_overall, latest_release_version, line_tags),
               file=sys.stderr,
           )
           print("image=%s" % image)
           print("latest_version=%s" % latest_version)
+          print("latest_release_version=%s" % latest_release_version)
           print("line_tags=%s" % line_tags)
           PY
 
@@ -707,10 +757,10 @@ jobs:
       # active :<major.minor> line to that line's newest version, copying each
       # version's digest with --prefer-index=false so the single manifest (and
       # its digest) is preserved. A target already naming the same digest is
-      # left alone; every move is read back and compared. Only the newest
-      # release is marked Latest: publish already published this candidate
-      # with --latest=false, and GitHub's latest=true moves the designation
-      # atomically, so re-running is idempotent.
+      # left alone; every move is read back and compared. The newest published
+      # (non-draft) release is marked Latest: publish already published this
+      # candidate with --latest=false, and GitHub's latest=true moves the
+      # designation atomically, so re-running is idempotent.
       - name: Move the shared tags and mark the newest release Latest
         id: move
         env:
@@ -718,6 +768,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           IMAGE: ${{ steps.shared.outputs.image }}
           LATEST_VERSION: ${{ steps.shared.outputs.latest_version }}
+          LATEST_RELEASE_VERSION: ${{ steps.shared.outputs.latest_release_version }}
           LINE_TAGS: ${{ steps.shared.outputs.line_tags }}
         run: |
           set -euo pipefail
@@ -777,7 +828,11 @@ jobs:
             version="${pair#*=}"
             move_tag "$line" "$version"
           done
-          gh release edit "v$LATEST_VERSION" --latest=true
+          if [ -z "$LATEST_RELEASE_VERSION" ]; then
+            echo "::error::no published release version was selected for GitHub Latest"
+            exit 1
+          fi
+          gh release edit "v$LATEST_RELEASE_VERSION" --latest=true
 
   # A failed publish must not be discoverable only by scrolling through
   # Actions: one open issue per tag, labeled `ci/publish`, carries the failed

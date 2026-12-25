@@ -185,13 +185,31 @@ jobs:
           echo "repository=$image" >> "$GITHUB_OUTPUT"
           echo "source=$image:sha-$SHA" >> "$GITHUB_OUTPUT"
 
+      # Read the digest this run's push recorded on the local image, not the
+      # mutable `sha-<commit>` tag another run could move.
       - name: Read the pushed digest
         id: digest
         env:
           SOURCE: ${{ steps.push.outputs.source }}
         run: |
           set -euo pipefail
-          digest=$(docker buildx imagetools inspect "$SOURCE" --format '{{.Manifest.Digest}}')
+          repository="${SOURCE%:*}"
+          pushed=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          digest=""
+          matches=0
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            case "$ref" in
+              "$repository@"*)
+                digest="${ref#*@}"
+                matches=$((matches + 1))
+                ;;
+            esac
+          done <<< "$pushed"
+          if [ "$matches" -ne 1 ]; then
+            echo "::error::expected one pushed digest for $SOURCE under $repository, found $matches"
+            exit 1
+          fi
           if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::registry returned an invalid digest '$digest' for $SOURCE"
             exit 1

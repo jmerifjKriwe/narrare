@@ -24,9 +24,11 @@ bis zur Promotion") and the release-queue part of 32 ("Wartende Releases und Wer
 
 ### 1. One digest from the build to the gates and to publication
 
-- `publish.yml` container job: after pushing `$SOURCE` (`$IMAGE:sha-<commit>`), it reads the pushed
-  digest from the registry (`docker buildx imagetools inspect "$SOURCE" --format '{{.Manifest.Digest}}'`,
-  checked to be `sha256:<64 hex>`) and emits it as a job output `digest`. No later step resolves the
+- `publish.yml` container job: after pushing `$SOURCE` (`$IMAGE:sha-<commit>`), it reads the
+  digest this run's push recorded on the local image (`docker image inspect "$SOURCE" --format
+  '{{range .RepoDigests}}{{println .}}{{end}}'`, requiring exactly one `<image>@sha256:<64 hex>`
+  entry), not the shared mutable `sha-<commit>` tag another run can move, and emits it as a job
+  output `digest`. The release-gates container job uses the same read. No later step resolves the
   candidate tag again.
 - `container-gates` receives `$IMAGE@$DIGEST` as `image` (both in `publish.yml` and, for the
   release-PR gate, in `release-gates.yml`, whose `container` job emits the same `digest` output).
@@ -54,6 +56,9 @@ The `publish` job works on `$IMAGE@$DIGEST` only and in this order:
 
 ### 3. Immutable version tag and idempotent re-runs
 
+- `resolve` validates that the tag's version is strict `MAJOR.MINOR.PATCH` (no prerelease or
+  malformed tag) before any build or publication; `shared-tags` keeps the same check as a
+  safeguard.
 - Before moving `$IMAGE:$VERSION`: if the tag exists, read its digest. Equal to `$DIGEST` ->
   continue (a re-run of the same release resumes idempotently). Different -> fail, naming both digests;
   an existing version tag that names other bytes is never overwritten.
@@ -78,22 +83,30 @@ The `publish` job works on `$IMAGE@$DIGEST` only and in this order:
   published version included), resolves each chosen version's digest from its version tag, moves
   `:latest` to the digest of the newest version overall and `:<major.minor>` for every active
   `MAJOR.MINOR` line to the digest of that line's newest version, reads each moved tag back and
-  compares, and sets the GitHub Latest designation on the newest version's release
-  (`gh release edit "v<newest>" --latest=true`; other releases are public with false).
+  compares, and sets the GitHub Latest designation separately from the newest published (non-draft)
+  release listed with `gh release list --exclude-drafts` (`gh release edit
+  "v<newest-published>" --latest=true`; other releases are public with false), so a newer version
+  tag whose draft publication failed is never selected.
 - Because the decision is recomputed inside the critical section from active version tags, a late or
   older re-run never downgrades a shared tag, and a displaced waiting run that GitHub cancels from the
-  pending slot is harmless: the run that does execute sees every published version tag, including the
-  displaced release's own, and places `:latest` and every active line's `:<major.minor>` tag
-  accordingly. All three overlapping releases stay reachable under their version tags.
+  pending slot is harmless when the executing run lists the displaced release's published version
+  tag after it publishes and places `:latest` and every active line's `:<major.minor>` tag
+  accordingly. A running job can list tags before the displaced release publishes, and the
+  replacement pending job may fail before selection, so the running job cannot update the displaced
+  release's line tag; operators check the shared tags and rerun the failed `shared-tags` job when
+  needed. All three overlapping releases stay reachable under their version tags.
 
 ### 5. Failure and overlap semantics
 
 - Error before signing/verification finished: no tag changed, draft private.
 - Error during version promotion: the read-back and retry rules above make a retry with the same digest
   idempotent; a different digest for an existing version tag is refused.
-- Error in the shared-tags job: version tags and published releases stay as published; the shared
-  tags keep their old value until a retry or a later release recomputes them; the failure is reported
-  by the existing notify-failure job.
+- Error in the shared-tags job: version tags and published releases stay as published, but the
+  shared tags may be partially updated when the job fails (including after a read-back mismatch):
+  `:latest` moves first, then the line tags, then GitHub Latest, so a later failure leaves earlier
+  moves in place and the failing target may already have changed. Retry the failed `shared-tags`
+  job (not the whole workflow, whose `resolve` rejects an already-public Release) or let a later
+  release reconcile the shared tags; the failure is reported by the existing notify-failure job.
 - Three overlapping releases, a displaced waiting run and a late retry are simulated in the workflow
   tests with an isolated fake registry (no real registry, tag, signature or publish).
 

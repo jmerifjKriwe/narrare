@@ -803,7 +803,13 @@ def test_the_container_job_reads_and_emits_the_pushed_digest(
     read = _step(container, "Read the pushed digest")
     assert read.get("id") == "digest"
     script = str(read.get("run", ""))
-    assert "docker buildx imagetools inspect \"$SOURCE\" --format '{{.Manifest.Digest}}'" in script
+    assert (
+        "docker image inspect \"$SOURCE\" --format '{{range .RepoDigests}}{{println .}}{{end}}'"
+        in script
+    )
+    assert "buildx imagetools inspect" not in script, (
+        "the digest must not be read back from the shared mutable tag"
+    )
     assert "=~ ^sha256:[0-9a-f]{64}$" in script
     assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in script
     if workflow_path == PUBLISH:
@@ -813,7 +819,9 @@ def test_the_container_job_reads_and_emits_the_pushed_digest(
         assert push.get("id") == "push"
         assert read["env"]["SOURCE"] == "${{ steps.push.outputs.source }}"
 
-    bin_dir, log, digests = _digest_fakes(tmp_path, manifest_digest=CANDIDATE_DIGEST)
+    bin_dir, log, digests = _digest_fakes(
+        tmp_path, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
     env = _digest_env(
@@ -823,7 +831,6 @@ def test_the_container_job_reads_and_emits_the_pushed_digest(
         output,
         GITHUB_REPOSITORY="Owner/Repo",
         SHA=HEAD_SHA,
-        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
     )
     push_env = dict(env)
     if push_source is not None:
@@ -841,31 +848,47 @@ def test_the_container_job_reads_and_emits_the_pushed_digest(
     calls = log.read_text(encoding="utf-8").splitlines()
     push_index = next(index for index, call in enumerate(calls) if call.startswith("push "))
     inspect_index = next(
-        index for index, call in enumerate(calls) if "buildx imagetools inspect" in call
+        index for index, call in enumerate(calls) if call.startswith("image inspect ")
     )
     assert push_index < inspect_index, calls
 
 
 @pytest.mark.parametrize(
-    ("manifest_digest", "digest_status"),
+    ("repo_digests", "digest_status"),
     [
-        ("", 0),
-        ("sha256:abc", 0),
-        ("sha256:" + "A" * 64, 0),
-        ("sha512:" + "a" * 128, 0),
-        ("", 1),
+        ([], 0),
+        (["ghcr.io/owner/repo@sha256:abc"], 0),
+        ([f"ghcr.io/owner/repo@sha256:{'A' * 64}"], 0),
+        ([f"ghcr.io/owner/repo@sha512:{'a' * 128}"], 0),
+        ([f"ghcr.io/other/repo@{CANDIDATE_DIGEST}"], 0),
+        (
+            [
+                f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}",
+                f"ghcr.io/owner/repo@{OTHER_DIGEST}",
+            ],
+            0,
+        ),
+        ([], 1),
     ],
-    ids=["empty", "short", "uppercase", "other-algorithm", "registry-error"],
+    ids=[
+        "empty",
+        "short",
+        "uppercase",
+        "other-algorithm",
+        "other-repository",
+        "multiple",
+        "inspect-error",
+    ],
 )
-def test_the_container_digest_must_be_a_sha256_of_64_hex(
-    tmp_path: Path, manifest_digest: str, digest_status: int
+def test_the_container_digest_must_be_the_one_sha256_of_64_hex_this_push_recorded(
+    tmp_path: Path, repo_digests: list[str], digest_status: int
 ) -> None:
     for workflow_path in (PUBLISH, RELEASE_GATES):
         case_tmp = tmp_path / workflow_path.stem
         case_tmp.mkdir(parents=True)
         read = _step(_load_yaml(workflow_path)["jobs"]["container"], "Read the pushed digest")
         bin_dir, log, digests = _digest_fakes(
-            case_tmp, manifest_digest=manifest_digest, digest_status=digest_status
+            case_tmp, repo_digests=repo_digests, repo_digest_status=digest_status
         )
         output = case_tmp / "github-output"
         output.write_text("", encoding="utf-8")
@@ -878,11 +901,10 @@ def test_the_container_digest_must_be_a_sha256_of_64_hex(
                 digests,
                 output,
                 SOURCE=f"ghcr.io/owner/repo:sha-{HEAD_SHA}",
-                FAKE_MANIFEST_DIGEST=manifest_digest,
-                FAKE_DIGEST_STATUS=str(digest_status),
+                FAKE_REPO_DIGEST_STATUS=str(digest_status),
             ),
         )
-        assert completed.returncode != 0, (workflow_path.name, manifest_digest)
+        assert completed.returncode != 0, (workflow_path.name, repo_digests)
         assert _outputs(output) == {}, workflow_path.name
 
 
@@ -1028,7 +1050,9 @@ def test_both_callers_compose_a_digest_pinned_gate_image(tmp_path: Path) -> None
     container = publish["jobs"]["container"]
     push = _step(container, "Push the tested image under its commit")
     read = _step(container, "Read the pushed digest")
-    bin_dir, log, digests = _digest_fakes(publish_container_tmp, manifest_digest=CANDIDATE_DIGEST)
+    bin_dir, log, digests = _digest_fakes(
+        publish_container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
     output = publish_container_tmp / "github-output"
     output.write_text("", encoding="utf-8")
     env = _digest_env(
@@ -1067,7 +1091,9 @@ def test_both_callers_compose_a_digest_pinned_gate_image(tmp_path: Path) -> None
     container = release["jobs"]["container"]
     push = _step(container, "Push the tested image under its commit")
     read = _step(container, "Read the pushed digest")
-    bin_dir, log, digests = _digest_fakes(release_container_tmp, manifest_digest=CANDIDATE_DIGEST)
+    bin_dir, log, digests = _digest_fakes(
+        release_container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
     output = release_container_tmp / "github-output"
     output.write_text("", encoding="utf-8")
     env = _digest_env(
@@ -1626,6 +1652,18 @@ def test_resolve_waits_for_the_draft_and_exports_the_tag_identity(tmp_path: Path
     }
 
 
+@pytest.mark.parametrize("tag", ["v1.2", "v1.2.3-rc.1", "v01.2.3", "v1.2.3.4"])
+def test_resolve_refuses_a_version_that_is_not_strict_semver(tmp_path: Path, tag: str) -> None:
+    # A prerelease or malformed version must fail before the build and before
+    # any tag moves or the draft becomes public; shared-tags keeps its own
+    # check as a safeguard.
+    completed, output, _sha = _run_resolve(tmp_path, ref_name=tag)
+
+    assert completed.returncode != 0
+    assert "not strict MAJOR.MINOR.PATCH" in completed.stdout + completed.stderr
+    assert _outputs(output) == {}
+
+
 def test_resolve_refuses_an_already_published_release(tmp_path: Path) -> None:
     completed, output, _sha = _run_resolve(tmp_path, draft="false")
 
@@ -1848,7 +1886,9 @@ def test_shared_tags_job_chooses_moves_and_marks_the_latest_release() -> None:
     assert "scope=orgs" in decide_run
     assert "scope=users" in decide_run
     assert "latest_version=" in decide_run
+    assert "latest_release_version=" in decide_run
     assert "line_tags=" in decide_run
+    assert "gh release list --exclude-drafts --limit 100 --json tagName" in decide_run
 
     move = _step(shared, SHARED_MOVE_STEP)
     assert move.get("id") == "move"
@@ -1857,12 +1897,13 @@ def test_shared_tags_job_chooses_moves_and_marks_the_latest_release() -> None:
         "GH_REPO": "${{ github.repository }}",
         "IMAGE": "${{ steps.shared.outputs.image }}",
         "LATEST_VERSION": "${{ steps.shared.outputs.latest_version }}",
+        "LATEST_RELEASE_VERSION": "${{ steps.shared.outputs.latest_release_version }}",
         "LINE_TAGS": "${{ steps.shared.outputs.line_tags }}",
     }
     move_run = str(move.get("run", ""))
     assert "docker buildx imagetools create --prefer-index=false" in move_run
     assert '--tag "$target" "$IMAGE@$digest"' in move_run
-    assert 'gh release edit "v$LATEST_VERSION" --latest=true' in move_run
+    assert 'gh release edit "v$LATEST_RELEASE_VERSION" --latest=true' in move_run
 
 
 def test_notify_failure_reports_shared_tags_failures() -> None:
@@ -2282,6 +2323,7 @@ def _install_publish_fakes(
     tags: dict[str, str] | None = None,
     body: str = "## What's Changed\n\n* a real change by @someone in #1\n",
     active_tags: list[str] | None = None,
+    published_releases: list[str] | None = None,
     owner_type: str = "Organization",
 ) -> Path:
     """Stub docker, cosign and gh with a local fake registry; no network."""
@@ -2296,6 +2338,16 @@ def _install_publish_fakes(
     )
     (tmp_path / "active-tags").write_text(
         "".join(f"{tag}\n" for tag in (active_tags or [])),
+        encoding="utf-8",
+    )
+    if published_releases is None:
+        published_releases = [
+            f"v{tag}"
+            for tag in (active_tags or [])
+            if re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag)
+        ]
+    (tmp_path / "releases").write_text(
+        "".join(f"{tag}\n" for tag in published_releases),
         encoding="utf-8",
     )
     (tmp_path / "owner-type").write_text(f"{owner_type}\n", encoding="utf-8")
@@ -2431,6 +2483,10 @@ if [ "${1:-}" = release ] && [ "${2:-}" = edit ]; then
   done
   exit 0
 fi
+if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then
+  cat "$FAKE_RELEASES"
+  exit 0
+fi
 exit 1
 """,
         encoding="utf-8",
@@ -2456,6 +2512,7 @@ def _workflow_fake_env(
         "FAKE_COSIGN_LOG": str(tmp_path / "cosign-log"),
         "FAKE_GH_LOG": str(tmp_path / "gh-log"),
         "FAKE_REGISTRY": str(tmp_path / "registry"),
+        "FAKE_RELEASES": str(tmp_path / "releases"),
         "FAKE_BODY": str(tmp_path / "draft-body"),
         "FAKE_NOTES_OUT": str(tmp_path / "edited-notes"),
         "FAKE_ACTIVE_TAGS": str(tmp_path / "active-tags"),
@@ -2543,6 +2600,7 @@ def _run_shared_tags_in_place(
             **base_extra,
             "IMAGE": outputs["image"],
             "LATEST_VERSION": outputs["latest_version"],
+            "LATEST_RELEASE_VERSION": outputs["latest_release_version"],
             "LINE_TAGS": outputs["line_tags"],
         },
     )
@@ -2555,6 +2613,7 @@ def _run_shared_tags(
     tag: str,
     tags: dict[str, str],
     active_tags: list[str],
+    published_releases: list[str] | None = None,
     owner_type: str = "Organization",
     extra: dict[str, str] | None = None,
 ) -> tuple[
@@ -2563,7 +2622,11 @@ def _run_shared_tags(
     dict[str, str],
 ]:
     bin_dir = _install_publish_fakes(
-        tmp_path, tags=tags, active_tags=active_tags, owner_type=owner_type
+        tmp_path,
+        tags=tags,
+        active_tags=active_tags,
+        published_releases=published_releases,
+        owner_type=owner_type,
     )
     return _run_shared_tags_in_place(tmp_path, bin_dir, tag=tag, extra=extra)
 
@@ -2779,6 +2842,7 @@ def test_shared_tags_moves_latest_and_every_line_tag_to_the_newest_digests(
     assert outputs == {
         "image": SHARED_IMAGE,
         "latest_version": "2.0.0",
+        "latest_release_version": "2.0.0",
         "line_tags": "1.2=1.2.3 2.0=2.0.0",
     }
     assert _registry_tags(tmp_path) == {
@@ -2899,6 +2963,40 @@ def test_an_older_run_never_downgrades_latest(tmp_path: Path) -> None:
     gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
     assert "release edit v1.3.0 --latest=true" in gh_log
     assert "release edit v1.2.3" not in gh_log
+
+
+def test_github_latest_ignores_a_newer_draft_release(tmp_path: Path) -> None:
+    # v1.3.0 moved its version tag before recording draft notes failed, so the
+    # package has 1.3.0 active while its Release is still a draft. An older job
+    # still moves the registry aliases to 1.3.0 (anti-downgrade) but must not
+    # request GitHub Latest on the draft: Latest goes to the newest PUBLISHED
+    # release instead.
+    tags = {
+        f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": OTHER_DIGEST,
+    }
+
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.2.3",
+        tags=tags,
+        active_tags=["1.3.0", "1.2.3"],
+        published_releases=["v1.2.3"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs["latest_version"] == "1.3.0"
+    assert outputs["latest_release_version"] == "1.2.3"
+    assert outputs["line_tags"] == "1.2=1.2.3 1.3=1.3.0"
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == CANDIDATE_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.2"] == OTHER_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.3"] == CANDIDATE_DIGEST
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release list --exclude-drafts --limit 100 --json tagName" in gh_log
+    assert "release edit v1.2.3 --latest=true" in gh_log
+    assert "release edit v1.3.0" not in gh_log
 
 
 def test_a_shared_tag_read_back_mismatch_fails_the_job(tmp_path: Path) -> None:
@@ -3412,6 +3510,8 @@ def test_three_overlapping_releases_keep_every_version_and_never_downgrade_lates
         }
         assert results[PUBLISH_STEP].returncode == 0
         _sync_active_tags(tmp_path)
+        with (tmp_path / "releases").open("a", encoding="utf-8") as handle:
+            handle.write(f"v{version}\n")
 
     def run_shared(version: str) -> dict[str, str]:
         _sync_active_tags(tmp_path)
@@ -3427,6 +3527,7 @@ def test_three_overlapping_releases_keep_every_version_and_never_downgrade_lates
     assert run_shared("1.2.0") == {
         "image": SHARED_IMAGE,
         "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
         "line_tags": "1.2=1.2.0",
     }
     assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == digests["1.2.0"]
@@ -3448,6 +3549,7 @@ def test_three_overlapping_releases_keep_every_version_and_never_downgrade_lates
     assert run_shared("1.2.1") == {
         "image": SHARED_IMAGE,
         "latest_version": "1.3.0",
+        "latest_release_version": "1.3.0",
         "line_tags": "1.2=1.2.1 1.3=1.3.0",
     }
     assert group.finish() == "1.2.1"
@@ -3481,6 +3583,7 @@ def test_three_overlapping_releases_keep_every_version_and_never_downgrade_lates
     assert run_shared("1.2.0") == {
         "image": SHARED_IMAGE,
         "latest_version": "1.3.0",
+        "latest_release_version": "1.3.0",
         "line_tags": "1.2=1.2.1 1.3=1.3.0",
     }
     assert _docker_creates(tmp_path) == creates, "the late run moved a shared tag"
@@ -3532,6 +3635,7 @@ def test_an_interruption_between_version_tag_and_shared_tags_resumes_idempotentl
 
     # shared-tags runs after the retry and lands the shared tags.
     _sync_active_tags(tmp_path)
+    (tmp_path / "releases").write_text(f"v{version}\n", encoding="utf-8")
     decision, move, outputs = _run_shared_tags_in_place(tmp_path, bin_dir, tag=f"v{version}")
     assert decision.returncode == 0, decision.stdout + decision.stderr
     assert move is not None, decision.stdout + decision.stderr
@@ -3539,6 +3643,7 @@ def test_an_interruption_between_version_tag_and_shared_tags_resumes_idempotentl
     assert outputs == {
         "image": SHARED_IMAGE,
         "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
         "line_tags": "1.2=1.2.0",
     }
     shared_registry = {
@@ -3558,6 +3663,7 @@ def test_an_interruption_between_version_tag_and_shared_tags_resumes_idempotentl
     assert outputs == {
         "image": SHARED_IMAGE,
         "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
         "line_tags": "1.2=1.2.0",
     }
     assert _docker_creates(tmp_path) == creates_after_first_shared
@@ -3579,7 +3685,9 @@ def test_a_tampered_candidate_tag_after_the_build_is_never_used(tmp_path: Path) 
     container = publish["jobs"]["container"]
     push = _step(container, "Push the tested image under its commit")
     read = _step(container, "Read the pushed digest")
-    bin_dir, log, digests = _digest_fakes(container_tmp, manifest_digest=CANDIDATE_DIGEST)
+    bin_dir, log, digests = _digest_fakes(
+        container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
     output = container_tmp / "github-output"
     output.write_text("", encoding="utf-8")
     env = _digest_env(

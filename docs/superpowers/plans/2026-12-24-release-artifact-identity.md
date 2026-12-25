@@ -27,7 +27,7 @@
 - Test: `app/kernel/tests/test_release_pipeline.py`
 
 **Interfaces:**
-- `container` job outputs add `digest` (registry digest of the pushed `sha-<commit>` image, `sha256:<64 hex>`), read with `docker buildx imagetools inspect` after the push.
+- `container` job outputs add `digest` (digest this run's push recorded on the local image's `RepoDigests`, `sha256:<64 hex>`), read with `docker image inspect` after the push, not by rereading the shared `sha-<commit>` tag.
 - `container-gates` `with.image` is `${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}` in both callers.
 
 - [ ] **Step 1: Failing tests first.** Assert the container job reads the digest after pushing and emits `digest`; both callers pass `image@digest` (not a tag); `_container-gates.yml` rejects an `image` without `@sha256:<64 hex>` before any `docker pull` and verifies the pulled image's digest equals the requested digest. Red proof against the unmodified workflows.
@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - `shared-tags` needs `publish`; concurrency group `publish-promote`, `cancel-in-progress: false`; `publish` has no job-level concurrency.
-- Inside the job: list active GHCR version tags, parse strict MAJOR.MINOR.PATCH, compute newest overall and the newest version in every active `MAJOR.MINOR` line, read each newest version tag's digest, move `:latest` and every active `:<major.minor>` to those digests, read each moved tag back and compare, set the GitHub Latest designation on the newest version's release.
+- Inside the job: list active GHCR version tags, parse strict MAJOR.MINOR.PATCH, compute newest overall and the newest version in every active `MAJOR.MINOR` line, read each newest version tag's digest, move `:latest` and every active `:<major.minor>` to those digests, read each moved tag back and compare, and set the GitHub Latest designation separately on the newest published (non-draft) release; `resolve` rejects a non-strict version before any publication.
 
 - [ ] **Step 1: Failing tests first.** Assert the job wiring and concurrency (global non-cancelling lane on `shared-tags` only); execute the decision/move script against a fake registry and assert newest selection, per-line `:major.minor`, read-back mismatches failing the job, a malformed version failing closed, and no move when nothing is newer. Red proof against the unmodified workflow.
 - [ ] **Step 2: Implement** the job and its script.
