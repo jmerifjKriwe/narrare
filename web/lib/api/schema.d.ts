@@ -197,6 +197,10 @@ export interface paths {
         /**
          * Upload Document
          * @description Ingest a text file. Plain text only; the body is decoded as UTF-8.
+         *
+         *     Read at most MAX_UPLOAD_BYTES + 1 bytes: enough to know the body is too
+         *     large without holding or decoding the rest. An oversized upload raises
+         *     DocumentTooLargeError (HTTP 413) before any decoding or ingestion.
          */
         post: operations["upload_document_api_knowledge_documents_post"];
         delete?: never;
