@@ -9,6 +9,7 @@ web server in production, and the reason the catch-all is guarded: an unknown
 turning into HTML the browser parses as JavaScript.
 """
 
+import asyncio
 import importlib.util
 import json
 import logging
@@ -23,13 +24,15 @@ from traceback import extract_tb
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api import error_handlers, static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, hostnames_of, validate_configuration
 from app.kernel.db.roles import verify_database_ready
-from app.kernel.db.session import CONFIG, DATABASE_URL, Session
+from app.kernel.db.session import CONFIG, DATABASE_URL, Session, engine
 from app.kernel.jobs.router import router as jobs_router
 from app.kernel.jobs.runtime import start_worker, stop_worker
 from app.kernel.llm.router import router as llm_calls_router
@@ -41,6 +44,9 @@ if TYPE_CHECKING:
     from app.kernel.jobs.worker import JobHandler
 
 CAPABILITIES = Path(__file__).resolve().parent.parent / "capabilities"
+
+READINESS_TIMEOUT_SECONDS = 2.0
+"""Upper bound for the readiness query, below the Compose probe timeout."""
 
 
 # Uvicorn configures its own loggers, not the root one, so the kernel's startup
@@ -199,6 +205,24 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 await stop_hooks(started, ctx)
 
 
+async def _database_ready() -> bool:
+    """One bounded ``SELECT 1`` through the runtime engine.
+
+    Readiness is a process probe plus a single query over the app's own
+    connection: no DDL, no migration, no provider resolution. Timeout,
+    connection failure and any database error all collapse to ``False`` so
+    the response carries no exception text, host or database detail;
+    cancellation of the request itself stays cancellation.
+    """
+    try:
+        async with asyncio.timeout(READINESS_TIMEOUT_SECONDS):
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+    except Exception:
+        return False
+    return True
+
+
 def create_app(dist: Path | None = None) -> FastAPI:
     """Build the API with discovered capability routers and the shared jobs route.
 
@@ -228,6 +252,12 @@ def create_app(dist: Path | None = None) -> FastAPI:
     @app.get("/api/health", include_in_schema=False)
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/api/ready", include_in_schema=False)
+    async def ready() -> JSONResponse:
+        if await _database_ready():
+            return JSONResponse({"status": "ready"}, status_code=200)
+        return JSONResponse({"status": "not ready"}, status_code=503)
 
     static_delivery.mount(app, dist)
     return app

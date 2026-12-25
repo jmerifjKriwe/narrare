@@ -216,7 +216,7 @@ jobs:
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # The three artefact gates are one reusable definition shared with
+  # The four artefact gates are one reusable definition shared with
   # publish.yml; only the candidate source and the previous-image lookup
   # differ, and both are inputs there. Sequenced behind `container`, whose
   # pushed digest is the input: every gate starts the same bytes
