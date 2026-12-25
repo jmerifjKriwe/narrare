@@ -144,10 +144,12 @@ record the digest of the image built from their tag and gated before
 publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
 set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
-With the defaults, open <http://localhost:8000>. Compose creates three volumes:
-`pgdata` holds the database, `backups` holds pre-upgrade dumps and
-`models` is a replaceable cache: download the embedding models again if
-it is lost. See [Backups](#backups) for recovery after a host failure.
+With the defaults, open <http://localhost:8000>. Compose creates four volumes:
+`pgdata` holds the database, `backups` holds pre-upgrade dumps, `models` is
+a replaceable cache — download the embedding models again if it is lost —
+and `archives` holds server-side interchange exports and imports at
+`/archives` (see [Import and export](import-export.md#server-paths-in-the-packaged-installation)).
+See [Backups](#backups) for recovery after a host failure.
 
 ### Trusted LAN access
 
@@ -205,8 +207,15 @@ docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
+  -v /srv/narrare/archives:/archives \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
+
+Create `/srv/narrare/backups` and `/srv/narrare/archives` on the host first,
+owned by UID 99 and GID 100 so the container can write to them. The image's
+default `NARRE_INTERCHANGE_ROOT=/archives` confines server-side interchange
+exports and imports to that mount; override the variable in the env file only
+when the archives directory is mounted somewhere else inside the container.
 
 For [trusted LAN access](#trusted-lan-access), apply the firewall restrictions
 above, replace the publish flag with `-p 192.168.1.50:8000:8000` and add
@@ -354,7 +363,10 @@ field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
 host path for `/backups` (for example
 `/mnt/user/appdata/narrare/backups`), and the required `NARRE_ALLOWED_ORIGINS`
 (the optional `openai-compatible` fields for embeddings and the environment chat
-tier sit under **advanced**). AI stays optional: an instance with no provider
+tier sit under **advanced**). Its **Archives** path defaults to
+`/mnt/user/appdata/narrare/archives` and mounts at `/archives`; the advanced
+`NARRE_INTERCHANGE_ROOT` defaults to `/archives` and confines server-side
+interchange paths to that mount. AI stays optional: an instance with no provider
 starts and says that no model is configured.
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
@@ -416,6 +428,7 @@ docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
+  -v /srv/narrare/archives:/archives \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
 

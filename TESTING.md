@@ -268,7 +268,12 @@ is governed by
   API or Vite process. The attached instance must be started with
   `NARRE_ALLOWED_ORIGINS` naming that exact attach origin — the suite cannot
   change a process's environment; the container gate passes
-  `http://127.0.0.1:8080`.
+  `http://127.0.0.1:8080`. Path-mode suites also need a host directory
+  bind-mounted at the attached API's interchange root (`/archives` in the
+  packaged image): the runner names the host side in
+  `NARRE_E2E_INTERCHANGE_HOST_ROOT` and, when the mount sits elsewhere,
+  `NARRE_E2E_INTERCHANGE_CONTAINER_ROOT`; without it attached path-mode tests
+  skip rather than pass against a path the API never sees.
 
 ## Naming and structure
 
