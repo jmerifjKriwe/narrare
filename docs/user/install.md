@@ -202,6 +202,46 @@ cannot connect. This bind replaces the loopback binding. Listing local
 origins permits browser requests from those addresses if you also serve
 them; it does not open another port or restrict network access.
 
+## Health and readiness
+
+Two loopback endpoints answer without logging in and without contacting a model
+provider:
+
+- `/api/health` reports the process: `200` with `{"status":"ok","version":...}`
+  while the application process is running. It never queries the database.
+- `/api/ready` reports database readiness: one short `SELECT 1` through the
+  application's own connection, bounded to 2 seconds. It answers `200` with
+  `{"status":"ready"}` when the query succeeds, or `503` with
+  `{"status":"not ready"}` when the database is unreachable, times out or
+  refuses the query. The `503` body carries no host, database name, exception
+  or credential detail.
+
+Both stay behind the same Host and Origin guard as the rest of the API; a
+loopback URL such as `http://127.0.0.1:8000` is allowed by default.
+
+Check a running container from the host:
+
+```bash
+curl -sS http://127.0.0.1:8000/api/health
+curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8000/api/ready
+```
+
+The compose app healthcheck calls `/api/ready` with `interval: 10s`,
+`timeout: 5s`, `retries: 6` and a `start_period` of `60s` for the first start
+of the app process; the app itself never migrates, the `migrate` service runs
+beforehand. The request itself gives up after 4 seconds, below the Compose
+timeout. The database has its own `pg_isready` healthcheck.
+
+While the database is unreachable, `/api/health` and the app process stay up,
+the app becomes `unhealthy` in Compose
+(`docker compose -f docker-compose.release.yml ps`), and `/api/ready` answers
+`503`. A container is not restarted for being `unhealthy`: `restart: unless-stopped`
+restarts only a process that exited, and the readiness probe never kills it. No
+autoheal or watchdog is installed. When the database comes back, `/api/ready`
+returns `200` again in the same process without a restart. A start with an
+unreachable or unprepared database still fails fast and names the cause in the
+container log; see [troubleshooting](troubleshooting.md).
+
 ## Your own database
 
 The app connects with a dedicated, unprivileged runtime login; schema setup,

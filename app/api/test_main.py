@@ -8,11 +8,13 @@ configuration check and the jobs lane meet, so their order is pinned next to
 the wiring it governs.
 """
 
+import asyncio
 import os
 from asyncio import run
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from sys import modules
+from time import monotonic
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -549,3 +551,118 @@ async def test_lifespan_runs_hook_stops_when_worker_stop_raises(
         "stop:b",
         "stop:a",
     ]
+
+
+class _FailingEngine:
+    """A runtime engine whose connect step fails like an unreachable database."""
+
+    def __init__(self) -> None:
+        self.connect_calls = 0
+
+    def connect(self) -> object:
+        self.connect_calls += 1
+        raise OSError(
+            "could not connect to db.internal.test:5432 database narrare_test password=secret"
+        )
+
+
+class _HangingConnection:
+    async def __aenter__(self) -> _HangingConnection:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+    async def execute(self, _statement: object) -> None:
+        await asyncio.sleep(60)
+
+
+class _HangingEngine:
+    """A runtime engine whose query never finishes inside the readiness budget."""
+
+    def connect(self) -> _HangingConnection:
+        return _HangingConnection()
+
+
+def test_ready_returns_200_when_the_database_is_reachable(client: TestClient) -> None:
+    response = client.get("/api/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready"}
+    assert main.READINESS_TIMEOUT_SECONDS <= 5.0
+
+
+def test_ready_returns_503_without_details_on_a_connection_failure(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _FailingEngine()
+    monkeypatch.setattr(main, "engine", engine)
+    response = client.get("/api/ready")
+    assert response.status_code == 503
+    assert response.json() == {"status": "not ready"}
+    assert engine.connect_calls == 1
+    for secret in ("db.internal.test", "narrare_test", "password", "secret", "OSError"):
+        assert secret not in response.text
+
+
+def test_ready_returns_503_on_a_hanging_query_within_the_timeout(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "READINESS_TIMEOUT_SECONDS", 0.05, raising=False)
+    monkeypatch.setattr(main, "engine", _HangingEngine())
+    started = monotonic()
+    response = client.get("/api/ready")
+    elapsed = monotonic() - started
+    assert response.status_code == 503
+    assert response.json() == {"status": "not ready"}
+    assert elapsed < 2.0
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "version": main.__version__}
+
+
+def test_health_stays_200_without_touching_a_down_database(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _FailingEngine()
+    monkeypatch.setattr(main, "engine", engine)
+    ready = client.get("/api/ready")
+    assert ready.status_code == 503
+    assert engine.connect_calls == 1
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "version": main.__version__}
+    assert engine.connect_calls == 1
+
+
+def test_ready_never_calls_a_model_provider(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel import embeddings
+    from app.kernel.llm import resolution
+
+    calls: list[str] = []
+
+    async def refuse(*_args: object, **_kwargs: object) -> None:
+        calls.append("provider")
+        raise AssertionError("readiness must not resolve or call a model provider")
+
+    def refuse_sync(*_args: object, **_kwargs: object) -> None:
+        calls.append("provider")
+        raise AssertionError("readiness must not resolve a model provider")
+
+    monkeypatch.setattr(resolution, "resolve_provider", refuse)
+    monkeypatch.setattr(resolution, "require_provider", refuse)
+    monkeypatch.setattr(resolution, "environment_provider", refuse_sync)
+    monkeypatch.setattr(embeddings, "resolve_embedding_provider", refuse)
+    monkeypatch.setattr(embeddings, "get_embedding_provider_from_environment", refuse_sync)
+    monkeypatch.setattr(embeddings, "require_embedding_provider", refuse_sync)
+
+    ready = client.get("/api/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready"}
+
+    monkeypatch.setattr(main, "engine", _FailingEngine())
+    unreachable = client.get("/api/ready")
+    assert unreachable.status_code == 503
+    assert unreachable.json() == {"status": "not ready"}
+    assert calls == []

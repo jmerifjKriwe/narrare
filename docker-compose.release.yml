@@ -106,11 +106,15 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      # The image carries no curl; its own interpreter proves the shell answers.
-      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
+      # The image carries no curl; its own interpreter probes readiness.
+      # /api/ready answers 200 only while the database query succeeds and 503
+      # while it is unreachable, so unhealthy means the database link failed,
+      # not that the process died. The request stays below the Compose timeout.
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 6
+      start_period: 60s
 
   migrate:
     image: ${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}

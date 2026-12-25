@@ -323,7 +323,7 @@ def test_release_compose_app_has_only_runtime_credentials() -> None:
     assert env["NARRE_REQUIRE_UNPRIVILEGED_RUNTIME"] == "1"
     assert env["NARRE_SECRET_KEY"].startswith("${NARRE_SECRET_KEY:?")
     assert "NARRE_DB_SSLMODE" in env
-    # Healthcheck stays the image's own interpreter (Befund 22 comes later).
+    # Healthcheck stays the image's own interpreter; the image carries no curl.
     assert app["healthcheck"]["test"][0] == "CMD"
 
 
