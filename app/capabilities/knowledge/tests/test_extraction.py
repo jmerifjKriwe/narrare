@@ -7,6 +7,8 @@ job loudly and writes nothing: no half-written review queue.
 
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: TC003
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 import pytest
@@ -26,6 +28,10 @@ from app.kernel.llm.resolution import ResolvedProvider
 
 pytestmark = pytest.mark.timeout(60)
 
+if TYPE_CHECKING:
+    from app.capabilities.knowledge.extraction import AnalysisPlan, TextSpan
+    from app.kernel.llm.catalog import ModelInfo
+
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 CHAPTER_BODY = (
@@ -33,7 +39,7 @@ CHAPTER_BODY = (
 )
 
 
-def rows(statement: str) -> list[tuple[object, ...]]:
+def rows(statement: str) -> list[tuple[Any, ...]]:
     """The suite database's rows for one statement (committed truth)."""
     from app.capabilities.knowledge.tests.conftest import DATABASE
     from app.kernel.testing import db_rows
@@ -46,26 +52,185 @@ def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
+def _resolved(
+    provider: TextProvider,
+    *,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> ResolvedProvider:
+    """The fake resolution the handler sees, with optional profile limits."""
+    return ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+        resolved_output_tokens=resolved_output_tokens,
+    )
+
+
 def _resolving(
     provider: TextProvider,
+    *,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
+    resolved_output_tokens: int = 4_096,
 ) -> Callable[[AsyncSession, UUID, str], Awaitable[ResolvedProvider]]:
     """A resolve_provider stand-in that always serves the scripted provider."""
+    resolved = _resolved(
+        provider,
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        resolved_output_tokens=resolved_output_tokens,
+    )
 
     async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return ResolvedProvider(
-            provider=provider,
-            profile_id=None,
-            kind="fake",
-            model="fake",
-            context_window=None,
-            max_output_tokens=None,
-            temperature=None,
-            request_timeout=None,
-            base_url=None,
-            api_key=None,
-        )
+        return resolved
 
     return resolve
+
+
+PRICED_BASE_URL = "https://api.vendor.example/v1"
+LOCAL_BASE_URL = "http://127.0.0.1:11434/v1"
+
+
+def _model_info(*, input_price: float | None = 3.0, output_price: float | None = 15.0) -> ModelInfo:
+    """A catalog entry with the test prices, shaped like the vendored snapshot."""
+    from app.kernel.llm.catalog import ModelInfo
+
+    return ModelInfo(
+        context_window=100_000,
+        max_output_tokens=4_096,
+        input_price_per_mtok=input_price,
+        output_price_per_mtok=output_price,
+        supports_json_schema=True,
+        supports_tools=True,
+        supports_vision=False,
+    )
+
+
+def _priced_resolved(
+    provider: TextProvider,
+    *,
+    info: ModelInfo | None = None,
+    unknown_model: bool = False,
+    base_url: str = PRICED_BASE_URL,
+    kind: str = "openai-chat",
+    model: str = "acme/turbo-3",
+    context_window: int = 100_000,
+) -> ResolvedProvider:
+    """A remote catalog-backed resolution; ``unknown_model`` reaches no catalog tier."""
+    resolved_info = None if unknown_model else (info if info is not None else _model_info())
+    return ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind=kind,
+        model=model,
+        context_window=context_window,
+        max_output_tokens=4_096,
+        temperature=None,
+        request_timeout=None,
+        base_url=base_url,
+        api_key=None,
+        info=resolved_info,
+        resolved_output_tokens=4_096,
+    )
+
+
+async def _extraction_plan_for(
+    chapter_id: str,
+    resolved: ResolvedProvider,
+    *,
+    prompt_version: str | None = None,
+    prose_override: str | None = None,
+) -> tuple[AnalysisPlan, list[str]]:
+    """Build the extraction plan and each call's rendered prompt for a chapter."""
+    from app.capabilities.knowledge.extraction import build_extraction_plan
+    from app.capabilities.knowledge.prompts import EXTRACTION_KEY, extraction_variables
+    from app.capabilities.knowledge.prose import prose_by_chapter
+    from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
+
+    async with Session() as session:
+        chapter = await session.get(Chapter, UUID(chapter_id))
+        assert chapter is not None
+        prose = (
+            prose_override
+            if prose_override is not None
+            else (await prose_by_chapter(session, LOCAL_USER_ID, [chapter.id])).get(chapter.id, "")
+        )
+        novel = await EffectiveCanonRepository(session, LOCAL_USER_ID).owned_novel(chapter.novel_id)
+        series_id = novel.series_id if novel is not None else None
+        prompt_map = await prompt_sources(
+            session, LOCAL_USER_ID, EXTRACTION_KEY, chapter.novel_id, series_id=series_id
+        )
+        version = (
+            prompt_version
+            if prompt_version is not None
+            else await prompt_fingerprint(
+                session,
+                LOCAL_USER_ID,
+                EXTRACTION_KEY,
+                chapter.novel_id,
+                series_id=series_id,
+                sources=prompt_map,
+            )
+        )
+        plan = await build_extraction_plan(
+            session,
+            LOCAL_USER_ID,
+            chapter,
+            prose,
+            resolved,
+            series_id=series_id,
+            prompt_map=prompt_map,
+            prompt_version=version,
+        )
+        prompts = [
+            await render(
+                session,
+                LOCAL_USER_ID,
+                EXTRACTION_KEY,
+                extraction_variables(
+                    chapter_title=chapter.title,
+                    body=prose[segment.start : segment.end],
+                ),
+                novel_id=chapter.novel_id,
+                series_id=series_id,
+                source=prompt_map[EXTRACTION_KEY],
+                sources=prompt_map,
+            )
+            for segment in plan.segments
+        ]
+        return plan, prompts
+
+
+async def _confirm_extraction_plan(
+    job_id: str, chapter_id: str, resolved: ResolvedProvider
+) -> None:
+    """Store the current plan's digest and call count in the job payload.
+
+    Task 2 moves this confirmation into the enqueue request; until then the
+    handler's revalidation is exercised by writing the digest the preview
+    would have produced.
+    """
+    from app.kernel.jobs import Job
+
+    plan, _prompts = await _extraction_plan_for(chapter_id, resolved)
+    async with Session() as session:
+        job = await session.get(Job, UUID(job_id))
+        assert job is not None
+        job.payload = {
+            **job.payload,
+            "plan_digest": plan.plan_digest,
+            "planned_calls": plan.planned_calls,
+        }
+        await session.commit()
 
 
 async def _chapter(client: AsyncClient, title: str = "Der Nebel") -> tuple[str, str]:
@@ -185,71 +350,319 @@ async def _write_body(client: AsyncClient, chapter_id: str, body: str) -> None:
     assert response.status_code == 200
 
 
-async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A body over the bound reaches the provider cut, and the row says so."""
+class _SequenceProvider:
+    """A provider that answers each call from a script, recording its prompts."""
 
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = list(answers)
+        self.requests: list[CompletionRequest] = []
+
+    def describe(self) -> str:
+        """Identify the provider that reads its answers from a script."""
+        return "sequence"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Record the request and answer with the next scripted entity array."""
+        self.requests.append(request)
+        yield Delta(text=self.answers.pop(0))
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+class _FailingSecondCallProvider:
+    """A provider that succeeds on a call and fails on the one after it."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.requests: list[CompletionRequest] = []
+
+    def describe(self) -> str:
+        """Identify the provider that fails every second call."""
+        return "failing-second"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Answer with an empty array on odd calls and raise on even calls."""
+        self.calls += 1
+        self.requests.append(request)
+        if self.calls % 2 == 0:
+            raise RuntimeError("provider failed on the second call")
+        yield Delta(text='{"items": []}')
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+def _assert_extraction_coverage(
+    result: dict[str, Any], body: str, requests: list[CompletionRequest]
+) -> list[dict[str, Any]]:
+    """The outcome's segments cover the body gap-free in as many calls as requests."""
+    raw_segments = result["segments"]
+    assert isinstance(raw_segments, list)
+    segments = cast("list[dict[str, Any]]", raw_segments)
+    assert result["calls"] == len(requests) == len(segments)
+    assert segments[0]["start"] == 0
+    for previous, current in pairwise(segments):
+        assert previous["end"] == current["start"]
+    assert segments[-1]["end"] == len(body)
+    assert [segment["call"] for segment in segments] == list(range(len(segments)))
+    assert "".join(body[s["start"] : s["end"]] for s in segments) == body
+    return segments
+
+
+@pytest.mark.parametrize("length", [19_999, 20_000, 20_001])
+async def test_a_body_over_the_profile_budget_is_covered_in_segments(
+    monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    """19 999 / 20 000 / 20 001 characters split at the profile budget, never cut."""
     provider = _RecordingProvider()
+    resolved = _resolved(provider)
     monkeypatch.setattr(
         "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
     )
+    body = "x" * length
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
-        await _write_body(client, chapter_id, "x" * 20_001)
+        await _write_body(client, chapter_id, body)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
 
-    _run_id = done["result"].pop("run_id")
-    assert done["result"] == {"suggestions": 0, "truncated": True}
-    assert provider.requests[0].max_tokens == 4_096
-    sent = provider.requests[0].messages[0].content
-    assert "x" * 20_000 in sent
-    assert "x" * 20_001 not in sent
-    # The run records the scene as read (pre-cut): one version carrying the
-    # full stored body, one link.
+    run_id = done["result"].pop("run_id")
+    assert run_id
+    assert done["result"]["suggestions"] == 0
+    segments = _assert_extraction_coverage(done["result"], body, provider.requests)
+    assert len(segments) >= 2
+    assert all(request.max_tokens == 4_096 for request in provider.requests)
+    # The run records the scene as read whole: one version carrying the full
+    # stored body, one link.
     assert rows("SELECT count(*) FROM source_versions") == [(1,)]
     assert rows("SELECT count(*) FROM run_sources") == [(1,)]
-    assert rows("SELECT char_count FROM source_versions") == rows("SELECT length(body) FROM scenes")
+    assert rows("SELECT char_count FROM source_versions") == [(length,)]
 
 
-async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bound is inclusive: exactly 20 000 characters are not a truncation."""
+async def test_a_marker_beyond_the_old_bound_reaches_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A marker after the old 20 000 bound reaches the provider completely."""
+    provider = _RecordingProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    marker = "MARKER-BEYOND-THE-OLD-BOUND"
+    body = "Anfang. " + "x" * 20_000 + marker
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    done["result"].pop("run_id")
+    segments = _assert_extraction_coverage(done["result"], body, provider.requests)
+    assert len(segments) >= 2
+    assert marker in provider.requests[-1].messages[0].content
+    assert marker not in provider.requests[0].messages[0].content
+
+
+async def test_the_profile_budget_counts_characters_not_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multi-byte prose, one oversized paragraph, is split by code points."""
+    provider = _RecordingProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "é" * 10_000 + "😀" * 10_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    done["result"].pop("run_id")
+    segments = _assert_extraction_coverage(done["result"], body, provider.requests)
+    assert len(segments) >= 2
+    assert "".join(body[s["start"] : s["end"]] for s in segments).count("é") == 10_000
+    assert "".join(body[s["start"] : s["end"]] for s in segments).count("😀") == 10_000
+
+
+async def test_a_small_profile_limit_splits_a_body_into_more_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A small context window leaves less text room and still covers everything."""
+    provider = _RecordingProvider()
+    resolved = _resolved(
+        provider,
+        context_window=2048,
+        max_output_tokens=1024,
+        resolved_output_tokens=1024,
+    )
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider",
+        _resolving(
+            provider,
+            context_window=2048,
+            max_output_tokens=1024,
+            resolved_output_tokens=1024,
+        ),
+    )
+    body = "x" * 6_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    done["result"].pop("run_id")
+    segments = _assert_extraction_coverage(done["result"], body, provider.requests)
+    assert len(segments) >= 2
+    assert all(request.max_tokens == 1_024 for request in provider.requests)
+
+
+async def test_entities_from_all_segments_are_merged_and_filed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Entities of every call are collected in order and filed together."""
+    provider = _SequenceProvider(
+        [
+            '{"items": [{"name": "Mira", "type": "character",'
+            ' "description": "Die Heldin.", "relations": []}]}',
+            '{"items": [{"name": "Haus", "type": "location",'
+            ' "description": "Das Haus.", "relations": []}]}',
+        ]
+    )
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "x" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        pending = (await client.get(f"/api/knowledge/novels/{novel_id}/suggestions")).json()
+
+    done["result"].pop("run_id")
+    _assert_extraction_coverage(done["result"], body, provider.requests)
+    assert done["result"]["suggestions"] == 2
+    assert [suggestion["name"] for suggestion in pending] == ["Mira", "Haus"]
+
+
+async def test_a_terminal_second_call_failure_writes_a_partial_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The retry's second attempt failing leaves one partial failed run, no suggestions."""
+    provider = _FailingSecondCallProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "x" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+        assert await _run_lane_once() is True
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert job["status"] == "failed"
+    assert job["result"] is None
+    assert rows("SELECT count(*) FROM entity_suggestions") == [(0,)]
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    [(run_id, outcome)] = rows("SELECT id, outcome FROM analysis_runs")
+    assert outcome["run_id"] == str(run_id)
+    assert outcome["partial"] is True
+    assert outcome["failed_call"] == 1
+    assert outcome["completed_calls"] == 1
+    assert outcome["planned_calls"] == 2
+    assert outcome["suggestions"] == 0
+    assert len(outcome["segments"]) == 2
+    assert rows("SELECT usage_calls, usage_errors FROM analysis_runs") == [(2, 1)]
+    assert rows("SELECT char_count FROM source_versions") == [(len(body),)]
+
+
+async def test_a_stale_or_missing_digest_refuses_multi_call_extraction_before_any_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A multi-call payload whose digest differs fails deterministically, zero calls."""
+    from app.kernel.jobs import Job
 
     provider = _RecordingProvider()
     monkeypatch.setattr(
         "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
     )
+    body = "x" * 20_000
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
-        await _write_body(client, chapter_id, "x" * 20_000)
+        await _write_body(client, chapter_id, body)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        async with Session() as session:
+            job = await session.get(Job, UUID(job_id))
+            assert job is not None
+            job.payload = {**job.payload, "plan_digest": "stale-digest"}
+            await session.commit()
         assert await _run_lane_once() is True
-        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        job_response = (await client.get(f"/api/jobs/{job_id}")).json()
 
-    _run_id = done["result"].pop("run_id")
-    assert done["result"] == {"suggestions": 0, "truncated": False}
-    assert "x" * 20_000 in provider.requests[0].messages[0].content
+    assert job_response["status"] == "failed"
+    assert "confirm the plan again" in (job_response["error"] or "")
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM source_versions") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
-async def test_the_limit_counts_characters_not_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """20 000 two-byte characters are 20 000 characters, not a truncation."""
-
+async def test_an_impossible_profile_budget_fails_deterministically_before_calling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profile whose output fills the window refuses with no provider call."""
     provider = _RecordingProvider()
     monkeypatch.setattr(
-        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+        "app.capabilities.knowledge.extraction.require_provider",
+        _resolving(
+            provider,
+            context_window=2048,
+            max_output_tokens=2048,
+            resolved_output_tokens=2048,
+        ),
     )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
-        await _write_body(client, chapter_id, "é" * 20_000)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
         assert await _run_lane_once() is True
-        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
 
-    _run_id = done["result"].pop("run_id")
-    assert done["result"] == {"suggestions": 0, "truncated": False}
-    assert provider.requests[0].messages[0].content.count("é") == 20_000
+    assert job["status"] == "failed"
+    assert "context window" in (job["error"] or "")
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
 async def test_extraction_reads_a_chapters_scenes_joined_in_position_order(
@@ -353,7 +766,18 @@ async def test_extraction_enqueues_then_the_worker_files_suggestions() -> None:
         assert 0 <= done["progress"] <= 100
         assert done["progress"] == 100
         _run_id = done["result"].pop("run_id")
-        assert done["result"] == {"suggestions": 7, "truncated": False}
+        assert done["result"] == {
+            "suggestions": 7,
+            "calls": 1,
+            "segments": [
+                {
+                    "chapter_id": chapter_id,
+                    "start": 0,
+                    "end": len(CHAPTER_BODY),
+                    "call": 0,
+                }
+            ],
+        }
         assert done["error"] is None
 
         pending = await client.get(f"/api/knowledge/novels/{novel_id}/suggestions")
@@ -420,7 +844,7 @@ async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify invalid output exhausts retries, leaving suggestions and entities
-    empty while every provider attempt — four in all — stays in the audit."""
+    empty, a partial failed run, and every provider attempt — four — audited."""
 
     monkeypatch.setattr(
         "app.capabilities.knowledge.extraction.require_provider", _resolving(_GarbageProvider())
@@ -468,8 +892,26 @@ async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
     async with Session() as session:
         runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
         versions = await session.scalar(text("SELECT count(*) FROM source_versions"))
-    assert runs == 0  # ... and no run row either (contract 2.1)
-    assert versions == 0
+    assert runs == 1  # the terminal failure writes the partial failed run
+    assert versions == 1
+    [(run_id, outcome)] = rows("SELECT id, outcome FROM analysis_runs")
+    assert outcome == {
+        "partial": True,
+        "failed_call": 0,
+        "completed_calls": 0,
+        "planned_calls": 1,
+        "suggestions": 0,
+        "segments": [
+            {
+                "chapter_id": chapter_id,
+                "start": 0,
+                "end": len(CHAPTER_BODY),
+                "call": 0,
+            }
+        ],
+        "run_id": str(run_id),
+    }
+    assert rows("SELECT usage_calls, usage_errors FROM analysis_runs") == [(2, 2)]
 
 
 async def test_an_empty_entity_array_is_a_valid_answer(
@@ -492,7 +934,18 @@ async def test_an_empty_entity_array_is_a_valid_answer(
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
         _run_id = done["result"].pop("run_id")
-        assert done["result"] == {"suggestions": 0, "truncated": False}
+        assert done["result"] == {
+            "suggestions": 0,
+            "calls": 1,
+            "segments": [
+                {
+                    "chapter_id": chapter_id,
+                    "start": 0,
+                    "end": len(CHAPTER_BODY),
+                    "call": 0,
+                }
+            ],
+        }
         assert done["error"] is None
 
     async with Session() as session:
@@ -1088,7 +1541,19 @@ async def test_extraction_records_a_uniform_run(
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         run_id_value = done["result"].pop("run_id")
         detail = await client.get(f"/api/knowledge/runs/{run_id_value}")
-    assert done["result"] == {"suggestions": 0, "truncated": False}
+    combined_body = f"{CHAPTER_BODY}\n\nKavic wartet."
+    assert done["result"] == {
+        "suggestions": 0,
+        "calls": 1,
+        "segments": [
+            {
+                "chapter_id": chapter_id,
+                "start": 0,
+                "end": len(combined_body),
+                "call": 0,
+            }
+        ],
+    }
     [(analysis, prompt_key, plen, slen, kind, model)] = rows(
         "SELECT analysis, prompt_key, length(prompt_version), length(schema_version),"
         " provider_kind, model FROM analysis_runs"
@@ -1185,3 +1650,276 @@ async def test_a_malformed_first_attempt_is_a_recorded_error_beside_the_retry(
         done = (await client.get(f"/api/jobs/{job_id}")).json()
     assert done["status"] == "done"
     assert rows("SELECT calls, errors FROM llm_usage_daily") == [(2, 1)]
+
+
+# --- Pure segmentation (finding 14) -----------------------------------------
+
+
+def _assert_segmentation(text: str, budget: int, spans: list[TextSpan]) -> None:
+    """The segmentation invariants: contiguous, gap-free, bounded and lossless."""
+    assert spans
+    assert spans[0].start == 0
+    for previous, current in pairwise(spans):
+        assert previous.end == current.start
+    assert spans[-1].end == len(text)
+    for span in spans:
+        assert span.start < span.end or (len(text) == 0 and span.start == span.end)
+        assert span.end - span.start <= budget
+    assert "".join(text[span.start : span.end] for span in spans) == text
+
+
+def test_segment_text_packs_paragraphs_gap_free() -> None:
+    """Paragraphs pack in reading order at their blank-line seams."""
+    from app.capabilities.knowledge.extraction import segment_text
+
+    text = "First paragraph.\n\nSecond paragraph here.\n\nThird."
+    generous = segment_text(text, len(text))
+    _assert_segmentation(text, len(text), generous)
+    assert len(generous) == 1
+    assert generous[0].start == 0 and generous[0].end == len(text)
+
+    tight = segment_text(text, 24)
+    _assert_segmentation(text, 24, tight)
+    assert len(tight) > 1
+    # The seam is respected: no span cuts into a paragraph's own words.
+    for span in tight:
+        assert (
+            span.start == 0
+            or text[span.start] in ("\n", "\r")
+            or text[span.start - 1]
+            in (
+                "\n",
+                "\r",
+            )
+        )
+
+
+def test_segment_text_counts_code_points_not_bytes() -> None:
+    """é and 😀 are one character each; splits never break a code point."""
+    from app.capabilities.knowledge.extraction import segment_text
+
+    text = "é" * 12 + "\n\n" + "😀" * 12
+    spans = segment_text(text, 15)
+    _assert_segmentation(text, 15, spans)
+    assert "".join(text[span.start : span.end] for span in spans).count("😀") == 12
+
+
+def test_segment_text_treats_crlf_paragraphs_as_blank_line_seams() -> None:
+    """Windows line endings split at the same paragraph seam and reconstruct."""
+    from app.capabilities.knowledge.extraction import segment_text
+
+    text = "Erste Zeile.\r\n\r\nZweite Zeile.\r\n\r\nDritte."
+    spans = segment_text(text, 20)
+    _assert_segmentation(text, 20, spans)
+    assert len(spans) > 1
+
+
+def test_segment_text_splits_one_oversized_paragraph_by_budget() -> None:
+    """A single paragraph over the budget is cut at exact code-point offsets."""
+    from app.capabilities.knowledge.extraction import TextSpan, segment_text
+
+    text = "a" * 25
+    assert segment_text(text, 10) == [
+        TextSpan(0, 10),
+        TextSpan(10, 20),
+        TextSpan(20, 25),
+    ]
+
+
+def test_segment_text_empty_text_is_one_empty_span() -> None:
+    """Empty prose keeps one call with the whole empty body."""
+    from app.capabilities.knowledge.extraction import TextSpan, segment_text
+
+    assert segment_text("", 10) == [TextSpan(0, 0)]
+
+
+@pytest.mark.parametrize("budget", [0, -1])
+def test_segment_text_refuses_a_non_positive_budget(budget: int) -> None:
+    """No positive budget means no safe segment."""
+    from app.capabilities.knowledge.extraction import segment_text
+
+    with pytest.raises(ValueError):
+        segment_text("some prose", budget)
+
+
+async def test_a_committed_partial_run_is_not_returned_as_success_after_requeue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A requeued job whose committed run is partial fails deterministically."""
+    from app.capabilities.knowledge.models import AnalysisRun
+
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    partial: dict[str, object] = {
+        "partial": True,
+        "failed_call": 0,
+        "completed_calls": 0,
+        "planned_calls": 1,
+        "suggestions": 0,
+        "segments": [],
+        "run_id": "partial-run",
+    }
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        async with Session() as session:
+            run = AnalysisRun(
+                user_id=LOCAL_USER_ID,
+                job_id=UUID(job_id),
+                novel_id=UUID(novel_id),
+                analysis="knowledge.extract-entities",
+                outcome=partial,
+            )
+            session.add(run)
+            await session.commit()
+            existing_id = run.id
+        assert await _run_lane_once() is True
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert job["status"] == "failed"
+    assert "partially" in (job["error"] or "")
+    assert job["result"] is None
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    [(stored_id, stored_outcome)] = rows("SELECT id, outcome FROM analysis_runs")
+    assert stored_id == existing_id
+    assert stored_outcome == partial
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
+
+
+async def test_build_extraction_plan_pins_metadata_and_fake_cost() -> None:
+    """The plan's public metadata carries the retry frame and fake cost 0.0."""
+    from app.capabilities.knowledge.prompts import EXTRACTION_KEY
+
+    async with _client() as client:
+        _novel_id, chapter_id = await _chapter(client)
+    provider = _RecordingProvider()
+    plan, prompts = await _extraction_plan_for(chapter_id, _resolved(provider))
+
+    assert plan.analysis == EXTRACTION_KEY
+    assert plan.planned_calls == 1 == len(plan.segments) == len(prompts)
+    assert plan.max_calls == plan.planned_calls * 4 == 4
+    assert plan.answer_retries == 1
+    assert plan.job_attempts == 2
+    assert plan.estimated_cost_usd == 0.0
+    assert plan.segments[0].chapter_id == UUID(chapter_id)
+    assert plan.segments[0].start == 0
+    assert plan.segments[0].end == len(CHAPTER_BODY)
+
+
+async def test_build_extraction_plan_estimates_cost_from_catalog_prices() -> None:
+    """A priced model's cost sums compute_cost over every planned call."""
+    import math
+
+    from app.kernel.context import CHARS_PER_TOKEN
+    from app.kernel.llm.catalog import compute_cost
+
+    provider = _RecordingProvider()
+    async with _client() as client:
+        _novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, "x" * 20_000)
+    resolved = _priced_resolved(provider, context_window=8_192)
+    plan, prompts = await _extraction_plan_for(chapter_id, resolved)
+
+    assert plan.planned_calls == len(prompts) == 2
+    assert plan.max_calls == plan.planned_calls * 4 == 8
+    assert plan.answer_retries == 1
+    assert plan.job_attempts == 2
+    costs = [
+        compute_cost(
+            resolved.info,
+            input_tokens=math.ceil(len(prompt) / CHARS_PER_TOKEN),
+            output_tokens=resolved.resolved_output_tokens,
+            base_url=resolved.base_url,
+            kind=resolved.kind,
+        )
+        for prompt in prompts
+    ]
+    assert all(cost is not None for cost in costs)
+    expected = round(sum(cost for cost in costs if cost is not None), 6)
+    assert expected > 0
+    assert plan.estimated_cost_usd == expected
+
+
+@pytest.mark.parametrize("case", ["unknown_model", "unknown_price", "local", "fake"])
+async def test_build_extraction_plan_cost_unknown_and_free_cases(case: str) -> None:
+    """Unknown price gives None; local and fake give 0.0."""
+    provider = _RecordingProvider()
+    async with _client() as client:
+        _novel_id, chapter_id = await _chapter(client)
+    if case == "unknown_model":
+        resolved = _priced_resolved(provider, unknown_model=True, model="unknown/model")
+        expected: float | None = None
+    elif case == "unknown_price":
+        resolved = _priced_resolved(provider, info=_model_info(input_price=None))
+        expected = None
+    elif case == "local":
+        resolved = _priced_resolved(provider, base_url=LOCAL_BASE_URL)
+        expected = 0.0
+    else:
+        resolved = _resolved(provider)
+        expected = 0.0
+    plan, _prompts = await _extraction_plan_for(chapter_id, resolved)
+    assert plan.estimated_cost_usd == expected
+
+
+def test_analysis_plan_digest_is_canonical_json_sha256() -> None:
+    """The digest is canonical sorted JSON SHA-256, independent of insertion order."""
+    import hashlib
+    import json
+
+    from app.capabilities.knowledge.extraction import analysis_plan_digest
+
+    payload: dict[str, object] = {
+        "b": 1,
+        "a": {"z": [2, 3], "y": "é"},
+        "calls": 2,
+    }
+    reordered: dict[str, object] = {
+        "calls": 2,
+        "a": {"y": "é", "z": [2, 3]},
+        "b": 1,
+    }
+    expected = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    digest = analysis_plan_digest(payload)
+    assert digest == expected
+    assert analysis_plan_digest(reordered) == digest
+    assert len(digest) == 64
+    changed = dict(payload)
+    changed["calls"] = 3
+    assert analysis_plan_digest(changed) != digest
+
+
+async def test_build_extraction_plan_digest_tracks_scope_facts() -> None:
+    """Prose, prompt version, model and limits each move the plan digest."""
+    provider = _RecordingProvider()
+    async with _client() as client:
+        _novel_id, chapter_id = await _chapter(client)
+    base_resolved = _resolved(provider)
+    base, _prompts = await _extraction_plan_for(chapter_id, base_resolved)
+    same, _prompts = await _extraction_plan_for(chapter_id, base_resolved)
+    assert base.plan_digest == same.plan_digest
+    assert len(base.plan_digest) == 64
+
+    changed_prose, _prompts = await _extraction_plan_for(
+        chapter_id, base_resolved, prose_override=CHAPTER_BODY + " Extra."
+    )
+    assert changed_prose.plan_digest != base.plan_digest
+    changed_prompt, _prompts = await _extraction_plan_for(
+        chapter_id, base_resolved, prompt_version="other-prompt-version"
+    )
+    assert changed_prompt.plan_digest != base.plan_digest
+    changed_model, _prompts = await _extraction_plan_for(
+        chapter_id, _priced_resolved(provider, model="other/model")
+    )
+    assert changed_model.plan_digest != base.plan_digest
+    changed_limits, _prompts = await _extraction_plan_for(
+        chapter_id, _resolved(provider, context_window=16_384)
+    )
+    assert changed_limits.plan_digest != base.plan_digest

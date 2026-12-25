@@ -312,7 +312,18 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
 
     assert done["status"] == "done"
     _run_id = done["result"].pop("run_id")
-    assert done["result"] == {"suggestions": len(DERIVED_NAMES), "truncated": False}
+    assert done["result"] == {
+        "suggestions": len(DERIVED_NAMES),
+        "calls": 1,
+        "segments": [
+            {
+                "chapter_id": chapter_id,
+                "start": 0,
+                "end": len(CHAPTER_BODY),
+                "call": 0,
+            }
+        ],
+    }
     assert [suggestion["name"] for suggestion in pending.json()] == DERIVED_NAMES
 
     prompt = _prompt_text(requests)
