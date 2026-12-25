@@ -3613,8 +3613,12 @@ it("offers immediate export and the fixed recovery address when this browser lac
   // The degraded face names both truths: the refused local store and the
   // unprepared reader — with the doors beside them.
   const strip = link.closest("[role='status']") as HTMLElement;
-  expect(strip.textContent).toContain("Lokal speichern nicht möglich — jetzt exportieren.");
-  expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
+  // Both status lines arrive together on the degraded face; under full-suite
+  // load the second can land after the link, so wait for both before reading.
+  await waitFor(() => {
+    expect(strip.textContent).toContain("Lokal speichern nicht möglich — jetzt exportieren.");
+    expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
+  });
   expect(within(strip).getByRole("button", { name: "Szenentext exportieren" })).toBeTruthy();
 });
 
