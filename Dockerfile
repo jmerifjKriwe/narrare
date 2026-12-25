@@ -88,6 +88,30 @@ COPY i18n/ i18n/
 COPY alembic.ini ./
 COPY --from=web /src/web/dist web/dist
 
+# The image redistributes the web bundle and the installed Python packages. Fail
+# the build when the generated web notices file or the Apache-2.0 license texts
+# of asyncpg and python-multipart are missing or empty, so a dependency bump or
+# a bundle change cannot silently drop them from the image.
+RUN /app/.venv/bin/python - <<'PY'
+from importlib.metadata import distribution
+from pathlib import Path
+
+notices = Path("/app/web/dist/THIRD-PARTY-NOTICES.txt")
+assert notices.is_file() and notices.stat().st_size > 0, f"{notices}: missing or empty"
+
+for package in ("asyncpg", "python-multipart"):
+    dist = distribution(package)
+    license_texts = [
+        path
+        for entry in dist.files or ()
+        if "licenses" in entry.parts
+        and entry.name.lower().startswith("license")
+        and (path := Path(dist.locate_file(entry))).is_file()
+        and path.stat().st_size > 0
+    ]
+    assert license_texts, f"{package}: no non-empty license text in dist-info/licenses"
+PY
+
 # There is no OS keychain in a container, so the Fernet tier is the only one:
 # without NARRE_SECRET_KEY, storing a provider key is refused by name
 # (`app/kernel/secrets.py`). Backups and the model directory are the two
