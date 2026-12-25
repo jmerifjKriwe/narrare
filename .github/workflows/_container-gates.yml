@@ -113,7 +113,14 @@ jobs:
           done
           key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
             -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          # A host directory shares the image's interchange root so attached
+          # path-mode tests can create files and symlinks the API really sees.
+          interchange_root="$RUNNER_TEMP/narrare-interchange"
+          rm -rf "$interchange_root"
+          mkdir -p "$interchange_root"
+          chmod 0777 "$interchange_root"
           docker run -d --name e2e-app --network e2e -p 8080:8000 \
+            -v "$interchange_root:/archives" \
             -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
             -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
             -e NARRE_UPDATE_CHECK_URL=off \
@@ -137,6 +144,7 @@ jobs:
         run: |
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
           NARRE_DATABASE_URL=postgresql+asyncpg://narrare:narrare@127.0.0.1:5439/narrare \
+          NARRE_E2E_INTERCHANGE_HOST_ROOT="$RUNNER_TEMP/narrare-interchange" \
           just test-e2e chat
       - name: Clean up
         if: always()

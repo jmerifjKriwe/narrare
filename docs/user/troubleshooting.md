@@ -65,6 +65,14 @@ log for the named cause:
   instead of turning every browser write into a 403. An origin is exactly
   `scheme://host[:port]`: no path, query, fragment, trailing slash or user
   information. IPv6 hosts keep their brackets.
+- **`NARRE_INTERCHANGE_ROOT` is invalid.** A non-empty value must be an
+  absolute path without a `..` component, must not contain a NUL byte and
+  must not be `/`; anything else refuses startup with the variable named.
+  When it is unset, server-side path export and path import are refused with
+  `422` on the `path` field while ZIP export and upload import keep working;
+  a configured root that is missing or inaccessible is refused the same way.
+  See
+  [Import and export](import-export.md#server-paths-in-the-packaged-installation).
 - **The port is already taken.** Change `NARRE_PORT` in the compose `.env`, or
   the published port on the single container.
 - **The backups directory is not writable.** Fix the owner or the mount; an
