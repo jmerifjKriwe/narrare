@@ -33,13 +33,14 @@ from app.capabilities.chat.interviews import (
 from app.capabilities.chat.prompts import CHAT_KEY, turn_line
 from app.capabilities.chat.repository import AssistantSessionRepository, NovelRepository
 from app.capabilities.chat.service import ChatService
+from app.kernel.context import BudgetImpossibleError, input_char_budget
 from app.kernel.db.session import Session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm import ASSISTANT_PREFIX, USER_PREFIX
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
-from app.kernel.llm.resolution import resolve_provider
+from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
 from app.kernel.llm.streaming import DONE_FRAME, answer_events, error_events, error_frame
 from app.kernel.prompts import PromptRenderError
 from app.kernel.secrets import KeyUnavailableError
@@ -83,6 +84,24 @@ def _provider_error(frame: str) -> str:
                     return f"event: error\ndata: {json.dumps(record)}\n\n"
             return frame
     return frame
+
+
+def fits_profile_budget(resolved: ResolvedProvider, prompt: str) -> bool:
+    """Whether the rendered prompt fits the resolved profile's input room.
+
+    The room is the profile window minus the task's reserved output, estimated
+    in characters by the kernel allocator. A profile whose output fills or
+    exceeds the window has no input room at all and refuses the same way.
+    """
+    try:
+        budget = input_char_budget(
+            context_window=resolved.context_window,
+            max_output_tokens=resolved.resolved_output_tokens,
+            model=resolved.model,
+        )
+    except BudgetImpossibleError:
+        return False
+    return len(prompt) <= budget
 
 
 class FreeChatService:
@@ -135,6 +154,9 @@ class FreeChatService:
             return error_events(ErrorCode.AI_DISABLED)
         if resolved is None:
             return error_events(ErrorCode.LLM_NOT_CONFIGURED)
+        if not fits_profile_budget(resolved, prompt):
+            logger.warning("free chat budget refused")
+            return error_events(ErrorCode.BUDGET_REFUSED)
         # The pooled connection goes back before the provider stream holds
         # the response open: nothing reads the database during the stream,
         # and the done-path write opens its own session.

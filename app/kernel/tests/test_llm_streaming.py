@@ -7,23 +7,31 @@ stream shares — the deltas, the one terminal frame, the deterministic close
 of the audited generator — is pinned the same way.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator  # noqa: TC003
+from time import monotonic
 
 import pytest
 
 from app.kernel.errors import ErrorCode
+from app.kernel.llm import streaming
 from app.kernel.llm.contract import (
     DONE,
     CompletionEvent,
+    CompletionReason,
     Delta,
+    IncompleteStreamError,
     ModelNotFoundError,
     ProviderAuthError,
+    ProviderTimeoutError,
+    StreamTimeBudgetError,
     Usage,
     error_code,
 )
 from app.kernel.llm.streaming import (
     DONE_FRAME,
     answer_events,
+    attempt_budget,
     error_events,
     error_frame,
     failure_frame,
@@ -74,11 +82,81 @@ async def test_the_default_ending_says_unknown_never_prose() -> None:
         ),
         (RuntimeError("the provider died"), "unknown"),
         (ValueError("a usage frame that breaks its own contract"), "unknown"),
+        (IncompleteStreamError(), "provider-error"),
+        (ProviderTimeoutError(), "provider-error"),
+        (StreamTimeBudgetError(), "provider-error"),
+        (asyncio.CancelledError(), "provider-error"),
     ],
 )
-def test_every_failure_maps_to_its_wire_code(failure: Exception, expected: str) -> None:
-    """The two typed failures are the whole closed vocabulary; the rest is unknown."""
+def test_every_failure_maps_to_its_wire_code(failure: BaseException, expected: str) -> None:
+    """The typed failures map to their codes; the rest is unknown."""
     assert error_code(failure) == expected
+
+
+def test_the_typed_stream_failures_keep_the_closed_provider_error_code() -> None:
+    """Incomplete EOF, transport timeout and budget expiry are provider errors."""
+    assert error_code(IncompleteStreamError()) is ErrorCode.PROVIDER_ERROR
+    assert error_code(ProviderTimeoutError()) is ErrorCode.PROVIDER_ERROR
+    assert error_code(StreamTimeBudgetError()) is ErrorCode.PROVIDER_ERROR
+    assert error_code(asyncio.CancelledError()) is ErrorCode.PROVIDER_ERROR
+    assert IncompleteStreamError().reason is CompletionReason.EOF
+    assert StreamTimeBudgetError().reason is CompletionReason.TIME_BUDGET
+    assert CompletionReason.ABORTED == "aborted"
+    assert CompletionReason.MARKER == "marker"
+    assert failure_frame(IncompleteStreamError()) == (
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider stream ended before its completion marker"}\n\n'
+    )
+    assert failure_frame(ProviderTimeoutError()) == (
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider call timed out"}\n\n'
+    )
+    assert failure_frame(StreamTimeBudgetError()) == (
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider call timed out (time budget exceeded)"}\n\n'
+    )
+
+
+def test_attempt_budget_past_deadline_raises_immediately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deadline already at or behind the clock fails before the guard body runs."""
+    monkeypatch.setattr(streaming, "monotonic", lambda: 10.0)
+    started = monotonic()
+    with pytest.raises(StreamTimeBudgetError) as raised, attempt_budget(10.0):
+        pytest.fail("the guard body must not run past the deadline")
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert monotonic() - started < 0.1
+
+
+async def test_attempt_budget_expiry_during_await_raises_the_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wait crossing the deadline is cancelled and becomes StreamTimeBudgetError."""
+    monkeypatch.setattr(streaming, "monotonic", lambda: 0.0)
+    started = monotonic()
+    with pytest.raises(StreamTimeBudgetError) as raised, attempt_budget(0.05):
+        await asyncio.sleep(5.0)
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert monotonic() - started < 0.5
+
+
+async def test_attempt_budget_propagates_external_cancellation_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task cancellation is not swallowed into a budget error."""
+    entered = asyncio.Event()
+
+    async def wait_inside() -> None:
+        with attempt_budget(monotonic() + 60):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(wait_inside())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
 
 def test_an_unclassified_failure_frame_carries_only_the_code() -> None:
@@ -170,6 +248,19 @@ async def test_a_primed_first_event_is_framed_before_the_rest(first: CompletionE
     assert frames[-1] == DONE_FRAME
     expected = [] if not isinstance(first, Delta) else ['data: {"delta": "Erst"}\n\n']
     assert frames[:-1] == [*expected, 'data: {"delta": "Rest"}\n\n']
+
+
+async def test_an_iterator_ending_without_done_is_an_incomplete_error_frame() -> None:
+    """A clean iterator exhaustion is not completion without the provider's Done."""
+    frames = [
+        frame async for frame in answer_events(streamed(Delta("Halb")), log="probe stream failed")
+    ]
+    assert frames == [
+        'data: {"delta": "Halb"}\n\n',
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider stream ended before its completion marker"}\n\n',
+    ]
+    assert DONE_FRAME not in frames
 
 
 async def test_a_failure_mid_stream_is_the_one_coded_frame(

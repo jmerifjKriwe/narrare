@@ -55,7 +55,10 @@ import {
   type RunDetail,
   type Suggestion,
 } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
 import type { Catalog } from "@shell/lib/generated/catalogs";
+import { formatNumber } from "@shell/lib/format";
+import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -172,6 +175,37 @@ const CH2 = chapterRow({
   title: "Nevada Echoes",
   updated_at: "2026-11-18T10:00:00Z",
 });
+
+type AnalysisPlan = components["schemas"]["AnalysisPlanRead"];
+
+const CHECK_DIGEST = "c".repeat(64);
+const EXTRACT_DIGEST = "e".repeat(64);
+const FRESH_DIGEST = "f".repeat(64);
+
+function planRow(overrides: Partial<AnalysisPlan> = {}): AnalysisPlan {
+  const analysis = overrides.analysis ?? "knowledge.check-consistency";
+  return {
+    analysis,
+    planned_calls: 1,
+    max_calls: 4,
+    answer_retries: 1,
+    job_attempts: 2,
+    estimated_cost_usd: 0,
+    segments: [
+      {
+        chapter_id: CH2.id,
+        position: CH2.position,
+        title: CH2.title,
+        start: 0,
+        end: 4000,
+        chars: 4000,
+        call: 0,
+      },
+    ],
+    plan_digest: analysis === "knowledge.extract-entities" ? EXTRACT_DIGEST : CHECK_DIGEST,
+    ...overrides,
+  };
+}
 
 function jobRow(status: string, kind = "consistency", error: string | null = null): Job {
   return { id: "j1", kind, status, progress: null, result: null, error };
@@ -337,6 +371,9 @@ let runs: Run[];
 let runDetails: Record<string, RunDetail>;
 /** The list outage switch: the history read fails while the rest stands. */
 let runsFail: boolean;
+/** The plan previews the mock serves; tests mutate them for multi-call flows. */
+let checkPlan: AnalysisPlan;
+let extractPlan: AnalysisPlan;
 /** The scrollIntoView spy the runs describe installs per test. */
 let scrollIntoViewSpy = vi.fn();
 
@@ -358,6 +395,12 @@ function baseGet(path: string, init?: unknown) {
   }
   if (path === "/api/jobs/{job_id}") {
     return Promise.resolve(reply.get("/api/jobs/{job_id}", 200, jobRow(jobStatus, jobKind, jobError)));
+  }
+  if (path === "/api/knowledge/consistency/{novel_id}/plan") {
+    return Promise.resolve(reply.get("/api/knowledge/consistency/{novel_id}/plan", 200, checkPlan));
+  }
+  if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+    return Promise.resolve(reply.get("/api/knowledge/extraction/{novel_id}/plan", 200, extractPlan));
   }
   if (path === "/api/knowledge/novels/{novel_id}/runs") {
     if (runsFail) {
@@ -436,6 +479,21 @@ beforeEach(() => {
     "r-door": doorDetail(),
   };
   runsFail = false;
+  checkPlan = planRow({ analysis: "knowledge.check-consistency" });
+  extractPlan = planRow({
+    analysis: "knowledge.extract-entities",
+    segments: [
+      {
+        chapter_id: CH2.id,
+        position: CH2.position,
+        title: CH2.title,
+        start: 0,
+        end: 4000,
+        chars: 4000,
+        call: 0,
+      },
+    ],
+  });
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation(basePost);
 });
@@ -702,7 +760,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
     // trigger's own place — no invented progress, no fake finding.
     await waitFor(() => {
       const call = api.POST.mock.calls.find(([path]) => path === "/api/knowledge/consistency/{novel_id}");
-      expect(call?.[1]).toEqual({ params: { path: { novel_id: NOVEL_ID } } });
+      expect(call?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { plan_digest: CHECK_DIGEST },
+      });
     });
     expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(true);
@@ -1187,7 +1248,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
       const call = api.POST.mock.calls.find(([path]) => path === "/api/knowledge/extraction/{novel_id}");
       expect(call?.[1]).toEqual({
         params: { path: { novel_id: NOVEL_ID } },
-        body: { chapter_id: "c2" },
+        body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
       });
     });
     expect(await screen.findByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
@@ -1857,6 +1918,17 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
       "knowledge.dock.extract",
       "knowledge.dock.extractBusy",
       "knowledge.dock.extraction",
+      "knowledge.dock.planBody",
+      "knowledge.dock.planBusy",
+      "knowledge.dock.planCheckTitle",
+      "knowledge.dock.planConfirm",
+      "knowledge.dock.planCost",
+      "knowledge.dock.planCostUnknown",
+      "knowledge.dock.planExtractTitle",
+      "knowledge.dock.planFrame",
+      "knowledge.dock.planSegment",
+      "knowledge.dock.planSegments",
+      "knowledge.dock.runPartialNote",
       "knowledge.dock.suggestion",
       "knowledge.dock.suggestionsEmpty",
       "knowledge.dockTitle",
@@ -2213,5 +2285,783 @@ describe("Task 2: the run history section", () => {
       within(detail).getByRole("button", { name: catalogText(de, "knowledge.dock.runClose") }),
     );
     await waitFor(() => expect(screen.queryByTestId("knowledge-run-detail")).toBeNull());
+  });
+});
+
+describe("the plan preview and confirmation flow", () => {
+  it("a single-call check goes straight to enqueue with the digest and no dialog", async () => {
+    await renderDock();
+    const trigger = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.dock.check"),
+    });
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      const call = api.POST.mock.calls.find(
+        ([path]) => path === "/api/knowledge/consistency/{novel_id}",
+      );
+      expect(call?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { plan_digest: CHECK_DIGEST },
+      });
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(1);
+  });
+
+  it("a single-call extraction goes straight to enqueue with the digest and no dialog", async () => {
+    await renderDock();
+    const trigger = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.dock.extract"),
+    });
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      const call = api.POST.mock.calls.find(
+        ([path]) => path === "/api/knowledge/extraction/{novel_id}",
+      );
+      expect(call?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
+      });
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(reads("/api/knowledge/extraction/{novel_id}/plan")).toBe(1);
+  });
+
+  it("a multi-call check dialog shows the retry frame, cost and segments; cancel posts nothing", async () => {
+    checkPlan = planRow({
+      analysis: "knowledge.check-consistency",
+      planned_calls: 2,
+      max_calls: 8,
+      estimated_cost_usd: 0.012345,
+      segments: [
+        {
+          chapter_id: "c1",
+          position: 0,
+          title: "Die Frequenz",
+          start: 0,
+          end: 6000,
+          chars: 6000,
+          call: 0,
+        },
+        {
+          chapter_id: CH2.id,
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planCheckTitle"))).toBeTruthy();
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planFrame", { max: 8, answerRetries: 1, jobAttempts: 2 }),
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planCost", {
+          cost:
+            "$" +
+            formatNumber(0.012345, { minimumFractionDigits: 2, maximumFractionDigits: 6 }),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).getByText(t("knowledge.dock.planSegments"))).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planSegment", {
+          position: 1,
+          title: "Die Frequenz",
+          start: 0,
+          end: 6000,
+          call: 1,
+        }),
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planSegment", {
+          position: 2,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          call: 2,
+        }),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
+    ).toHaveLength(0);
+  });
+
+  it("a multi-call extraction dialog names an unknown price and confirm posts the digest", async () => {
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      estimated_cost_usd: null,
+      segments: [
+        {
+          chapter_id: CH2.id,
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 5000,
+          chars: 5000,
+          call: 0,
+        },
+        {
+          chapter_id: CH2.id,
+          position: CH2.position,
+          title: CH2.title,
+          start: 5000,
+          end: 9000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planExtractTitle"))).toBeTruthy();
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(within(dialog).getByText(t("knowledge.dock.planCostUnknown"))).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planSegment", {
+          position: 2,
+          title: CH2.title,
+          start: 5000,
+          end: 9000,
+          call: 2,
+        }),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => {
+      const call = api.POST.mock.calls.find(
+        ([path]) => path === "/api/knowledge/extraction/{novel_id}",
+      );
+      expect(call?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("a stale enqueue refusal refetches the preview and reopens the dialog with the fresh plan", async () => {
+    checkPlan = planRow({
+      analysis: "knowledge.check-consistency",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c1",
+          position: 0,
+          title: "Die Frequenz",
+          start: 0,
+          end: 6000,
+          chars: 6000,
+          call: 0,
+        },
+        {
+          chapter_id: CH2.id,
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    let posts = 0;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        posts += 1;
+        if (posts === 1) {
+          checkPlan = planRow({
+            analysis: "knowledge.check-consistency",
+            planned_calls: 3,
+            max_calls: 12,
+            plan_digest: FRESH_DIGEST,
+            segments: [
+              {
+                chapter_id: "c1",
+                position: 0,
+                title: "Die Frequenz",
+                start: 0,
+                end: 6000,
+                chars: 6000,
+                call: 0,
+              },
+              {
+                chapter_id: CH2.id,
+                position: CH2.position,
+                title: CH2.title,
+                start: 0,
+                end: 4000,
+                chars: 4000,
+                call: 1,
+              },
+              {
+                chapter_id: CH2.id,
+                position: CH2.position,
+                title: CH2.title,
+                start: 4000,
+                end: 8000,
+                chars: 4000,
+                call: 2,
+              },
+            ],
+          });
+          return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post("/api/knowledge/consistency/{novel_id}", 202, { job_id: "j-new" });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => {
+      dialog = screen.getByRole("alertdialog");
+      expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 3 }))).toBeTruthy();
+    });
+    expect(posts).toBe(1);
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(2);
+    expect(reads("/api/jobs/{job_id}")).toBe(0);
+    expect(
+      within(dialog).getByText(
+        t("knowledge.dock.planSegment", {
+          position: 2,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          call: 3,
+        }),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => {
+      const calls = api.POST.mock.calls.filter(
+        ([path]) => path === "/api/knowledge/consistency/{novel_id}",
+      );
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { plan_digest: FRESH_DIGEST },
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("a budget-refused preview shows the localized budget sentence and enqueues nothing", async () => {
+    api.GET.mockImplementation(async (path: string) => {
+      if (
+        path === "/api/knowledge/consistency/{novel_id}/plan" ||
+        path === "/api/knowledge/extraction/{novel_id}/plan"
+      ) {
+        const target =
+          path === "/api/knowledge/consistency/{novel_id}/plan"
+            ? reply.get("/api/knowledge/consistency/{novel_id}/plan", 409, {
+                detail: { code: "budget-refused", detail: "no room" },
+              })
+            : reply.get("/api/knowledge/extraction/{novel_id}/plan", 409, {
+                detail: { code: "budget-refused", detail: "no room" },
+              });
+        return target;
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(catalogText(de, "errors.budgetRefused")).length).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(catalogText(de, "errors.budgetRefused"))).toHaveLength(2);
+    });
+    expect(
+      api.POST.mock.calls.filter(
+        ([path]) =>
+          path === "/api/knowledge/consistency/{novel_id}" ||
+          path === "/api/knowledge/extraction/{novel_id}",
+      ),
+    ).toHaveLength(0);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a prompt-refused preview shows the prompt sentence for both triggers and enqueues nothing", async () => {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}/plan") {
+        return reply.get("/api/knowledge/consistency/{novel_id}/plan", 409, {
+          detail: { code: "prompt-refused", detail: "bad override" },
+        });
+      }
+      if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+        return reply.get("/api/knowledge/extraction/{novel_id}/plan", 409, {
+          detail: { code: "prompt-refused", detail: "bad override" },
+        });
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(catalogText(de, "errors.promptUnavailable")).length,
+      ).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(catalogText(de, "errors.promptUnavailable"))).toHaveLength(2);
+    });
+    expect(
+      api.POST.mock.calls.filter(
+        ([path]) =>
+          path === "/api/knowledge/consistency/{novel_id}" ||
+          path === "/api/knowledge/extraction/{novel_id}",
+      ),
+    ).toHaveLength(0);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a prompt-refused enqueue shows the prompt sentence for both triggers", async () => {
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+          detail: { code: "prompt-refused", detail: "bad override" },
+        });
+      }
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, {
+          detail: { code: "prompt-refused", detail: "bad override" },
+        });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(catalogText(de, "errors.promptUnavailable")).length,
+      ).toBeGreaterThan(0);
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(catalogText(de, "errors.promptUnavailable"))).toHaveLength(2);
+    });
+    expect(
+      api.POST.mock.calls.filter(
+        ([path]) =>
+          path === "/api/knowledge/consistency/{novel_id}" ||
+          path === "/api/knowledge/extraction/{novel_id}",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("an extraction confirmation posts the previewed chapter even if the active chapter changes", async () => {
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planExtractTitle"))).toBeTruthy();
+    chapters = [
+      chapterRow(),
+      CH2,
+      chapterRow({
+        id: "c3",
+        position: 2,
+        title: "Neues Kapitel",
+        updated_at: "2026-11-20T10:00:00Z",
+      }),
+    ];
+    void queryClient.invalidateQueries({ queryKey: ["chapters", NOVEL_ID] });
+    await waitFor(() =>
+      expect(
+        screen.getByText(t("knowledge.dock.extractTarget", { title: "Neues Kapitel" })),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => {
+      const call = api.POST.mock.calls.find(
+        ([path]) => path === "/api/knowledge/extraction/{novel_id}",
+      );
+      expect(call?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
+      });
+    });
+  });
+
+  it("a stale extraction retry refetches the confirmed chapter, never the active one", async () => {
+    const c2MultiPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    extractPlan = c2MultiPlan;
+    const freshPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      plan_digest: FRESH_DIGEST,
+      segments: c2MultiPlan.segments,
+    });
+    const previewedChapterIds: string[] = [];
+    let posts = 0;
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+        const chapterId = (
+          init as { params?: { query?: { chapter_id?: string } } } | undefined
+        )?.params?.query?.chapter_id;
+        previewedChapterIds.push(String(chapterId));
+      }
+      return baseGet(path, init);
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        posts += 1;
+        if (posts === 1) {
+          extractPlan = freshPlan;
+          return reply.post("/api/knowledge/extraction/{novel_id}", 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post("/api/knowledge/extraction/{novel_id}", 202, { job_id: "j-fresh" });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planExtractTitle"))).toBeTruthy();
+    chapters = [
+      chapterRow(),
+      CH2,
+      chapterRow({
+        id: "c3",
+        position: 2,
+        title: "Neues Kapitel",
+        updated_at: "2026-11-20T10:00:00Z",
+      }),
+    ];
+    void queryClient.invalidateQueries({ queryKey: ["chapters", NOVEL_ID] });
+    await waitFor(() =>
+      expect(
+        screen.getByText(t("knowledge.dock.extractTarget", { title: "Neues Kapitel" })),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(1));
+    await waitFor(() => expect(previewedChapterIds).toEqual(["c2", "c2"]));
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(2));
+    const extractionCalls = api.POST.mock.calls.filter(
+      ([path]) => path === "/api/knowledge/extraction/{novel_id}",
+    );
+    expect(extractionCalls).toHaveLength(2);
+    expect(extractionCalls[0]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
+    });
+    expect(extractionCalls[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: FRESH_DIGEST },
+    });
+    expect(previewedChapterIds).not.toContain("c3");
+  });
+
+  it("a stale extraction retry fails without switching when the confirmed chapter is gone", async () => {
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    const previewedChapterIds: string[] = [];
+    let posts = 0;
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+        const chapterId = (
+          init as { params?: { query?: { chapter_id?: string } } } | undefined
+        )?.params?.query?.chapter_id;
+        previewedChapterIds.push(String(chapterId));
+        if (chapterId === "c2" && posts === 1) {
+          return reply.get("/api/knowledge/extraction/{novel_id}/plan", 404, {
+            detail: "novel or chapter not found",
+          });
+        }
+      }
+      return baseGet(path, init);
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        posts += 1;
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, {
+          detail: { code: "proposal-stale", detail: "scope changed" },
+        });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    chapters = [
+      chapterRow(),
+      CH2,
+      chapterRow({
+        id: "c3",
+        position: 2,
+        title: "Neues Kapitel",
+        updated_at: "2026-11-20T10:00:00Z",
+      }),
+    ];
+    void queryClient.invalidateQueries({ queryKey: ["chapters", NOVEL_ID] });
+    await waitFor(() =>
+      expect(
+        screen.getByText(t("knowledge.dock.extractTarget", { title: "Neues Kapitel" })),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(1));
+    await waitFor(() => expect(previewedChapterIds).toEqual(["c2", "c2"]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
+    expect(posts).toBe(1);
+    expect(previewedChapterIds).not.toContain("c3");
+  });
+
+  it("recurring proposal-stale stops after one automatic single-call retry", async () => {
+    checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
+    let posts = 0;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        posts += 1;
+        if (posts === 1) {
+          checkPlan = planRow({ planned_calls: 1, plan_digest: FRESH_DIGEST });
+          return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+          detail: { code: "proposal-stale", detail: "changed again" },
+        });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => {
+      const calls = api.POST.mock.calls.filter(
+        ([path]) => path === "/api/knowledge/consistency/{novel_id}",
+      );
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.[1]).toEqual({
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { plan_digest: FRESH_DIGEST },
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy(),
+    );
+    expect(
+      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
+    ).toHaveLength(2);
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("Task 2: partial outcome notes", () => {
+  it("a complete run with segments shows no skip, truncation or partial note", async () => {
+    const complete = runRow({
+      id: "r9",
+      outcome: {
+        findings: 1,
+        run_id: "r9",
+        calls: 2,
+        segments: [
+          { chapter_id: "c1", start: 0, end: 10, call: 0 },
+          { chapter_id: "c1", start: 10, end: 20, call: 1 },
+        ],
+      },
+      findings_count: 1,
+    });
+    runs = [complete];
+    runDetails.r9 = { ...complete, sources: [], findings: [] };
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const [row] = await within(section).findAllByTestId("knowledge-run");
+    expect(row!.textContent).not.toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    expect(row!.textContent).not.toContain(t("knowledge.dock.runSkippedCount", { count: 1 }));
+    expect(row!.textContent).not.toContain(
+      t("knowledge.dock.runPartialNote", { failed: 2, completed: 1, planned: 2 }),
+    );
+    fireEvent.click(row!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    expect(detail.textContent).not.toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    expect(detail.textContent).not.toMatch(/nicht geprüft/);
+    expect(detail.textContent).not.toMatch(/Teilweise/);
+  });
+
+  it("a partial outcome shows the failed badge and the partial note in the row and detail", async () => {
+    const partial = runRow({
+      id: "r-partial",
+      status: "failed",
+      outcome: {
+        partial: true,
+        failed_call: 1,
+        completed_calls: 1,
+        planned_calls: 2,
+        findings: 0,
+        segments: [],
+      },
+      findings_count: 0,
+      sources_count: 1,
+    });
+    runs = [partial];
+    runDetails["r-partial"] = { ...partial, sources: [], findings: [] };
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const [row] = await within(section).findAllByTestId("knowledge-run");
+    expect(row!.textContent).toContain(catalogText(de, "knowledge.dock.runStatusFailed"));
+    expect(row!.textContent).toContain(
+      t("knowledge.dock.runPartialNote", { failed: 2, completed: 1, planned: 2 }),
+    );
+    fireEvent.click(row!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await waitFor(() =>
+      expect(detail.textContent).toContain(
+        t("knowledge.dock.runPartialNote", { failed: 2, completed: 1, planned: 2 }),
+      ),
+    );
   });
 });

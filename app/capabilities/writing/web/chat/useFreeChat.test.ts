@@ -473,6 +473,7 @@ describe("send on an adopted session", () => {
       code: "provider-error",
       question: "Frage zum Wiederholen?",
       regenerate: false,
+      partial: "halb",
     });
     expect(result.current.composer).toBe("Frage zum Wiederholen?");
     expect(loadChatDraft("s1")).toBe("Frage zum Wiederholen?");
@@ -490,6 +491,30 @@ describe("send on an adopted session", () => {
     expect(mocks.fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("retrying a partial failure then failing pre-stream drops the stale partial", async () => {
+    const { result } = renderAdopted("s1");
+    mocks.fetchFn.mockResolvedValue(sseFetch([deltaFrame("halb"), errorFrame("provider-error")]));
+    act(() => result.current.setComposer("Frage zum Wiederholen?"));
+    act(() => result.current.send());
+    await waitFor(() => expect(result.current.failure?.partial).toBe("halb"));
+
+    mocks.fetchFn.mockResolvedValue({
+      ok: false,
+      status: 503,
+      body: null,
+      json: async () => ({ detail: "kaputt" }),
+    });
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.failure?.code).toBe("http-503"));
+    expect(result.current.failure).toEqual({
+      sessionId: "s1",
+      code: "http-503",
+      question: "Frage zum Wiederholen?",
+      regenerate: false,
+      partial: "",
+    });
+  });
+
   it("a pre-stream 409 answers its code as the failure face's state", async () => {
     const { result } = renderAdopted("s1");
     mocks.fetchFn.mockResolvedValue({
@@ -501,6 +526,7 @@ describe("send on an adopted session", () => {
     act(() => result.current.setComposer("Frage?"));
     act(() => result.current.send());
     await waitFor(() => expect(result.current.failure?.code).toBe("embedding-mismatch"));
+    expect(result.current.failure?.partial).toBe("");
     expect(result.current.composer).toBe("Frage?");
     expect(result.current.stream).toBeNull();
     expect(loadChatDraft("s1")).toBe("Frage?");
@@ -531,6 +557,7 @@ describe("send on an adopted session", () => {
     act(() => result.current.setComposer("Frage?"));
     act(() => result.current.send());
     await waitFor(() => expect(result.current.failure?.code).toBe("network"));
+    expect(result.current.failure?.partial).toBe("");
     expect(result.current.composer).toBe("Frage?");
   });
 
@@ -545,6 +572,7 @@ describe("send on an adopted session", () => {
     act(() => result.current.setComposer("Frage?"));
     act(() => result.current.send());
     await waitFor(() => expect(result.current.failure?.code).toBe("http-503"));
+    expect(result.current.failure?.partial).toBe("");
   });
 
   it("no unmount abort: the stream survives the face going away", async () => {

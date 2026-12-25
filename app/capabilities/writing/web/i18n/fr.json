@@ -69,6 +69,7 @@
   "writing.chat.listTitle": "Conversations",
   "writing.chat.newConversation": "Nouvelle conversation",
   "writing.chat.openState": "ouverte",
+  "writing.chat.partialMark": "Non enregistré · incomplet",
   "writing.chat.placeholder": "Pose une question, discute, essaie …",
   "writing.chat.promptsDoor": "Ouvrir les prompts",
   "writing.chat.regenerate": "Régénérer",

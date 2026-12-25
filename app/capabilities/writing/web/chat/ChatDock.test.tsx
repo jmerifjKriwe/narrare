@@ -229,7 +229,13 @@ describe("the transcript and composer roles (spec §8.10)", () => {
     const { rerender } = render(
       <ChatDockView
         controller={controller({
-          failure: { sessionId: "s1", code: "provider-error", question: "Frage?", regenerate: false },
+          failure: {
+            sessionId: "s1",
+            code: "provider-error",
+            question: "Frage?",
+            regenerate: false,
+            partial: "Teilantwort",
+          },
           composer: "Frage?",
         })}
         onHide={() => {}}
@@ -240,6 +246,25 @@ describe("the transcript and composer roles (spec §8.10)", () => {
       "Der KI-Anbieter meldet einen internen Ausfall. Deine Anfrage konnte nicht verarbeitet werden.",
     );
     expect(within(alert).getByRole("button", { name: "Erneut versuchen" })).toBeTruthy();
+    expect(screen.getByTestId("chat-partial").textContent).toContain("Teilantwort");
+    expect(screen.getByTestId("chat-partial-mark").textContent).toBe("Nicht gespeichert · unvollständig");
+
+    rerender(
+      <ChatDockView
+        controller={controller({
+          failure: {
+            sessionId: "s1",
+            code: "provider-error",
+            question: "Frage?",
+            regenerate: false,
+            partial: "",
+          },
+          composer: "Frage?",
+        })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("chat-partial")).toBeNull();
 
     rerender(
       <ChatDockView
@@ -418,12 +443,13 @@ describe("failure faces per code", () => {
   for (const face of cases) {
     it(`${face.code} draws its door ${face.doorHref} ${face.retry ? "and its retry" : "without a retry"}`, () => {
       const c = controller({
-        failure: { sessionId: "s1", code: face.code, question: "Frage?", regenerate: false },
+        failure: { sessionId: "s1", code: face.code, question: "Frage?", regenerate: false, partial: "" },
         composer: "Frage?",
       });
       render(<ChatDockView controller={c} onHide={() => {}} />);
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toContain(face.message);
+      expect(screen.queryByTestId("chat-partial")).toBeNull();
       const door = screen.getByTestId("chat-failure-door");
       expect(door.getAttribute("href")).toBe(face.doorHref);
       expect(door.textContent).toBe(face.doorLabel);
@@ -469,7 +495,7 @@ describe("entry pending and busy elsewhere (T1/T2)", () => {
       <ChatDockView
         controller={controller({
           busyElsewhere: true,
-          failure: { sessionId: "s1", code: "provider-error", question: "Frage?", regenerate: false },
+          failure: { sessionId: "s1", code: "provider-error", question: "Frage?", regenerate: false, partial: "" },
           composer: "Frage?",
         })}
         onHide={() => {}}

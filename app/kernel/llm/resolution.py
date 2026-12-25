@@ -34,6 +34,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.contracts.user import User
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL
@@ -215,10 +216,6 @@ async def resolve_provider(
     and the number it reserves (:meth:`OutputProfile.resolved`). ``None`` means
     no tier serves.
     """
-    # Imported here: configuration imports this module, so a module-level
-    # import would close the cycle.
-    from app.kernel.configuration import fakes_allowed
-
     user = await session.get(User, user_id)
     if user is not None and user.ai_disabled:
         return AI_DISABLED
@@ -285,10 +282,6 @@ def environment_provider() -> ResolvedProvider | None:
     by name, and anything else refuses loudly, exactly as the process-wide
     choice always did.
     """
-    # Imported here: configuration imports this module, so a module-level
-    # import would close the cycle.
-    from app.kernel.configuration import fakes_allowed
-
     name = environ.get("NARRE_LLM_PROVIDER", "").strip()
     if not name:
         if not fakes_allowed():

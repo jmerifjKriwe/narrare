@@ -1,6 +1,8 @@
-"""Router discovery: a capability folder with a router.py is mounted, by convention.
+"""Router discovery: only REGISTERED capabilities mount their router modules.
 
-The reviewer's §12.1 check: adding a capability must touch only its folder. The
+A capability is active through the generated registry, and main.py refuses a
+filesystem/registry mismatch at import rather than mounting by convention. The
+reviewer's §12.1 check: adding a capability must touch only its folder. The
 probe in the fix round proves it live; this test keeps it true afterwards.
 
 The lifespan tests live here too: startup is where the schema, the
@@ -379,17 +381,65 @@ async def test_the_lifespan_starts_and_stops_the_jobs_lane(
     assert task.done()
 
 
-def test_every_capability_with_a_router_is_mounted() -> None:
+def test_every_registered_capability_is_mounted() -> None:
     # FastAPI mounts lazily: the built OpenAPI document is the flat route truth.
     mounted = set(main.app.openapi()["paths"])
-    for folder in sorted(CAPABILITIES.iterdir()):
-        if not folder.is_dir() or folder.name.startswith("_"):
-            continue
-        if not (folder / "router.py").exists():
-            continue
-        assert any(path.startswith(f"/api/{folder.name}") for path in mounted), (
-            f"{folder.name} has a router.py but no mounted route"
+    for capability in main.REGISTERED:
+        assert any(path.startswith(f"/api/{capability.id}") for path in mounted), (
+            f"{capability.id} is registered but has no mounted route"
         )
+
+
+def test_a_capability_not_in_the_registry_contributes_no_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.kernel.embeddings.jobs import handlers as kernel_handlers
+
+    monkeypatch.setattr(
+        main,
+        "REGISTERED",
+        tuple(capability for capability in main.REGISTERED if capability.id != "knowledge"),
+    )
+    app = main.create_app()
+    mounted = set(app.openapi()["paths"])
+    assert not any(path.startswith("/api/knowledge") for path in mounted)
+    assert any(path.startswith("/api/settings") for path in mounted)
+
+    async def start(_ctx: StartupContext) -> None:
+        return None
+
+    startup = ModuleType("app.capabilities.knowledge.startup")
+    startup.start = start  # pyright: ignore[reportAttributeAccessIssue]
+    startup.__spec__ = ModuleSpec("app.capabilities.knowledge.startup", loader=None)
+    monkeypatch.setitem(modules, "app.capabilities.knowledge.startup", startup)
+    assert main._job_handlers() == kernel_handlers  # pyright: ignore[reportPrivateUsage]
+    assert main._startup_hooks() == []  # pyright: ignore[reportPrivateUsage]
+
+
+def test_job_handlers_are_the_kernel_and_registered_capability_modules() -> None:
+    from app.capabilities.knowledge.jobs import handlers as knowledge_handlers
+    from app.kernel.embeddings.jobs import handlers as kernel_handlers
+
+    handlers = main._job_handlers()  # pyright: ignore[reportPrivateUsage]
+    assert handlers == {**kernel_handlers, **knowledge_handlers}
+    assert len(handlers) == len(kernel_handlers) + len(knowledge_handlers)
+
+
+@pytest.mark.parametrize("module_file", ["jobs.py", "startup.py"])
+def test_an_unregistered_capability_folder_with_modules_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module_file: str
+) -> None:
+    (tmp_path / "active").mkdir()
+    (tmp_path / "active" / "router.py").touch()
+    (tmp_path / "inactive").mkdir()
+    (tmp_path / "inactive" / module_file).touch()
+    monkeypatch.setattr(main, "CAPABILITIES", tmp_path)
+    monkeypatch.setattr(main, "REGISTERED", (SimpleNamespace(id="active", needs=()),))
+
+    with pytest.raises(RuntimeError, match=r"jobs.py or startup.py") as refused:
+        main._verify_capability_registration()  # pyright: ignore[reportPrivateUsage]
+
+    assert "inactive" in str(refused.value)
 
 
 def test_the_generated_registry_names_exactly_the_mounted_capabilities() -> None:

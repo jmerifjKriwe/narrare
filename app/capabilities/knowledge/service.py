@@ -18,6 +18,7 @@ from app.capabilities.knowledge.enqueues import EnqueueMixin, job_lane
 from app.capabilities.knowledge.entities import EntityMixin
 from app.capabilities.knowledge.errors import (
     AlreadyReviewedError,
+    BudgetRefusedError,
     CanonConflictError,
     CrossNovelMergeError,
     DocumentTooLargeError,
@@ -32,6 +33,8 @@ from app.capabilities.knowledge.errors import (
     NotFoundError,
     NothingStaleError,
     NovelNotFoundError,
+    PlanStaleError,
+    PromptRefusedError,
     RelationExistsError,
     RelationLimitError,
     RelationScopeError,
@@ -47,6 +50,7 @@ __all__ = [
     "MAX_RELATIONS",
     "MAX_UPLOAD_BYTES",
     "AlreadyReviewedError",
+    "BudgetRefusedError",
     "CanonConflictError",
     "CrossNovelMergeError",
     "DocumentTooLargeError",
@@ -62,6 +66,8 @@ __all__ = [
     "NotFoundError",
     "NothingStaleError",
     "NovelNotFoundError",
+    "PlanStaleError",
+    "PromptRefusedError",
     "RelationExistsError",
     "RelationLimitError",
     "RelationScopeError",
