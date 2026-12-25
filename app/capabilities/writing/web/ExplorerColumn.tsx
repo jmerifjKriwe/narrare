@@ -138,6 +138,10 @@ export function ExplorerColumn({
   onEditGoal,
   activity,
   storyboard,
+  displacedCount = 0,
+  displacedError = false,
+  onOpenDisplacedScenes = () => {},
+  onRetryDisplacedScenes = () => {},
 }: {
   novel: Novel;
   chapters: readonly Chapter[];
@@ -182,6 +186,14 @@ export function ExplorerColumn({
   onEditGoal: () => void;
   activity: UseQueryResult<Activity>;
   storyboard: UseQueryResult<Storyboard>;
+  /** How many rescue copies a replacing import kept; the entry renders only
+   *  when at least one stands. */
+  displacedCount?: number;
+  /** The initial list read failed: show the localized retry instead of
+   *  silently treating it as an empty list. */
+  displacedError?: boolean;
+  onOpenDisplacedScenes?: () => void;
+  onRetryDisplacedScenes?: () => void;
 }) {
   const t = useTranslation();
   const active = entries.find((entry) => entry.scene.id === activeSceneId) ?? null;
@@ -310,6 +322,36 @@ export function ExplorerColumn({
     >
       <div data-testid="explorer-body" className="flex-1 space-y-3 overflow-y-auto p-3">
         <IdentityCard novel={novel} onOpenSettings={onOpenSettings} />
+        {displacedError ? (
+          <div
+            role="alert"
+            data-testid="displaced-scenes-error"
+            className="rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 p-2.5 text-meta"
+          >
+            <p className="leading-snug text-danger">{t("writing.displaced.listFailed")}</p>
+            <button
+              type="button"
+              onClick={onRetryDisplacedScenes}
+              className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              {t("writing.displaced.retry")}
+            </button>
+          </div>
+        ) : displacedCount > 0 ? (
+          <button
+            id="displaced-scenes-door"
+            data-testid="displaced-scenes-door"
+            type="button"
+            onClick={onOpenDisplacedScenes}
+            className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border bg-panel px-2.5 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Icon name="historyEdu" size={13} />
+              <span className="truncate">{t("writing.displaced.entry")}</span>
+            </span>
+            <span className="font-mono text-eyebrow tabular-nums text-muted">{displacedCount}</span>
+          </button>
+        ) : null}
         <DailyRing activity={activity} onEditGoal={onEditGoal} />
         <TensionCard
           storyboard={storyboard}

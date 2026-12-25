@@ -163,7 +163,9 @@ change ships as two files in **one commit** — the model change and its revisio
    They prove that upgrading an empty
    database to head equals the models, that the 0.2.0 snapshot bootstraps
    with its prose intact, and that drifted or ahead databases are
-   refused at startup. Operator note: the first bootstrap of an
+   refused by the migration command (`python -m app.kernel.db.migrate`,
+   wrapped by `just db-init`) and, at app startup, by the head verification
+   (`DatabaseNotReady`); startup itself runs no migration. Operator note: the first bootstrap of an
    unversioned database — one with tables but no history — needs
    `CREATE DATABASE` (and extension rights) on the *server*, not just on
    its own database: the comparison replays the baseline revision on a

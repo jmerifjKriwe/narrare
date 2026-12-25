@@ -1,8 +1,12 @@
 name: Container upgrade
 description: >-
   Seed a book and a synthetic encrypted key on the previous release's image,
-  swap in the candidate, and prove the pre-migration dump restores the
-  pre-upgrade state into a fresh target before any app start there.
+  upgrade the existing volume from the former single role with a distinct
+  privileged migration role and an unprivileged runtime role, prove prose and
+  keys survive, rotate the runtime password with a rollback, retire the former
+  role only after the app is ready (and prove its rollback), and restore the
+  pre-migration dump into a fresh target with the privileged role before any
+  app start there.
 inputs:
   previous-image:
     description: The previous release's image to seed on; empty skips the upgrade.
@@ -60,6 +64,22 @@ runs:
           echo "::error::could not allocate a unique upgrade ownership marker"
           exit 1
         fi
+        former_role='narrare'
+        privileged_role='narrare_migrator'
+        runtime_role='narrare_app'
+        former_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        privileged_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        runtime_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        rotated_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        passwords="$former_pw $privileged_pw $runtime_pw $rotated_pw"
+        if [ -z "$former_pw" ] || [ -z "$privileged_pw" ] || [ -z "$runtime_pw" ] || [ -z "$rotated_pw" ]; then
+          echo "::error::could not generate the synthetic role passwords"
+          exit 1
+        fi
+        if [ "$(printf '%s\n' $passwords | sort -u | wc -l | tr -d ' ')" != "4" ]; then
+          echo "::error::generated role passwords are not distinct"
+          exit 1
+        fi
         umask 022
         if ! (set -o noclobber; printf 'OWNER=%s\nTOKEN=%s\n' "$owner" "$token" > "$state") 2>/dev/null; then
           echo "::error::upgrade run state already exists at $state; refusing to share a run key"
@@ -71,7 +91,7 @@ runs:
           exit 1
         fi
         chmod 600 "$state"
-        for flag in WORKDIR NETWORK VOLUME PG APP TARGET_DB; do
+        for flag in WORKDIR NETWORK VOLUME PG APP; do
           printf 'OWN_%s=0\n' "$flag" >> "$state"
         done
         mark() {
@@ -81,11 +101,12 @@ runs:
         mark WORKDIR
         start() {
           # This gate boots with a configured embedding tier; the fake is the
-          # development stand-in, so it carries NARRE_ALLOW_FAKE=1.
+          # development stand-in, so it carries NARRE_ALLOW_FAKE=1. Database
+          # credentials and the secret key live in the mode-0600 env file, never
+          # in the container argv.
           docker run -d --name "$app" --network "$network" -p "$app_port:8000" \
             --env-file "$workdir/upgrade.env" \
-            -e NARRE_DB_HOST="$pg" -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_KEYRING=off \
+            -e NARRE_KEYRING=off \
             -e NARRE_BACKUP_DIR=/backups \
             -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake \
             -v "$volume:/backups" "$1" >/dev/null
@@ -98,24 +119,50 @@ runs:
           return 1
         }
         helper() {
-          docker run --rm --network "$network" \
+          PGPASSWORD="$privileged_pw" docker run --rm --network "$network" \
             --env-file "$workdir/upgrade.env" \
-            -e PGHOST="$pg" -e PGPORT=5432 -e PGUSER=narrare -e PGPASSWORD=narrare \
+            -e PGHOST="$pg" -e PGPORT=5432 -e PGUSER="$privileged_role" -e PGPASSWORD \
             -v "$ACTION_PATH:/action:ro" \
             "$@"
+        }
+        run_migrate_image() {
+          local image="$1"
+          local env_file="$2"
+          shift 2
+          docker run --rm --network "$network" --env-file "$env_file" \
+            -v "$volume:/backups" \
+            --entrypoint .venv/bin/python "$image" -m app.kernel.db.migrate "$@"
+        }
+        run_migrate() {
+          local env_file="$1"
+          shift
+          run_migrate_image "$candidate" "$env_file" "$@"
+        }
+        psql_privileged() {
+          local database="$1"
+          shift
+          PGPASSWORD="$privileged_pw" docker exec -e PGPASSWORD "$pg" \
+            psql -U "$privileged_role" -d "$database" -v ON_ERROR_STOP=1 "$@"
+        }
+        # The pinned pgvector image trusts loopback TCP (host all all
+        # 127.0.0.1/32 trust), so a login probe must use the container's own
+        # network address to exercise scram-sha-256 password authentication.
+        runtime_login() {
+          local password="$1"
+          PGPASSWORD="$password" docker exec -e PGPASSWORD "$pg" \
+            psql -h "$pg_ip" -U "$runtime_role" -d narrare -tAc 'SELECT 1' 2>/dev/null |
+            grep -qx 1
+        }
+        former_login() {
+          local password="$1"
+          PGPASSWORD="$password" docker exec -e PGPASSWORD "$pg" \
+            psql -h "$pg_ip" -U "$former_role" -d narrare -tAc 'SELECT 1' 2>/dev/null |
+            grep -qx 1
         }
         docker network create "$network" >/dev/null
         mark NETWORK
         docker volume create "$volume" >/dev/null
         mark VOLUME
-        docker run -d --name "$pg" --network "$network" \
-          -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd >/dev/null
-        mark PG
-        for _ in $(seq 1 60); do
-          docker exec "$pg" pg_isready -U narrare -d narrare && break
-          sleep 1
-        done
         # Generate the synthetic Fernet key once for both starts. It travels
         # in a mode-0600 env file, never in a container argv or the log.
         key=$(docker run --rm --entrypoint .venv/bin/python "$PREVIOUS" \
@@ -124,8 +171,81 @@ runs:
           echo "::error::could not generate the synthetic Fernet key"
           exit 1
         fi
-        (umask 077; printf 'NARRE_SECRET_KEY=%s\n' "$key" > "$workdir/upgrade.env")
-        unset key
+        (
+          umask 077
+          cat > "$workdir/pg.env" <<EOF
+        POSTGRES_USER=$former_role
+        POSTGRES_PASSWORD=$former_pw
+        POSTGRES_DB=narrare
+        EOF
+          cat > "$workdir/upgrade.env" <<EOF
+        NARRE_SECRET_KEY=$key
+        NARRE_DB_HOST=$pg
+        NARRE_DB_PORT=5432
+        NARRE_DB_NAME=narrare
+        NARRE_DB_USER=$former_role
+        NARRE_DB_PASSWORD=$former_pw
+        EOF
+          cat > "$workdir/migrate.env" <<EOF
+        NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://$privileged_role:$privileged_pw@$pg:5432/narrare
+        NARRE_DB_USER=$runtime_role
+        NARRE_DB_PASSWORD=$runtime_pw
+        NARRE_FORMER_DB_USER=$former_role
+        NARRE_BACKUP_DIR=/backups
+        EOF
+          cat > "$workdir/rotate.env" <<EOF
+        NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://$privileged_role:$privileged_pw@$pg:5432/narrare
+        NARRE_DB_USER=$runtime_role
+        NARRE_DB_PASSWORD=$rotated_pw
+        EOF
+          cat > "$workdir/rollback.env" <<EOF
+        NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://$privileged_role:$privileged_pw@$pg:5432/narrare
+        NARRE_DB_USER=$runtime_role
+        NARRE_DB_PASSWORD=$runtime_pw
+        EOF
+          cat > "$workdir/retire.env" <<EOF
+        NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://$privileged_role:$privileged_pw@$pg:5432/narrare
+        NARRE_DB_HOST=$pg
+        NARRE_DB_PORT=5432
+        NARRE_DB_NAME=narrare
+        NARRE_DB_USER=$runtime_role
+        NARRE_DB_PASSWORD=$runtime_pw
+        EOF
+        )
+        docker run -d --name "$pg" --network "$network" \
+          --env-file "$workdir/pg.env" \
+          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd >/dev/null
+        mark PG
+        for _ in $(seq 1 60); do
+          docker exec "$pg" pg_isready -U "$former_role" -d narrare && break
+          sleep 1
+        done
+        pg_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$pg")
+        if [ -z "$pg_ip" ]; then
+          echo "::error::could not determine the database container's network address"
+          exit 1
+        fi
+        # The former single role seeded the volume. A distinct privileged role
+        # takes ownership during the upgrade so the former role can be retired
+        # only after the runtime connection proves healthy.
+        create_role_sql=$(cat <<'SQL'
+        \getenv role_password NARRE_ROLE_PASSWORD
+        CREATE ROLE narrare_migrator LOGIN SUPERUSER PASSWORD :'role_password';
+        SQL
+        )
+        NARRE_ROLE_PASSWORD="$privileged_pw" PGPASSWORD="$former_pw" docker exec -i \
+          -e PGPASSWORD -e NARRE_ROLE_PASSWORD "$pg" \
+          psql -U "$former_role" -d postgres -v ON_ERROR_STOP=1 <<<"$create_role_sql" >/dev/null
+        # A previous release with the split migration command no longer runs
+        # startup DDL; run its migration before starting it on the empty
+        # database. Legacy single-role images keep seeding through startup DDL.
+        if docker run --rm --entrypoint .venv/bin/python "$PREVIOUS" \
+          -c 'import app.kernel.db.migrate, app.kernel.db.roles' >/dev/null 2>&1; then
+          if ! run_migrate_image "$PREVIOUS" "$workdir/migrate.env"; then
+            echo "::error::the previous image's migration command failed before seeding"
+            exit 1
+          fi
+        fi
         # Seed the previous image with a novel, chapter, prose and a synthetic
         # encrypted provider key before any upgrade runs.
         start "$PREVIOUS"
@@ -187,6 +307,25 @@ runs:
           exit 1
         fi
         docker rm -f -v "$app" >/dev/null
+        # The candidate app carries runtime credentials only; the separate
+        # privileged migration command upgrades the existing volume, provisions
+        # the runtime role and reassigns the former single role's objects.
+        (
+          umask 077
+          cat > "$workdir/upgrade.env" <<EOF
+        NARRE_SECRET_KEY=$key
+        NARRE_DB_HOST=$pg
+        NARRE_DB_PORT=5432
+        NARRE_DB_NAME=narrare
+        NARRE_DB_USER=$runtime_role
+        NARRE_DB_PASSWORD=$runtime_pw
+        NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+        EOF
+        )
+        if ! run_migrate "$workdir/migrate.env"; then
+          echo "::error::the migration command failed while upgrading the existing volume"
+          exit 1
+        fi
         start "$candidate"
         source_revision=$(helper --entrypoint .venv/bin/python "$candidate" \
           /action/verify_restore.py revision --database narrare)
@@ -204,6 +343,19 @@ runs:
           echo "::error::the upgrade lost the prose: ${scenes} scene(s) after the swap, no scene carries it"
           exit 1
         fi
+        # The stored provider key is verified after every upgrade, not only
+        # when a schema revision was pending: compare it with the pre-upgrade
+        # snapshot and decrypt it with the test key before any rollback/retire.
+        printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
+        chmod 644 "$workdir/upgrade-synthetic-key"
+        if ! helper -v "$workdir:/upgrade-work:ro" \
+          --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-key \
+          --database narrare --provider "$provider" \
+          --snapshot /upgrade-work/snapshot.json \
+          --synthetic-key-file /upgrade-work/upgrade-synthetic-key; then
+          echo "::error::the stored provider key verification failed after the upgrade"
+          exit 1
+        fi
         if [ "$before_revision" != "$head_revision" ]; then
           echo "migration pending: $before_revision -> $head_revision"
           mkdir -m 755 "$workdir/upgrade-backups"
@@ -216,11 +368,7 @@ runs:
             exit 1
           fi
           dump_name=$(basename "$dump")
-          docker exec -e PGPASSWORD=narrare "$pg" psql -U narrare -d postgres \
-            -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$target_db\"" >/dev/null
-          mark TARGET_DB
-          printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
-          chmod 644 "$workdir/upgrade-synthetic-key"
+          psql_privileged postgres -c "CREATE DATABASE \"$target_db\"" >/dev/null
           if ! helper -v "$workdir:/upgrade-work:ro" \
             --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-restore \
             --source-db narrare --target-db "$target_db" \
@@ -237,7 +385,64 @@ runs:
         else
           echo "no dump expected: database was already at candidate revision $head_revision"
         fi
-        echo "upgraded: chapter intact, the prose is in a scene"
+        # Runtime password rotation with rollback: provision a new password,
+        # prove the old one is refused and the new one works, then roll back.
+        if ! run_migrate "$workdir/rotate.env"; then
+          echo "::error::the runtime password rotation failed"
+          exit 1
+        fi
+        if ! runtime_login "$rotated_pw"; then
+          echo "::error::the rotated runtime password did not log in"
+          exit 1
+        fi
+        if runtime_login "$runtime_pw"; then
+          echo "::error::the old runtime password still logs in after rotation"
+          exit 1
+        fi
+        if ! run_migrate "$workdir/rollback.env"; then
+          echo "::error::the runtime password rollback failed"
+          exit 1
+        fi
+        if ! runtime_login "$runtime_pw"; then
+          echo "::error::the rolled-back runtime password did not log in"
+          exit 1
+        fi
+        if runtime_login "$rotated_pw"; then
+          echo "::error::the rotated password still logs in after rollback"
+          exit 1
+        fi
+        # Retire the former single role only now that the runtime app is ready,
+        # prove the documented rollback restores LOGIN, then retire it again.
+        if ! run_migrate "$workdir/retire.env" retire --former "$former_role"; then
+          echo "::error::retiring the former runtime role failed"
+          exit 1
+        fi
+        if former_login "$former_pw"; then
+          echo "::error::the retired former role still logs in"
+          exit 1
+        fi
+        alter_role_sql=$(cat <<'SQL'
+        \getenv former_password NARRE_FORMER_PASSWORD
+        ALTER ROLE narrare LOGIN PASSWORD :'former_password';
+        SQL
+        )
+        PGPASSWORD="$privileged_pw" NARRE_FORMER_PASSWORD="$former_pw" docker exec -i \
+          -e PGPASSWORD -e NARRE_FORMER_PASSWORD "$pg" \
+          psql -U "$privileged_role" -d postgres -v ON_ERROR_STOP=1 \
+          <<<"$alter_role_sql" >/dev/null
+        if ! former_login "$former_pw"; then
+          echo "::error::the former-role rollback did not restore login"
+          exit 1
+        fi
+        if ! run_migrate "$workdir/retire.env" retire --former "$former_role"; then
+          echo "::error::re-retiring the former runtime role failed"
+          exit 1
+        fi
+        if former_login "$former_pw"; then
+          echo "::error::the former role logs in after re-retiring"
+          exit 1
+        fi
+        echo "upgraded: chapter intact, the prose is in a scene; runtime role rotated and former role retired with rollback proven"
 
     - name: Clean up
       shell: bash
@@ -281,17 +486,13 @@ runs:
         volume="upgrade-backup-$token"
         pg="upgrade-pg-$token"
         app="upgrade-app-$token"
-        target_db="upgrade_restore_$token"
         if [ "${owned[OWN_APP]:-0}" = "1" ]; then
           docker logs "$app" 2>&1 | tail -60 || true
           docker rm -f -v "$app" >/dev/null 2>&1 || true
         fi
-        if [ "${owned[OWN_TARGET_DB]:-0}" = "1" ] && [ "${owned[OWN_PG]:-0}" = "1" ]; then
-          docker exec -e PGPASSWORD=narrare "$pg" psql -U narrare -d postgres \
-            -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$target_db\" WITH (FORCE)" \
-            >/dev/null 2>&1 || true
-        fi
         if [ "${owned[OWN_PG]:-0}" = "1" ]; then
+          # Removing the container's data volume removes the scratch restore
+          # database with it; no role that may be NOLOGIN has to log in here.
           docker rm -f -v "$pg" >/dev/null 2>&1 || true
         fi
         if [ "${owned[OWN_NETWORK]:-0}" = "1" ]; then

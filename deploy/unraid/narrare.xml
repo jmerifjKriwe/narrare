@@ -4,10 +4,14 @@
 
   Narrare needs a PostgreSQL with the pgvector extension, and this template
   deliberately does not provide one: the point of it is to sit beside the
-  database a user already runs. The Configuration section therefore asks for
-  the four values that address that database, and the Overview says what the
-  database must be able to do. Both containers have to share a Docker network
-  for the container name to resolve; the host's address works as well.
+  database a user already runs. The Configuration section asks only for the
+  runtime login (NARRE_DB_USER/NARRE_DB_PASSWORD, narrare_app by default) and
+  the database address; the privileged migration connection lives in a
+  separate migration-only env file (mode 600), never in this app container.
+  The app never runs schema DDL itself: run `python -m app.kernel.db.migrate`
+  with that private migration env file once before the first start and on
+  every upgrade. Both containers have to share a Docker network for the
+  container name to resolve; the host's address works as well.
 -->
 <Container version="2">
   <Name>Narrare</Name>
@@ -19,7 +23,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/jmerifjKriwe/narrare/issues</Support>
   <Project>https://github.com/jmerifjKriwe/narrare</Project>
-  <Overview>Local-first, AI-assisted creative writing. Bring your own model, cloud or local. REQUIRES an existing PostgreSQL that can CREATE EXTENSION vector (pgvector); this template starts no database of its own. Set NARRE_DB_* to reach yours, and keep NARRE_SECRET_KEY with your backups.</Overview>
+  <Overview>Local-first, AI-assisted creative writing. Bring your own model, cloud or local. REQUIRES an existing PostgreSQL that can CREATE EXTENSION vector (pgvector); this template starts no database of its own. Set NARRE_DB_* to reach yours with the dedicated unprivileged runtime role (narrare_app by default); the privileged migration connection is kept in a separate migration-only env file used by `python -m app.kernel.db.migrate` once before the first start and on every upgrade, never in the app container. Keep NARRE_SECRET_KEY with your backups.</Overview>
   <Category>Productivity: Tools:Other</Category>
   <WebUI>http://[IP]:[PORT:8000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/jmerifjKriwe/narrare/main/deploy/unraid/narrare.xml</TemplateURL>
@@ -41,14 +45,17 @@
           Description="Hostname or IP of your PostgreSQL, as seen from this container. A Postgres container on the same Docker network answers to its container name."
           Type="Variable" Display="always" Required="true" Mask="false"></Config>
   <Config Name="NARRE_DB_NAME" Target="NARRE_DB_NAME" Default="narrare" Mode=""
-          Description="An existing, empty database. Narrare creates its own tables and the extensions its schema needs."
+          Description="An existing database. The migration command creates the schema, roles and extensions it needs."
           Type="Variable" Display="always" Required="true" Mask="false">narrare</Config>
-  <Config Name="NARRE_DB_USER" Target="NARRE_DB_USER" Default="" Mode=""
-          Description="A user that may create tables and extensions in that database."
-          Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="NARRE_DB_USER" Target="NARRE_DB_USER" Default="narrare_app" Mode=""
+          Description="Dedicated unprivileged runtime role the migration command provisions; the app reads and writes with it and never runs DDL."
+          Type="Variable" Display="always" Required="true" Mask="false">narrare_app</Config>
   <Config Name="NARRE_DB_PASSWORD" Target="NARRE_DB_PASSWORD" Default="" Mode=""
-          Description="Leave empty for a server that trusts its local connections."
-          Type="Variable" Display="always" Required="false" Mask="true"></Config>
+          Description="Required password for the runtime role; set a unique value (never a shared default). Used by the migration command to provision the role and by the app to connect."
+          Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="NARRE_REQUIRE_UNPRIVILEGED_RUNTIME" Target="NARRE_REQUIRE_UNPRIVILEGED_RUNTIME" Default="1" Mode=""
+          Description="Keep at 1 so the app refuses a privileged runtime role (superuser, CREATEDB, CREATEROLE or CREATE in the schema)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
   <Config Name="NARRE_DB_PORT" Target="NARRE_DB_PORT" Default="5432" Mode=""
           Description="PostgreSQL's port on the host above."
           Type="Variable" Display="advanced" Required="false" Mask="false">5432</Config>

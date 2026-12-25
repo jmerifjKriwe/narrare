@@ -36,6 +36,8 @@ from app.kernel.db.revisions import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -539,6 +541,8 @@ async def prepare_database(
     backup: bool = True,
     backup_dir: Path | None = None,
     config: Config | None = None,
+    before_migration: Callable[[], Awaitable[object]] | None = None,
+    after_upgrade: Callable[[], Awaitable[object]] | None = None,
 ) -> MigrationOutcome:
     """Bring one database to the history's head, refusing to guess.
 
@@ -584,6 +588,12 @@ async def prepare_database(
     while this coroutine's loop is running; the alembic commands therefore
     get a worker thread, and the lock keeps two such runs from overlapping
     (alembic's migration environment is not reentrant).
+
+    The optional ``before_migration`` and ``after_upgrade`` hooks let the
+    migration command run role provisioning and grants inside the same
+    advisory lock: ``before_migration`` runs after the extensions pre-step and
+    before the pre-migration dump; ``after_upgrade`` runs after the Alembic
+    upgrade and before the final head check.
     """
     head = head_revision(config)
     config = config if config is not None else default_config()
@@ -604,7 +614,7 @@ async def prepare_database(
             )
             try:
                 # Process-global by design: env.py takes the URL from the
-                # environment only, and this is the CLI/startup process,
+                # environment only, and this is the migration command's process,
                 # which owns the variable for its short life — nothing else
                 # in the process re-reads it after import. Written inside
                 # the lock: a second concurrent call waiting pre-lock must
@@ -614,6 +624,8 @@ async def prepare_database(
                 # Inside the lock: two cold starts must not race the CREATE
                 # EXTENSION statements — the loser would die on the catalog.
                 await _extensions_or_refuse(database_url)
+                if before_migration is not None:
+                    await before_migration()
 
                 async with engine.connect() as connection:
                     current = await current_revision(connection)
@@ -656,6 +668,8 @@ async def prepare_database(
                     await asyncio.to_thread(command.stamp, config, stamp_target)
 
                 await asyncio.to_thread(command.upgrade, config, "head")
+                if after_upgrade is not None:
+                    await after_upgrade()
 
                 # The re-read gets a fresh connection: the one above ended its
                 # transaction before the upgrade, and its snapshot would be
