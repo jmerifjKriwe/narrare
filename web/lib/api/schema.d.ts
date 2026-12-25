@@ -2289,6 +2289,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/novels/{novel_id}/displaced-scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Displaced Scenes
+         * @description List a novel's assigned rescue rows, newest import first (metadata only).
+         */
+        get: operations["list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Displaced Scene
+         * @description Return one rescue row's metadata and stored text under its novel.
+         */
+        get: operations["get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Displaced Scene
+         * @description Restore a rescue row as a new scene in a chapter of the same novel.
+         */
+        post: operations["restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/novels/{novel_id}/duplicate": {
         parameters: {
             query?: never;
@@ -3614,6 +3674,99 @@ export interface components {
              * @default
              */
             old_sep_before: string;
+        };
+        /**
+         * DisplacedSceneDetailRead
+         * @description One rescue row with the stored body it keeps.
+         */
+        DisplacedSceneDetailRead: {
+            /** Chapter Id */
+            chapter_id: string | null;
+            /** Chapter Title */
+            chapter_title: string | null;
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Position */
+            position: number | null;
+            /**
+             * Source Scene Id
+             * Format: uuid
+             */
+            source_scene_id: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * DisplacedSceneRead
+         * @description One rescue row's metadata: a displaced scene kept by a replacing import.
+         *
+         *     ``id`` is the version row id, ``source_scene_id`` the original scene
+         *     id; ``title``, ``chapter_id``, ``chapter_title`` and ``position``
+         *     are the source scene and chapter metadata captured under the book lock.
+         */
+        DisplacedSceneRead: {
+            /** Chapter Id */
+            chapter_id: string | null;
+            /** Chapter Title */
+            chapter_title: string | null;
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Position */
+            position: number | null;
+            /**
+             * Source Scene Id
+             * Format: uuid
+             */
+            source_scene_id: string;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * DisplacedSceneRestore
+         * @description The rescue restore body: the owned chapter to append the new scene to.
+         */
+        DisplacedSceneRestore: {
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
         };
         /**
          * DocumentEmptyBody
@@ -13923,6 +14076,132 @@ export interface operations {
             };
             /** @description Setup required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplacedSceneRead"][];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplacedSceneDetailRead"];
+                };
+            };
+            /** @description Novel or displaced scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplacedSceneRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Novel, displaced scene or chapter not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

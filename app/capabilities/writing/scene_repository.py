@@ -29,6 +29,21 @@ class SceneRepository(ScopedRepository[Scene]):
         )
         return result.all()
 
+    async def list_for_chapter_fresh(self, chapter_id: UUID) -> Sequence[Scene]:
+        """The chapter's scenes in position order, re-read past the identity map.
+
+        The replacing import's rescue hook uses this under the book lock: a
+        committed concurrent autosave must be the body saved, never a
+        pre-lock identity-map copy.
+        """
+        result = await self.session.scalars(
+            self.query()
+            .where(Scene.chapter_id == chapter_id)
+            .order_by(Scene.position)
+            .execution_options(populate_existing=True)
+        )
+        return result.all()
+
     async def list_for_novel(self, novel_id: UUID) -> Sequence[Scene]:
         """Every scene of a novel's chapters, scoped, in book reading order —
         chapter position, then scene position. One query: the join orders by
@@ -306,6 +321,109 @@ class SceneVersionRepository(ScopedRepository[SceneVersion]):
         self.session.add(version)
         await self.session.flush()
         return version
+
+    async def list_unassigned_import_replacements(
+        self, novel_id: UUID, scene_id: UUID, content_hash: str
+    ) -> Sequence[SceneVersion]:
+        """Unimported import-replace snapshots of one scene with this body."""
+        result = await self.session.scalars(
+            self.query()
+            .where(
+                SceneVersion.novel_id == novel_id,
+                SceneVersion.scene_id == scene_id,
+                SceneVersion.content_hash == content_hash,
+                SceneVersion.kind == "import-replace",
+                SceneVersion.import_id.is_(None),
+            )
+            .order_by(SceneVersion.created_at, SceneVersion.id)
+        )
+        return result.all()
+
+    async def create_import_rescue(
+        self,
+        novel_id: UUID,
+        scene_id: UUID,
+        content_hash: str,
+        text: str,
+        char_count: int,
+        *,
+        import_id: UUID,
+        source_title: str | None,
+        source_chapter_id: UUID | None,
+        source_chapter_title: str | None,
+        source_position: int | None,
+        created_at: datetime,
+    ) -> SceneVersion:
+        """Flush one assigned rescue row for a replacing import."""
+        version = SceneVersion(
+            user_id=self.user_id,
+            novel_id=novel_id,
+            scene_id=scene_id,
+            content_hash=content_hash,
+            text=text,
+            char_count=char_count,
+            kind="import-replace",
+            label=None,
+            restored_from_version_id=None,
+            import_id=import_id,
+            source_title=source_title,
+            source_chapter_id=source_chapter_id,
+            source_chapter_title=source_chapter_title,
+            source_position=source_position,
+            created_at=created_at,
+        )
+        self.session.add(version)
+        await self.session.flush()
+        return version
+
+    async def assign_import_rescue(
+        self,
+        version: SceneVersion,
+        *,
+        import_id: UUID,
+        source_title: str | None,
+        source_chapter_id: UUID | None,
+        source_chapter_title: str | None,
+        source_position: int | None,
+        created_at: datetime,
+    ) -> SceneVersion:
+        """Assign an existing unimported snapshot to this import."""
+        version.import_id = import_id
+        version.source_title = source_title
+        version.source_chapter_id = source_chapter_id
+        version.source_chapter_title = source_chapter_title
+        version.source_position = source_position
+        version.created_at = created_at
+        await self.session.flush()
+        return version
+
+    async def list_displaced_for_novel(self, novel_id: UUID) -> Sequence[SceneVersion]:
+        """Assigned rescue rows of one novel, newest import first, source order."""
+        result = await self.session.scalars(
+            self.query()
+            .where(
+                SceneVersion.novel_id == novel_id,
+                SceneVersion.kind == "import-replace",
+                SceneVersion.import_id.is_not(None),
+            )
+            .order_by(
+                SceneVersion.created_at.desc(),
+                SceneVersion.source_position.asc(),
+                SceneVersion.id.asc(),
+            )
+        )
+        return result.all()
+
+    async def get_displaced(self, novel_id: UUID, version_id: UUID) -> SceneVersion | None:
+        """One assigned rescue row under its novel and owner."""
+        return await self.session.scalar(
+            self.query().where(
+                SceneVersion.id == version_id,
+                SceneVersion.novel_id == novel_id,
+                SceneVersion.kind == "import-replace",
+                SceneVersion.import_id.is_not(None),
+            )
+        )
 
 
 class SceneCommentRepository(ScopedRepository[SceneComment]):

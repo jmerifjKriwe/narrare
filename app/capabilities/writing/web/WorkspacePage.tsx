@@ -127,6 +127,7 @@ import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
 import type { RestoreFailure } from "./VersionHistory";
 import { CleanupNotice } from "./CleanupNotice";
+import { DisplacedScenesDialog } from "./DisplacedScenesDialog";
 import { useReader, useCleanup } from "./recoveryPrepare";
 import { useAutosave } from "./useAutosave";
 import {
@@ -144,6 +145,7 @@ import {
   useContinuation,
   useCreateChapter,
   useCreateScene,
+  useDisplacedScenesQuery,
   useProseSink,
   useReorderChapters,
   useReorderScenes,
@@ -220,6 +222,7 @@ export function WorkspacePage() {
   const chapterList: readonly Chapter[] = chapters.data ?? [];
   const sceneResults = useChapterScenes(chapterList);
   const activity = useActivityQuery();
+  const displacedScenes = useDisplacedScenesQuery(novelId);
   const storyboard = useStoryboardQuery(novelId);
   // The atelier's row — the daily setter opens on the STORED goal (the
   // save's own source), never on the aggregate's pending face.
@@ -248,6 +251,9 @@ export function WorkspacePage() {
   // Task 19: the book-settings dialog (the identity card's door) and the
   // inline goal setters (D20 — the ring's daily, the pill's chapter).
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The replaced-scenes dialog: only the entry's own button opens it, and
+  // its restore selects the new scene through the page's flush-first rule.
+  const [displacedOpen, setDisplacedOpen] = useState(false);
   const [goalDialog, setGoalDialog] = useState<{ kind: "daily" } | { kind: "chapter"; chapter: Chapter } | null>(null);
   // The tree row menus are portaled dialogs too (#1012): the page keeps
   // their open set, so a standing menu stands the ghost's Esc down like
@@ -407,6 +413,7 @@ export function WorkspacePage() {
     setPendingZenExit(false);
     setZenTransition(false);
     setSettingsOpen(false);
+    setDisplacedOpen(false);
     setGoalDialog(null);
     setMobilePanel(null);
     setSplitRequest(null);
@@ -801,6 +808,7 @@ export function WorkspacePage() {
   const foregroundOpen =
     dialog !== null ||
     settingsOpen ||
+    displacedOpen ||
     goalDialog !== null ||
     guard !== null ||
     openRowMenus.size > 0;
@@ -1039,6 +1047,21 @@ export function WorkspacePage() {
         ? "writing.workspace.split.conflict"
         : "writing.workspace.split.failed";
     }
+  }
+
+  /** A landed rescue restore: the new scene is selected in the chosen
+   *  chapter through the page's flush-first switch, and the chapter opens
+   *  so the new row is visible in the tree. The dialog closes first; the
+   *  mutation's own success invalidation refreshed the scene family. */
+  function handleDisplacedRestored(scene: Scene) {
+    setDisplacedOpen(false);
+    setCollapsed((previous) => {
+      if (!previous.has(scene.chapter_id)) return previous;
+      const next = new Set(previous);
+      next.delete(scene.chapter_id);
+      return next;
+    });
+    requestSelect({ kind: "scene", id: scene.id });
   }
 
   /** A landed version restore (2.4): the returned live scene replaces
@@ -1477,6 +1500,8 @@ export function WorkspacePage() {
                   onEditGoal={() => setGoalDialog({ kind: "daily" })}
                   activity={activity}
                   storyboard={storyboard}
+                  displacedCount={displacedScenes.data?.length ?? 0}
+                  onOpenDisplacedScenes={() => setDisplacedOpen(true)}
                 />
               </div>
             </div>
@@ -1606,6 +1631,16 @@ export function WorkspacePage() {
           BOTH faces too — the dialogs own their Esc before the room's. */}
       {settingsOpen && (
         <BookSettings novel={novel.data} openerId="book-settings-door" onClose={() => setSettingsOpen(false)} />
+      )}
+      {displacedOpen && (
+        <DisplacedScenesDialog
+          novelId={novelId}
+          chapters={chapterList}
+          activeChapterId={activeChapter?.id ?? null}
+          openerId="displaced-scenes-door"
+          onClose={() => setDisplacedOpen(false)}
+          onRestored={handleDisplacedRestored}
+        />
       )}
       {goalDialog?.kind === "daily" && (
         <GoalSetterDialog

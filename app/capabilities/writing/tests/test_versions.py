@@ -8,21 +8,28 @@ moves no existing row. Every version answer is scoped to the owning user
 and to the scene in the path; anything else is a 404.
 """
 
+import asyncio
 import hashlib
-from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
+from app.capabilities.writing.errors import NotFoundError
+from app.capabilities.writing.models import SceneVersion
+from app.capabilities.writing.repository import SceneVersionRepository
+from app.capabilities.writing.service import WritingService
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-
-if TYPE_CHECKING:
-    from app.kernel.contracts.novel import Scene
+from app.kernel.interchange import ChapterFile, NovelArchive, serialize_archive, zip_bytes
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -1184,3 +1191,979 @@ async def test_the_recovery_apply_names_its_cleanup_and_activity_like_an_edit() 
             f"/api/writing/scenes/{uuid4()}/recovery-apply", json={"body": BRAVO}
         )
         assert missing.status_code == 404
+
+
+DISPLACED_KEYS = {
+    "id",
+    "import_id",
+    "source_scene_id",
+    "title",
+    "chapter_id",
+    "chapter_title",
+    "position",
+    "char_count",
+    "content_hash",
+    "created_at",
+}
+
+
+def _future_updated() -> datetime:
+    return datetime.now(UTC) + timedelta(days=1)
+
+
+def _replace_archive(
+    chapter_id: str,
+    sections: list[tuple[str, str]],
+    *,
+    chapter_title: str = "One",
+) -> bytes:
+    body = "\n\n".join(f"## {title}\n\n{text}" for title, text in sections)
+    archive = NovelArchive(
+        title="Versions",
+        chapters=[
+            ChapterFile(
+                title=chapter_title,
+                position=0,
+                body=body,
+                id=UUID(chapter_id),
+                updated=_future_updated(),
+            )
+        ],
+        entities=[],
+    )
+    return zip_bytes(serialize_archive(archive))
+
+
+async def _create_displaced_book(
+    client: AsyncClient, *, title: str = "Displaced"
+) -> tuple[str, str]:
+    novel = await client.post("/api/writing/novels", json={"title": title})
+    assert novel.status_code == 201, novel.text
+    novel_id = novel.json()["id"]
+    chapter = await client.post(
+        f"/api/writing/novels/{novel_id}/chapters", json={"title": "Quelle"}
+    )
+    assert chapter.status_code == 201, chapter.text
+    return novel_id, chapter.json()["id"]
+
+
+async def _create_displaced_scene(
+    client: AsyncClient, chapter_id: str, title: str, body: str
+) -> dict[str, Any]:
+    response = await client.post(
+        f"/api/writing/chapters/{chapter_id}/scenes",
+        json={"title": title, "body": body},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _import_replacement(
+    client: AsyncClient,
+    novel_id: str,
+    chapter_id: str,
+    sections: list[tuple[str, str]],
+    *,
+    chapter_title: str = "Quelle",
+) -> None:
+    response = await client.post(
+        "/api/writing/novels/import",
+        data={"novel_id": novel_id},
+        files={
+            "archive": (
+                "replacement.zip",
+                _replace_archive(chapter_id, sections, chapter_title=chapter_title),
+            )
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+async def _displaced_list(client: AsyncClient, novel_id: str) -> list[dict[str, Any]]:
+    response = await client.get(f"/api/writing/novels/{novel_id}/displaced-scenes")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _backend_waits_on_lock(pid: int, task: asyncio.Task[Any]) -> bool:
+    async with Session() as probe:
+        for _ in range(500):
+            if task.done():
+                return False
+            waiting = await probe.scalar(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                {"pid": pid},
+            )
+            if waiting == "Lock":
+                return True
+            await asyncio.sleep(0.01)
+    return False
+
+
+async def test_replacing_import_rescues_live_scenes_and_restores_exact_text() -> None:
+    first_body = "Autosave B über die Brücke.\n\nZweiter Absatz: äöü."
+    second_body = "Szene C bleibt.\n\nNoch ein Absatz."
+    async with _client() as client:
+        novel_id, source_chapter_id = await _create_displaced_book(client)
+        target_chapter = await client.post(
+            f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ziel"}
+        )
+        assert target_chapter.status_code == 201, target_chapter.text
+        target_chapter_id = target_chapter.json()["id"]
+        existing_target = await _create_displaced_scene(
+            client, target_chapter_id, "Bestand", "Bestehend."
+        )
+        first = await _create_displaced_scene(
+            client, source_chapter_id, "Erste Szene", "Manual A.\n\nBleibt nicht."
+        )
+        snapshot = await _snapshot(client, first["id"], "manual")
+        autosaved = await _edit(client, first["id"], first_body)
+        assert autosaved["body"] == first_body
+        first_history = await _history(client, first["id"])
+        assert [row["id"] for row in first_history] == [snapshot["id"]]
+        assert first_history[0]["is_live"] is False
+        second = await _create_displaced_scene(
+            client, source_chapter_id, "Zweite Szene", second_body
+        )
+        assert await _history(client, second["id"]) == []
+
+        await _import_replacement(
+            client,
+            novel_id,
+            source_chapter_id,
+            [
+                ("Neu eins", "Importierter Text eins.\n\nAbsatz."),
+                ("Neu zwei", "Importierter Text zwei."),
+            ],
+            chapter_title="Quelle neu",
+        )
+        new_scenes = (await client.get(f"/api/writing/chapters/{source_chapter_id}/scenes")).json()
+        assert len(new_scenes) == 2
+        assert {scene["id"] for scene in new_scenes}.isdisjoint({first["id"], second["id"]})
+        assert (await client.get(f"/api/writing/scenes/{first['id']}")).status_code == 404
+        assert (await client.get(f"/api/writing/scenes/{second['id']}")).status_code == 404
+        listed = await _displaced_list(client, novel_id)
+        assert len(listed) == 2
+        assert [row["position"] for row in listed] == [1, 2]
+        for row in listed:
+            assert set(row) == DISPLACED_KEYS
+        by_source = {row["source_scene_id"]: row for row in listed}
+        first_row = by_source[first["id"]]
+        second_row = by_source[second["id"]]
+        assert first_row["import_id"] == second_row["import_id"]
+        assert first_row["import_id"] is not None
+        assert first_row["title"] == "Erste Szene"
+        assert second_row["title"] == "Zweite Szene"
+        assert first_row["chapter_id"] == source_chapter_id
+        assert first_row["chapter_title"] == "Quelle"
+        assert first_row["char_count"] == len(first_body)
+        assert first_row["content_hash"] == hashlib.sha256(first_body.encode()).hexdigest()
+        assert second_row["char_count"] == len(second_body)
+        assert second_row["content_hash"] == hashlib.sha256(second_body.encode()).hexdigest()
+
+        detail_b = await client.get(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{first_row['id']}"
+        )
+        assert detail_b.status_code == 200, detail_b.text
+        assert set(detail_b.json()) == DISPLACED_KEYS | {"text"}
+        assert detail_b.json()["text"] == first_body
+        detail_c = await client.get(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{second_row['id']}"
+        )
+        assert detail_c.status_code == 200, detail_c.text
+        assert detail_c.json()["text"] == second_body
+
+        async with Session() as session:
+            await session.execute(
+                text("UPDATE novels SET updated_at = '2000-01-01T00:00:00+00:00' WHERE id = :id"),
+                {"id": UUID(novel_id)},
+            )
+            before_words = await session.scalar(
+                text("SELECT COALESCE(SUM(words), 0) FROM daily_words WHERE novel_id = :id"),
+                {"id": UUID(novel_id)},
+            )
+            await session.commit()
+
+        restored_b = await client.post(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{first_row['id']}/restore",
+            json={"chapter_id": target_chapter_id},
+        )
+        assert restored_b.status_code == 201, restored_b.text
+        rb = restored_b.json()
+        assert rb["title"] == "Erste Szene"
+        assert rb["body"] == first_body
+        assert rb["chapter_id"] == target_chapter_id
+        assert rb["position"] == 2
+        assert rb["word_count"] == len(first_body.split())
+        assert rb["body_version"] == hashlib.sha256(first_body.encode()).hexdigest()
+
+        restored_c = await client.post(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{second_row['id']}/restore",
+            json={"chapter_id": target_chapter_id},
+        )
+        assert restored_c.status_code == 201, restored_c.text
+        rc = restored_c.json()
+        assert rc["title"] == "Zweite Szene"
+        assert rc["body"] == second_body
+        assert rc["position"] == 3
+
+        target_scenes = (
+            await client.get(f"/api/writing/chapters/{target_chapter_id}/scenes")
+        ).json()
+        assert [scene["id"] for scene in target_scenes] == [
+            existing_target["id"],
+            rb["id"],
+            rc["id"],
+        ]
+        assert [scene["body"] for scene in target_scenes] == [
+            "Bestehend.",
+            first_body,
+            second_body,
+        ]
+        after_new = (await client.get(f"/api/writing/chapters/{source_chapter_id}/scenes")).json()
+        assert after_new == new_scenes
+        assert await _displaced_list(client, novel_id) == listed
+
+        async with Session() as session:
+            after_words = await session.scalar(
+                text("SELECT COALESCE(SUM(words), 0) FROM daily_words WHERE novel_id = :id"),
+                {"id": UUID(novel_id)},
+            )
+            updated_at = await session.scalar(
+                text("SELECT updated_at FROM novels WHERE id = :id"),
+                {"id": UUID(novel_id)},
+            )
+        assert after_words - before_words == len(first_body.split()) + len(second_body.split())
+        assert updated_at.year > 2000
+
+
+async def test_import_reuses_unassigned_snapshot_and_writes_one_row_per_scene() -> None:
+    first_body = "Wieder da.\n\nAbsatz zwei."
+    second_body = "Neu zu retten."
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        first = await _create_displaced_scene(client, chapter_id, "Erste Szene", first_body)
+        second = await _create_displaced_scene(client, chapter_id, "Zweite Szene", second_body)
+        async with Session() as session:
+            existing = SceneVersion(
+                user_id=LOCAL_USER_ID,
+                novel_id=UUID(novel_id),
+                scene_id=UUID(first["id"]),
+                content_hash=hashlib.sha256(first_body.encode()).hexdigest(),
+                text=first_body,
+                char_count=len(first_body),
+                kind="import-replace",
+                label=None,
+                restored_from_version_id=None,
+                import_id=None,
+            )
+            session.add(existing)
+            await session.commit()
+            existing_id = existing.id
+
+        await _import_replacement(client, novel_id, chapter_id, [("Neu", "Ersetzt.")])
+        listed = await _displaced_list(client, novel_id)
+        assert len(listed) == 2
+        entries = {row["source_scene_id"]: row for row in listed}
+        assert entries[first["id"]]["id"] == str(existing_id)
+        assert entries[first["id"]]["import_id"] is not None
+        assert entries[second["id"]]["id"] != str(existing_id)
+        assert entries[first["id"]]["import_id"] == entries[second["id"]]["import_id"]
+        async with Session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT scene_id, count(*) FROM scene_versions "
+                        "WHERE novel_id = :novel_id AND kind = 'import-replace' "
+                        "AND import_id IS NOT NULL GROUP BY scene_id"
+                    ),
+                    {"novel_id": UUID(novel_id)},
+                )
+            ).all()
+            existing_row = (
+                await session.execute(
+                    text(
+                        "SELECT import_id, source_title, source_chapter_id, "
+                        "source_chapter_title, source_position FROM scene_versions "
+                        "WHERE id = :id"
+                    ),
+                    {"id": existing_id},
+                )
+            ).one()
+        assert {row[0]: row[1] for row in rows} == {
+            UUID(first["id"]): 1,
+            UUID(second["id"]): 1,
+        }
+        assert str(existing_row[0]) == entries[first["id"]]["import_id"]
+        assert existing_row[1:] == ("Erste Szene", UUID(chapter_id), "Quelle", 1)
+
+
+async def test_assigned_import_snapshot_is_never_stolen_and_unique_constraint_holds() -> None:
+    body = "Bleibt der Schnappschuss."
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        scene = await _create_displaced_scene(client, chapter_id, "Alt", body)
+        old_import_id = uuid4()
+        async with Session() as session:
+            existing = SceneVersion(
+                user_id=LOCAL_USER_ID,
+                novel_id=UUID(novel_id),
+                scene_id=UUID(scene["id"]),
+                content_hash=hashlib.sha256(body.encode()).hexdigest(),
+                text=body,
+                char_count=len(body),
+                kind="import-replace",
+                label=None,
+                restored_from_version_id=None,
+                import_id=old_import_id,
+                source_title="Alt",
+                source_chapter_id=UUID(chapter_id),
+                source_chapter_title="Altkapitel",
+                source_position=9,
+            )
+            session.add(existing)
+            await session.commit()
+            existing_id = existing.id
+
+        await _import_replacement(client, novel_id, chapter_id, [("Neu", "Neu.")])
+        listed = await _displaced_list(client, novel_id)
+        assert len(listed) == 2
+        new_entries = [row for row in listed if row["import_id"] != str(old_import_id)]
+        assert len(new_entries) == 1
+        new_entry = new_entries[0]
+        assert new_entry["id"] != str(existing_id)
+        assert new_entry["import_id"] != str(old_import_id)
+        assert listed[0]["id"] == new_entry["id"]
+        async with Session() as session:
+            old_row = (
+                await session.execute(
+                    text(
+                        "SELECT import_id, source_title, source_position "
+                        "FROM scene_versions WHERE id = :id"
+                    ),
+                    {"id": existing_id},
+                )
+            ).one()
+            assert str(old_row[0]) == str(old_import_id)
+            assert old_row[1:] == ("Alt", 9)
+            session.add(
+                SceneVersion(
+                    user_id=LOCAL_USER_ID,
+                    novel_id=UUID(novel_id),
+                    scene_id=UUID(scene["id"]),
+                    content_hash=hashlib.sha256(body.encode()).hexdigest(),
+                    text=body,
+                    char_count=len(body),
+                    kind="import-replace",
+                    label=None,
+                    restored_from_version_id=None,
+                    import_id=UUID(new_entry["import_id"]),
+                )
+            )
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+
+async def test_displaced_scene_endpoints_404_matrix() -> None:
+    await seed_user(OTHER_USER)
+    async with _client() as client:
+        novel_a, chapter_a = await _create_displaced_book(client, title="Buch A")
+        await _create_displaced_scene(client, chapter_a, "Alt", "Alter Text.")
+        await _import_replacement(client, novel_a, chapter_a, [("Neu", "Neu.")])
+        entry = (await _displaced_list(client, novel_a))[0]
+
+        novel_b = await client.post("/api/writing/novels", json={"title": "Buch B"})
+        assert novel_b.status_code == 201
+        novel_b_id = novel_b.json()["id"]
+        chapter_b = await client.post(
+            f"/api/writing/novels/{novel_b_id}/chapters", json={"title": "Kapitel B"}
+        )
+        assert chapter_b.status_code == 201
+        chapter_b_id = chapter_b.json()["id"]
+        scene_b = await _create_displaced_scene(client, chapter_b_id, "B", "B Text.")
+        manual = await _snapshot(client, scene_b["id"])
+        assert await _displaced_list(client, novel_b_id) == []
+
+        async with Session() as session:
+            foreign_novel = Novel(user_id=OTHER_USER, title="Fremd")
+            session.add(foreign_novel)
+            await session.flush()
+            foreign_chapter = Chapter(
+                user_id=OTHER_USER,
+                novel_id=foreign_novel.id,
+                title="Fremdkapitel",
+                position=0,
+            )
+            session.add(foreign_chapter)
+            await session.flush()
+            foreign_scene = Scene(
+                user_id=OTHER_USER,
+                chapter_id=foreign_chapter.id,
+                title="Fremdszene",
+                body="Fremd.",
+                position=1,
+            )
+            session.add(foreign_scene)
+            await session.flush()
+            foreign_version = SceneVersion(
+                user_id=OTHER_USER,
+                novel_id=foreign_novel.id,
+                scene_id=foreign_scene.id,
+                content_hash=hashlib.sha256(b"Fremd.").hexdigest(),
+                text="Fremd.",
+                char_count=6,
+                kind="import-replace",
+                label=None,
+                restored_from_version_id=None,
+                import_id=uuid4(),
+                source_title="Fremdszene",
+                source_chapter_id=foreign_chapter.id,
+                source_chapter_title="Fremdkapitel",
+                source_position=1,
+            )
+            session.add(foreign_version)
+            await session.commit()
+            foreign_ids = (foreign_novel.id, foreign_chapter.id, foreign_version.id)
+
+        foreign_novel_id, foreign_chapter_id, foreign_version_id = foreign_ids
+        assert (
+            await client.get(f"/api/writing/novels/{novel_b_id}/displaced-scenes/{entry['id']}")
+        ).status_code == 404
+        assert (
+            await client.post(
+                f"/api/writing/novels/{novel_b_id}/displaced-scenes/{entry['id']}/restore",
+                json={"chapter_id": chapter_b_id},
+            )
+        ).status_code == 404
+        assert (
+            await client.post(
+                f"/api/writing/novels/{novel_a}/displaced-scenes/{entry['id']}/restore",
+                json={"chapter_id": chapter_b_id},
+            )
+        ).status_code == 404
+        assert (
+            await client.post(
+                f"/api/writing/novels/{novel_a}/displaced-scenes/{entry['id']}/restore",
+                json={"chapter_id": str(uuid4())},
+            )
+        ).status_code == 404
+        assert (
+            await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes/{manual['id']}")
+        ).status_code == 404
+        assert (
+            await client.post(
+                f"/api/writing/novels/{novel_a}/displaced-scenes/{manual['id']}/restore",
+                json={"chapter_id": chapter_a},
+            )
+        ).status_code == 404
+        assert (
+            await client.get(f"/api/writing/novels/{foreign_novel_id}/displaced-scenes")
+        ).status_code == 404
+        assert (
+            await client.get(
+                f"/api/writing/novels/{foreign_novel_id}/displaced-scenes/{foreign_version_id}"
+            )
+        ).status_code == 404
+        assert (
+            await client.post(
+                f"/api/writing/novels/{foreign_novel_id}/displaced-scenes/{foreign_version_id}/restore",
+                json={"chapter_id": str(foreign_chapter_id)},
+            )
+        ).status_code == 404
+        assert (
+            await client.get(f"/api/writing/novels/{uuid4()}/displaced-scenes")
+        ).status_code == 404
+        assert (
+            await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes/{uuid4()}")
+        ).status_code == 404
+        scenes_b = (await client.get(f"/api/writing/chapters/{chapter_b_id}/scenes")).json()
+        assert len(scenes_b) == 1
+
+
+async def test_import_error_after_first_rescue_rolls_back_originals_and_snapshots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_body = "Original eins.\n\nZwei."
+    second_body = "Original zwei."
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        first = await _create_displaced_scene(client, chapter_id, "Eins", first_body)
+        second = await _create_displaced_scene(client, chapter_id, "Zwei", second_body)
+        before = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+
+    calls = 0
+    original = SceneVersionRepository.create_import_rescue
+
+    async def fail_second(repository: Any, *args: Any, **kwargs: Any) -> SceneVersion:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("rescue failed")
+        return await original(repository, *args, **kwargs)
+
+    monkeypatch.setattr(SceneVersionRepository, "create_import_rescue", fail_second)
+    data = _replace_archive(chapter_id, [("Neu", "Neu.")])
+    async with Session() as session:
+        with pytest.raises(RuntimeError, match="rescue failed"):
+            await WritingService(session, LOCAL_USER_ID).import_novel(
+                archive=data, path=None, novel_id=UUID(novel_id)
+            )
+        await session.rollback()
+
+    assert calls == 2
+    async with _client() as client:
+        after = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+    assert [row["id"] for row in after] == [first["id"], second["id"]]
+    assert [row["body"] for row in after] == [first_body, second_body]
+    assert after == before
+    async with Session() as session:
+        rescue_rows = await session.scalar(
+            text(
+                "SELECT count(*) FROM scene_versions "
+                "WHERE novel_id = :novel_id AND kind = 'import-replace'"
+            ),
+            {"novel_id": UUID(novel_id)},
+        )
+    assert rescue_rows == 0
+
+
+async def test_import_error_after_chapter_replacement_rolls_back_everything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_body = "Original eins."
+    second_body = "Original zwei."
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        first = await _create_displaced_scene(client, chapter_id, "Eins", first_body)
+        second = await _create_displaced_scene(client, chapter_id, "Zwei", second_body)
+        before = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+
+    original_hooks = WritingService._import_lifecycle_hooks  # pyright: ignore[reportPrivateUsage]
+
+    def failing_hooks(self: WritingService) -> tuple[Any, Any]:
+        before_hook, _after_hook = original_hooks(self)
+
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("after replace failed")
+
+        return before_hook, boom
+
+    monkeypatch.setattr(WritingService, "_import_lifecycle_hooks", failing_hooks)
+    data = _replace_archive(chapter_id, [("Neu", "Neu.\n\nZweiter.")])
+    async with Session() as session:
+        with pytest.raises(RuntimeError, match="after replace failed"):
+            await WritingService(session, LOCAL_USER_ID).import_novel(
+                archive=data, path=None, novel_id=UUID(novel_id)
+            )
+        await session.rollback()
+
+    async with _client() as client:
+        after = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+        assert [row["id"] for row in after] == [first["id"], second["id"]]
+        assert [row["body"] for row in after] == [first_body, second_body]
+        assert after == before
+    async with Session() as session:
+        rescue_rows = await session.scalar(
+            text(
+                "SELECT count(*) FROM scene_versions "
+                "WHERE novel_id = :novel_id AND kind = 'import-replace'"
+            ),
+            {"novel_id": UUID(novel_id)},
+        )
+    assert rescue_rows == 0
+
+
+async def test_autosave_committed_before_import_lock_is_the_rescue_snapshot() -> None:
+    from app.capabilities.writing.schemas import SceneUpdate
+    from app.kernel.contracts.positions import lock_novel
+
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        scene = await _create_displaced_scene(client, chapter_id, "Erste", "Manual A.")
+    body_b = "Autosave B.\n\nZweiter Absatz."
+    data = _replace_archive(chapter_id, [("Neu", "Neu.")])
+
+    async with Session() as save_session, Session() as import_session:
+        await lock_novel(save_session, user_id=LOCAL_USER_ID, novel_id=UUID(novel_id))
+        import_pid = await import_session.scalar(text("SELECT pg_backend_pid()"))
+        import_task = asyncio.create_task(
+            WritingService(import_session, LOCAL_USER_ID).import_novel(
+                archive=data, path=None, novel_id=UUID(novel_id)
+            )
+        )
+        try:
+            assert await _backend_waits_on_lock(import_pid, import_task), (
+                "import did not wait for the autosave's book lock"
+            )
+            saved = await WritingService(save_session, LOCAL_USER_ID).update_scene(
+                UUID(scene["id"]), SceneUpdate(body=body_b)
+            )
+            assert saved.body == body_b
+            report = await asyncio.wait_for(import_task, timeout=10)
+            assert report.chapters_revised == 1
+        finally:
+            if not import_task.done():
+                import_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await import_task
+            await save_session.rollback()
+            await import_session.rollback()
+
+    async with _client() as client:
+        listed = await _displaced_list(client, novel_id)
+    assert len(listed) == 1
+    assert listed[0]["source_scene_id"] == scene["id"]
+    async with Session() as session:
+        row_text = await session.scalar(
+            text("SELECT text FROM scene_versions WHERE id = :id"),
+            {"id": UUID(listed[0]["id"])},
+        )
+    assert row_text == body_b
+
+
+async def test_save_arriving_after_import_commits_is_404_and_not_acknowledged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.capabilities.writing.schemas import SceneUpdate
+
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        original_body = "Original vor Import."
+        scene = await _create_displaced_scene(client, chapter_id, "Erste", original_body)
+    data = _replace_archive(chapter_id, [("Neu", "Neu.")])
+
+    reached = asyncio.Event()
+    release = asyncio.Event()
+    original_hooks = WritingService._import_lifecycle_hooks  # pyright: ignore[reportPrivateUsage]
+
+    def gated_hooks(self: WritingService) -> tuple[Any, Any]:
+        before_hook, after_hook = original_hooks(self)
+
+        async def gated_before(session: Any, user_id: UUID, chapter: Any) -> None:
+            reached.set()
+            await release.wait()
+            await before_hook(session, user_id, chapter)
+
+        return gated_before, after_hook
+
+    monkeypatch.setattr(WritingService, "_import_lifecycle_hooks", gated_hooks)
+    async with Session() as import_session, Session() as save_session:
+        import_task = asyncio.create_task(
+            WritingService(import_session, LOCAL_USER_ID).import_novel(
+                archive=data, path=None, novel_id=UUID(novel_id)
+            )
+        )
+        save_task: asyncio.Task[Any] | None = None
+        try:
+            await asyncio.wait_for(reached.wait(), timeout=5)
+            save_pid = await save_session.scalar(text("SELECT pg_backend_pid()"))
+            save_task = asyncio.create_task(
+                WritingService(save_session, LOCAL_USER_ID).update_scene(
+                    UUID(scene["id"]), SceneUpdate(body="Autosave nach Import.")
+                )
+            )
+            assert await _backend_waits_on_lock(save_pid, save_task), (
+                "the save did not wait for the import's book lock"
+            )
+            release.set()
+            report = await asyncio.wait_for(import_task, timeout=10)
+            assert report.chapters_revised == 1
+            with pytest.raises(NotFoundError):
+                await asyncio.wait_for(save_task, timeout=10)
+        finally:
+            release.set()
+            for task in (import_task, save_task):
+                if task is not None and not task.done():
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
+            await import_session.rollback()
+            await save_session.rollback()
+
+    async with _client() as client:
+        assert (await client.get(f"/api/writing/scenes/{scene['id']}")).status_code == 404
+        put = await client.put(f"/api/writing/scenes/{scene['id']}", json={"body": "Entwurf."})
+        assert put.status_code == 404
+        listed = await _displaced_list(client, novel_id)
+    assert len(listed) == 1
+    async with Session() as session:
+        text_value = await session.scalar(
+            text("SELECT text FROM scene_versions WHERE id = :id"),
+            {"id": UUID(listed[0]["id"])},
+        )
+    assert text_value == original_body
+    assert text_value != "Autosave nach Import."
+
+
+def _multi_chapter_archive(
+    chapters: list[tuple[str, str, list[tuple[str, str]]]],
+) -> bytes:
+    files = [
+        ChapterFile(
+            title=chapter_title,
+            position=index,
+            body="\n\n".join(f"## {title}\n\n{text}" for title, text in sections),
+            id=UUID(chapter_id),
+            updated=_future_updated(),
+        )
+        for index, (chapter_id, chapter_title, sections) in enumerate(chapters)
+    ]
+    return zip_bytes(serialize_archive(NovelArchive(title="Versions", chapters=files, entities=[])))
+
+
+async def test_sibling_same_content_rescues_stay_distinct_and_restore_independently() -> None:
+    body = "Gleicher Text in beiden Szenen.\n\nZweiter Absatz."
+    digest = hashlib.sha256(body.encode()).hexdigest()
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        target = await client.post(
+            f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ziel"}
+        )
+        assert target.status_code == 201, target.text
+        target_chapter_id = target.json()["id"]
+        sibling_a = await _create_displaced_scene(client, chapter_id, "Sibling A", body)
+        sibling_b = await _create_displaced_scene(client, chapter_id, "Sibling B", body)
+        async with Session() as session:
+            existing = SceneVersion(
+                user_id=LOCAL_USER_ID,
+                novel_id=UUID(novel_id),
+                scene_id=UUID(sibling_a["id"]),
+                content_hash=digest,
+                text=body,
+                char_count=len(body),
+                kind="import-replace",
+                label=None,
+                restored_from_version_id=None,
+                import_id=None,
+            )
+            session.add(existing)
+            await session.commit()
+            existing_id = existing.id
+
+        await _import_replacement(client, novel_id, chapter_id, [("Neu", "Ersetzender Text.")])
+        listed = await _displaced_list(client, novel_id)
+        assert len(listed) == 2
+        assert [row["source_scene_id"] for row in listed] == [sibling_a["id"], sibling_b["id"]]
+        by_source = {row["source_scene_id"]: row for row in listed}
+        row_a = by_source[sibling_a["id"]]
+        row_b = by_source[sibling_b["id"]]
+        assert row_a["id"] == str(existing_id)
+        assert row_b["id"] != str(existing_id)
+        assert row_a["id"] != row_b["id"]
+        assert row_a["import_id"] == row_b["import_id"]
+        assert row_a["import_id"] is not None
+        for row, title, position in (
+            (row_a, "Sibling A", 1),
+            (row_b, "Sibling B", 2),
+        ):
+            assert row["title"] == title
+            assert row["chapter_id"] == chapter_id
+            assert row["chapter_title"] == "Quelle"
+            assert row["position"] == position
+            assert row["char_count"] == len(body)
+            assert row["content_hash"] == digest
+        for row in (row_a, row_b):
+            detail = await client.get(
+                f"/api/writing/novels/{novel_id}/displaced-scenes/{row['id']}"
+            )
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["text"] == body
+
+        restored_a = await client.post(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{row_a['id']}/restore",
+            json={"chapter_id": target_chapter_id},
+        )
+        assert restored_a.status_code == 201, restored_a.text
+        restored_b = await client.post(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{row_b['id']}/restore",
+            json={"chapter_id": target_chapter_id},
+        )
+        assert restored_b.status_code == 201, restored_b.text
+        scene_a = restored_a.json()
+        scene_b = restored_b.json()
+        assert scene_a["id"] != scene_b["id"]
+        assert scene_a["title"] == "Sibling A"
+        assert scene_b["title"] == "Sibling B"
+        assert scene_a["body"] == body
+        assert scene_b["body"] == body
+        assert scene_a["position"] == 1
+        assert scene_b["position"] == 2
+        target_scenes = (
+            await client.get(f"/api/writing/chapters/{target_chapter_id}/scenes")
+        ).json()
+        assert [scene["id"] for scene in target_scenes] == [scene_a["id"], scene_b["id"]]
+        assert [scene["body"] for scene in target_scenes] == [body, body]
+        assert await _displaced_list(client, novel_id) == listed
+
+
+async def test_multi_chapter_import_shares_import_id_and_orders_rescues() -> None:
+    async with _client() as client:
+        novel_id, chapter_one_id = await _create_displaced_book(client)
+        chapter_two = await client.post(
+            f"/api/writing/novels/{novel_id}/chapters", json={"title": "Kapitel Zwei"}
+        )
+        assert chapter_two.status_code == 201, chapter_two.text
+        chapter_two_id = chapter_two.json()["id"]
+        a_one = await _create_displaced_scene(client, chapter_one_id, "A eins", "Text A eins.")
+        a_two = await _create_displaced_scene(client, chapter_one_id, "A zwei", "Text A zwei.")
+        b_one = await _create_displaced_scene(client, chapter_two_id, "B eins", "Text B eins.")
+        b_two = await _create_displaced_scene(client, chapter_two_id, "B zwei", "Text B zwei.")
+
+        first_archive = _multi_chapter_archive(
+            [
+                (
+                    chapter_one_id,
+                    "Quelle",
+                    [
+                        ("Neu A eins", "Neu A eins Text."),
+                        ("Neu A zwei", "Neu A zwei Text."),
+                    ],
+                ),
+                (
+                    chapter_two_id,
+                    "Kapitel Zwei",
+                    [
+                        ("Neu B eins", "Neu B eins Text."),
+                        ("Neu B zwei", "Neu B zwei Text."),
+                    ],
+                ),
+            ]
+        )
+        first = await client.post(
+            "/api/writing/novels/import",
+            data={"novel_id": novel_id},
+            files={"archive": ("multi-first.zip", first_archive)},
+        )
+        assert first.status_code == 201, first.text
+        assert first.json()["chapters_revised"] == 2
+
+        listed_first = await _displaced_list(client, novel_id)
+        assert len(listed_first) == 4
+        import_ids = {row["import_id"] for row in listed_first}
+        assert len(import_ids) == 1
+        import_one_id = next(iter(import_ids))
+        assert [row["position"] for row in listed_first] == sorted(
+            row["position"] for row in listed_first
+        )
+        by_source = {row["source_scene_id"]: row for row in listed_first}
+        expected_first = {
+            a_one["id"]: ("A eins", chapter_one_id, "Quelle", 1, "Text A eins."),
+            a_two["id"]: ("A zwei", chapter_one_id, "Quelle", 2, "Text A zwei."),
+            b_one["id"]: ("B eins", chapter_two_id, "Kapitel Zwei", 1, "Text B eins."),
+            b_two["id"]: ("B zwei", chapter_two_id, "Kapitel Zwei", 2, "Text B zwei."),
+        }
+        assert set(by_source) == set(expected_first)
+        for source_id, (title, chapter_id, chapter_title, position, text) in expected_first.items():
+            row = by_source[source_id]
+            assert row["import_id"] == import_one_id
+            assert row["title"] == title
+            assert row["chapter_id"] == chapter_id
+            assert row["chapter_title"] == chapter_title
+            assert row["position"] == position
+            assert row["char_count"] == len(text)
+            assert row["content_hash"] == hashlib.sha256(text.encode()).hexdigest()
+            detail = await client.get(
+                f"/api/writing/novels/{novel_id}/displaced-scenes/{row['id']}"
+            )
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["text"] == text
+
+        chapter_one_new = (
+            await client.get(f"/api/writing/chapters/{chapter_one_id}/scenes")
+        ).json()
+        chapter_two_new = (
+            await client.get(f"/api/writing/chapters/{chapter_two_id}/scenes")
+        ).json()
+        assert [scene["title"] for scene in chapter_one_new] == ["Neu A eins", "Neu A zwei"]
+        assert [scene["title"] for scene in chapter_two_new] == ["Neu B eins", "Neu B zwei"]
+
+        second_archive = _multi_chapter_archive(
+            [
+                (
+                    chapter_one_id,
+                    "Quelle",
+                    [
+                        ("Neu A eins", "Zweite Fassung A eins."),
+                        ("Neu A zwei", "Zweite Fassung A zwei."),
+                    ],
+                ),
+                (
+                    chapter_two_id,
+                    "Kapitel Zwei",
+                    [
+                        ("Neu B eins", "Zweite Fassung B eins."),
+                        ("Neu B zwei", "Zweite Fassung B zwei."),
+                    ],
+                ),
+            ]
+        )
+        second = await client.post(
+            "/api/writing/novels/import",
+            data={"novel_id": novel_id},
+            files={"archive": ("multi-second.zip", second_archive)},
+        )
+        assert second.status_code == 201, second.text
+        assert second.json()["chapters_revised"] == 2
+
+        listed_second = await _displaced_list(client, novel_id)
+        assert len(listed_second) == 8
+        import_two_id = listed_second[0]["import_id"]
+        assert import_two_id != import_one_id
+        assert [row["import_id"] for row in listed_second[:4]] == [import_two_id] * 4
+        assert [row["import_id"] for row in listed_second[4:]] == [import_one_id] * 4
+        assert [row["position"] for row in listed_second[:4]] == sorted(
+            row["position"] for row in listed_second[:4]
+        )
+        assert [row["position"] for row in listed_second[4:]] == sorted(
+            row["position"] for row in listed_second[4:]
+        )
+        assert listed_second[4:] == listed_first
+
+        new_by_source = {row["source_scene_id"]: row for row in listed_second[:4]}
+        expected_second = {
+            chapter_one_new[0]["id"]: (
+                "Neu A eins",
+                chapter_one_id,
+                "Quelle",
+                1,
+                "Neu A eins Text.",
+            ),
+            chapter_one_new[1]["id"]: (
+                "Neu A zwei",
+                chapter_one_id,
+                "Quelle",
+                2,
+                "Neu A zwei Text.",
+            ),
+            chapter_two_new[0]["id"]: (
+                "Neu B eins",
+                chapter_two_id,
+                "Kapitel Zwei",
+                1,
+                "Neu B eins Text.",
+            ),
+            chapter_two_new[1]["id"]: (
+                "Neu B zwei",
+                chapter_two_id,
+                "Kapitel Zwei",
+                2,
+                "Neu B zwei Text.",
+            ),
+        }
+        assert set(new_by_source) == set(expected_second)
+        for source_id, (
+            title,
+            chapter_id,
+            chapter_title,
+            position,
+            text,
+        ) in expected_second.items():
+            row = new_by_source[source_id]
+            assert row["import_id"] == import_two_id
+            assert row["title"] == title
+            assert row["chapter_id"] == chapter_id
+            assert row["chapter_title"] == chapter_title
+            assert row["position"] == position
+            assert row["char_count"] == len(text)
+            assert row["content_hash"] == hashlib.sha256(text.encode()).hexdigest()

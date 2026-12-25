@@ -81,6 +81,8 @@ export function ExplorerColumn({
   onEditGoal,
   activity,
   storyboard,
+  displacedCount = 0,
+  onOpenDisplacedScenes = () => {},
 }: {
   novel: Novel;
   chapters: readonly Chapter[];
@@ -124,6 +126,10 @@ export function ExplorerColumn({
   onEditGoal: () => void;
   activity: UseQueryResult<Activity>;
   storyboard: UseQueryResult<Storyboard>;
+  /** How many rescue copies a replacing import kept; the entry renders only
+   *  when at least one stands. */
+  displacedCount?: number;
+  onOpenDisplacedScenes?: () => void;
 }) {
   const t = useTranslation();
   const active = entries.find((entry) => entry.scene.id === activeSceneId) ?? null;
@@ -215,6 +221,21 @@ export function ExplorerColumn({
     >
       <div data-testid="explorer-body" className="flex-1 space-y-3 overflow-y-auto p-3">
         <IdentityCard novel={novel} onOpenSettings={onOpenSettings} />
+        {displacedCount > 0 && (
+          <button
+            id="displaced-scenes-door"
+            data-testid="displaced-scenes-door"
+            type="button"
+            onClick={onOpenDisplacedScenes}
+            className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border bg-panel px-2.5 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Icon name="historyEdu" size={13} />
+              <span className="truncate">{t("writing.displaced.entry")}</span>
+            </span>
+            <span className="font-mono text-eyebrow tabular-nums text-muted">{displacedCount}</span>
+          </button>
+        )}
         <DailyRing activity={activity} onEditGoal={onEditGoal} />
         <TensionCard
           storyboard={storyboard}
