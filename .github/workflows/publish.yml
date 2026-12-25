@@ -175,6 +175,7 @@ jobs:
       size: ${{ steps.size.outputs.bytes }}
       # Registry digest of that pushed candidate: the gates and the publish job
       # name these bytes by digest, never by resolving the candidate tag again.
+      # The rendered compose asset pins the bytes that passed the gates.
       digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,6 +217,7 @@ jobs:
       # Pushed only after the smoke: a tag in the registry always names an
       # image that was started. Re-tagging the local image keeps its digest.
       - name: Push the tested image under its commit
+        id: push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -527,6 +529,7 @@ jobs:
           ---
           **Image:** \`$IMAGE:$VERSION\` · digest \`$DIGEST\` · candidate size $SIZE bytes · pull by digest for production.
           The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
+          The attached \`docker-compose.release.yml\` pins this digest as the default image; \`NARRE_IMAGE\` still overrides it.
           EOF
           gh release edit "$TAG" --notes-file "$body_file"
 
@@ -563,6 +566,37 @@ jobs:
             exit 0
           fi
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Render the template from the commit the tag bound in resolve, not
+          # a moving branch name.
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+
+      - name: Attach the digest-pinned compose file to the draft release
+        # The asset pins the digest the container build pushed and the gates
+        # tested. It is rendered after the version tag was promoted and read
+        # back, uploaded to the still-draft Release, and only then published
+        # with the release. A failure here fails the job before publication.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          DIGEST: ${{ needs.container.outputs.digest }}
+        run: |
+          set -euo pipefail
+          asset_dir="${RUNNER_TEMP:-/tmp}/narrare-release"
+          mkdir -p "$asset_dir"
+          asset="$asset_dir/docker-compose.release.yml"
+          # The digest comes only from the build output; no tag is resolved.
+          python3 scripts/release_compose.py \
+            --template docker-compose.release.yml \
+            --digest "$DIGEST" \
+            --output "$asset"
+          # --clobber makes a retry with the same digest replace the asset
+          # with byte-identical content instead of failing on a duplicate.
+          gh release upload "$TAG" "$asset" --clobber
+
       - name: Say so when the promotion did not happen
         # A failure after the gates leaves the Release as a draft. The warning
         # goes on the draft page, never on a public one, and the step fails so
@@ -582,8 +616,10 @@ jobs:
           gh release view "$TAG" --json body --jq .body > "$body_file"
           case "$PROMOTED" in
             success)
-              # The version tag moved; what failed was recording or publishing.
-              printf '\n---\n**⚠ The version tag moved, but this page could not record the digest.** See the Publish workflow run.\n' >> "$body_file"
+              # The version tag moved; a step after promotion failed, whether
+              # recording the digest, the internal-commit footnote, the SBOM
+              # attestations or attaching the compose file.
+              printf '\n---\n**⚠ The version tag moved, but this release did not finish.** The Release stays a draft. See the Publish workflow run for the failing step.\n' >> "$body_file"
               ;;
             failure)
               # Promotion failed after the pre-checks; the tag move itself may

@@ -14,14 +14,18 @@ After installation, the [user guide](guide.md) covers the application itself. If
 a start, a browser write or an upgrade is refused, the
 [troubleshooting page](troubleshooting.md) names the cause.
 
-Every path needs one secret and one writable directory:
+Every path needs one secret and one writable directory. The image reference
+below is the release's `ghcr.io/jmerifjkriwe/narrare@sha256:…` digest — the
+digest in its release notes since v0.6.2, or pinned by that release's
+`docker-compose.release.yml` asset. Replace the ellipsis with the 64 hex digits
+after `sha256:`:
 
 ```bash
 # Generate the key once. It encrypts the provider keys you store in the app —
 # in the setup wizard or under Settings → AI rules. A new key makes the old
 # ones unreadable, so keep it separately in a password manager.
 docker run --rm --entrypoint /app/.venv/bin/python \
-  ghcr.io/jmerifjkriwe/narrare:latest \
+  ghcr.io/jmerifjkriwe/narrare@sha256:… \
   -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
@@ -102,9 +106,11 @@ endpoint rules are below under
 
 ## The compose installation
 
-For a machine without a PostgreSQL of its own. Download
-`docker-compose.release.yml` from the repository root, put it in an empty
-directory, and write a `.env` beside it:
+For a machine without a PostgreSQL of its own. Download the release's
+`docker-compose.release.yml` asset from the GitHub Release of the version you
+want (vX.Y.Z) — it is attached to each release and its default app image pins
+that release's digest — put it in an empty directory, and write a `.env` beside
+it:
 
 ```dotenv
 NARRE_SECRET_KEY=<the key you generated above>
@@ -146,6 +152,7 @@ published port. For access from another device, read
 [Trusted LAN access](#trusted-lan-access) before starting.
 
 ```bash
+docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
 ```
 
@@ -167,12 +174,23 @@ is wanted, plus any non-loopback hostname or LAN IP (for example
 (`scheme://host[:port]`, comma-separated for several; IPv6 hosts keep their
 brackets, for example `http://[::1]:8000`).
 
-`NARRE_IMAGE` in `.env` pins the image; leave it out and it follows
-`ghcr.io/jmerifjkriwe/narrare:latest`. To pin an exact build, pull it by digest
-when the release notes record one — tag-built releases from v0.6.2 onward
-record the digest of the image built from their tag and gated before
-publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
-set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
+`NARRE_IMAGE` in `.env` overrides the asset's pinned digest; leave it out and
+the release's digest runs. To pin a digest of your own, pull it with
+`docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…` and set `NARRE_IMAGE` to
+that `ghcr.io/jmerifjkriwe/narrare@sha256:…` reference. The digest is also in the
+release notes since v0.6.2: releases from v0.6.2 onward record the digest of the
+image built from their tag and gated before publication (v0.6.0 and v0.6.1
+record no digest).
+
+Confirm the running app image is the release's digest:
+
+```bash
+image=$(docker compose -f docker-compose.release.yml images -q app)
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
+```
+
+The output names `ghcr.io/jmerifjkriwe/narrare@sha256:…` with the release's
+digest. Compare it with the release notes or the compose asset's default.
 
 With the defaults, open <http://localhost:8000>. Compose creates four volumes:
 `pgdata` holds the database, `backups` holds pre-upgrade dumps, `models` is
@@ -291,19 +309,21 @@ separate app env file `/srv/narrare/narrare.env` (mode 600). Never pass the
 migration-only file to the long-running app container: it must not receive
 `NARRE_MIGRATION_DATABASE_URL`. The two file shapes are shown under
 [Upgrading](#upgrading). Run the migration command once before the first app
-start (and before starting a new image on upgrade):
+start (and before starting a new image on upgrade). Use the chosen release's
+digest — in its release notes or its `docker-compose.release.yml` asset — in
+place of the `sha256:…` placeholder:
 
 ```bash
 docker run --rm --env-file /srv/narrare/migrate.env \
   -v /srv/narrare/backups:/backups \
   --entrypoint .venv/bin/python \
-  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
+  ghcr.io/jmerifjkriwe/narrare@sha256:… -m app.kernel.db.migrate
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
   -v /srv/narrare/archives:/archives \
-  ghcr.io/jmerifjkriwe/narrare:latest
+  ghcr.io/jmerifjkriwe/narrare@sha256:…
 ```
 
 Create `/srv/narrare/backups` and `/srv/narrare/archives` on the host first,
@@ -483,7 +503,7 @@ the first start and again on every upgrade:
 docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env \
   -v /mnt/user/appdata/narrare/backups:/backups \
   --entrypoint .venv/bin/python \
-  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
+  ghcr.io/jmerifjkriwe/narrare@sha256:… -m app.kernel.db.migrate
 ```
 
 Without that run the app refuses the missing or behind schema head with
@@ -516,17 +536,37 @@ keep the explicit LAN publish flag and origin when recreating it. If access
 was lost after upgrading, apply those settings and recreate the app.
 
 Pulling a new image alone leaves older Compose files and their all-interface
-bindings in place. Download the updated `docker-compose.release.yml` and
-reapply any [proxy changes](reverse-proxy.md) before running the commands below.
+bindings in place. Keep the previous release's `docker-compose.release.yml`
+asset (or its `@sha256:` digest) before replacing it — [Rolling back](#rolling-back)
+needs it:
 
-Take a [backup](#backups) first. The release compose file runs the one-shot
-`migrate` service before `app`: it takes the pre-migration dump into the
-`backups` volume when revisions are pending and the database holds tables,
-upgrades the schema, and only then does `app` start:
+```bash
+cp docker-compose.release.yml docker-compose.previous.yml
+```
+
+Download the new release's `docker-compose.release.yml` asset from its GitHub
+Release over the old file, keep your `.env` with its
+[LAN settings](#trusted-lan-access), and reapply any
+[proxy changes](reverse-proxy.md) or other edits you made to the compose file
+before running the commands below.
+
+Take a [backup](#backups) first: keep a fresh [daily copy](#daily-copy) off the
+host as well as the pre-upgrade dump below. The release compose file runs the
+one-shot `migrate` service before `app`: it takes the pre-migration dump into
+the `backups` volume when revisions are pending and the database holds tables
+(the pre-upgrade dump), upgrades the schema, and only then does `app` start:
 
 ```bash
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
+```
+
+Confirm the running app image equals the new release's digest from its release
+notes or its compose asset:
+
+```bash
+image=$(docker compose -f docker-compose.release.yml images -q app)
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
 ```
 
 On an **existing volume** from the earlier single-role releases, the old
@@ -559,8 +599,9 @@ place — prose and stored keys stay, no volume is reset.
 A single container is **recreated, not restarted**: `docker restart` keeps the
 old image and its environment, so it does not upgrade. Pull, run the migration
 command, remove the old container and run the new image with your settings in
-a private env file (mode 600). Keep a protected [backup](#backups) of these
-settings. This example publishes only on loopback:
+a private env file (mode 600), using the new release's digest from its release
+notes or compose asset in place of the `sha256:…` placeholder. Keep a protected
+[backup](#backups) of these settings. This example publishes only on loopback:
 
 ```dotenv
 # /srv/narrare/migrate.env — migration-only, mode 600, never passed to the app.
@@ -586,18 +627,18 @@ NARRE_SECRET_KEY=…
 ```
 
 ```bash
-docker pull ghcr.io/jmerifjkriwe/narrare:latest
+docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…
 docker run --rm --env-file /srv/narrare/migrate.env \
   -v /srv/narrare/backups:/backups \
   --entrypoint .venv/bin/python \
-  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
+  ghcr.io/jmerifjkriwe/narrare@sha256:… -m app.kernel.db.migrate
 docker rm -f narrare
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
   -v /srv/narrare/archives:/archives \
-  ghcr.io/jmerifjkriwe/narrare:latest
+  ghcr.io/jmerifjkriwe/narrare@sha256:…
 ```
 
 Keep your existing database values. An upgrade needs no AI variable: an
@@ -667,7 +708,7 @@ carries both the privileged URL and the runtime connection for its probe:
 ```bash
 docker run --rm --env-file /srv/narrare/migrate.env \
   --entrypoint .venv/bin/python \
-  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate retire --former narrare
+  ghcr.io/jmerifjkriwe/narrare@sha256:… -m app.kernel.db.migrate retire --former narrare
 ```
 
 If the probe fails (wrong runtime credentials or a schema behind head), the
@@ -681,6 +722,41 @@ ALTER ROLE narrare LOGIN PASSWORD '<retained former password>';
 
 Retiring is refused when the named role is the active runtime role or the
 privileged migration role.
+
+## Rolling back
+
+Rollback starts the previous release's image against a database state that
+version understands. The commands below use the previous release's
+`docker-compose.release.yml` asset (or its `@sha256:` digest) kept during
+[Upgrading](#upgrading) as `docker-compose.previous.yml`. For the single
+container, the same rule applies to the previous release's
+`ghcr.io/jmerifjkriwe/narrare@sha256:…` image.
+
+If the upgrade did not migrate the schema — no pending revisions, so startup
+wrote no new dump to `/backups` — the existing database stays compatible and
+the previous release starts against it:
+
+```bash
+docker compose -f docker-compose.previous.yml pull
+docker compose -f docker-compose.previous.yml up -d
+```
+
+If the upgrade migrated the schema, the database has a newer schema than the
+previous release can run. Restore the pre-upgrade backup into the database
+before starting the older image: use the pre-upgrade dump the upgrade wrote to
+`/backups` or a [daily copy](#daily-copy) from before the upgrade, following
+[Restoring](#restoring) — it stops the app, restores into an empty, separate
+database, verifies it and switches it to `narrare` while promotion is
+confirmed. Once the restore is promoted, start the previous release:
+
+```bash
+docker compose -f docker-compose.previous.yml pull
+docker compose -f docker-compose.previous.yml up -d
+```
+
+Starting the older image first is unsafe after a schema migration; the restore
+must come first. Keep the newer release's `docker-compose.release.yml` asset
+as well if you want to move forward again.
 
 ## Backups
 
