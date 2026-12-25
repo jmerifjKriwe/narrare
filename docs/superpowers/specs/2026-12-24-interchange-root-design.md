@@ -1,6 +1,6 @@
 # Interchange root — design
 
-**Befund:** 19 mittel, Abschnitt C des Gesamtbericht-Plans (2026-12-18).
+**Finding:** 19 medium, Section C of the overall report plan (2026-12-18).
 **Goal:** Server-side path import and export are confined to one operator-chosen
 directory; every component below it is opened without following symlinks and
 bound to an already-open directory descriptor, so no request path — including a
@@ -13,9 +13,11 @@ migration.
 - **Name:** `NARRE_INTERCHANGE_ROOT`.
 - **Default:** unset or whitespace-only → server-side path mode is disabled.
   Path export (`mode="path"`) and path import (`path=...`) are refused with the
-  existing field-refusal shape: HTTP 422, body `{"detail":{"path":[...]}}`,
-  naming that server-side paths are disabled and to set the variable. ZIP export
-  and multipart upload import do not consult the root and keep working.
+  existing field-refusal shape (`FieldRefusalsRead`): HTTP 422, body
+  `{"detail":[{"loc":["body","path"],"msg":"...","type":"..."}]}`, a list
+  of field errors whose `loc` names `body.path` and whose `msg` says that
+  server-side paths are disabled and to set the variable. ZIP export and
+  multipart upload import do not consult the root and keep working.
 - **Validation (startup, `app/kernel/configuration.py`):** a non-empty value
   must be an absolute POSIX path, contain no NUL, no `..` component, and not be
   the filesystem root `/`. A malformed value raises `RuntimeError` at startup,

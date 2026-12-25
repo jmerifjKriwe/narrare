@@ -1,16 +1,15 @@
 # Interchange root — implementation plan
 
 **Design:** docs/superpowers/specs/2026-12-24-interchange-root-design.md
-**Befund:** 19 mittel, Abschnitt C (2026-12-18).
-**Lane:** A (schmal): zwei Aufgaben, je Implementierer (opencode-go/deepseek-v4.1-flash) und
-unabhaengiger Reviewer (frische Sitzung DeepSeek; glm-5.4 erst ab 20 % z.ai-Rest),
-danach Gesamt-Review und E2E-Beleg.
+**Finding:** 19 medium, Section C (2026-12-18).
+**Lane:** A (narrow): two tasks, each with an implementer (opencode-go/deepseek-v4.1-flash) and an
+independent reviewer (fresh DeepSeek session; glm-5.4 only from 20 % remaining z.ai quota),
+followed by a whole-branch review and E2E proof.
 
-**Global constraints:** docs/_shared/CONSTRAINTS.md und TESTING.md lesen; nur
-synthetische Testtexte; keine neue Route, kein Schema, keine Oberflaeche, keine
-i18n-Aenderung; ZIP/Upload/Demos/Setup-Verhalten unveraendert; keine
-`shutil.rmtree(path)`/`Path.resolve()` auf Request-Pfaden; Gates ueber
-heavy-slot wo vorgesehen; Hooks, kein --no-verify/no-force; ein PR gegen main.
+**Global constraints:** read docs/_shared/CONSTRAINTS.md and TESTING.md; synthetic test
+text only; no new route, schema, surface or i18n change; ZIP/upload/demo/setup behavior
+unchanged; no `shutil.rmtree(path)`/`Path.resolve()` on request paths; gates via
+heavy-slot where required; hooks, no --no-verify/no-force; one PR against main.
 
 ## Task 1 — Root configuration, rooted path binding and unit/API tests
 
@@ -74,6 +73,6 @@ the change requires), plus this design/plan.
   `troubleshooting.md` startup validation. Run `just test-docs` and affected
   artifact tests; `just lint`; `heavy-slot run "lane6-19-t2" -- just check`.
 - [ ] Reviewer task 2 checks diff/evidence; then whole-branch review of both
-  tasks (frische Sitzung), fix round if needed, re-review; then commit(s) with
+  tasks (fresh session), fix round if needed, re-review; then commit(s) with
   hooks/conventional messages/trailer, push, PR (body notes pending
   architecture feedback), CI/threads at the end.

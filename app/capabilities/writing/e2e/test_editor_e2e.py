@@ -42,7 +42,7 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, attached_interchange_roots
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -83,13 +83,36 @@ ATTACH_SKIP_SANDBOXED_APP = (
 )
 
 
-def _interchange_root(stack: Stack) -> Path:
-    """The interchange root the running E2E stack was spawned with."""
+def _interchange_roots(stack: Stack) -> tuple[Path, Path]:
+    """The host and API interchange roots of the running E2E stack.
+
+    A spawned stack uses one filesystem for both sides. An attached image sees
+    only its container mount: the runner bind-mounts a host directory at the
+    API root and names both sides explicitly (the container side defaults to
+    the image's /archives). Without that shared mount a path-mode test skips
+    rather than sending a host path the running API never sees.
+    """
+    if ATTACH:
+        mounted = attached_interchange_roots(stack.environment)
+        if mounted is None:
+            pytest.skip(
+                "an attached stack needs NARRE_E2E_INTERCHANGE_HOST_ROOT naming the"
+                " host directory bind-mounted at its interchange root"
+            )
+        host_root, api_root = mounted
+        assert host_root.is_absolute() and host_root.is_dir(), str(host_root)
+        assert api_root.is_absolute(), str(api_root)
+        return host_root, api_root
     configured = stack.environment.get("NARRE_INTERCHANGE_ROOT", "")
     assert configured, "the E2E stack must configure NARRE_INTERCHANGE_ROOT"
     root = Path(configured)
     assert root.is_absolute() and root.is_dir(), configured
-    return root
+    return root, root
+
+
+def _api_path(host_path: Path, host_root: Path, api_root: Path) -> Path:
+    """Map a path below the host interchange root into the API's view."""
+    return api_root / host_path.relative_to(host_root)
 
 
 def _stored_body(scene_id: str) -> str:
@@ -707,16 +730,22 @@ def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
     # The export writes the stored bodies, not a re-layout: the chapter's
     # scene section is byte-identical to the stored body. It lands under the
     # stack's configured interchange root.
-    root = _interchange_root(installed)
-    with tempfile.TemporaryDirectory(dir=root) as staging:
-        target = Path(staging) / "export"
+    host_root, api_root = _interchange_roots(installed)
+    with tempfile.TemporaryDirectory(dir=host_root, ignore_cleanup_errors=ATTACH) as staging_name:
+        staging = Path(staging_name)
+        if ATTACH:
+            # The attached API runs as the image's UID and writes below the
+            # shared mount; the host test process owns the staging directory.
+            staging.chmod(0o777)
+        target = staging / "export"
+        api_target = _api_path(target, host_root, api_root)
         with httpx.Client(base_url=API_URL, timeout=30.0) as client:
             receipt = client.post(
                 f"/api/writing/novels/{novel_id}/export",
-                json={"mode": "path", "path": str(target)},
+                json={"mode": "path", "path": str(api_target)},
             )
         receipt.raise_for_status()
-        assert Path(receipt.json()["path"]) == target
+        assert Path(receipt.json()["path"]) == api_target
         chapter_files = sorted((target / "chapters").glob("*.md"))
         assert len(chapter_files) == 1
         exported = chapter_files[0].read_text(encoding="utf-8")
@@ -728,17 +757,18 @@ def test_path_mode_is_confined_to_the_stack_root(installed: Stack) -> None:
     """The running API refuses an outside path and a symlink escape with 422
     on field `path`; the external directory keeps its bytes and gains no
     files. The export test above proves the in-root path succeeds."""
-    root = _interchange_root(installed)
+    host_root, api_root = _interchange_roots(installed)
     novel_id, _ = _seed_scene()
     with tempfile.TemporaryDirectory() as external_name:
         external = Path(external_name)
         sentinel = external / "sentinel.txt"
         sentinel.write_bytes(b"keep")
-        link = root / "external-link"
+        link = host_root / "external-link"
         link.symlink_to(external, target_is_directory=True)
+        api_link = _api_path(link, host_root, api_root)
         try:
             with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-                for target in (external / "export", link / "export"):
+                for target in (external / "export", api_link / "export"):
                     response = client.post(
                         f"/api/writing/novels/{novel_id}/export",
                         json={"mode": "path", "path": str(target)},
@@ -748,7 +778,7 @@ def test_path_mode_is_confined_to_the_stack_root(installed: Stack) -> None:
                     assert [entry["loc"] for entry in detail] == [["body", "path"]]
                     assert detail[0]["msg"] == "path is not allowed under the interchange root"
                     assert str(external) not in str(detail)
-                for source in (str(external), str(link)):
+                for source in (str(external), str(api_link)):
                     imported = client.post("/api/writing/novels/import", data={"path": source})
                     assert imported.status_code == 422, imported.text
                     import_detail = imported.json()["detail"]

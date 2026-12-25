@@ -163,7 +163,7 @@ def test_the_archives_volume_and_root_are_shipped_and_pinned() -> None:
     assert "archives:/archives" in compose["services"]["app"]["volumes"]
     assert "archives" in compose["volumes"]
     assert compose["services"]["app"]["environment"]["NARRE_INTERCHANGE_ROOT"] == (
-        "${NARRE_INTERCHANGE_ROOT:-/archives}"
+        "${NARRE_INTERCHANGE_ROOT-/archives}"
     )
     configs = _configs()
     archives = configs["/archives"]

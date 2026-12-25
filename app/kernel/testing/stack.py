@@ -143,6 +143,15 @@ _ATTACH_URL = environ.get("NARRE_E2E_ATTACH", "").strip().rstrip("/")
 ATTACH = bool(_ATTACH_URL)
 """A running instance to drive instead of spawning one; empty means spawn."""
 
+ATTACH_INTERCHANGE_HOST_ENV = "NARRE_E2E_INTERCHANGE_HOST_ROOT"
+"""Host directory bind-mounted at an attached API's interchange root."""
+
+ATTACH_INTERCHANGE_CONTAINER_ENV = "NARRE_E2E_INTERCHANGE_CONTAINER_ROOT"
+"""Container path where the attached API sees the shared interchange root."""
+
+ATTACH_INTERCHANGE_DEFAULT_CONTAINER_ROOT = "/archives"
+"""The packaged image's interchange root, used when the mount path is omitted."""
+
 if ATTACH and _WORKER_INDEX > 0:
     # An attached instance has one origin and one database, and no stack of
     # its own to give a worker — parallel workers would race in that one
@@ -508,6 +517,25 @@ def _run_interchange_root() -> str:
     return _run_interchange_root_dir
 
 
+def attached_interchange_roots(environment: Mapping[str, str]) -> tuple[Path, Path] | None:
+    """The host and API roots of an attached stack's shared interchange mount.
+
+    A spawned stack owns a temp root on both sides. An attached API already
+    runs inside its container, so the suite cannot create or pass a root it
+    sees: the runner bind-mounts a host directory at the API root and names
+    both sides explicitly. ``None`` means the runner supplied no shared mount;
+    path-mode tests skip rather than guess a host directory the API never sees.
+    """
+    host = environment.get(ATTACH_INTERCHANGE_HOST_ENV, "").strip()
+    if not host:
+        return None
+    container = (
+        environment.get(ATTACH_INTERCHANGE_CONTAINER_ENV, "").strip()
+        or ATTACH_INTERCHANGE_DEFAULT_CONTAINER_ROOT
+    )
+    return Path(host), Path(container)
+
+
 # Only an opt-in guarded fixture reset can quarantine a database. Keep this
 # independent of the cache so handing the port to another key cannot clear it.
 _REFUSED_RESET_DATABASES: set[str] = set()
@@ -647,10 +675,19 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
         # spawned with it, so only its own env can name a release source. The
         # attached browser origin is still the one this suite drives, so the
         # record names it; the instance must have been started with the same
-        # value, as its own deployment configuration.
+        # value, as its own deployment configuration. Its interchange root is
+        # the image's own mounted directory, never a host temp root invented
+        # here: the runner names both sides of the shared bind mount.
+        host_root = environ.get(ATTACH_INTERCHANGE_HOST_ENV, "").strip()
+        container_root = (
+            environ.get(ATTACH_INTERCHANGE_CONTAINER_ENV, "").strip()
+            or ATTACH_INTERCHANGE_DEFAULT_CONTAINER_ROOT
+        )
         return {
             **os.environ,
             "NARRE_ALLOWED_ORIGINS": WEB_URL,
+            ATTACH_INTERCHANGE_HOST_ENV: host_root,
+            ATTACH_INTERCHANGE_CONTAINER_ENV: container_root,
             **(env or {}),
         }
     base = {
