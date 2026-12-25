@@ -1174,7 +1174,7 @@ class _ScriptedProvider:
 async def test_audited_stream_records_the_resolved_facts_and_the_computed_cost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The row names the resolved kind, model and profile, priced by the catalog."""
+    """The bucket names the resolved kind and model, priced by the catalog."""
     monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/turbo-3": ACME})
     profile_id = uuid4()
     resolved = ResolvedProvider(
@@ -1204,13 +1204,13 @@ async def test_audited_stream_records_the_resolved_facts_and_the_computed_cost(
     async with Session() as session:
         row = (
             await session.execute(
-                text("SELECT provider_kind, model, profile_id, cost_usd FROM llm_calls")
+                text("SELECT provider_kind, model, cost_usd, priced_calls FROM llm_usage_daily")
             )
         ).one()
-    assert (row.provider_kind, row.model, row.profile_id) == (
+    assert (row.provider_kind, row.model, row.priced_calls) == (
         "openai-chat",
         "acme/turbo-3",
-        profile_id,
+        1,
     )
     # 1 000 * 3.0 + 2 000 * 15.0 per million tokens, the resolved facts' price.
     assert row.cost_usd == pytest.approx(0.033)

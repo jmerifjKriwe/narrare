@@ -90,7 +90,7 @@ async def test_audit_failure_does_not_truncate_the_response(
     provider = StreamProbeProvider(fail=fail)
     # This user does not exist: the audit's real database commit must fail.
     response = FinalizingStreamingResponse(
-        _continuation_events(_resolved(provider), "audit-private-prompt", uuid4(), uuid4()),
+        _continuation_events(_resolved(provider), "audit-private-prompt", uuid4()),
         media_type="text/event-stream",
         headers={},
     )
@@ -116,7 +116,7 @@ async def test_audit_failure_does_not_truncate_the_response(
     assert "audit-private-prompt" not in logged
     assert "partial" not in logged
     assert "IntegrityError" in logged
-    assert "INSERT INTO llm_calls" in logged
+    assert "INSERT INTO llm_attempt_keys" in logged
 
 
 @pytest.mark.parametrize("interruption", ["waiting", "send"])
@@ -128,7 +128,7 @@ async def test_audit_failure_does_not_replace_a_disconnect(
     waiting = Event() if interruption == "waiting" else None
     provider = StreamProbeProvider(waiting=waiting)
     response = FinalizingStreamingResponse(
-        _continuation_events(_resolved(provider), "question", uuid4(), uuid4()),
+        _continuation_events(_resolved(provider), "question", uuid4()),
         media_type="text/event-stream",
         headers={},
     )
@@ -163,9 +163,8 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
     """Disconnects preserve partial text, usage, and the provider's outcome."""
     waiting = Event() if frame == "waiting" else None
     provider = StreamProbeProvider(fail=frame == "event: error", waiting=waiting)
-    novel_id = uuid4()
     response = FinalizingStreamingResponse(
-        _continuation_events(_resolved(provider), "question", novel_id, LOCAL_USER_ID),
+        _continuation_events(_resolved(provider), "question", LOCAL_USER_ID),
         media_type="text/event-stream",
         headers={},
     )
@@ -176,27 +175,20 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
         row = (
             await session.execute(
                 text(
-                    "SELECT status, error, error_code, response_text, input_tokens,"
-                    " output_tokens, novel_id FROM llm_calls"
+                    "SELECT calls, errors, input_tokens, input_tokens_unknown,"
+                    " output_tokens, output_tokens_unknown FROM llm_usage_daily"
                 )
             )
         ).one()
-    assert row.novel_id == novel_id
-    assert row.response_text == "partial"
-    assert row.status == ("ok" if frame == "event: done" else "error")
-    assert row.error == (
-        None
-        if frame == "event: done"
-        else "provider failed"
-        if frame == "event: error"
-        else "stream interrupted"
-    )
-    # The code names a failure of the call: the provider's raise is
-    # unclassified (unknown), a clean end and a consumer walking away carry
-    # none — today's semantics, plus the one column.
-    assert row.error_code == ("unknown" if frame == "event: error" else None)
-    expected_usage = (None, None) if frame == "delta" else (3, 2)
-    assert (row.input_tokens, row.output_tokens) == expected_usage
+    assert row.calls == 1
+    assert row.errors == (0 if frame == "event: done" else 1)
+    expected_usage = (0, 1, 0, 1) if frame == "delta" else (3, 0, 2, 0)
+    assert (
+        row.input_tokens,
+        row.input_tokens_unknown,
+        row.output_tokens,
+        row.output_tokens_unknown,
+    ) == expected_usage
 
 
 def _client() -> AsyncClient:
@@ -245,37 +237,29 @@ async def test_the_continuation_streams_the_provider_chunks() -> None:
     assert "done" in event_names(response.text)
 
 
-async def test_the_continuation_records_its_audit_row() -> None:
-    """Verify a successful continuation audits its novel, answer, tokens, and free fake."""
+async def test_the_continuation_records_its_anonymous_usage_bucket() -> None:
+    """Verify a successful continuation books its anonymous bucket with tokens and free fake."""
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
         assert response.status_code == 200
 
     async with Session() as session:
-        novel_id = await session.scalar(
-            text(
-                "SELECT c.novel_id FROM scenes s JOIN chapters c ON c.id = s.chapter_id"
-                " WHERE s.id = :id"
-            ),
-            {"id": UUID(scene_id)},
-        )
         row = (
             await session.execute(
                 text(
-                    "SELECT task_key, novel_id, status, input_tokens, output_tokens,"
-                    " response_text, cost_usd FROM llm_calls"
+                    "SELECT task_key, calls, errors, input_tokens, output_tokens,"
+                    " cost_usd, priced_calls FROM llm_usage_daily"
                 )
             )
         ).one()
     assert row.task_key == "writing.continuation"
-    assert str(row.novel_id) == str(novel_id)
-    assert row.status == "ok"
+    assert (row.calls, row.errors) == (1, 0)
     assert row.input_tokens > 0
     assert row.output_tokens > 0
-    assert row.response_text == "".join(FakeProvider.CHUNKS)
     # The fake kind is free by the truth table (design D4): 0.0, not unknown.
     assert row.cost_usd == 0.0
+    assert row.priced_calls == 1
 
 
 class _DyingProvider:
@@ -311,7 +295,7 @@ class _DyingProvider:
     [
         (
             RuntimeError("the provider died"),
-            'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n',
+            'event: error\ndata: {"code": "unknown"}\n\n',
         ),
         (
             ModelNotFoundError("acme/turbo-3"),
@@ -323,7 +307,7 @@ class _DyingProvider:
             ProviderAuthError("the endpoint refused the credential (401): bad key"),
             "event: error\ndata: "
             '{"code": "provider-auth",'
-            ' "detail": "the endpoint refused the credential (401): bad key"}\n\n',
+            ' "detail": "the endpoint refused the credential (401)"}\n\n',
         ),
     ],
 )
@@ -375,12 +359,10 @@ async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
 
     async with Session() as session:
         row = (
-            await session.execute(text("SELECT status, error, error_code, task_key FROM llm_calls"))
+            await session.execute(text("SELECT task_key, calls, errors FROM llm_usage_daily"))
         ).one()
     assert row.task_key == "writing.continuation"
-    assert row.status == "error"
-    assert "the provider died" in row.error
-    assert row.error_code == "unknown"
+    assert (row.calls, row.errors) == (1, 1)
 
 
 async def test_a_profile_whose_key_is_lost_ends_the_stream_with_the_one_error_frame(
@@ -418,7 +400,7 @@ async def test_a_profile_whose_key_is_lost_ends_the_stream_with_the_one_error_fr
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "key-unavailable"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_frame(
@@ -428,7 +410,7 @@ async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_fram
 
     Resolution has already succeeded — the refusal comes from the builder the
     route calls second — so the stream ends the way a lost key ends it: one
-    coded error frame, no provider call, no llm_calls row claiming either.
+    coded error frame, no provider call, no usage row claiming either.
     """
 
     def _impossible(**_: object) -> ContextBudgets:
@@ -444,7 +426,7 @@ async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_fram
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
     refusals = [
         record for record in caplog.records if record.getMessage() == "continuation budget refused"
     ]
@@ -460,7 +442,7 @@ async def test_a_refused_prompt_ends_the_stream_with_the_one_error_frame(
     A template whose frame grows as the tail shrinks refuses with
     ``PromptRenderError`` after resolution has succeeded. The stream ends the
     way the other coded refusals end it: one error frame naming the prompt,
-    no provider call, no llm_calls row claiming either.
+    no provider call, no usage row claiming either.
     """
 
     async def _refused(*_: object, **__: object) -> str:
@@ -477,7 +459,7 @@ async def test_a_refused_prompt_ends_the_stream_with_the_one_error_frame(
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "prompt-refused"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
     refusals = [
         record for record in caplog.records if record.getMessage() == "continuation prompt refused"
     ]
@@ -642,7 +624,7 @@ async def test_a_missing_scene_is_still_a_404_on_the_plain_tier() -> None:
     assert response.status_code == 404
     assert response.json()["detail"] == "scene not found"
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_a_broken_key_wins_over_a_missing_scene(
@@ -1856,7 +1838,7 @@ async def test_an_empty_or_overlong_prompt_is_a_422_before_any_stream(prompt: st
     assert detail[0]["loc"] == ["body", "prompt"]
     assert "data:" not in response.text  # no partial answer streamed
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 @pytest.mark.parametrize("length", [1, 2000])
@@ -1931,9 +1913,9 @@ async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
     assert refused.status_code == 200
     assert refused.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
     async with Session() as session:
-        # The bare call audited; the refused one never ran.
-        rows = (await session.execute(text("SELECT status FROM llm_calls"))).all()
-    assert [row.status for row in rows] == ["ok"]
+        # The bare call booked; the refused one never ran.
+        rows = (await session.execute(text("SELECT calls, errors FROM llm_usage_daily"))).all()
+    assert [(row.calls, row.errors) for row in rows] == [(1, 0)]
 
 
 async def test_the_stream_and_audit_are_unchanged_with_a_prompt() -> None:
@@ -1950,22 +1932,17 @@ async def test_the_stream_and_audit_are_unchanged_with_a_prompt() -> None:
     assert "done" in event_names(response.text)
     assert "error" not in event_names(response.text)
     async with Session() as session:
-        novel_id = await session.scalar(
-            text(
-                "SELECT c.novel_id FROM scenes s JOIN chapters c ON c.id = s.chapter_id"
-                " WHERE s.id = :id"
-            ),
-            {"id": UUID(scene_id)},
-        )
         row = (
             await session.execute(
-                text("SELECT task_key, novel_id, status, response_text, cost_usd FROM llm_calls")
+                text(
+                    "SELECT task_key, calls, errors, input_tokens, output_tokens, cost_usd"
+                    " FROM llm_usage_daily"
+                )
             )
         ).one()
     assert row.task_key == "writing.continuation"
-    assert str(row.novel_id) == str(novel_id)
-    assert row.status == "ok"
-    assert row.response_text == "".join(FakeProvider.CHUNKS)
+    assert (row.calls, row.errors) == (1, 0)
+    assert row.input_tokens > 0 and row.output_tokens > 0
     assert row.cost_usd == 0.0
 
 
@@ -1989,9 +1966,7 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     assert _deltas(response.text) == ["Halb"]
     names = event_names(response.text)
     assert names.count("error") == 1
-    assert response.text.endswith(
-        'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n'
-    )
+    assert response.text.endswith('event: error\ndata: {"code": "unknown"}\n\n')
     assert "done" not in names
 
 
@@ -2015,7 +1990,7 @@ async def test_a_continuation_without_a_provider_ends_the_stream_with_the_code(
     assert event_names(response.text) == ["error"]
     assert response.text == 'event: error\ndata: {"code": "llm-not-configured"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_a_disabled_user_ends_the_stream_with_the_ai_disabled_code() -> None:
@@ -2040,7 +2015,7 @@ async def test_a_disabled_user_ends_the_stream_with_the_ai_disabled_code() -> No
     assert event_names(response.text) == ["error"]
     assert response.text == 'event: error\ndata: {"code": "ai-disabled"}\n\n'
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_a_foreign_scene_with_a_prompt_is_still_a_404() -> None:
@@ -2053,4 +2028,4 @@ async def test_a_foreign_scene_with_a_prompt_is_still_a_404() -> None:
         )
     assert response.status_code == 404
     async with Session() as session:
-        assert await session.scalar(text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0

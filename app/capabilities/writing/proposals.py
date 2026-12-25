@@ -11,9 +11,10 @@ the compare-and-swap the scene update already speaks, with the stored
 stamp as ``expected_version`` and never a stamp-less write. A stamp an
 outside edit moved refuses the accept, marks the proposal ``stale`` in its
 own commit, and writes no scene text; discard stays allowed there.
-Everything runs in the request's own transaction (constraint 3): a
-successful generation's audit row rides the same commit as the proposal it
-describes; a failed attempt is booked durably in its own short transaction.
+The generation's proposal runs in the request's own transaction (constraint
+3); each provider attempt is booked anonymously in its own short durable
+transaction via ``book_attempt``, so a failed attempt or a rolled-back
+proposal still counts without storing prompt or response text.
 
 The generation prompt is built here, not through the prompt registry: the
 purpose marker (``PURPOSE_REWRITE``, beside ``PURPOSE_PREFIX``) is the
@@ -52,7 +53,7 @@ from app.capabilities.writing.schemas import (
 from app.capabilities.writing.textdiff import apply_hunks, paragraph_hunks
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.evidence import configuration_hash, content_hash, schema_fingerprint
-from app.kernel.llm.audit import CallFields, book_call, record_call
+from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.contract import (
     PURPOSE_PREFIX,
     PURPOSE_REWRITE,
@@ -62,6 +63,7 @@ from app.kernel.llm.contract import (
     Message,
     Usage,
     error_code,
+    safe_failure_detail,
     single_line,
 )
 from app.kernel.llm.resolution import require_provider
@@ -153,47 +155,33 @@ class ProposalMixin(WritingServiceBase):
         resolved: ResolvedProvider,
         *,
         attempt_id: UUID,
-        prompt: str,
-        response_text: str,
         latency_ms: int,
         usage: Usage | None,
         status: str,
-        novel_id: UUID,
-        error: str | None = None,
-        code: str | None = None,
-        durable: bool = False,
+        error_code: str | None = None,
     ) -> None:
-        """Record one generation attempt, keyed by its stable attempt id.
+        """Book one generation attempt anonymously under its stable attempt id.
 
-        The ok row is added to the caller's session and rides the proposal
-        commit (constraint 3); ``durable`` books a failed attempt in its
-        own short transaction via ``book_call`` so a later rollback cannot
-        erase a paid-for call. ``error``/``code`` carry the failure on the
-        error bookings; the ok booking leaves them NULL.
+        The booking runs in its own short transaction via ``book_attempt``:
+        no prompt, answer, novel id or error sentence is stored; only the
+        closed code for a provider failure and the token/cost facts.
         """
-        fields: CallFields = {
-            "user_id": self.user_id,
-            "task_key": REWRITE_TASK_KEY,
-            "provider_kind": resolved.kind,
-            "model": resolved.model,
-            "latency_ms": latency_ms,
-            "status": status,
-            "prompt_text": prompt,
-            "response_text": response_text,
-            "input_tokens": usage.input_tokens if usage else None,
-            "output_tokens": usage.output_tokens if usage else None,
-            "novel_id": novel_id,
-            "error": error,
-            "error_code": code,
-            "profile_id": resolved.profile_id,
-            "base_url": resolved.base_url,
-            "kind": resolved.kind,
-            "info": resolved.info,
-        }
-        if durable:
-            await book_call(attempt_id=attempt_id, **fields)
-            return
-        await record_call(self.session, attempt_id=attempt_id, **fields)
+        await book_attempt(
+            attempt_id=attempt_id,
+            user_id=self.user_id,
+            task_key=REWRITE_TASK_KEY,
+            provider_kind=resolved.kind,
+            model=resolved.model,
+            latency_ms=latency_ms,
+            status=status,
+            error_code=error_code,
+            input_tokens=usage.input_tokens if usage else None,
+            output_tokens=usage.output_tokens if usage else None,
+            profile_id=resolved.profile_id,
+            base_url=resolved.base_url,
+            kind=resolved.kind,
+            info=resolved.info,
+        )
 
     async def _proposal_scope(self, novel_id: UUID, scene_id: UUID) -> tuple[Novel, Scene, Chapter]:
         """The novel, scene and chapter the nested path names, scoped.
@@ -331,7 +319,7 @@ class ProposalMixin(WritingServiceBase):
         # (KeyUnavailableError, 503 key-unavailable) and a missing or
         # disabled provider (NotConfiguredError, coded 409) pass through
         # unchanged — their own codes name the remedy, and no call ran, so
-        # no audit row claims one.
+        # no usage booking claims one.
         await self.session.commit()
         resolved = await require_provider(self.session, self.user_id, REWRITE_TASK_KEY)
         prompt = _rewrite_prompt(payload.passage, payload.instruction)
@@ -355,21 +343,19 @@ class ProposalMixin(WritingServiceBase):
             # partial answer included — in its own short transaction before
             # the refusal raises (the stream finalizer's rule). Nothing else
             # was written; the booking is the only side effect.
+            detail = safe_failure_detail(error) or (
+                f"the provider call failed ({type(error).__name__})"
+            )
             await self._record_rewrite_call(
                 resolved,
                 attempt_id=attempt_id,
-                prompt=prompt,
-                response_text="".join(pieces),
                 latency_ms=round((monotonic() - started) * 1000),
                 usage=usage,
                 status="error",
-                novel_id=novel_id,
-                error=str(error),
-                code=str(error_code(error)),
-                durable=True,
+                error_code=str(error_code(error)),
             )
             await self.session.commit()
-            raise ProposalProviderError(str(error)) from None
+            raise ProposalProviderError(detail) from None
         proposed = "".join(pieces)
         latency_ms = round((monotonic() - started) * 1000)
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
@@ -377,19 +363,14 @@ class ProposalMixin(WritingServiceBase):
         if current is None:
             # Deleted under the generation: the call still happened and is
             # booked first (its own short transaction, the neighbour branch's
-            # rule) — the audit row carries no scene reference, so the
+            # rule) — the booking carries no scene reference, so the
             # booking stands without the row it raced.
             await self._record_rewrite_call(
                 resolved,
                 attempt_id=attempt_id,
-                prompt=prompt,
-                response_text=proposed,
                 latency_ms=latency_ms,
                 usage=usage,
                 status="error",
-                novel_id=novel_id,
-                error="the scene disappeared while the rewrite was generating",
-                durable=True,
             )
             await self.session.commit()
             raise NotFoundError("scene not found")
@@ -402,14 +383,9 @@ class ProposalMixin(WritingServiceBase):
             await self._record_rewrite_call(
                 resolved,
                 attempt_id=attempt_id,
-                prompt=prompt,
-                response_text=proposed,
                 latency_ms=latency_ms,
                 usage=usage,
                 status="error",
-                novel_id=novel_id,
-                error="the scene changed while the rewrite was generating",
-                durable=True,
             )
             await self.session.commit()
             scene = await self._reload_scene(scene)
@@ -419,12 +395,9 @@ class ProposalMixin(WritingServiceBase):
         await self._record_rewrite_call(
             resolved,
             attempt_id=attempt_id,
-            prompt=prompt,
-            response_text=proposed,
             latency_ms=latency_ms,
             usage=usage,
             status="ok",
-            novel_id=novel_id,
         )
         if not specs:
             await self.session.commit()

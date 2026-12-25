@@ -9,7 +9,6 @@ DeepSeek, Groq and local servers (Ollama, llama.cpp, vLLM).
 from uuid import uuid4
 
 import pytest
-from openai import APITimeoutError
 
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -77,7 +76,7 @@ async def test_a_stored_request_timeout_reaches_the_socket() -> None:
             api_key="test-key",
             request_timeout=0.2,
         )
-        with pytest.raises(APITimeoutError):
+        with pytest.raises(RuntimeError, match="timed out"):
             [event async for event in provider.stream(CompletionRequest.user("Hi"))]
         assert vendor.completions == 0  # the answer never arrived
 
@@ -114,7 +113,7 @@ async def test_the_stored_request_timeout_reaches_the_socket_through_resolution(
             assert resolved is not None
             assert not isinstance(resolved, AiDisabled)
             assert resolved.request_timeout == 0.2
-            with pytest.raises(APITimeoutError):
+            with pytest.raises(RuntimeError, match="timed out"):
                 [event async for event in resolved.provider.stream(CompletionRequest.user("Hi"))]
             assert vendor.completions == 0  # the answer never arrived
 
@@ -162,14 +161,17 @@ async def test_a_refusal_raises_exactly_once() -> None:
 
     ``max_retries=0`` in force: one refusal, one raise, no second request.
     """
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
     with chat_vendor() as vendor:
-        vendor.refuse_requests()
-        with pytest.raises(ProviderAuthError):
+        vendor.refuse_requests(401, {"error": {"message": marker, "type": "authentication_error"}})
+        with pytest.raises(ProviderAuthError) as raised:
             [
                 event
                 async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
             ]
         assert len(vendor.received) == 1
+    assert marker not in str(raised.value)
+    assert raised.value.__cause__ is None
 
 
 async def test_a_missing_model_is_named() -> None:

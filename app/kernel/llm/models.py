@@ -1,25 +1,24 @@
-"""The provider tables and the llm_calls audit: what a user configures
-and the evidence later work asserts on (plan §3.4, WP2a design §Goals).
+"""The provider tables and the anonymous usage accounting.
 
 The tables are kernel machinery, not shared domain vocabulary, so they live
 next to the provider boundary rather than in contracts. A user's
 ``LLMProvider`` row is the saved endpoint — the vendor, the base URL, the
 key — and a ``ProviderProfile`` (a saved model) points at exactly one of
-them and carries the model choice and tuning. A ``TaskAssignment``
-points one task key at one profile. ``LlmCall`` is a log, not user data:
-``novel_id`` and ``profile_id`` carry no foreign key on purpose, so the
-audit outlives the novel and the profile it names. ``cost_usd`` stays NULL
-until a catalog prices it — NULL, never 0 — and
-:func:`app.kernel.llm.audit.record_call` (session-bound) and
-:func:`app.kernel.llm.audit.book_call` (one durable attempt row in its own
-short commit) are the writers.
+them and carries the model choice, tuning and its slim safe failure mark.
+A ``TaskAssignment`` points one task key at one profile. ``LlmUsageDaily``
+holds only anonymous consumption sums per user, UTC day, task, provider kind
+and model. ``LlmAttemptKey`` is the opaque attempt-UUID ledger that makes a
+duplicate booking idempotent for 30 days. No prompt, response, error sentence
+or book/run/job/profile link is stored by the accounting.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -174,6 +173,10 @@ class ProviderProfile(UserOwned):
     max_output_tokens: Mapped[int | None] = mapped_column(Integer)
     temperature: Mapped[float | None] = mapped_column(Float)
     request_timeout: Mapped[float | None] = mapped_column(Float)
+    # The slim safe failure mark: the newest attempt's closed wire code and
+    # booking time, never text or a per-call link.
+    last_error_code: Mapped[str | None] = mapped_column(String(40))
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
@@ -229,62 +232,47 @@ class TaskAssignment(UserOwned):
     )
 
 
-class LlmCall(UserOwned):
-    """One provider call: what was asked, what came back, what it cost to wait."""
+class LlmUsageDaily(UserOwned):
+    """Anonymous daily consumption sums: one row per user, UTC day, task,
+    provider kind and model. No book, run, job, profile, prompt-key, text or
+    per-call timestamp column exists; a deleted book leaves these totals."""
 
-    __tablename__ = "llm_calls"
-    # The newest-row read behind the settings page's failure mark asks
-    # exactly this slice: user, model, newest first — the index is its
-    # shape, so the audit's growth never turns the mark into a scan. The
-    # composite opens with user_id, so the base's single-column index would
-    # answer no read it does not — its write doubles for nothing (issue
-    # #749), which is why this table carries no ix_llm_calls_user_id.
-    __table_args__ = (
-        Index("ix_llm_calls_user_id_profile_id_created_at", "user_id", "profile_id", "created_at"),
-        # The per-run usage aggregation (contract 2.1): calls by run and by
-        # the job fallback, each led by the owner.
-        Index("ix_llm_calls_user_id_run_id", "user_id", "run_id"),
-        Index("ix_llm_calls_user_id_job_id", "user_id", "job_id"),
+    __tablename__ = "llm_usage_daily"
+
+    # Overrides UserOwned.user_id: the composite primary key leads with it,
+    # so the inherited single-column index would answer no read.
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
     )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    task_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    provider_kind: Mapped[str] = mapped_column(String(40), primary_key=True)
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    errors: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    input_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    input_tokens_unknown: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    output_tokens_unknown: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    priced_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
-    # Overrides ``UserOwned.user_id`` to drop the inherited ``index=True``:
-    # the composite above already leads with user_id, so the single-column
-    # index is pure write overhead on every call row.
-    user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
 
-    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    # No FK on purpose: a log row outlives its novel (plan §3.4).
-    novel_id: Mapped[UUID | None] = mapped_column(Uuid)
-    # No FK on purpose either: a log row outlives its profile the same way.
-    profile_id: Mapped[UUID | None] = mapped_column(Uuid)
-    # The job the lane drove when the call rode one, and the run row the call
-    # belonged to — both values, no FK (the novel_id pattern): a log row
-    # outlives them, and the kernel audit never names a capability's table.
-    # NULL for a call outside a job-driven run.
-    job_id: Mapped[UUID | None] = mapped_column(Uuid)
-    run_id: Mapped[UUID | None] = mapped_column(Uuid)
-    # What the capability named for this call: "knowledge.extract-entities"
-    # and friends.
-    task_key: Mapped[str] = mapped_column(String(100))
-    # NULL until WP4 keys prompts for reuse.
-    prompt_key: Mapped[str | None] = mapped_column(String(100))
-    provider_kind: Mapped[str] = mapped_column(String(40))
-    model: Mapped[str] = mapped_column(String(200))
-    input_tokens: Mapped[int | None] = mapped_column(Integer)
-    output_tokens: Mapped[int | None] = mapped_column(Integer)
-    # NULL until WP2's catalog — never 0: an unknown price is not a free call.
-    cost_usd: Mapped[float | None] = mapped_column(Float)
-    latency_ms: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(16))
-    error: Mapped[str | None] = mapped_column(Text)
-    # The wire code the failure maps to (contract.error_code), NULL for a
-    # clean call and for a stream the consumer walked away from — the row
-    # names the kind of refusal, the sentence the surfaces showed is the
-    # web's business.
-    error_code: Mapped[str | None] = mapped_column(String(40))
-    prompt_text: Mapped[str] = mapped_column(Text)
-    response_text: Mapped[str] = mapped_column(Text)
-    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+class LlmAttemptKey(UserOwned):
+    """The opaque per-attempt idempotency ledger: attempt UUID, owner, time.
+
+    It holds no task, model, status, tokens, cost, latency, text, book, run,
+    job or prompt-key fact; it only proves the owner booked this attempt so a
+    duplicate booking is ignored. Rows older than the retention window are
+    pruned on the booking path and removed with their user row.
+    """
+
+    __tablename__ = "llm_attempt_keys"
+    __table_args__ = (Index("ix_llm_attempt_keys_created_at", "created_at"),)
+
+    attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

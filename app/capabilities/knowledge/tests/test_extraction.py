@@ -118,7 +118,7 @@ class _GarbageProvider:
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
         """Yield non-JSON prose followed by DONE to exercise answer validation."""
-        yield Delta(text="Der Nebel hob sich — aber kein JSON.")
+        yield Delta(text="sk-SENTINEL-KEY-18 SENTINEL-PROSE-18 — aber kein JSON.")
         yield DONE
 
     async def list_models(self) -> list[str]:
@@ -394,26 +394,26 @@ async def test_extraction_enqueues_then_the_worker_files_suggestions() -> None:
         ]
         assert all(suggestion["status"] == "pending" for suggestion in suggestions)
 
-        # The audit row (plan §3.4): the call itself is recorded on the
-        # handler's own commit — task, novel, tokens, status, NULL cost (D5).
+        # The anonymous bucket (plan section 3.4): task, provider kind, model,
+        # tokens, status counts, cost — never a book or prompt link.
         async with Session() as session:
             row = (
                 await session.execute(
                     text(
-                        "SELECT task_key, novel_id, provider_kind, model, input_tokens,"
-                        " output_tokens, status, cost_usd FROM llm_calls"
+                        "SELECT task_key, provider_kind, model, calls, errors, input_tokens,"
+                        " output_tokens, cost_usd, priced_calls FROM llm_usage_daily"
                     )
                 )
             ).one()
         assert row.task_key == "knowledge.extract-entities"
-        assert str(row.novel_id) == novel_id
         assert row.provider_kind == "fake"
         assert row.model == "fake"
         assert row.input_tokens > 0
         assert row.output_tokens > 0
-        assert row.status == "ok"
+        assert (row.calls, row.errors) == (1, 0)
         # The fake kind is free by the truth table (design D4): 0.0, not unknown.
         assert row.cost_usd == 0.0
+        assert row.priced_calls == 1
 
 
 async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
@@ -435,30 +435,36 @@ async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
         assert await _run_lane_once() is True
         assert await _run_lane_once() is False  # nothing queued anymore
 
-        job = (await client.get(f"/api/jobs/{job_id}")).json()
+        job_response = await client.get(f"/api/jobs/{job_id}")
+        job = job_response.json()
         assert job["status"] == "failed"
         assert job["error"] is not None
         assert "JSON" in job["error"] or "json" in job["error"]
+        assert "sk-SENTINEL-KEY-18" not in job_response.text
+        assert "SENTINEL-PROSE-18" not in job_response.text
         assert job["result"] is None
 
     async with Session() as session:
         suggestions = await session.scalar(text("SELECT count(*) FROM entity_suggestions"))
         entities = await session.scalar(text("SELECT count(*) FROM entities"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
-        distinct_ids = await session.scalar(text("SELECT count(DISTINCT id) FROM llm_calls"))
-        booked = (
+        key_count = await session.scalar(text("SELECT count(*) FROM llm_attempt_keys"))
+        distinct_ids = await session.scalar(
+            text("SELECT count(DISTINCT attempt_id) FROM llm_attempt_keys")
+        )
+        bucket = (
             await session.execute(
-                text("SELECT status, error_code, input_tokens, output_tokens FROM llm_calls")
+                text(
+                    "SELECT calls, errors, input_tokens_unknown, output_tokens_unknown"
+                    " FROM llm_usage_daily WHERE task_key = 'knowledge.extract-entities'"
+                )
             )
-        ).all()
+        ).one()
     assert suggestions == 0
     assert entities == 0
-    # MAX_ATTEMPTS = 2 x two structured attempts each: every attempt has its
-    # own durable row, and unknown consumption stays NULL.
-    assert calls == 4
+    assert key_count == 4
     assert distinct_ids == 4
-    assert {(row.status, row.error_code) for row in booked} == {("error", "extraction-failed")}
-    assert all(row.input_tokens is None and row.output_tokens is None for row in booked)
+    assert (bucket.calls, bucket.errors) == (4, 4)
+    assert (bucket.input_tokens_unknown, bucket.output_tokens_unknown) == (4, 4)
     async with Session() as session:
         runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
         versions = await session.scalar(text("SELECT count(*) FROM source_versions"))
@@ -530,8 +536,12 @@ async def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> 
     assert entity.description == "Die Erzählerin."
     assert entity.relations == []
 
-    with pytest.raises(MalformedAnswerError):
-        parse_entities("Der Nebel hob sich — aber kein JSON.")
+    with pytest.raises(MalformedAnswerError) as refused:
+        parse_entities("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")
+    assert "sk-SENTINEL-KEY-18" not in str(refused.value)
+    with pytest.raises(MalformedAnswerError) as not_json:
+        parse_entities("REJECTED ANSWER MARKER — aber kein JSON.")
+    assert "REJECTED ANSWER MARKER" not in str(not_json.value)
     with pytest.raises(MalformedAnswerError):
         parse_entities('{"name": "Mira", "type": "character"}')  # no items array
     with pytest.raises(MalformedAnswerError):
@@ -562,6 +572,7 @@ async def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> 
     # item at 200 characters, so the count is what keeps an over-long name
     # diagnosable — 201 is a boundary slip, 2000 is a broken prompt.
     assert "an item's name is 201 characters" in str(refused.value)
+    assert "N" * 20 not in str(refused.value)
 
 
 async def test_the_parse_reads_relations_and_refuses_their_malformed_forms() -> None:
@@ -1093,15 +1104,9 @@ async def test_extraction_records_a_uniform_run(
     # No evidence is created for extraction suggestions (design section 6.2).
     assert rows("SELECT count(*) FROM evidence_spans") == [(0,)]
     assert rows("SELECT count(*) FROM finding_evidence") == [(0,)]
-    [(audit_job, audit_run, audit_key, audit_status)] = rows(
-        "SELECT job_id, run_id, prompt_key, status FROM llm_calls"
-    )
-    assert (str(audit_job), str(audit_run), audit_key, audit_status) == (
-        job_id,
-        run_id_value,
-        "knowledge.extract-entities",
-        "ok",
-    )
+    assert rows("SELECT task_key, provider_kind, model, calls, errors FROM llm_usage_daily") == [
+        ("knowledge.extract-entities", "fake", "fake", 1, 0)
+    ]
     assert detail.status_code == 200, detail.text
     body = detail.json()
     assert body["analysis"] == "knowledge.extract-entities"
@@ -1137,7 +1142,7 @@ async def test_a_rerun_after_a_dead_outcome_write_makes_no_second_provider_pass(
     assert await _run_lane_once() is True
     assert len(provider.requests) == 1
     assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
-    assert rows("SELECT count(*) FROM llm_calls") == [(1,)]
+    assert rows("SELECT calls FROM llm_usage_daily") == [(1,)]
     async with _client() as client:
         done = (await client.get(f"/api/jobs/{job_id}")).json()
     assert done["result"] == first
@@ -1160,7 +1165,7 @@ async def test_an_ai_switch_flipped_after_enqueue_writes_no_run() -> None:
     assert job["status"] == "failed"
     assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
     assert rows("SELECT count(*) FROM source_versions") == [(0,)]
-    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
 async def test_a_malformed_first_attempt_is_a_recorded_error_beside_the_retry(
@@ -1178,11 +1183,5 @@ async def test_a_malformed_first_attempt_is_a_recorded_error_beside_the_retry(
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
-        detail = await client.get(f"/api/knowledge/runs/{done['result']['run_id']}")
     assert done["status"] == "done"
-    assert rows("SELECT status, error_code FROM llm_calls ORDER BY created_at") == [
-        ("error", "extraction-failed"),
-        ("ok", None),
-    ]
-    assert detail.json()["usage"]["calls"] == 2
-    assert detail.json()["usage"]["errors"] == 1
+    assert rows("SELECT calls, errors FROM llm_usage_daily") == [(2, 1)]

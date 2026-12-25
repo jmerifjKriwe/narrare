@@ -16,7 +16,7 @@ rule is written once (rule 1: both call the kernel, neither owns the rule):
   the settings service's provider update share;
 - :func:`probe_provider` — the wizard's "Verbindung prüfen": the gate first,
   one short completion through an adapter built straight from the values, and
-  no row anywhere — no provider, no profile, no audit row.
+  no row anywhere — no provider, no profile, no usage booking.
 
 A carried key with no place to be stored is a **probe problem** naming the
 remedy (a usable keychain or ``NARRE_SECRET_KEY``), not a 503: the wizard
@@ -36,7 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.errors import FieldRefusalError
 from app.kernel.llm.anthropic_messages import ANTHROPIC_DEFAULT_BASE_URL, AnthropicMessagesProvider
-from app.kernel.llm.contract import CompletionRequest, TextProvider, UnknownProviderKindError
+from app.kernel.llm.contract import (
+    CompletionRequest,
+    TextProvider,
+    UnknownProviderKindError,
+    safe_failure_detail,
+)
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import (
     DEFAULT_MAX_TOKENS,
@@ -291,7 +296,7 @@ async def probe_provider(
     short completion runs through the adapter the values build — the same
     construction the stored rows build (:func:`adapter_for`) — and whatever
     the endpoint answers is the outcome, never an exception and never a row:
-    no provider, no profile, no audit row. A probe stores nothing.
+    no provider, no profile, no usage booking. A probe stores nothing.
     """
     started = monotonic()
     base_url = base_url.rstrip("/") if base_url else None
@@ -304,7 +309,8 @@ async def probe_provider(
         async for _ in stream:
             pass
     except Exception as failure:
-        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=str(failure))
+        error = safe_failure_detail(failure) or "the provider call failed"
+        return ProbeOutcome(ok=False, latency_ms=_latency(started), error=error)
     return ProbeOutcome(ok=True, latency_ms=_latency(started), error=None)
 
 
@@ -401,8 +407,8 @@ def store_key(provider_id: UUID, plaintext: str) -> tuple[str, str | None]:
         column = save_key(provider_id, plaintext)
     except NoKeyStoreError:
         raise
-    except Exception as failure:
-        raise NoKeyStoreError(f"the key store failed while saving: {failure}") from failure
+    except Exception:
+        raise NoKeyStoreError("the key store failed while saving") from None
     return column, plaintext[-4:]
 
 

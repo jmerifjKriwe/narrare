@@ -1,21 +1,22 @@
-"""The writers of llm_calls (plan §3.4).
+"""The writers of the anonymous usage accounting and the attempt ledger.
 
-``record_call`` adds to the caller's session and never commits; ``book_call``
-books one attempt durably in its own short session under the caller's stable
-attempt UUID. The two text columns are capped at 64 KB with a truncated flag,
-so a runaway prompt cannot bloat the audit while the row still proves the call.
+``book_attempt`` books one provider attempt durably in its own shielded
+short session: the opaque attempt UUID is inserted into ``llm_attempt_keys``
+under ``ON CONFLICT DO NOTHING`` (a duplicate booking is a no-op), the
+anonymous daily bucket is upserted additively, the profile's slim failure mark
+is updated under a timestamp guard, and this user's expired ledger rows are
+pruned. No
+prompt, answer, error sentence, book, run, job or prompt-key fact can enter the
+writer: its signature has no text or subject parameters.
 """
 
 from collections.abc import AsyncGenerator  # noqa: TC003
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from logging import getLogger
 from time import monotonic
-from typing import TYPE_CHECKING, NotRequired, TypedDict, Unpack
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from anyio import CancelScope
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.db.session import Session
 from app.kernel.llm.catalog import ModelInfo, compute_cost
@@ -26,145 +27,80 @@ from app.kernel.llm.contract import (
     Usage,
     error_code,
 )
-from app.kernel.llm.models import ERROR, OK, LlmCall
+from app.kernel.llm.models import ERROR, OK
+from app.kernel.llm.repositories import ProfileRepository, UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  audited_stream's parameter
-
-if TYPE_CHECKING:
-    from uuid import UUID
 
 logger = getLogger("narrare")
 
-CAP = 65_536
-"""The width of each text column: 64 KB of characters bounds the audit without
-losing an ordinary prompt or answer."""
+ATTEMPT_KEY_RETENTION_DAYS = 30
+"""The opaque attempt-key ledger keeps a duplicate booking idempotent for 30
+days; older keys of the booking user are pruned on every successful booking."""
 
 
-def _capped(text: str) -> tuple[str, bool]:
-    """The text clipped to CAP, and whether it was clipped at all."""
-    if len(text) <= CAP:
-        return text, False
-    return text[:CAP], True
-
-
-class CallFields(TypedDict):
-    """The audit row's keyword fields, shared by both writers and their callers.
-
-    ``attempt_id`` is named separately: :func:`book_call` requires it and
-    :func:`record_call` generates one when it is absent.
-    """
-
-    user_id: UUID
-    task_key: str
-    provider_kind: str
-    model: str
-    latency_ms: int
-    status: str
-    prompt_text: str
-    response_text: str
-    input_tokens: NotRequired[int | None]
-    output_tokens: NotRequired[int | None]
-    novel_id: NotRequired[UUID | None]
-    prompt_key: NotRequired[str | None]
-    job_id: NotRequired[UUID | None]
-    run_id: NotRequired[UUID | None]
-    error: NotRequired[str | None]
-    error_code: NotRequired[str | None]
-    profile_id: NotRequired[UUID | None]
-    base_url: NotRequired[str | None]
-    kind: NotRequired[str | None]
-    info: NotRequired[ModelInfo | None]
-
-
-def _call_values(attempt_id: UUID, fields: CallFields) -> dict[str, object]:
-    """The LlmCall column values one attempt's fields spell, cost included."""
-    prompt_text, prompt_clipped = _capped(fields["prompt_text"])
-    response_text, response_clipped = _capped(fields["response_text"])
-    input_tokens = fields.get("input_tokens")
-    output_tokens = fields.get("output_tokens")
-    return {
-        "id": attempt_id,
-        "user_id": fields["user_id"],
-        "task_key": fields["task_key"],
-        "provider_kind": fields["provider_kind"],
-        "model": fields["model"],
-        "latency_ms": fields["latency_ms"],
-        "status": fields["status"],
-        "prompt_text": prompt_text,
-        "response_text": response_text,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "novel_id": fields.get("novel_id"),
-        "prompt_key": fields.get("prompt_key"),
-        "job_id": fields.get("job_id"),
-        "run_id": fields.get("run_id"),
-        "error": fields.get("error"),
-        "error_code": fields.get("error_code"),
-        "truncated": prompt_clipped or response_clipped,
-        "profile_id": fields.get("profile_id"),
-        "cost_usd": compute_cost(
-            fields.get("info"),
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            base_url=fields.get("base_url"),
-            kind=fields.get("kind"),
-        ),
-    }
-
-
-async def record_call(
-    session: AsyncSession,
-    *,
-    attempt_id: UUID | None = None,
-    **fields: Unpack[CallFields],
-) -> None:
-    """Add one audit row on the caller's session; the caller's commit lands it.
-
-    Prompt and response are each limited to 65,536 characters; ``truncated``
-    is true if either was shortened. Text exactly at the limit is preserved.
-    ``latency_ms`` is the caller's elapsed time in milliseconds; absent token
-    counts remain NULL; ``attempt_id`` when given is the row's primary key.
-    ``error_code`` is the closed wire code a failed call's contract failure
-    maps to (:func:`app.kernel.llm.contract.error_code`), absent for a clean
-    call. ``job_id`` and ``run_id`` name the lane's job and the run row the
-    call rode when it rode one — values, no FK, like ``novel_id``; NULL for a
-    call outside a job-driven run. This function neither flushes nor commits
-    the session.
-
-    The cost comes from the caller's facts: ``kind`` is the resolved kind (the
-    fake tier is free whatever else is known), ``info`` is the catalog entry
-    for the model (None when no tier reaches it) and ``base_url`` decides
-    locality — a local endpoint is free, an unknown price stays NULL, never 0
-    (the truth table, design D4).
-    """
-    values = _call_values(attempt_id if attempt_id is not None else uuid4(), fields)
-    session.add(LlmCall(**values))
-
-
-async def book_call(
+async def book_attempt(
     *,
     attempt_id: UUID,
-    **fields: Unpack[CallFields],
+    user_id: UUID,
+    task_key: str,
+    provider_kind: str,
+    model: str,
+    latency_ms: int,
+    status: str,
+    error_code: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    profile_id: UUID | None = None,
+    base_url: str | None = None,
+    kind: str | None = None,
+    info: ModelInfo | None = None,
 ) -> None:
     """Book one provider attempt durably in its own shielded short transaction.
 
-    ``attempt_id`` is the stable identifier generated before the call: the
-    primary key under ``ON CONFLICT (id) DO NOTHING``, so booking the same
-    attempt twice leaves one row and a new attempt gets a new UUID. A failed
-    insert is logged under ``task_key``, never raised; absent tokens stay NULL.
+    The attempt-identifier insert is the idempotency gate: a duplicate is
+    committed as a no-op and touches neither bucket nor profile mark. A fresh
+    attempt increments the anonymous daily bucket (unknown token/cost figures
+    stay explicitly counted) and updates the profile's slim failure mark under
+    the booking timestamp guard, then prunes expired ledger rows. Any failure
+    is logged under ``task_key`` and swallowed; rollback removes all changes.
     """
-    values = _call_values(attempt_id, fields)
-    values["created_at"] = datetime.now(UTC)
+    created_at = datetime.now(UTC)
+    day = created_at.date()
+    cost = compute_cost(
+        info,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        base_url=base_url,
+        kind=kind,
+    )
     with CancelScope(shield=True):
         try:
             async with Session() as session:
-                await session.execute(
-                    pg_insert(LlmCall)
-                    .values(**values)
-                    .on_conflict_do_nothing(index_elements=[LlmCall.id])
+                usage = UsageAccountingRepository(session, user_id)
+                if not await usage.insert_attempt_key(attempt_id, created_at):
+                    await session.rollback()
+                    return
+                await usage.add_daily_bucket(
+                    day=day,
+                    task_key=task_key,
+                    provider_kind=provider_kind,
+                    model=model,
+                    errors=1 if status == ERROR else 0,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost=cost,
+                )
+                if profile_id is not None:
+                    marked_code = error_code if status == ERROR and error_code is not None else None
+                    await ProfileRepository(session, user_id).mark_last_error(
+                        profile_id, created_at=created_at, error_code=marked_code
+                    )
+                await usage.prune_expired_keys(
+                    created_at - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS)
                 )
                 await session.commit()
         except Exception:
-            logger.exception("%s audit failed", fields["task_key"])
+            logger.exception("%s audit failed", task_key)
 
 
 async def audited_stream(
@@ -173,59 +109,42 @@ async def audited_stream(
     *,
     user_id: UUID,
     task_key: str,
-    novel_id: UUID | None = None,
-    prompt_key: str | None = None,
 ) -> AsyncGenerator[CompletionEvent]:
-    """Yield the resolved provider's events and audit the call however it ends.
+    """Yield the resolved provider's events and book the attempt however it ends.
 
-    One finalizer for every streaming capability. The row names the resolved
-    configuration — kind, model, profile id — and the prompt key the call
-    rode when the caller names one (W8's live test), and prices the call
-    from the same facts: the resolved kind (the fake tier is free), the
-    catalog entry the resolution carried (``resolved.info``), the resolved
-    endpoint deciding locality. It is written in a ``finally`` under a
-    shielded cancel scope, so a disconnecting client or a cancelled task
-    cannot take it with it; a failed audit is logged, never raised into a
-    finished response (§3.4 — a log row, not user data).
-    Status names the call, not the delivery: ``ok`` once the provider ended
-    cleanly — a ``Done`` event, when the provider sends one, ends it — ``error``
-    when the provider raised (the error text rides along, and the row carries
-    the code the failure maps to, ``error_code``; NULL for a clean call), and
-    ``error`` with "stream interrupted" and no code when the consumer went
-    away before either happened — nothing failed that a code could name.
-    The row lands before the caller yields its terminal frame — the audit's
-    commit happens on the ``__anext__`` that ends or raises.
+    One finalizer for every streaming capability. An attempt UUID is generated
+    before the provider call; the shielded ``finally`` books it through
+    :func:`book_attempt` with the resolved facts, status, closed failure code
+    and any usage reported before the end. ``ok`` names a provider that
+    ended cleanly (a ``Done`` event); ``error`` names a provider that
+    raised or a consumer that walked away before either happened, with the
+    closed wire code for a raise and no code for a walk-away. No prompt or
+    response text is collected for storage; a failed booking is logged, never
+    raised into a finished response.
     """
     attempt_id = uuid4()
-    pieces: list[str] = []
     usage: Usage | None = None
     started = monotonic()
     status = ERROR
-    error: str | None = "stream interrupted"
     code: str | None = None
     try:
         async for event in resolved.provider.stream(request):
-            if isinstance(event, Delta):
-                pieces.append(event.text)
-            elif isinstance(event, Usage):
+            if isinstance(event, Usage):
                 usage = event
-            else:
+            elif not isinstance(event, Delta):
                 # The union is closed: the remaining event is Done, the
                 # terminal event by contract — the call ended cleanly even if
                 # the consumer stops here instead of draining the generator.
-                status, error = OK, None
+                status = OK
             yield event
     except Exception as failure:
         # A raise after a terminal event is a provider breaking its contract;
-        # the row must not claim ok while carrying an error text.
+        # the row must not claim ok while carrying an error.
         status = ERROR
-        error = str(failure)
-        code = error_code(failure)
+        code = str(error_code(failure))
         raise
-    else:
-        status, error = OK, None
     finally:
-        await book_call(
+        await book_attempt(
             attempt_id=attempt_id,
             user_id=user_id,
             task_key=task_key,
@@ -233,14 +152,9 @@ async def audited_stream(
             model=resolved.model,
             latency_ms=round((monotonic() - started) * 1000),
             status=status,
-            prompt_text="\n".join(message.content for message in request.messages),
-            response_text="".join(pieces),
+            error_code=code,
             input_tokens=usage.input_tokens if usage else None,
             output_tokens=usage.output_tokens if usage else None,
-            novel_id=novel_id,
-            prompt_key=prompt_key,
-            error=error,
-            error_code=code,
             profile_id=resolved.profile_id,
             base_url=resolved.base_url,
             kind=resolved.kind,

@@ -31,6 +31,8 @@ from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import onnx as onnx_embeddings
 from app.kernel.embeddings.catalog import CatalogEntry, load_catalog
 from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
+from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from app.kernel.embeddings.provision import (
     CLEARTEXT_REFUSAL_TYPE,
     EmbeddingEntryRefusedError,
@@ -42,6 +44,8 @@ from app.kernel.embeddings.provision import (
     create_profile,
     entry_values,
     gate_endpoint,
+    probe_catalog_entry,
+    probe_endpoint,
     provision_catalog_profile,
     provision_endpoint_profile,
 )
@@ -251,6 +255,49 @@ async def test_the_probe_precedes_every_write(
         assert row is not None
         assert row.is_active is True
         assert row.last_check_ok is None  # unstamped
+
+
+async def test_a_probe_failure_is_a_safe_sentence_without_the_marker(
+    pinned_catalog: Path, model_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider failure carrying key and prose markers reaches no exception."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    entry = load_catalog().entries[0]
+    _stage_install(entry, model_directory)
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(OnnxEmbeddingProvider, "embed", exploding_embed)
+    with pytest.raises(EmbeddingProbeFailedError) as raised:
+        await probe_catalog_entry(ENTRY_ID)
+    failure = raised.value
+    assert str(failure) == "the embedding model could not be probed"
+    assert marker_key not in str(failure) and marker_prose not in str(failure)
+    assert failure.__cause__ is None
+    assert failure.__context__ is None
+
+
+async def test_an_endpoint_probe_failure_is_a_safe_sentence_without_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The by-value endpoint probe returns our fixed sentence, never raw text."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(OpenAICompatibleEmbeddingProvider, "embed", exploding_embed)
+    problem = await probe_endpoint(base_url=LOCAL, api_key="", model="test-model")
+    assert problem == "the embedding endpoint failed the probe"
+    assert problem is not None
+    assert marker_key not in problem and marker_prose not in problem
 
 
 async def test_a_pin_change_is_another_snapshot(

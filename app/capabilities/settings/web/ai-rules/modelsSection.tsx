@@ -32,6 +32,7 @@ import { useState, type FormEvent } from "react";
 
 import type { Assignment, Model, Preset, Provider } from "@shell/lib/api/client";
 import { codeOf } from "@shell/lib/api/errors";
+import { useProviderFailureText } from "@shell/lib/api/providerFailure";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
@@ -86,6 +87,7 @@ export function ModelsSection({
   assignments: Assignment[];
 }) {
   const t = useTranslation();
+  const failureText = useProviderFailureText();
   const createModel = useCreateModel();
   const setDefault = useSetDefaultModel();
   const deleteModel = useDeleteModel();
@@ -194,7 +196,7 @@ export function ModelsSection({
               ok: result.ok,
               text: result.ok
                 ? t("settings.ai.models.testOk", { ms: formatNumber(result.latency_ms) })
-                : t("settings.ai.models.testFail", { error: result.error ?? "" }),
+                : t("settings.ai.models.testFail", { error: failureText(result.error) }),
             },
           }));
         },

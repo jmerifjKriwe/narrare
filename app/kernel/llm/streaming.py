@@ -16,7 +16,7 @@ from anyio import CancelScope
 from starlette.responses import StreamingResponse
 
 from app.kernel.errors import ErrorCode
-from app.kernel.llm.contract import CompletionEvent, Delta, error_code
+from app.kernel.llm.contract import CompletionEvent, Delta, error_code, safe_failure_detail
 
 if TYPE_CHECKING:
     from starlette.types import Receive, Scope, Send
@@ -45,16 +45,14 @@ def failure_frame(failure: BaseException) -> str:
     """The frame for a failure a consumer's ``except`` just caught.
 
     The code comes from the contract's closed vocabulary; a ``model``
-    attribute (``ModelNotFoundError`` carries it) and the failure's own text,
-    when it has one, ride along as the facts behind the sentence. One helper
-    for writing and chat, so both routers spell the dead-provider frame the
-    same way.
+    attribute and only :func:`~app.kernel.llm.contract.safe_failure_detail`
+    ride along as facts — raw provider or SDK text never enters the frame.
     """
     params: dict[str, str] = {}
     model = getattr(failure, "model", None)
     if isinstance(model, str):
         params["model"] = model
-    detail = str(failure)
+    detail = safe_failure_detail(failure)
     if detail:
         params["detail"] = detail
     return error_frame(error_code(failure), **params)
@@ -85,7 +83,7 @@ async def answer_events(
 
     The prelude and the primed ``first`` sit inside the ``try``, and the
     audited generator is closed before this generator's close returns:
-    relying on the loop's async-generator finalizer would lose the audit row
+    relying on the loop's async-generator finalizer would lose the anonymous usage booking
     on a disconnect.
     """
     try:
@@ -97,7 +95,7 @@ async def answer_events(
             if isinstance(event, Delta):
                 yield f"data: {json.dumps({'delta': event.text})}\n\n"
     except Exception as failure:
-        logger.exception(log)
+        logger.error("%s: %s", log, error_code(failure))
         yield failure_frame(failure)
     else:
         yield DONE_FRAME

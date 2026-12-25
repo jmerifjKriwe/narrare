@@ -21,6 +21,7 @@ from app.capabilities.knowledge.parsing import parse_entities
 from app.capabilities.knowledge.prompts import BODY_LIMIT, EXTRACTION_KEY, extraction_variables
 from app.capabilities.knowledge.prose import owner, projected_prose
 from app.capabilities.knowledge.repository import EntitySuggestionRepository, scenes_for_chapter
+from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter
 from app.kernel.errors import ErrorCode, NotConfiguredError
@@ -90,12 +91,12 @@ async def extract_entities(
     answers raise MalformedAnswerError; a prompt render the chain refuses
     raises PromptRenderError the same way — a failed, named row; provider and
     database errors propagate.
-    Success commits the run and suggestions together, reports progress=100
-    through the lane's callback, and returns ``suggestions`` as the parsed
-    entity count, including duplicates skipped during filing, plus
-    ``truncated`` and the ``run_id``. Provider or answer-validation failures
-    create no run or suggestion, but each real provider attempt is already
-    booked durably in its own short transaction.
+    Success commits the run, its usage snapshot and suggestions together,
+    reports progress=100 through the lane's callback, and returns
+    ``suggestions`` as the parsed entity count, including duplicates skipped
+    during filing, plus ``truncated`` and the ``run_id``. Provider or
+    answer-validation failures create no run or suggestion, but each real
+    provider attempt is already booked anonymously in the usage buckets.
     """
     # The idempotency look: the run's committed outcome is the answer
     # (evidence design section 9.1) — a retry after a dead outcome write
@@ -194,19 +195,18 @@ async def extract_entities(
         resolved=resolved,
     )
 
+    accumulator = RunUsageAccumulator()
+
     async def audit(call: AuditedCall) -> None:
         # Each real attempt — malformed, raising, retried or the final failed
-        # job attempt — is booked durably at once; the row names the job, the
-        # run and the prompt key so the audit joins the run record in one hop.
+        # job attempt — is booked durably into the anonymous buckets; the
+        # committing execution's attempts also enter this run's snapshot.
         await book_audited_call(
             call,
             resolved,
             user_id=owner(job),
             task_key="knowledge.extract-entities",
-            prompt_key=EXTRACTION_KEY,
-            novel_id=chapter.novel_id,
-            job_id=job.id,
-            run_id=run.id,
+            accumulator=accumulator,
         )
 
     entities = await ask_structured(
@@ -225,7 +225,7 @@ async def extract_entities(
         "truncated": truncated,
         "run_id": str(run.id),
     }
-    await finish_run(session, run, outcome)
+    await finish_run(session, run, outcome, usage=accumulator.snapshot())
     # Progress is the lane's to persist through the report callback — never
     # this session — so the handler's terminal commit stays the only commit
     # the work rides. 100 is the whole job, reported right before returning:

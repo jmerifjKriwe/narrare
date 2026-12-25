@@ -74,6 +74,10 @@ hostile internet is what it does not defend against by itself.
 - **Path traversal / file handling.** Asset and upload paths are resolved against a
   fixed root and validated; the SPA catch-all (`app/api/static_delivery.py`) keeps
   unknown `/api` paths as JSON and missing bundles as 404.
+- **Residual copies outside the app.** Deleting a book or its runs cannot erase
+  backups, dumps, snapshots or server stdout logs, nor what a cloud provider
+  received. See
+  [retention, deletion, and the limits of backups](docs/user/install.md#retention-deletion-and-the-limits-of-backups).
 - **Denial of service.** Out of scope — a self-operated tool trusts its own user. No
   DoS-grade rate limiting is implemented; the live-test probe has a per-process 30 s
   window per user.
