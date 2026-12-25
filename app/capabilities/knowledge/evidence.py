@@ -53,9 +53,9 @@ from app.kernel.evidence import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from app.capabilities.knowledge.usage_snapshot import RunUsageSnapshot
     from app.kernel.jobs.models import Job
     from app.kernel.llm.resolution import ResolvedProvider
-    from app.kernel.llm.usage import RunUsageSnapshot
 
 
 class SceneSource(NamedTuple):

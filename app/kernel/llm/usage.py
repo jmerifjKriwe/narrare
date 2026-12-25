@@ -1,4 +1,4 @@
-"""The anonymous model-usage summary (contract 2.8) and run-usage helpers.
+"""The anonymous model-usage summary (contract 2.8) and shared pricing.
 
 ``summarise`` reads ``llm_usage_daily``: totals, per-task groups and per-model
 groups for a selectable period, UTC-day granular. Recorded sums are read over
@@ -8,19 +8,16 @@ priced-at-zero bucket (fake/local) sums to a real ``0.0`` with
 ``unpriced_calls == 0``. The query selects measure columns only; no prompt,
 response or book fact exists in the table to leave through this read.
 
-``AttemptUsage``, ``RunUsageAccumulator``, ``RunUsageSnapshot`` and
-``attempt_cost`` are the kernel helpers knowledge handlers use to write a
-run's aggregated usage snapshot once, under the same truth table as the bucket
-writer.
+``attempt_cost`` is the shared pricing helper knowledge's run-usage
+accumulator (``app/capabilities/knowledge/usage_snapshot.py``) and the bucket
+writer both read, under the same catalog truth table.
 """
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID  # noqa: TC003
 
 from pydantic import BaseModel
-from sqlalchemy import func, select, tuple_
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,90 +25,10 @@ if TYPE_CHECKING:
     from app.kernel.llm.resolution import ResolvedProvider
 
 from app.kernel.llm.catalog import compute_cost
-from app.kernel.llm.models import LlmUsageDaily
+from app.kernel.llm.repositories import UsageAccountingRepository
 
 UsageDays = Literal[0, 7, 30, 90]
 """The selectable periods: 0 means all time."""
-
-
-@dataclass(frozen=True)
-class AttemptUsage:
-    """One booked attempt's usage facts for a run snapshot accumulator."""
-
-    input_tokens: int | None
-    output_tokens: int | None
-    cost_usd: float | None
-    latency_ms: int
-    failed: bool
-
-
-@dataclass(frozen=True)
-class RunUsageSnapshot:
-    """One run's aggregated usage written onto ``analysis_runs``.
-
-    Token and cost sums are strict: NULL when any counted attempt did not
-    report the figure, or when there were no calls. A deterministic run
-    reads ``calls=0, errors=0`` with every sum NULL.
-    """
-
-    calls: int
-    errors: int
-    input_tokens: int | None
-    output_tokens: int | None
-    cost_usd: float | None
-    latency_ms: int | None
-
-
-class RunUsageAccumulator:
-    """Accumulate attempts in memory and produce one strict snapshot."""
-
-    def __init__(self) -> None:
-        self._calls = 0
-        self._errors = 0
-        self._input_known = True
-        self._input_sum = 0
-        self._output_known = True
-        self._output_sum = 0
-        self._cost_known = True
-        self._cost_sum = 0.0
-        self._latency_sum = 0
-
-    def add(self, attempt: AttemptUsage) -> None:
-        self._calls += 1
-        if attempt.failed:
-            self._errors += 1
-        if attempt.input_tokens is None:
-            self._input_known = False
-        else:
-            self._input_sum += attempt.input_tokens
-        if attempt.output_tokens is None:
-            self._output_known = False
-        else:
-            self._output_sum += attempt.output_tokens
-        if attempt.cost_usd is None:
-            self._cost_known = False
-        else:
-            self._cost_sum += attempt.cost_usd
-        self._latency_sum += attempt.latency_ms
-
-    def snapshot(self) -> RunUsageSnapshot:
-        if self._calls == 0:
-            return RunUsageSnapshot(
-                calls=0,
-                errors=0,
-                input_tokens=None,
-                output_tokens=None,
-                cost_usd=None,
-                latency_ms=None,
-            )
-        return RunUsageSnapshot(
-            calls=self._calls,
-            errors=self._errors,
-            input_tokens=self._input_sum if self._input_known else None,
-            output_tokens=self._output_sum if self._output_known else None,
-            cost_usd=self._cost_sum if self._cost_known else None,
-            latency_ms=self._latency_sum,
-        )
 
 
 def attempt_cost(
@@ -231,37 +148,15 @@ def _figures(
 async def summarise(session: AsyncSession, user_id: UUID, *, days: UsageDays) -> UsageSummary:
     """The requesting user's anonymous usage totals and grouped rows.
 
-    ``days=0`` is all time; otherwise the window is UTC-day granular and
-    includes every bucket with ``day >= (now(UTC) - timedelta(days=days)).date()``
-    (the cutoff day is included whole). Both groupings come from the one
+    ``days=0`` is all time; otherwise the window is ``days`` UTC calendar
+    days ending today: include every bucket with
+    ``day >= (now(UTC) - timedelta(days=days - 1)).date()`` (today and the
+    prior ``days - 1`` days, each whole). Both groupings come from the one
     statement (``GROUP BY GROUPING SETS``), so they partition the same
     snapshot. Groups order busiest first, then by their key, sorted in Python.
     """
-    cutoff = None if days == 0 else (datetime.now(UTC) - timedelta(days=days)).date()
-    statement = select(
-        LlmUsageDaily.task_key,
-        LlmUsageDaily.model,
-        LlmUsageDaily.provider_kind,
-        func.grouping(LlmUsageDaily.task_key).label("task_grouping"),
-        func.grouping(LlmUsageDaily.model).label("model_grouping"),
-        func.sum(LlmUsageDaily.calls).label("calls"),
-        func.sum(LlmUsageDaily.errors).label("errors"),
-        func.sum(LlmUsageDaily.input_tokens).label("input_tokens"),
-        func.sum(LlmUsageDaily.input_tokens_unknown).label("input_tokens_unknown"),
-        func.sum(LlmUsageDaily.output_tokens).label("output_tokens"),
-        func.sum(LlmUsageDaily.output_tokens_unknown).label("output_tokens_unknown"),
-        func.sum(LlmUsageDaily.cost_usd).label("cost_usd"),
-        func.sum(LlmUsageDaily.priced_calls).label("priced_calls"),
-    ).where(LlmUsageDaily.user_id == user_id)
-    if cutoff is not None:
-        statement = statement.where(LlmUsageDaily.day >= cutoff)
-    statement = statement.group_by(
-        func.grouping_sets(
-            tuple_(LlmUsageDaily.task_key),
-            tuple_(LlmUsageDaily.model, LlmUsageDaily.provider_kind),
-        )
-    )
-    rows = (await session.execute(statement)).all()
+    cutoff = None if days == 0 else (datetime.now(UTC) - timedelta(days=days - 1)).date()
+    rows = await UsageAccountingRepository(session, user_id).grouped_daily_rows(cutoff)
     by_task: list[TaskUsage] = []
     by_model: list[ModelUsage] = []
     for (

@@ -374,9 +374,12 @@ async def test_a_codeless_error_clears_the_profile_mark() -> None:
 
 
 @pytest.mark.usefixtures("a_user")
-async def test_booking_prunes_attempt_keys_older_than_retention() -> None:
+async def test_booking_prunes_only_the_booking_users_expired_attempt_keys() -> None:
+    other = uuid4()
+    await seed_user(other)
     now = datetime.now(UTC)
     old, fresh, new = uuid4(), uuid4(), uuid4()
+    other_old, other_fresh = uuid4(), uuid4()
     async with Session() as session:
         session.add_all(
             [
@@ -388,6 +391,16 @@ async def test_booking_prunes_attempt_keys_older_than_retention() -> None:
                 LlmAttemptKey(
                     attempt_id=fresh,
                     user_id=OWNER,
+                    created_at=now - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS - 1),
+                ),
+                LlmAttemptKey(
+                    attempt_id=other_old,
+                    user_id=other,
+                    created_at=now - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS + 1),
+                ),
+                LlmAttemptKey(
+                    attempt_id=other_fresh,
+                    user_id=other,
                     created_at=now - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS - 1),
                 ),
             ]
@@ -406,7 +419,23 @@ async def test_booking_prunes_attempt_keys_older_than_retention() -> None:
         ids = set(
             (await session.execute(text("SELECT attempt_id FROM llm_attempt_keys"))).scalars().all()
         )
-    assert ids == {fresh, new}
+    assert ids == {fresh, new, other_old, other_fresh}
+    # The other user's next booking prunes that user's own expired key only.
+    await book_attempt(
+        attempt_id=uuid4(),
+        user_id=other,
+        task_key="chat.ask",
+        provider_kind="fake",
+        model="fake",
+        latency_ms=3,
+        status="ok",
+    )
+    async with Session() as session:
+        after = set(
+            (await session.execute(text("SELECT attempt_id FROM llm_attempt_keys"))).scalars().all()
+        )
+    assert other_old not in after
+    assert {fresh, new, other_fresh} <= after
 
 
 @pytest.mark.usefixtures("a_user")

@@ -32,7 +32,7 @@ and owe no write. Every face clears the axe WCAG A/AA floor, light and dark.
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
@@ -40,6 +40,7 @@ from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
+    assign_continuation_to_standin,
     await_stored_body,
     continue_scene,
     create_chapter,
@@ -58,6 +59,7 @@ from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
 from app.kernel.testing.texts import t
+from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -152,6 +154,20 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
     assert cost_usd == 0.0
 
 
+def _standin_prompt(vendor: ChatVendor) -> str:
+    """The prompt text the configured stand-in received in its latest call."""
+    body = cast("dict[str, object] | None", vendor.last["body"])
+    if body is None:
+        return ""
+    contents: list[str] = []
+    for message in cast("list[object]", body.get("messages", [])):
+        if isinstance(message, dict):
+            content = cast("dict[str, object]", message).get("content")
+            if isinstance(content, str):
+                contents.append(content)
+    return "\n".join(contents)
+
+
 def test_a_trimmed_passages_override_places_the_attached_research(installed: object) -> None:
     """A saved override placing ``passages_section|trim`` renders the attached
     passage into the prompt the real stack sends the provider. The false
@@ -164,16 +180,19 @@ def test_a_trimmed_passages_override_places_the_attached_research(installed: obj
     _attach_passage(str(scene["id"]), passage)
     _save_continuation_override(str(novel["id"]), TRIMMED_OVERRIDE)
 
-    response = continue_scene(str(scene["id"]))
+    with chat_vendor() as vendor:
+        assign_continuation_to_standin(vendor.base_url)
+        response = continue_scene(str(scene["id"]))
 
-    assert response.status_code == 200
-    names = event_names(response.text)
-    assert "done" in names
-    assert "error" not in names
-    assert rows(
-        DATABASE,
-        "SELECT task_key, calls, errors FROM llm_usage_daily",
-    ) == [("writing.continuation", 1, 0)]
+        assert response.status_code == 200
+        names = event_names(response.text)
+        assert "done" in names
+        assert "error" not in names
+        assert passage in _standin_prompt(vendor)
+        assert rows(
+            DATABASE,
+            "SELECT task_key, calls, errors FROM llm_usage_daily",
+        ) == [("writing.continuation", 1, 0)]
 
 
 def test_an_override_omitting_attached_passages_is_refused(installed: object) -> None:

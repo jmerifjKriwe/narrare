@@ -161,6 +161,24 @@ def test_deleting_a_book_removes_its_ai_data_and_keeps_anonymous_totals(
     }
     assert forbidden == set()
 
+    # No surviving table's text or JSON column carries prompt text either.
+    # Book B's prose legitimately remains, so only the prompt marker is banned.
+    text_columns = rows(
+        DATABASE,
+        "SELECT table_name, column_name FROM information_schema.columns"
+        " WHERE table_schema = 'public'"
+        " AND table_name IN (SELECT table_name FROM information_schema.tables"
+        "   WHERE table_schema = 'public' AND table_type = 'BASE TABLE')"
+        " AND data_type IN ('text', 'character varying', 'json', 'jsonb')"
+        " ORDER BY table_name, column_name",
+    )
+    for table, column in text_columns:
+        query = f'SELECT count(*) FROM "{table}" WHERE CAST("{column}" AS text) LIKE :marker'  # noqa: S608
+        assert rows(DATABASE, query, {"marker": f"%{PROMPT_MARKER}%"}) == [(0,)], (
+            table,
+            column,
+        )
+
     # The shelf shows book B and no book A.
     page.goto(BASE + "/")
     expect(page.get_by_role("heading", name=SHELF_TITLE)).to_be_visible()

@@ -8,7 +8,6 @@ from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.writing.base import WritingServiceBase
@@ -42,9 +41,8 @@ from app.kernel.canon import (
     EffectiveCanonRepository,
     demote_blocked_detail,
 )
-from app.kernel.contracts.models import Chapter, Novel, Series, User
+from app.kernel.contracts.models import Novel, Series, User
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
-from app.kernel.jobs.models import Job
 
 MIN_ACTIVITY_DAYS = 1
 
@@ -466,38 +464,25 @@ class NovelShelfMixin(WritingServiceBase):
     async def delete_novel(self, novel_id: UUID) -> None:
         """Delete a novel and its AI job rows in one transaction.
 
-        Verify ownership first (an absent or foreign novel answers 404 with no
-        side effects), capture its chapter ids, delete the user's ``jobs``
-        rows whose payload names this novel or only one of its chapters, then
-        delete the novel row. The novel-scoped foreign keys cascade the rest of
-        the book — chapters, entities, suggestions, findings, runs, spans and
-        the entities' relations — while documents survive as library rows.
-        The anonymous usage totals carry no book link and stay intact.
+        Lock order is the reliability contract with the worker and enqueues:
+        first take the owned novel row FOR UPDATE (an absent or foreign novel
+        answers 404 with no side effects). That lock waits for any active
+        handler's foreign-key KEY SHARE lock on the novel to commit before any
+        job row is touched, so a handler reporting progress on its own session
+        is never blocked by this delete. Only then capture the chapter ids,
+        delete the user's ``jobs`` rows whose payload names this novel or only
+        one of its chapters (including a job an enqueue committed just before
+        this lock), and delete the novel row. The novel-scoped foreign keys
+        cascade the rest of the book — chapters, entities, suggestions,
+        findings, runs, spans and the entities' relations — while documents
+        survive as library rows. The anonymous usage totals carry no book link
+        and stay intact.
         """
-        owned = await self.session.scalar(
-            select(Novel.id).where(Novel.id == novel_id, Novel.user_id == self.user_id)
-        )
-        if owned is None:
+        if await self.novels.lock_for_delete(novel_id) is None:
             raise NotFoundError("novel not found")
-        chapter_ids = list(
-            (
-                await self.session.scalars(
-                    select(Chapter.id).where(
-                        Chapter.novel_id == novel_id, Chapter.user_id == self.user_id
-                    )
-                )
-            ).all()
-        )
-        job_arms = [Job.payload["novel_id"].as_string() == str(novel_id)]
-        if chapter_ids:
-            job_arms.append(
-                Job.payload["chapter_id"].as_string().in_([str(cid) for cid in chapter_ids])
-            )
-        await self.session.execute(delete(Job).where(Job.user_id == self.user_id, or_(*job_arms)))
-        result = await self.session.execute(
-            delete(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
-        )
-        if getattr(result, "rowcount", 0) == 0:
+        chapter_ids = await self.novels.chapter_ids(novel_id)
+        await self.novels.delete_jobs_for_novel(novel_id, chapter_ids)
+        if not await self.novels.delete_by_id(novel_id):
             await self.session.rollback()
             raise NotFoundError("novel not found")
         await self.session.commit()

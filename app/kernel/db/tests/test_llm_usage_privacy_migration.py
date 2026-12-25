@@ -158,6 +158,9 @@ async def test_the_revision_refuses_a_downgrade(url: str) -> None:
     assert await _scalar(url, "SELECT to_regclass('public.llm_calls')") is None
 
 
+ANSWER_MARKER = "REJECTED ANSWER EXCERPT"
+"""A legacy failed job's error excerpt that the upgrade must not retain."""
+
 T1 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 T2 = datetime(2026, 12, 1, 23, 59, tzinfo=UTC)
 T3 = datetime(2026, 12, 2, 1, 0, tzinfo=UTC)
@@ -484,24 +487,37 @@ async def _insert_previous(url: str) -> dict[str, Any]:
                         "provider_id": provider,
                     },
                 )
-            for job_id, payload in (
-                (job_run_1, {"novel_id": str(novel_1)}),
-                (job_run_2, {"novel_id": str(novel_2)}),
-                (job_run_4, {"novel_id": str(novel_1)}),
-                (job_orphan_novel, {"novel_id": str(missing)}),
-                (job_orphan_chapter, {"chapter_id": str(missing)}),
-                (job_existing_chapter, {"chapter_id": str(chapter_1)}),
-                (job_unrelated, {"kind": "reembed"}),
+            for job_id, payload, status, error, retry in (
+                (
+                    job_run_1,
+                    {"novel_id": str(novel_1)},
+                    "failed",
+                    f"MalformedAnswerError: not a JSON array of entities: {ANSWER_MARKER}",
+                    1,
+                ),
+                (job_run_2, {"novel_id": str(novel_2)}, "queued", None, 0),
+                (job_run_4, {"novel_id": str(novel_1)}, "queued", None, 0),
+                (job_orphan_novel, {"novel_id": str(missing)}, "failed", "orphan error", 1),
+                (job_orphan_chapter, {"chapter_id": str(missing)}, "queued", None, 0),
+                (job_existing_chapter, {"chapter_id": str(chapter_1)}, "queued", None, 0),
+                (job_unrelated, {"kind": "reembed"}, "failed", "unrelated failure kept", 1),
             ):
                 await connection.execute(
                     text(
                         "INSERT INTO jobs "
                         "(id, user_id, kind, status, progress, error, retry_count, payload, "
                         "result, created_at, updated_at) "
-                        "VALUES (:id, :user_id, 'check-consistency', 'queued', NULL, NULL, 0, "
-                        "CAST(:payload AS json), NULL, now(), now())"
+                        "VALUES (:id, :user_id, 'check-consistency', :status, NULL, :error,"
+                        " :retry, CAST(:payload AS json), NULL, now(), now())"
                     ),
-                    {"id": job_id, "user_id": user_a, "payload": json.dumps(payload)},
+                    {
+                        "id": job_id,
+                        "user_id": user_a,
+                        "payload": json.dumps(payload),
+                        "status": status,
+                        "error": error,
+                        "retry": retry,
+                    },
                 )
             for run_id, job_id, novel, analysis in (
                 (run_1, job_run_1, novel_1, "knowledge.extract-entities"),
@@ -719,6 +735,31 @@ async def test_populated_database_moves_calls_into_buckets_snapshots_marks_and_c
     assert ids["job_existing_chapter"] in surviving_jobs
     assert ids["job_unrelated"] in surviving_jobs
 
+    # The legacy failed book job kept its status/retry fields but its error
+    # cannot retain the rejected-answer excerpt; unrelated jobs keep theirs.
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            failed_job = (
+                await connection.execute(
+                    text("SELECT status, retry_count, error FROM jobs WHERE id = :id"),
+                    {"id": ids["job_run_1"]},
+                )
+            ).one()
+            unrelated_error = await connection.scalar(
+                text("SELECT error FROM jobs WHERE id = :id"), {"id": ids["job_unrelated"]}
+            )
+    finally:
+        await engine.dispose()
+    assert failed_job.status == "failed"
+    assert failed_job.retry_count == 1
+    assert failed_job.error in (
+        "AI job failed; error details were not retained.",
+        None,
+    )
+    assert ANSWER_MARKER not in (failed_job.error or "")
+    assert unrelated_error == "unrelated failure kept"
+
     # No surviving table carries the removed per-call text or subject columns.
     engine = create_async_engine(url)
     try:
@@ -763,10 +804,15 @@ async def test_populated_database_moves_calls_into_buckets_snapshots_marks_and_c
                     .all()
                 )
                 for col in text_columns:
-                    t = table
-                    q = f'SELECT count(*) FROM "{t}" WHERE CAST("{col}" AS text) LIKE \'%SECRET %\''  # noqa: S608
-                    found = await connection.scalar(text(q))
-                    assert found == 0, (table, col)
+                    for marker in ("SECRET ", ANSWER_MARKER):
+                        found = await connection.scalar(
+                            text(
+                                f'SELECT count(*) FROM "{table}" '  # noqa: S608
+                                f'WHERE CAST("{col}" AS text) LIKE :pattern'
+                            ),
+                            {"pattern": f"%{marker}%"},
+                        )
+                        assert found == 0, (table, col, marker)
     finally:
         await engine.dispose()
 

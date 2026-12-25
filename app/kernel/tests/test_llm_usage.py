@@ -25,13 +25,7 @@ from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.models import LlmUsageDaily
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.router import router as llm_router
-from app.kernel.llm.usage import (
-    AttemptUsage,
-    RunUsageAccumulator,
-    RunUsageSnapshot,
-    attempt_cost,
-    summarise,
-)
+from app.kernel.llm.usage import attempt_cost, summarise
 
 USER_A = uuid4()
 USER_B = uuid4()
@@ -214,7 +208,8 @@ async def test_summary_never_counts_another_user() -> None:
 
 
 @pytest.mark.usefixtures("users")
-async def test_summary_periods_use_utc_day_window_with_cutoff_day_included() -> None:
+async def test_summary_periods_are_utc_calendar_days_including_today() -> None:
+    """A days=N period covers today and the N-1 prior UTC days, never N+1."""
     today = datetime.now(UTC).date()
     async with Session() as session:
         await _bucket(
@@ -227,7 +222,7 @@ async def test_summary_periods_use_utc_day_window_with_cutoff_day_included() -> 
         )
         await _bucket(
             session,
-            day=today - timedelta(days=7),
+            day=today - timedelta(days=6),
             input_tokens=100,
             output_tokens=50,
             cost_usd=0.1,
@@ -235,21 +230,37 @@ async def test_summary_periods_use_utc_day_window_with_cutoff_day_included() -> 
         )
         await _bucket(
             session,
-            day=today - timedelta(days=8),
+            day=today - timedelta(days=7),
             input_tokens=200,
             output_tokens=60,
             cost_usd=0.2,
             priced_calls=1,
         )
+        await _bucket(
+            session,
+            day=today - timedelta(days=29),
+            input_tokens=300,
+            output_tokens=70,
+            cost_usd=0.3,
+            priced_calls=1,
+        )
+        await _bucket(
+            session,
+            day=today - timedelta(days=30),
+            input_tokens=400,
+            output_tokens=80,
+            cost_usd=0.4,
+            priced_calls=1,
+        )
 
         week = await summarise(session, USER_A, days=7)
-        ninety = await summarise(session, USER_A, days=90)
+        month = await summarise(session, USER_A, days=30)
         everything = await summarise(session, USER_A, days=0)
 
     assert week.totals.calls == 2
     assert [group.calls for group in week.by_task] == [2]
-    assert ninety.totals.calls == 3
-    assert everything.totals.calls == 3
+    assert month.totals.calls == 4
+    assert everything.totals.calls == 5
     assert everything.period_days == 0
 
 
@@ -426,57 +437,3 @@ def test_attempt_cost_uses_the_catalog_truth_table() -> None:
     assert attempt_cost(_resolved(base_url="http://127.0.0.1:11434/v1"), 1_000, 2_000) == 0.0
     assert attempt_cost(_resolved(info=None), 1_000, 2_000) is None
     assert attempt_cost(_resolved(), None, 2_000) is None
-
-
-def test_run_usage_accumulator_sums_strictly_and_counts_failures() -> None:
-    empty = RunUsageAccumulator().snapshot()
-    assert empty == RunUsageSnapshot(
-        calls=0,
-        errors=0,
-        input_tokens=None,
-        output_tokens=None,
-        cost_usd=None,
-        latency_ms=None,
-    )
-
-    accumulator = RunUsageAccumulator()
-    accumulator.add(
-        AttemptUsage(
-            input_tokens=100,
-            output_tokens=50,
-            cost_usd=0.25,
-            latency_ms=10,
-            failed=False,
-        )
-    )
-    accumulator.add(
-        AttemptUsage(
-            input_tokens=200,
-            output_tokens=60,
-            cost_usd=0.5,
-            latency_ms=7,
-            failed=True,
-        )
-    )
-    snapshot = accumulator.snapshot()
-    assert snapshot == RunUsageSnapshot(
-        calls=2,
-        errors=1,
-        input_tokens=300,
-        output_tokens=110,
-        cost_usd=0.75,
-        latency_ms=17,
-    )
-
-    strict = RunUsageAccumulator()
-    strict.add(
-        AttemptUsage(input_tokens=None, output_tokens=10, cost_usd=None, latency_ms=5, failed=False)
-    )
-    assert strict.snapshot() == RunUsageSnapshot(
-        calls=1,
-        errors=0,
-        input_tokens=None,
-        output_tokens=10,
-        cost_usd=None,
-        latency_ms=5,
-    )

@@ -23,13 +23,13 @@ from app.capabilities.knowledge.evidence import (
 )
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
 from app.capabilities.knowledge.schemas import RunDetailRead
+from app.capabilities.knowledge.usage_snapshot import RunUsageSnapshot
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import ConsistencyFinding, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.jobs.models import Job
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.usage import RunUsageSnapshot
 from app.kernel.prompts import prompt_fingerprint
 
 pytestmark = pytest.mark.timeout(60)

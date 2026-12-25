@@ -3,10 +3,14 @@
 One transactional upgrade replaces the per-call ``llm_calls`` audit with
 anonymous daily usage buckets and an opaque attempt-key ledger, adds the
 per-run usage snapshot columns and the profile failure mark, backfills them
-from the legacy rows, aggregates and deletes ``llm_calls``, and removes
-legacy orphan book jobs. The downgrade refuses: the deleted per-call texts
+from the legacy rows, aggregates and deletes ``llm_calls``, removes
+legacy orphan book jobs, and scrubs legacy failed book-related AI job error
+text that could retain rejected model-answer excerpts. The downgrade refuses:
+the deleted per-call texts
 cannot be reconstructed from aggregates; the pre-migration dump is the way
-back (ADR-103).
+back (ADR-103). The upgrade also refuses Alembic offline (``--sql``) mode:
+the data backfills and moves need a live connection, and DDL-only SQL would
+drop ``llm_calls`` without preserving its rows.
 
 The models carry the same changes in the same commit
 (``app/kernel/llm/models.py``,
@@ -212,7 +216,39 @@ def delete_orphan_book_jobs(connection: Connection) -> None:
     )
 
 
+def scrub_book_job_errors(connection: Connection) -> None:
+    """Replace legacy failed book-related AI job errors with a safe sentence.
+
+    Older knowledge jobs could persist a rejected answer excerpt through the
+    parse error on ``jobs.error``. Only the error text changes; status,
+    progress, retry count, payload and result stay as they were. Non-book jobs
+    keep their error text.
+    """
+    connection.execute(
+        text(
+            """
+            UPDATE jobs
+            SET error = 'AI job failed; error details were not retained.'
+            WHERE error IS NOT NULL
+              AND (
+                payload->>'novel_id' IS NOT NULL
+                OR payload->>'chapter_id' IS NOT NULL
+                OR payload->>'task_key' IN (
+                    'knowledge.extract-entities', 'knowledge.check-consistency'
+                )
+              )
+            """
+        )
+    )
+
+
 def upgrade() -> None:
+    if context.is_offline_mode():
+        raise RuntimeError(
+            "b7e4c1a9f203 is a data migration and requires an online connection; "
+            "Alembic offline (--sql) mode is refused because it would drop llm_calls "
+            "without moving its rows. Take a pre-migration dump and run an online upgrade."
+        )
     op.create_table(
         "llm_usage_daily",
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -282,14 +318,12 @@ def upgrade() -> None:
         sa.Column("last_error_at", sa.DateTime(timezone=True), nullable=True),
     )
 
-    # Offline ``--sql`` output emits the schema DDL only; the data backfills
-    # need a live connection and run inside the one upgrade transaction.
-    if not context.is_offline_mode():
-        connection = op.get_bind()
-        backfill_run_snapshots(connection)
-        backfill_profile_marks(connection)
-        move_legacy_calls(connection)
-        delete_orphan_book_jobs(connection)
+    connection = op.get_bind()
+    backfill_run_snapshots(connection)
+    backfill_profile_marks(connection)
+    move_legacy_calls(connection)
+    delete_orphan_book_jobs(connection)
+    scrub_book_job_errors(connection)
     op.drop_table("llm_calls")
 
 

@@ -9,17 +9,18 @@ run identifier is passed to the accounting.
 
 from typing import TYPE_CHECKING
 
+from app.capabilities.knowledge.usage_snapshot import AttemptUsage
 from app.kernel.errors import ErrorCode
 from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.contract import error_code
-from app.kernel.llm.usage import AttemptUsage, attempt_cost
+from app.kernel.llm.usage import attempt_cost
 
 if TYPE_CHECKING:
     from uuid import UUID
 
+    from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
     from app.kernel.llm.resolution import ResolvedProvider
     from app.kernel.llm.structured import AuditedCall
-    from app.kernel.llm.usage import RunUsageAccumulator
 
 
 async def book_audited_call(

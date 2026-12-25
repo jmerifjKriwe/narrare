@@ -21,13 +21,13 @@ from app.capabilities.knowledge.parsing import parse_entities
 from app.capabilities.knowledge.prompts import BODY_LIMIT, EXTRACTION_KEY, extraction_variables
 from app.capabilities.knowledge.prose import owner, projected_prose
 from app.capabilities.knowledge.repository import EntitySuggestionRepository, scenes_for_chapter
+from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.jobs import JobFailed
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, ask_structured
-from app.kernel.llm.usage import RunUsageAccumulator
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:

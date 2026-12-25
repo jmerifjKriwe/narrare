@@ -145,7 +145,6 @@
   "knowledge.dock.runFindingsCount": "{count, plural, one {# constat} other {# constats}}",
   "knowledge.dock.runFindingsHeading": "Constats de cette exécution",
   "knowledge.dock.runHash": "Empreinte",
-  "knowledge.dock.runLatency": "{ms} ms",
   "knowledge.dock.runModel": "Modèle",
   "knowledge.dock.runOutcomeTruncated": "Seule le début du chapitre a été analysé (limite de longueur)",
   "knowledge.dock.runPrompt": "Prompt",

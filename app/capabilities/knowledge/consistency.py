@@ -25,6 +25,7 @@ from app.capabilities.knowledge.parsing import parse_findings
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, ParsedFinding, consistency_variables
 from app.capabilities.knowledge.prose import chapter_groups, owner, projected_prose
 from app.capabilities.knowledge.repository import ConsistencyFindingRepository
+from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -34,7 +35,6 @@ from app.kernel.evidence import Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import AuditedCall, ask_structured
-from app.kernel.llm.usage import RunUsageAccumulator
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:

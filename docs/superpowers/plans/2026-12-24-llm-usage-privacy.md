@@ -77,7 +77,8 @@ parse_error, failure)`, `AnalysisRun.usage_calls/usage_errors/
 usage_input_tokens/usage_output_tokens/usage_cost_usd/usage_latency_ms`,
 `ProviderProfile.last_error_code/last_error_at`, `finish_run(session, run,
 outcome, *, usage: RunUsageSnapshot)`, `RunUsageAccumulator` /
-`RunUsageSnapshot` / `AttemptUsage` / `attempt_cost` in kernel usage,
+`RunUsageSnapshot` / `AttemptUsage` in knowledge usage_snapshot,
+`attempt_cost` in kernel usage,
 `UsageSummary` unchanged, `RunDetailRead` without `calls` (remove
 `RunCallRead`).
 
@@ -120,8 +121,8 @@ outcome, *, usage: RunUsageSnapshot)`, `RunUsageAccumulator` /
   `app/kernel/llm/structured.py` (remove prompt/answer/failure_text; keep
   attempt_id/failure/parse_error/usage/latency_ms and 07's `max_tokens`
   threading). Add `AttemptUsage`, `RunUsageSnapshot`,
-  `RunUsageAccumulator`, `attempt_cost` in
-  `app/kernel/llm/usage.py`. Update every call site from design section 4.2
+  `RunUsageAccumulator` in `app/capabilities/knowledge/usage_snapshot.py`
+  and shared `attempt_cost` in `app/kernel/llm/usage.py`. Update every call site from design section 4.2
   to book with safe facts only and, in knowledge handlers, accumulate run
   usage.
 - [ ] **Step 5 — Readers, settings mark, snapshots.** Rewrite

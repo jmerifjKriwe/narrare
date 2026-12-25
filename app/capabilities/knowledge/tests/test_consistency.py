@@ -243,8 +243,9 @@ def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> None:
 
     assert parse_findings('{"items": []}') == []  # empty is a valid answer
 
-    with pytest.raises(MalformedAnswerError):
-        parse_findings("Die Kapitel stimmen überein — aber kein JSON.")
+    with pytest.raises(MalformedAnswerError) as not_json:
+        parse_findings("REJECTED ANSWER MARKER — aber kein JSON.")
+    assert "REJECTED ANSWER MARKER" not in str(not_json.value)
     with pytest.raises(MalformedAnswerError):
         parse_findings('{"summary": "Mira"}')  # no items array
     with pytest.raises(MalformedAnswerError):
@@ -269,6 +270,7 @@ def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> None:
     # parse's does: the repr clips the shown item, so the count is what
     # keeps an over-long summary diagnosable.
     assert "an item's summary is 201 characters" in str(refused.value)
+    assert "S" * 20 not in str(refused.value)
 
 
 def test_an_answer_without_quotes_files_its_finding() -> None:

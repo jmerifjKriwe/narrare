@@ -16,7 +16,7 @@ the book settings skips the series tier.
 """
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
@@ -24,6 +24,7 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
+    assign_continuation_to_standin,
     continue_scene,
     create_chapter,
     create_novel,
@@ -35,6 +36,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
+from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -161,6 +163,20 @@ def _continue_ok(scene_id: str) -> None:
     assert "event: error" not in streamed.text
 
 
+def _standin_prompt(vendor: ChatVendor) -> str:
+    """The prompt text the configured stand-in received in its latest call."""
+    body = cast("dict[str, object] | None", vendor.last["body"])
+    if body is None:
+        return ""
+    contents: list[str] = []
+    for message in cast("list[object]", body.get("messages", [])):
+        if isinstance(message, dict):
+            content = cast("dict[str, object]", message).get("content")
+            if isinstance(content, str):
+                contents.append(content)
+    return "\n".join(contents)
+
+
 def _continuation_bookings() -> int:
     """The anonymous usage bookings of continuation attempts so far."""
     [(calls,)] = _rows(
@@ -203,38 +219,51 @@ def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
     expect(page.get_by_text(VOICE_SAVED)).to_be_visible()
     assert_accessible(page)
 
-    # Volume 2 inherits it: its continuation stream completes and books once.
-    before = _continuation_bookings()
-    _continue_ok(str(scene_two["id"]))
-    assert _continuation_bookings() == before + 1
+    with chat_vendor() as vendor:
+        assign_continuation_to_standin(vendor.base_url)
 
-    # Volume 1's own override outranks the series tier for Volume 1.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-        saved = client.put(
-            "/api/prompts/writing.continuation",
-            json={"content": VOLUME_TEMPLATE, "novel_id": str(first["id"])},
-        )
-    assert saved.status_code == 200, saved.text
-    before = _continuation_bookings()
-    _continue_ok(str(scene_one["id"]))
-    assert _continuation_bookings() == before + 1
+        # Volume 2 inherits it: its continuation stream completes, books once,
+        # and the provider-boundary request carries the series voice.
+        before = _continuation_bookings()
+        _continue_ok(str(scene_two["id"]))
+        assert _continuation_bookings() == before + 1
+        inherited = _standin_prompt(vendor)
+        assert "SERIENSTIMME" in inherited
+        assert "BANDSTIMME" not in inherited
 
-    # Volume 2 opts out in its book settings; the series tier is skipped.
-    page.goto(BASE + f"/novels/{second['id']}")
-    expect(page.get_by_test_id("explorer-tree")).to_be_visible()
-    page.get_by_role("button", name=SETTINGS_DOOR, exact=True).click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name=SETTINGS_TITLE)).to_be_visible()
-    expect(dialog.get_by_role("button", name=SAVE, exact=True)).to_be_visible()
-    toggle = dialog.get_by_role("switch", name=INHERIT_VOICE)
-    expect(toggle).to_have_attribute("aria-checked", "true")
-    toggle.click()
-    expect(toggle).to_have_attribute("aria-checked", "false")
-    dialog.get_by_role("button", name=SAVE, exact=True).click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    assert get_novel(str(second["id"]))["inherit_series_voice"] is False
+        # Volume 1's own override outranks the series tier for Volume 1.
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            saved = client.put(
+                "/api/prompts/writing.continuation",
+                json={"content": VOLUME_TEMPLATE, "novel_id": str(first["id"])},
+            )
+        assert saved.status_code == 200, saved.text
+        before = _continuation_bookings()
+        _continue_ok(str(scene_one["id"]))
+        assert _continuation_bookings() == before + 1
+        overridden = _standin_prompt(vendor)
+        assert "BANDSTIMME" in overridden
+        assert "SERIENSTIMME" not in overridden
 
-    before = _continuation_bookings()
-    _continue_ok(str(scene_two["id"]))
-    assert _continuation_bookings() == before + 1
+        # Volume 2 opts out in its book settings; the series tier is skipped.
+        page.goto(BASE + f"/novels/{second['id']}")
+        expect(page.get_by_test_id("explorer-tree")).to_be_visible()
+        page.get_by_role("button", name=SETTINGS_DOOR, exact=True).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("heading", name=SETTINGS_TITLE)).to_be_visible()
+        expect(dialog.get_by_role("button", name=SAVE, exact=True)).to_be_visible()
+        toggle = dialog.get_by_role("switch", name=INHERIT_VOICE)
+        expect(toggle).to_have_attribute("aria-checked", "true")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-checked", "false")
+        dialog.get_by_role("button", name=SAVE, exact=True).click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        assert get_novel(str(second["id"]))["inherit_series_voice"] is False
+
+        before = _continuation_bookings()
+        _continue_ok(str(scene_two["id"]))
+        assert _continuation_bookings() == before + 1
+        opted_out = _standin_prompt(vendor)
+        assert "SERIENSTIMME" not in opted_out
+        assert "BANDSTIMME" not in opted_out
     assert_accessible(page)

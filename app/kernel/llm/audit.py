@@ -4,7 +4,8 @@
 short session: the opaque attempt UUID is inserted into ``llm_attempt_keys``
 under ``ON CONFLICT DO NOTHING`` (a duplicate booking is a no-op), the
 anonymous daily bucket is upserted additively, the profile's slim failure mark
-is updated under a timestamp guard, and expired ledger rows are pruned. No
+is updated under a timestamp guard, and this user's expired ledger rows are
+pruned. No
 prompt, answer, error sentence, book, run, job or prompt-key fact can enter the
 writer: its signature has no text or subject parameters.
 """
@@ -16,8 +17,6 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from anyio import CancelScope
-from sqlalchemy import delete, or_, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.kernel.db.session import Session
 from app.kernel.llm.catalog import ModelInfo, compute_cost
@@ -28,14 +27,15 @@ from app.kernel.llm.contract import (
     Usage,
     error_code,
 )
-from app.kernel.llm.models import ERROR, OK, LlmAttemptKey, LlmUsageDaily, ProviderProfile
+from app.kernel.llm.models import ERROR, OK
+from app.kernel.llm.repositories import ProfileRepository, UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  audited_stream's parameter
 
 logger = getLogger("narrare")
 
 ATTEMPT_KEY_RETENTION_DAYS = 30
 """The opaque attempt-key ledger keeps a duplicate booking idempotent for 30
-days; older keys are pruned on every successful booking."""
+days; older keys of the booking user are pruned on every successful booking."""
 
 
 async def book_attempt(
@@ -76,75 +76,27 @@ async def book_attempt(
     with CancelScope(shield=True):
         try:
             async with Session() as session:
-                inserted = await session.scalar(
-                    pg_insert(LlmAttemptKey)
-                    .values(attempt_id=attempt_id, user_id=user_id, created_at=created_at)
-                    .on_conflict_do_nothing(index_elements=[LlmAttemptKey.attempt_id])
-                    .returning(LlmAttemptKey.attempt_id)
-                )
-                if inserted is None:
+                usage = UsageAccountingRepository(session, user_id)
+                if not await usage.insert_attempt_key(attempt_id, created_at):
                     await session.rollback()
                     return
-                insert_bucket = pg_insert(LlmUsageDaily).values(
-                    user_id=user_id,
+                await usage.add_daily_bucket(
                     day=day,
                     task_key=task_key,
                     provider_kind=provider_kind,
                     model=model,
-                    calls=1,
                     errors=1 if status == ERROR else 0,
-                    input_tokens=input_tokens if input_tokens is not None else 0,
-                    input_tokens_unknown=1 if input_tokens is None else 0,
-                    output_tokens=output_tokens if output_tokens is not None else 0,
-                    output_tokens_unknown=1 if output_tokens is None else 0,
-                    cost_usd=cost if cost is not None else 0.0,
-                    priced_calls=1 if cost is not None else 0,
-                )
-                excluded = insert_bucket.excluded
-                await session.execute(
-                    insert_bucket.on_conflict_do_update(
-                        index_elements=[
-                            LlmUsageDaily.user_id,
-                            LlmUsageDaily.day,
-                            LlmUsageDaily.task_key,
-                            LlmUsageDaily.provider_kind,
-                            LlmUsageDaily.model,
-                        ],
-                        set_={
-                            "calls": LlmUsageDaily.calls + excluded.calls,
-                            "errors": LlmUsageDaily.errors + excluded.errors,
-                            "input_tokens": LlmUsageDaily.input_tokens + excluded.input_tokens,
-                            "input_tokens_unknown": (
-                                LlmUsageDaily.input_tokens_unknown + excluded.input_tokens_unknown
-                            ),
-                            "output_tokens": LlmUsageDaily.output_tokens + excluded.output_tokens,
-                            "output_tokens_unknown": (
-                                LlmUsageDaily.output_tokens_unknown + excluded.output_tokens_unknown
-                            ),
-                            "cost_usd": LlmUsageDaily.cost_usd + excluded.cost_usd,
-                            "priced_calls": LlmUsageDaily.priced_calls + excluded.priced_calls,
-                        },
-                    )
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost=cost,
                 )
                 if profile_id is not None:
                     marked_code = error_code if status == ERROR and error_code is not None else None
-                    await session.execute(
-                        update(ProviderProfile)
-                        .where(
-                            ProviderProfile.id == profile_id,
-                            ProviderProfile.user_id == user_id,
-                            or_(
-                                ProviderProfile.last_error_at.is_(None),
-                                ProviderProfile.last_error_at <= created_at,
-                            ),
-                        )
-                        .values(last_error_code=marked_code, last_error_at=created_at)
+                    await ProfileRepository(session, user_id).mark_last_error(
+                        profile_id, created_at=created_at, error_code=marked_code
                     )
-                await session.execute(
-                    delete(LlmAttemptKey).where(
-                        LlmAttemptKey.created_at
-                        < created_at - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS)
-                    )
+                await usage.prune_expired_keys(
+                    created_at - timedelta(days=ATTEMPT_KEY_RETENTION_DAYS)
                 )
                 await session.commit()
         except Exception:

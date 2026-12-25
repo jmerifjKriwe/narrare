@@ -215,18 +215,21 @@ attributable to a book or run; the ledger holds only an unguessable random
 key, owner and booking time.
 
 **Retention and pruning.** Constant `ATTEMPT_KEY_RETENTION_DAYS = 30` in
-`app/kernel/llm/audit.py`. Every successful booking transaction runs
+`app/kernel/llm/audit.py`. Every successful booking transaction runs a
+per-user prune (standing rule 4: the owner predicate rides the bulk write):
 
-`DELETE FROM llm_attempt_keys WHERE created_at < :now - interval '30 days'`
+`DELETE FROM llm_attempt_keys
+WHERE user_id = :user_id AND created_at < :now - interval '30 days'`
 
 against the `created_at` index (a range delete that touches nothing until
-keys age out; one indexed statement per booking, no scheduler or new
-infrastructure). A duplicate banked after its key aged out would double-count
-one attempt; no normal path can re-book an attempt id 30 days later (attempt
-ids live only for one handler execution or one stream). Purge is global and
-owner-agnostic; deleting an account/users cascades its keys immediately.
-Book deletion does **not** need to touch the ledger because the ledger holds
-no book link or book data; the key expires on the same 30-day clock.
+that user's keys age out; one indexed statement per booking, no scheduler or
+new infrastructure). Another user's expired keys stay until that user next
+books. A duplicate banked after its key aged out would double-count one
+attempt; no normal path can re-book an attempt id 30 days later (attempt ids
+live only for one handler execution or one stream). Deleting an account/users
+cascades its keys immediately. Book deletion does **not** need to touch the
+ledger because the ledger holds no book link or book data; the key expires on
+the same 30-day clock.
 
 **Booking algorithm (one transaction, own short session, shielded):**
 
@@ -275,16 +278,18 @@ snapshot columns once in the handler's terminal commit. The guard on
 `run.outcome is not None` also protects the snapshot. Handlers
 (`extraction.py`, `consistency.py`) create a `RunUsageAccumulator`, add one
 `AttemptUsage` in each audit callback, and pass `accumulator.snapshot()` to
-`finish_run`. Deterministic runs pass an empty accumulator snapshot. A
-framework-level helper lives in `app/kernel/llm/usage.py`:
+`finish_run`. Deterministic runs pass an empty accumulator snapshot. The
+knowledge-specific accumulator, snapshot and attempt types live in the
+knowledge capability (`app/capabilities/knowledge/usage_snapshot.py`), not
+the kernel:
 
 - `AttemptUsage(input_tokens, output_tokens, cost_usd, latency_ms, failed)`;
 - `RunUsageAccumulator.add(attempt)` / `.snapshot() -> RunUsageSnapshot`;
 - `RunUsageSnapshot(calls, errors, input_tokens, output_tokens, cost_usd,
   latency_ms)`;
-- one shared `attempt_cost(resolved, input_tokens, output_tokens)` helper so
-  the bucket writer and the snapshot accumulator compute the same cost from
-  `ResolvedProvider`.
+- the shared pricing helper `attempt_cost(resolved, input_tokens, output_tokens)`
+  stays in `app/kernel/llm/usage.py` so the bucket writer and the snapshot
+  accumulator compute the same cost from `ResolvedProvider`.
 
 **Failed and retried job attempts accounting.** Every provider attempt is
 booked into the anonymous bucket immediately (section 4), including attempts
@@ -411,8 +416,9 @@ their audit callback to `book_attempt` with:
   resolved provider facts (`resolved.kind`, `resolved.model`,
   `resolved.profile_id`, `resolved.base_url`, `resolved.info`).
 
-Knowledge handlers additionally add an `AttemptUsage` to their
-`RunUsageAccumulator` in the same callback, computing cost with
+Knowledge handlers additionally add an `AttemptUsage` (from
+`app/capabilities/knowledge/usage_snapshot.py`) to their
+`RunUsageAccumulator` in the same callback, computing cost with the kernel's
 `attempt_cost(resolved, input_tokens, output_tokens)`.
 
 **What PR #1542 contributes and what changes:**
@@ -458,10 +464,11 @@ Knowledge handlers additionally add an `AttemptUsage` to their
 One booking transaction touches, in this fixed order: (1) insert the new
 `llm_attempt_keys` row, (2) upsert one `llm_usage_daily` row (row lock on
 the bucket key), (3) atomic `UPDATE provider_profiles` (row lock, guarded by
-`last_error_at` comparison), (4) range-delete expired keys. No other path
-acquires these tables in a different order: settings saves touch
-`provider_profiles` only; book deletion touches `jobs` then `novels` (no
-bucket/profile key); the handler's run snapshot is written on
+`last_error_at` comparison), (4) range-delete this user's expired keys. No
+other path acquires these tables in a different order: settings saves touch
+`provider_profiles` only; book deletion locks `novels` FOR UPDATE first,
+then touches `jobs` (no bucket/profile key); the handler's run snapshot is
+written on
 `analysis_runs` in the handler's terminal transaction, after booking short
 transactions have committed. No long transaction holds a bucket lock while
 waiting on a profile row or a job/novel row. This ordering is the contract
@@ -478,9 +485,11 @@ migration, so the two changes compose on main after #1542 lands.
   aggregated per task and per (model, provider_kind) with the same
   `GROUPING SETS` shape and ordering (calls desc, then key). `days=0` is
   all time; otherwise the window is UTC-day granular: include buckets with
-  `day >= (now(UTC) - timedelta(days=days)).date()`. This is the one
-  documented contract adjustment: period filtering coarsens from exact
-  timestamp to whole UTC days (the cutoff day is included whole).
+  `day >= (now(UTC) - timedelta(days=days - 1)).date()`. A days=N period is
+  N UTC calendar days including today (today and the N-1 prior days, each
+  whole). This is the one documented contract adjustment: period filtering
+  coarsens from exact timestamp to whole UTC days; a 7-day selection covers
+  seven dates, never eight.
   Unknown/zero rules from section 3.1 and total summation from by-task groups
   keep the existing invariants (`sum(by_task.calls) == totals.calls`,
   by-model partitions the same snapshot).
@@ -507,20 +516,34 @@ migration, so the two changes compose on main after #1542 lands.
 `app/capabilities/writing/novels.py:465-481` runs today one `DELETE FROM
 novels` and commits. It becomes one transaction:
 
-1. verify the novel exists for the owner (no side effects for a 404);
+1. verify the novel exists for the owner and lock its row FOR UPDATE (an
+   absent or foreign novel answers 404 with no side effects). This lock is
+   first, before any job row is touched: it waits for every active handler's
+   foreign-key KEY SHARE lock on the novel to commit, so a handler that
+   reports progress on its own session is never blocked by a delete that
+   already holds its job row (the deadlock the lock order closes);
 2. capture the novel's chapter ids (for legacy jobs that carry only
    `chapter_id`);
 3. `DELETE FROM jobs WHERE user_id = :user_id AND (payload->>'novel_id' = :id
    OR payload->>'chapter_id' IN (:chapter_ids))` — the payload stores the
-   book id as text (`enqueues.py:94-102` adds `novel_id` to every knowledge
-   job payload); the chapter arm covers pre-rollout extraction jobs whose
-   payload names only the chapter;
+   book id as text (`enqueues.py` adds `novel_id` to every knowledge job
+   payload); the chapter arm covers pre-rollout extraction jobs whose payload
+   names only the chapter; a job an enqueue committed just before this lock
+   is visible and deleted;
 4. `DELETE FROM novels WHERE id = :id AND user_id = :user_id` (existing
    cascade: chapters, scenes, entities, suggestions, findings, source
    versions/evidence/runs/run_sources, chat sessions/turns, proposals/hunks,
    scene versions, prompt overrides/revisions, daily words; `documents`
    survive as library rows);
 5. one commit.
+
+Enqueues close the other race: both enqueue doors (`knowledge/base.py`
+ownership check plus `knowledge/enqueues.py` lane lock) take the owned novel
+row FOR KEY SHARE (compatible with active handlers and other enqueues,
+conflicting with delete's FOR UPDATE), recheck existence under it and hold it
+through the job insert commit. A concurrent delete therefore either waits for
+the enqueue and then deletes the committed job, or commits first and the
+enqueue rejects the missing novel — never an orphan job for a deleted book.
 
 No `llm_calls` cleanup is needed after this cut because no `llm_calls` table
 exists and buckets have no book link; the anonymous totals already counted
@@ -539,8 +562,15 @@ The upgrade deletes jobs rows that are already orphaned in existing
 databases: payload has `novel_id` but no matching novel for the same owner,
 or payload has no `novel_id` and its `chapter_id` matches no current
 chapter. Jobs whose book/chapter still exists are kept as that book's history
-and will be removed by 6.1 when the book is deleted. No other table needs a
-data cleanup: all other AI/book rows cascade on novel delete; `source_versions`,
+and will be removed by 6.1 when the book is deleted, but a surviving legacy
+book-related AI job (payload carrying `novel_id` or `chapter_id`, or a
+`knowledge.extract-entities`/`knowledge.check-consistency` task key) with an
+error text has that error replaced by a fixed safe diagnostic sentence
+(`AI job failed; error details were not retained.`); status, progress, retry
+count, payload and result are preserved. Older parse failures could persist a
+rejected answer excerpt through `jobs.error` (`parsing.py` no longer echoes
+the rejected answer for new failures). No other table needs a data cleanup:
+all other AI/book rows cascade on novel delete; `source_versions`,
 `evidence_spans`, `consistency_findings`, suggestions, chat turns/proposals
 are book content with existing cascades and are not call logs.
 
@@ -585,8 +615,11 @@ DDL; the whole upgrade commits or rolls back):
    Because each batch deletes exactly the rows it aggregates and the upsert is
    additive, executing the mover again on an empty table changes nothing
    (idempotent); a crash rolls the whole transaction back.
-5. **Delete legacy orphan book jobs** per section 6.2 (text comparison of
-   JSON extraction against the current `novels` / `chapters` ids, same owner).
+5. **Delete legacy orphan book jobs and scrub book job errors** per
+   section 6.2: text comparison of JSON extraction against the current
+   `novels` / `chapters` ids (same owner), then replace legacy failed
+   book-related AI job error text with the fixed safe diagnostic sentence
+   while preserving status and retry fields.
 6. **Drop `llm_calls`** (table and its indexes/constraints). No other table
    remains with prompt/response/error/call columns.
 
@@ -606,9 +639,12 @@ the operator rotates it (documented in section 10).
   analysis runs with calls by `run_id` and job fallback, provider profiles
   with newest success/coded failure/code-less error, priced/unpriced/NULL
   token/cost rows, multiple tasks/models/days, book-related jobs incl. legacy
-  chapter-only and orphan rows) → upgrade produces exact buckets, snapshots,
-  profile marks, orphan-job cleanup, drops `llm_calls`, totals equal the old
-  summary read and quotes/answers do not appear in any surviving table;
+  chapter-only, orphan rows and a failed book job whose error carries a
+  rejected-answer marker, plus an unrelated job error that must stay) →
+  upgrade produces exact buckets, snapshots, profile marks, orphan-job
+  cleanup, scrubbed failed-job error text with preserved status/retry,
+  drops `llm_calls`, totals equal the old summary read and quotes/answers
+  (including the job error marker) do not appear in any surviving table;
 - re-run/idempotency: a second Alembic upgrade is a no-op; invoking the data
   mover on the emptied table adds no bucket rows or changes (test helper
   factor out or execute the SQL twice before drop);
@@ -624,20 +660,25 @@ the operator rotates it (documented in section 10).
   reduced by book deletion; removed only with the user row (account delete) or
   the database.
 - `llm_attempt_keys`: opaque attempt id + owner + booking time, pruned after
-  30 days on the booking path; removed with the user row.
+  30 days per user on that user's booking path; removed with the user row.
 - `analysis_runs` usage snapshot columns: per-run aggregated usage, deleted
   with the run → deleted with the novel cascade.
 - `provider_profiles.last_error_code` / `last_error_at`: one safe closed
   code and time per profile; replaced/cleared by newer calls; deleted with the
   profile.
 - Existing book content and job history for a book: until the book is deleted
-  (section 6), other books unaffected.
+  (section 6), other books unaffected; legacy failed book-related AI job error
+  text is scrubbed by the upgrade (section 6.2), and new failures no longer
+  echo rejected answers.
 
 **Deleted/not stored by 05:** per-call rows (whole `llm_calls` table), prompt
-texts, response texts, error sentences, book/run/job/profile/prompt-key links,
-per-call latency/status/token/cost records, truncated text flags. Book
-deletion removes the book's jobs rows, runs, runs' snapshots and all cascade
-book content in the same transaction.
+texts, response texts, error sentences in usage accounting, book/run/job/
+profile/prompt-key links, per-call latency/status/token/cost records,
+truncated text flags. Saved conversations, proposals, scenes and other
+generated book content are not usage accounting; they follow their own
+book/session retention and deletion rules. Book deletion removes the book's
+jobs rows, runs, runs' snapshots and all cascade book content in the same
+transaction.
 
 **Outside the app's reach (documented, not app-deletable):** pre-upgrade and
 daily logical dumps (automatic `/backups` volume and off-host copies),
@@ -667,30 +708,38 @@ Exact files/headings and meaning:
 
 - `docs/user/install.md` — new subsection `### Retention, deletion, and the
   limits of backups` under `## Backups` (before `### Daily copy`). Content:
-  what Narrare stores for AI (only anonymous daily totals; per-run usage
-  snapshot; last safe failure code/time on a model profile; no prompts,
-  answers or per-call logs), how long each is kept (usage totals until
-  deletion/install removal; attempt ledger 30 days; run snapshot with the
-  book; failure mark until replaced/cleared), what book deletion removes
-  (all book data, AI job rows and runs in one database transaction) and what
-  it does not (anonymous totals stay; other books untouched), what lies
-  outside the app's reach (automatic pre-upgrade and daily dumps, off-host
-  copies/snapshots, server stdout/stderr logs whose retention is the
-  operator's/container runtime's; app writes no log files; cloud providers
-  keep what they receive under their terms; restoring an old dump revives
-  deleted data; upgrades aggregate legacy per-call rows and delete them, but
-  the pre-upgrade dump still holds them until rotated), and that a future
-  reset-undo of book AI data will follow the same deletion rule.
-- `README.md` — under `## Why local`, one sentence: prompts/answers from
-  model calls are not stored, usage is anonymous totals, deleted books lose
-  their AI records and jobs inside the database while backups/logs outside
-  the app keep older copies until the operator rotates them; link to
+  what Narrare's AI usage accounting stores (anonymous daily totals; per-run
+  usage snapshot; last safe failure code/time on a model profile; no prompts,
+  answers, error sentences or per-call logs for those calls), that saved
+  conversations, proposals, scenes and other generated book content are
+  separate book/session content with their own deletion rules, how long each
+  is kept (usage totals until deletion/install removal; attempt ledger 30
+  days, pruned on the next booking by that user; run snapshot with the book;
+  failure mark until replaced/cleared), what book deletion removes (all book
+  data, AI job rows and runs in one database transaction) and what it does
+  not (anonymous totals stay; other books untouched), that upgrades scrub
+  legacy failed book-related AI job error text, what lies outside the app's
+  reach (automatic pre-upgrade and daily dumps, off-host copies/snapshots,
+  server stdout/stderr logs whose retention is the operator's/container
+  runtime's; app writes no log files; cloud providers keep what they receive
+  under their terms; restoring an old dump revives deleted data; upgrades
+  aggregate legacy per-call rows, delete them and scrub legacy book job
+  errors, but the pre-upgrade dump still holds them until rotated), and that
+  a future reset-undo of book AI data will follow the same deletion rule.
+- `README.md` — under `## Why local`, one sentence: AI usage accounting
+  stores no prompts, answers or per-call logs and usage is anonymous totals;
+  saved conversations and generated book content follow their own book/session
+  deletion rules; deleted books lose their AI records and jobs inside the
+  database while backups/logs outside the app keep older copies until the
+  operator rotates them; link to
   `docs/user/install.md#retention-deletion-and-the-limits-of-backups`.
 - `docs/user/guide.md` — under `## Providers, models, and output profiles`,
-  one paragraph after the provider/driver paragraphs: no prompt/answer
-  storage, Usage shows only anonymous per-day totals, deleting a book removes
-  its AI data and jobs, external backups/logs are the user's to expire; link
-  to `install.md#retention-deletion-and-the-limits-of-backups`.
+  one paragraph after the provider/driver paragraphs: no prompt/answer/per-call
+  log storage in AI usage accounting, saved conversations and generated book
+  content stay as book/session content until deleted, Usage shows only
+  anonymous per-day totals, deleting a book removes its AI data and jobs,
+  external backups/logs are the user's to expire; link to
+  `install.md#retention-deletion-and-the-limits-of-backups`.
 - `SECURITY.md` — under `## Threat model`, one bullet **Residual copies
   outside the app**: deleting a book or its runs cannot erase backups,
   dumps, snapshots or server stdout logs, nor what a cloud provider received;
@@ -709,8 +758,12 @@ the knowledge catalogs).
 - `app/kernel/llm/audit.py` — `book_attempt` (new), `audited_stream`
   (slimmed), delete `record_call`, `book_call`, `CAP`, `_capped`.
 - `app/kernel/llm/usage.py` — `summarise` over `llm_usage_daily`;
-  `RunUsageSnapshot`, `RunUsageAccumulator`, `AttemptUsage`,
-  `attempt_cost`; remove `LlmCallRepository`.
+  shared `attempt_cost`; remove `LlmCallRepository`. The knowledge-specific
+  `RunUsageSnapshot`, `RunUsageAccumulator` and `AttemptUsage` live in
+  `app/capabilities/knowledge/usage_snapshot.py`.
+- `app/kernel/llm/repositories.py` — `ProfileRepository.mark_last_error`
+  and `UsageAccountingRepository` (attempt key, daily bucket, per-user prune,
+  grouped summary rows).
 - `app/kernel/llm/router.py` — route/path/schema unchanged (no code change
   beyond docstring if any).
 - `app/kernel/llm/structured.py` — `AuditedCall` slims (no text fields);
@@ -728,8 +781,10 @@ the knowledge catalogs).
   and accumulator in audit callbacks; `runs.py`, `jobs.py` docstrings.
 - `app/capabilities/settings/models_crud.py`, `model_types.py` — read
   profile mark columns; remove `_last_failure`.
-- `app/capabilities/writing/novels.py` — `delete_novel` deletes book jobs
-  in the same transaction.
+- `app/capabilities/writing/novels.py` and `novel_repository.py` —
+  `delete_novel` locks the owned novel FOR UPDATE first, deletes book jobs,
+  then the novel, in one transaction; `app/capabilities/knowledge/base.py`
+  and `enqueues.py` take the novel FOR KEY SHARE for the enqueue race guard.
 - Chat/writing/prompts call sites listed in 4.2; frontend
   `app/capabilities/knowledge/web/RunHistory.tsx`, knowledge web tests and
   i18n catalogs; regenerated `web/lib/api/schema.d.ts`.

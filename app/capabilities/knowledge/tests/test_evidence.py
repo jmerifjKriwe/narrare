@@ -38,6 +38,7 @@ from app.capabilities.knowledge.models import (
     SourceVersion,
 )
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, EXTRACTION_KEY
+from app.capabilities.knowledge.usage_snapshot import RunUsageSnapshot
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -47,7 +48,6 @@ from app.kernel.evidence import Resolved, content_hash, model_configuration, res
 from app.kernel.jobs.models import Job
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.usage import RunUsageSnapshot
 from app.kernel.prompts import prompt_fingerprint, prompt_sources
 from app.kernel.prompts.models import PromptTemplateRepository
 

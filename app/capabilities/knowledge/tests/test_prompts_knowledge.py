@@ -8,7 +8,7 @@ marked text; a render that loses the purpose line or the marked payload is
 what the contract refuses — content-bound, not a prefix check.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -19,7 +19,6 @@ from app.capabilities.knowledge.prompts import consistency_prompt, extraction_pr
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.llm import PURPOSE_PREFIX
 from app.kernel.llm.fake import FakeProvider
-from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.prompts import get_registry, no_includes, render, render_source
 
 if TYPE_CHECKING:
@@ -91,41 +90,29 @@ CONSISTENCY_GOLDEN = (
 )
 
 
-class _RecordingFakeProvider(FakeProvider):
-    """The fake provider that keeps every request prompt for assertions."""
+def _capture_fake_provider(monkeypatch: pytest.MonkeyPatch) -> list[CompletionRequest]:
+    """Record requests at the configured fake provider's stream boundary.
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.requests: list[CompletionRequest] = []
+    The provider stays the one resolution itself chose
+    (``NARRE_ALLOW_FAKE=1`` restores the fake floor); only its ``stream`` is
+    wrapped in memory, so ``require_provider`` and task resolution run real.
+    """
+    requests: list[CompletionRequest] = []
+    original_stream = FakeProvider.stream
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        self.requests.append(request)
-        async for event in super().stream(request):
+    async def recording_stream(
+        self: FakeProvider, request: CompletionRequest
+    ) -> AsyncIterator[CompletionEvent]:
+        requests.append(request)
+        async for event in original_stream(self, request):
             yield event
 
-
-def _resolving(provider: _RecordingFakeProvider) -> Any:
-    async def resolve(session: Any, user_id: Any, task_key: str) -> ResolvedProvider:
-        return ResolvedProvider(
-            provider=provider,
-            profile_id=None,
-            kind="fake",
-            model="fake",
-            context_window=None,
-            max_output_tokens=None,
-            temperature=None,
-            request_timeout=None,
-            base_url=None,
-            api_key=None,
-        )
-
-    return resolve
+    monkeypatch.setattr(FakeProvider, "stream", recording_stream)
+    return requests
 
 
-def _prompt_text(provider: _RecordingFakeProvider) -> str:
-    return "\n".join(
-        message.content for request in provider.requests for message in request.messages
-    )
+def _prompt_text(requests: list[CompletionRequest]) -> str:
+    return "\n".join(message.content for request in requests for message in request.messages)
 
 
 def _prompt_text_for(request: CompletionRequest) -> str:
@@ -301,10 +288,7 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
 
-    provider = _RecordingFakeProvider()
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
-    )
+    requests = _capture_fake_provider(monkeypatch)
 
     override = (
         "List every entity that appears in the chapter text below, each with "
@@ -331,7 +315,7 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
     assert done["result"] == {"suggestions": len(DERIVED_NAMES), "truncated": False}
     assert [suggestion["name"] for suggestion in pending.json()] == DERIVED_NAMES
 
-    prompt = _prompt_text(provider)
+    prompt = _prompt_text(requests)
     assert prompt.startswith("List every entity")
     assert "PURPOSE: extract-entities" in prompt
     assert f"SOURCE: {CHAPTER_BODY}" in prompt
@@ -363,10 +347,7 @@ async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
 
-    provider = _RecordingFakeProvider()
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
-    )
+    requests = _capture_fake_provider(monkeypatch)
 
     override = (
         "SERIENEXTRAKT\n\n{{ purpose_line }}\n\nChapter: {{ chapter_title }}\n{{ sources }}\n"
@@ -401,8 +382,8 @@ async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
         second_done = (await client.get(f"/api/jobs/{second_job}")).json()
         assert second_done["status"] == "done", second_done
 
-    assert len(provider.requests) == 2
-    assert all("SERIENEXTRAKT" in _prompt_text_for(request) for request in provider.requests)
+    assert len(requests) == 2
+    assert all("SERIENEXTRAKT" in _prompt_text_for(request) for request in requests)
     async with Session() as session:
         calls = await session.scalar(
             text("SELECT calls FROM llm_usage_daily WHERE task_key = 'knowledge.extract-entities'")

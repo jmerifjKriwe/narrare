@@ -111,50 +111,35 @@ async def _enqueue_and_run(client: AsyncClient, novel_id: str) -> dict[str, Any]
     return done
 
 
-class _RecordingFakeProvider(FakeProvider):
-    """The fake provider that keeps every request prompt for assertions."""
+def _capture_fake_provider(monkeypatch: pytest.MonkeyPatch) -> list[CompletionRequest]:
+    """Record requests at the configured fake provider's stream boundary.
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.requests: list[CompletionRequest] = []
+    The provider stays the one resolution itself chose (``NARRE_ALLOW_FAKE=1``
+    restores the fake floor); only its ``stream`` is wrapped in memory, so
+    ``require_provider`` and task resolution run real.
+    """
+    requests: list[CompletionRequest] = []
+    original_stream = FakeProvider.stream
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        self.requests.append(request)
-        async for event in super().stream(request):
+    async def recording_stream(
+        self: FakeProvider, request: CompletionRequest
+    ) -> AsyncIterator[CompletionEvent]:
+        requests.append(request)
+        async for event in original_stream(self, request):
             yield event
 
-
-def _resolving(provider: _RecordingFakeProvider) -> Any:
-    async def resolve(session: Any, user_id: Any, task_key: str) -> ResolvedProvider:
-        return ResolvedProvider(
-            provider=provider,
-            profile_id=None,
-            kind="fake",
-            model="fake",
-            context_window=None,
-            max_output_tokens=None,
-            temperature=None,
-            request_timeout=None,
-            base_url=None,
-            api_key=None,
-        )
-
-    return resolve
+    monkeypatch.setattr(FakeProvider, "stream", recording_stream)
+    return requests
 
 
-def _audit_prompt(provider: _RecordingFakeProvider) -> str:
-    return "\n".join(
-        message.content for request in provider.requests for message in request.messages
-    )
+def _audit_prompt(requests: list[CompletionRequest]) -> str:
+    return "\n".join(message.content for request in requests for message in request.messages)
 
 
 async def test_consistency_job_grounds_on_effective_series_canon_and_records_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    provider = _RecordingFakeProvider()
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
-    )
+    requests = _capture_fake_provider(monkeypatch)
     async with _client() as client:
         ids = await _series_with_volumes(client)
         await _create_canon(client, ids["series_id"], "Zephyr")
@@ -168,7 +153,7 @@ async def test_consistency_job_grounds_on_effective_series_canon_and_records_evi
         await _novel_chapters(client, ids["vol2_id"], CONTRADICTING_BODIES)
         done = await _enqueue_and_run(client, ids["vol2_id"])
 
-    prompt = _audit_prompt(provider)
+    prompt = _audit_prompt(requests)
     assert "[Series Canon] Zephyr (character)" in prompt
     assert "[Volume] Mira (character)" in prompt
     assert "[Volume] Kavic (character)" in prompt
@@ -193,10 +178,7 @@ async def test_consistency_job_grounds_on_effective_series_canon_and_records_evi
 async def test_consistency_job_caps_large_series_canon_deterministically(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    provider = _RecordingFakeProvider()
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
-    )
+    requests = _capture_fake_provider(monkeypatch)
     ranked = cap_grounding(
         [
             ("Amy", "character", "series"),
@@ -222,7 +204,7 @@ async def test_consistency_job_caps_large_series_canon_deterministically(
         await _novel_chapters(client, ids["vol2_id"], bodies)
         await _enqueue_and_run(client, ids["vol2_id"])
 
-    prompt = _audit_prompt(provider)
+    prompt = _audit_prompt(requests)
     grounding = prompt.split("as grounding:\n", 1)[1].split("\n\nChapter:", 1)[0]
     assert len(grounding) <= CANON_GROUNDING_LIMIT
     assert len(grounding) <= BODY_LIMIT
@@ -385,10 +367,7 @@ async def test_series_prompt_override_is_covered_by_the_run_fingerprint(
     from app.kernel.prompts import get_registry, prompt_fingerprint
     from app.kernel.prompts.models import PromptTemplateRepository
 
-    provider = _RecordingFakeProvider()
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
-    )
+    requests = _capture_fake_provider(monkeypatch)
     async with _client() as client:
         ids = await _series_with_volumes(client)
         await _novel_chapters(client, ids["vol2_id"], CONTRADICTING_BODIES)
@@ -403,7 +382,7 @@ async def test_series_prompt_override_is_covered_by_the_run_fingerprint(
             await session.commit()
         await _enqueue_and_run(client, ids["vol2_id"])
 
-    assert "SERIENCHECK" in _audit_prompt(provider)
+    assert "SERIENCHECK" in _audit_prompt(requests)
     [(prompt_version,)] = rows("SELECT prompt_version FROM analysis_runs")
     async with Session() as session:
         with_series = await prompt_fingerprint(

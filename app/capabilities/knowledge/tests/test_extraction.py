@@ -533,8 +533,9 @@ async def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> 
     assert entity.description == "Die Erzählerin."
     assert entity.relations == []
 
-    with pytest.raises(MalformedAnswerError):
-        parse_entities("Der Nebel hob sich — aber kein JSON.")
+    with pytest.raises(MalformedAnswerError) as not_json:
+        parse_entities("REJECTED ANSWER MARKER — aber kein JSON.")
+    assert "REJECTED ANSWER MARKER" not in str(not_json.value)
     with pytest.raises(MalformedAnswerError):
         parse_entities('{"name": "Mira", "type": "character"}')  # no items array
     with pytest.raises(MalformedAnswerError):
@@ -565,6 +566,7 @@ async def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> 
     # item at 200 characters, so the count is what keeps an over-long name
     # diagnosable — 201 is a boundary slip, 2000 is a broken prompt.
     assert "an item's name is 201 characters" in str(refused.value)
+    assert "N" * 20 not in str(refused.value)
 
 
 async def test_the_parse_reads_relations_and_refuses_their_malformed_forms() -> None:

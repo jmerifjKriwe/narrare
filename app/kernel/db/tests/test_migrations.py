@@ -186,6 +186,8 @@ def test_alembic_cli_imports_the_app_from_any_working_directory(tmp_path: Path) 
     ``prepend_sys_path`` was ``.``, resolved against the working directory, so
     from anywhere else ``env.py`` could not import ``app``. The ini names the
     repo root instead (``%(here)s``), the same way ``script_location`` does.
+    The run reaches the head revision's explicit offline refusal, never an
+    import error.
     """
     result = subprocess.run(  # noqa: S603  fixed argv: the CLI under test, no shell
         [
@@ -211,7 +213,9 @@ def test_alembic_cli_imports_the_app_from_any_working_directory(tmp_path: Path) 
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode != 0, result.stdout
+    assert "is a data migration and requires an online connection" in result.stderr
+    assert "No module named 'app'" not in result.stderr
 
 
 async def test_empty_database_migrated_equals_the_models(url: str) -> None:
@@ -1976,11 +1980,13 @@ def test_percent_encoded_url_survives_the_config_parser_round_trip() -> None:
     the escape character, so the URL must be escaped on write — alembic
     unescapes on read. Unescaped, ``n%40rrare`` dies with a plain
     ``ValueError: invalid interpolation syntax`` the moment the option is
-    set. The offline upgrade runs ``env.py`` without a database.
+    set. The offline upgrade runs ``env.py`` without a database; the head data
+    revision then explicitly refuses offline mode.
     """
     encoded = "postgresql+asyncpg://narrare:n%40rrare@localhost:5433/narrare_v2_migrations"
     config = alembic_config(encoded)
-    command.upgrade(config, "head", sql=True)
+    with pytest.raises(RuntimeError, match="is a data migration and requires an online connection"):
+        command.upgrade(config, "head", sql=True)
     assert config.get_main_option("sqlalchemy.url") == encoded
 
 

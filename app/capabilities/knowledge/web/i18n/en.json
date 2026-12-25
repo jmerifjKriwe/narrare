@@ -145,7 +145,6 @@
   "knowledge.dock.runFindingsCount": "{count, plural, one {# finding} other {# findings}}",
   "knowledge.dock.runFindingsHeading": "Findings from this run",
   "knowledge.dock.runHash": "Hash",
-  "knowledge.dock.runLatency": "{ms} ms",
   "knowledge.dock.runModel": "Model",
   "knowledge.dock.runOutcomeTruncated": "Only the beginning of the chapter was analyzed (length limit)",
   "knowledge.dock.runPrompt": "Prompt",
