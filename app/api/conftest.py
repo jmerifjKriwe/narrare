@@ -1,10 +1,11 @@
 """The API suite reads the shared test database; its tables must exist.
 
 Other suites rebuild that schema from the models; this one only needs the
-tables to be there — the lifespan tests start the app for real, and the
-lifespan itself brings the database to the history's head (it bootstrap-stamps
-a models-built schema, design D4, or upgrades a versioned one; the session
-fixture runs the same ``init_schema`` first so every test starts from head).
+tables to be there and the migration history at head — the lifespan checks the
+head and never migrates or runs DDL itself. A models-built suite on the same
+xdist worker leaves the shared database without ``alembic_version``, so the
+session fixture brings the database to head once and a cheap per-test check
+runs ``init_schema`` again whenever the head drifted.
 """
 
 import os
@@ -66,22 +67,61 @@ async def _drained_lifespan(app_instance: FastAPI) -> AsyncGenerator[None]:
 app.router.lifespan_context = _drained_lifespan
 
 
+async def _database_at_head(database_url: str) -> bool:
+    """Whether the worker database carries an Alembic head row.
+
+    One catalog probe plus one row read: a models-built suite rebuilds the same
+    per-worker database through `reset_schema` and leaves no `alembic_version`
+    behind, so the API suite must not trust the session fixture's earlier head.
+    """
+    from app.kernel.db.migrate import head_revision
+
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            present = await connection.scalar(
+                text("SELECT to_regclass('public.alembic_version') IS NOT NULL")
+            )
+            if not present:
+                return False
+            revisions = [
+                str(row[0])
+                for row in (
+                    await connection.execute(text("SELECT version_num FROM alembic_version"))
+                ).fetchall()
+            ]
+            return revisions == [head_revision()]
+    finally:
+        await engine.dispose()
+
+
+async def ensure_database_head() -> None:
+    """Bring the shared test database to the history's head when it drifted."""
+    database_url = url_for(DATABASE)
+    if await _database_at_head(database_url):
+        return
+    from app.kernel.db.init import init_schema
+
+    await init_schema(database_url)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def schema() -> None:
     """Bring the shared test database to the history's head."""
-    from app.kernel.db.init import init_schema
-
-    run(init_schema(url_for(DATABASE)))
+    run(ensure_database_head())
 
 
-async def _forget_the_history(database: str) -> None:
-    """Drop ``alembic_version`` but keep the tables — the models-built shape."""
-    engine = create_async_engine(database)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
-    finally:
-        await engine.dispose()
+@pytest.fixture(autouse=True)
+def _head_before_each_api_test() -> None:
+    """Start every API test at head, whatever suite this xdist worker ran before.
+
+    Capability and kernel suites rebuild the worker database from the models
+    (no `alembic_version`); under xdist an API test can land after such a
+    suite on the same worker. Re-checking cheaply here keeps the API suite
+    independent of the scheduler, and the hook/lane tests stub the readiness
+    check separately.
+    """
+    run(ensure_database_head())
 
 
 async def _empty_the_shared_pool() -> None:
@@ -101,13 +141,12 @@ async def _empty_the_shared_pool() -> None:
 
 @pytest.fixture
 async def client() -> AsyncIterator[TestClient]:
-    """The started app on a models-created database: tables, no history row.
+    """The started app on the shared database at the history's head.
 
-    The drop runs before startup, so the lifespan's ``prepare_database`` —
-    not this suite's session fixture — is what puts the version row back.
-    The wrapped lifespan drains the pool on the portal loop at shutdown.
+    The lifespan verifies the head and runs no schema changes; the session
+    fixture already brought the database there. The wrapped lifespan drains
+    the pool on the portal loop at shutdown.
     """
-    await _forget_the_history(url_for(DATABASE))
     await _empty_the_shared_pool()
     with TestClient(app, base_url="http://localhost") as started:
         yield started

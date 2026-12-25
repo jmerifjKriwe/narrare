@@ -2,10 +2,17 @@
 # anyone who already runs a Postgres, the image alone is the whole product —
 # see docs/user/install.md — and this file is the convenience path.
 #
-# Configuration lives in `.env` beside this file. NARRE_SECRET_KEY is required
-# and must not change: it is how a stored provider key is decrypted, and a new
-# one makes the old keys unreadable. Both AI providers are optional: an install
-# that names none starts unconfigured, and AI actions say no model is configured.
+# Configuration lives in .env beside this file. Required values have no
+# default and refuse to start when missing: POSTGRES_USER/POSTGRES_PASSWORD
+# own the database server, NARRE_MIGRATION_DATABASE_URL is the privileged
+# migration connection, and NARRE_DB_USER/NARRE_DB_PASSWORD are the
+# unprivileged runtime login (narrare_app by default). The start order is
+# postgres -> migrate -> app: the one-shot migrate service provisions the
+# runtime role and takes the database to head; the app verifies the head and
+# serves without any DDL. NARRE_SECRET_KEY is required and must not change:
+# it is how a stored provider key is decrypted, and a new one makes the old
+# keys unreadable. Both AI providers are optional: an install that names none
+# starts unconfigured, and AI actions say no model is configured.
 
 name: narrare
 
@@ -24,11 +31,14 @@ services:
       # runtime is told to; Docker Desktop knows it anyway.
       - "host.docker.internal:host-gateway"
     environment:
+      # Runtime credentials only: no privileged migration URL reaches the app.
       NARRE_DB_HOST: postgres
       NARRE_DB_PORT: "5432"
       NARRE_DB_NAME: ${NARRE_DB_NAME:-narrare}
-      NARRE_DB_USER: ${NARRE_DB_USER:-narrare}
-      NARRE_DB_PASSWORD: ${NARRE_DB_PASSWORD:-narrare}
+      NARRE_DB_USER: ${NARRE_DB_USER:-narrare_app}
+      NARRE_DB_PASSWORD: ${NARRE_DB_PASSWORD:?set NARRE_DB_PASSWORD in .env}
+      NARRE_DB_SSLMODE: ${NARRE_DB_SSLMODE:-}
+      NARRE_REQUIRE_UNPRIVILEGED_RUNTIME: "1"
       # No default on purpose: a generated key would decrypt nothing next
       # restart, and an empty one refuses to store provider keys at all.
       NARRE_SECRET_KEY: ${NARRE_SECRET_KEY:?set NARRE_SECRET_KEY in .env}
@@ -89,8 +99,12 @@ services:
       # Server-side interchange path exports and imports stay in this volume.
       - archives:/archives
     depends_on:
+      # Start order: postgres -> migrate -> app. The app refuses a missing or
+      # behind head; it never runs schema DDL itself.
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       # The image carries no curl; its own interpreter proves the shell answers.
       test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
@@ -98,18 +112,42 @@ services:
       timeout: 5s
       retries: 6
 
+  migrate:
+    image: ${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}
+    restart: "no"
+    command: [".venv/bin/python", "-m", "app.kernel.db.migrate"]
+    environment:
+      # Privileged connection: read only by the migration command, never a
+      # fallback to the runtime database URL.
+      NARRE_MIGRATION_DATABASE_URL: ${NARRE_MIGRATION_DATABASE_URL:?set NARRE_MIGRATION_DATABASE_URL in .env}
+      # Runtime role provisioning. No shared default password.
+      NARRE_DB_USER: ${NARRE_DB_USER:-narrare_app}
+      NARRE_DB_PASSWORD: ${NARRE_DB_PASSWORD:?set NARRE_DB_PASSWORD in .env}
+      # Runtime connection parts for the retire probe, matching the app's.
+      NARRE_DB_HOST: postgres
+      NARRE_DB_PORT: "5432"
+      NARRE_DB_NAME: ${NARRE_DB_NAME:-narrare}
+      # Optional former runtime role for an existing volume upgrade.
+      NARRE_FORMER_DB_USER: ${NARRE_FORMER_DB_USER:-}
+      NARRE_BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     # A tag is a mutable ref; the digest is the contract.
     image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${NARRE_DB_NAME:-narrare}
-      POSTGRES_USER: ${NARRE_DB_USER:-narrare}
-      POSTGRES_PASSWORD: ${NARRE_DB_PASSWORD:-narrare}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${NARRE_DB_USER:-narrare} -d ${NARRE_DB_NAME:-narrare}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in .env} -d ${NARRE_DB_NAME:-narrare}"]
       interval: 5s
       timeout: 5s
       retries: 20

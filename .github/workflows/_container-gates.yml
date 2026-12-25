@@ -120,16 +120,65 @@ jobs:
       - name: Start the image and its database
         run: |
           set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-e2e"
+          rm -rf "$work"
+          mkdir -m 700 "$work"
           docker network create e2e
+          pg_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          app_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          if [ "$pg_pw" = "$app_pw" ]; then
+            echo "::error::generated database passwords collided"
+            exit 1
+          fi
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          if [ -z "$key" ] || [ -z "$pg_pw" ] || [ -z "$app_pw" ]; then
+            echo "::error::could not generate the e2e credentials"
+            exit 1
+          fi
+          (
+            umask 077
+            cat > "$work/pg.env" <<EOF
+          POSTGRES_USER=narrare
+          POSTGRES_PASSWORD=$pg_pw
+          POSTGRES_DB=narrare
+          EOF
+            cat > "$work/pg-url" <<EOF
+          postgresql+asyncpg://narrare:$pg_pw@127.0.0.1:5439/narrare
+          EOF
+            cat > "$work/migrate.env" <<EOF
+          NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:$pg_pw@e2e-pg:5432/narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          EOF
+            cat > "$work/app.env" <<EOF
+          NARRE_DB_HOST=e2e-pg
+          NARRE_DB_PORT=5432
+          NARRE_DB_NAME=narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          NARRE_SECRET_KEY=$key
+          NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+          NARRE_UPDATE_CHECK_URL=off
+          NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080
+          EOF
+          )
           docker run -d --name e2e-pg --network e2e -p 5439:5432 \
-            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            --env-file "$work/pg.env" \
             pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
           for _ in $(seq 1 60); do
             docker exec e2e-pg pg_isready -U narrare -d narrare && break
             sleep 1
           done
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          # Without the migration command the app refuses the fresh database
+          # with DatabaseNotReady; migrate provisions the runtime role and
+          # applies the schema before the attached app starts.
+          if ! docker run --rm --name e2e-migrate --network e2e \
+            --env-file "$work/migrate.env" \
+            --entrypoint .venv/bin/python narrare:candidate -m app.kernel.db.migrate; then
+            echo "::error::the migration command failed before the attached app start"
+            exit 1
+          fi
           # A host directory shares the image's interchange root so attached
           # path-mode tests can create files and symlinks the API really sees.
           interchange_root="$RUNNER_TEMP/narrare-interchange"
@@ -137,17 +186,14 @@ jobs:
           mkdir -p "$interchange_root"
           chmod 0777 "$interchange_root"
           docker run -d --name e2e-app --network e2e -p 8080:8000 \
+            --env-file "$work/app.env" \
             -v "$interchange_root:/archives" \
-            -e NARRE_DB_HOST=e2e-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_UPDATE_CHECK_URL=off \
             -e NARRE_ALLOW_FAKE=1 \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
-            -e NARRE_ALLOWED_ORIGINS=http://127.0.0.1:8080 \
             narrare:candidate
           for _ in $(seq 1 90); do
-            curl -sf -o /dev/null http://127.0.0.1:8080/ && exit 0
+            curl -sf -o /dev/null http://127.0.0.1:8080/api/health && exit 0
             sleep 1
           done
           docker logs e2e-app
@@ -159,16 +205,21 @@ jobs:
       # attached instance cannot be reconfigured by the suite's environment.
       - name: Drive the image with the chat suite
         run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-e2e"
+          url=$(cat "$work/pg-url")
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
-          NARRE_DATABASE_URL=postgresql+asyncpg://narrare:narrare@127.0.0.1:5439/narrare \
+          NARRE_DATABASE_URL="$url" \
           NARRE_E2E_INTERCHANGE_HOST_ROOT="$RUNNER_TEMP/narrare-interchange" \
           just test-e2e chat
       - name: Clean up
         if: always()
         run: |
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-e2e"
           docker logs e2e-app 2>&1 | tail -60 || true
-          docker rm -f e2e-app e2e-pg >/dev/null 2>&1 || true
+          docker rm -f e2e-app e2e-migrate e2e-pg >/dev/null 2>&1 || true
           docker network rm e2e >/dev/null 2>&1 || true
+          rm -rf "$work" "$RUNNER_TEMP/narrare-interchange" || true
 
   container-upgrade:
     runs-on: ubuntu-latest
@@ -359,6 +410,9 @@ jobs:
       - name: A plain PostgreSQL is refused by name
         run: |
           set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
+          rm -rf "$work"
+          mkdir -m 700 "$work"
           docker network create ext
           docker run -d --name ext-plain --network ext \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
@@ -367,14 +421,24 @@ jobs:
             docker exec ext-plain pg_isready -U narrare -d narrare && break
             sleep 1
           done
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
-          docker run -d --name ext-app --network ext \
-            -e NARRE_DB_HOST=ext-plain -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=narrare \
-            -e NARRE_DB_PASSWORD=narrare -e NARRE_SECRET_KEY="$key" \
-            -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
-          code=$(docker wait ext-app)
-          logs=$(docker logs ext-app 2>&1)
+          (
+            umask 077
+            cat > "$work/plain-migrate.env" <<EOF
+          NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:narrare@ext-plain:5432/narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=plain-migration-placeholder
+          EOF
+          )
+          # The missing extension is refused by the migration command before
+          # any app start; the app itself would refuse the unmigrated head.
+          set +e
+          docker run --rm --name ext-migrate --network ext \
+            --env-file "$work/plain-migrate.env" \
+            --entrypoint .venv/bin/python narrare:candidate -m app.kernel.db.migrate \
+            > "$work/plain-migrate.log" 2>&1
+          code=$?
+          set -e
+          logs=$(cat "$work/plain-migrate.log")
           echo "$logs" | tail -5
           [ "$code" -ne 0 ]
           echo "$logs" | grep -q "cannot provide the extension"
@@ -382,8 +446,11 @@ jobs:
       - name: An unprivileged user on a prepared server is served
         run: |
           set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
+          mkdir -p "$work"
           # The hosting topology: the platform creates the extensions and the
-          # database, the app user only owns the tables.
+          # database, the runtime role has CONNECT only (no CREATE, no GRANT
+          # ALL) and the migration command provisions the rest.
           docker run -d --name ext-pg --network ext -p 5439:5432 \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
             pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 # pg18 — prepared-server topology
@@ -391,25 +458,77 @@ jobs:
             docker exec ext-pg pg_isready -U postgres && break
             sleep 1
           done
-          docker exec -i ext-pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          app_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          if [ -z "$app_pw" ] || [ -z "$key" ]; then
+            echo "::error::could not generate the prepared-server credentials"
+            exit 1
+          fi
+          docker exec -i ext-pg psql -U postgres -v ON_ERROR_STOP=1 <<SQL
           CREATE DATABASE narrare;
           \c narrare
           CREATE EXTENSION vector; CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent;
-          CREATE ROLE app LOGIN PASSWORD 'app';
-          GRANT ALL ON DATABASE narrare TO app;
-          GRANT CREATE, USAGE ON SCHEMA public TO app;
+          CREATE ROLE narrare_app LOGIN PASSWORD '$app_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+          GRANT CONNECT ON DATABASE narrare TO narrare_app;
           SQL
-          key=$(docker run --rm --entrypoint .venv/bin/python narrare:candidate \
-            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
+          (
+            umask 077
+            cat > "$work/prepared-migrate.env" <<EOF
+          NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres:postgres@ext-pg:5432/narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          EOF
+            cat > "$work/prepared-app.env" <<EOF
+          NARRE_DB_HOST=ext-pg
+          NARRE_DB_PORT=5432
+          NARRE_DB_NAME=narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=$app_pw
+          NARRE_SECRET_KEY=$key
+          NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1
+          EOF
+          )
+          # Extensions already exist; migrate provisions the runtime role and
+          # grants without requiring CREATE on the runtime role.
+          docker run --rm --name ext-migrate --network ext \
+            --env-file "$work/prepared-migrate.env" \
+            --entrypoint .venv/bin/python narrare:candidate -m app.kernel.db.migrate
           docker run -d --name ext-user --network ext -p 8091:8000 \
-            -e NARRE_DB_HOST=ext-pg -e NARRE_DB_NAME=narrare -e NARRE_DB_USER=app \
-            -e NARRE_DB_PASSWORD=app -e NARRE_SECRET_KEY="$key" \
+            --env-file "$work/prepared-app.env" \
             -e NARRE_ALLOW_FAKE=1 -e NARRE_EMBEDDING_PROVIDER=fake narrare:candidate
+          up=""
           for _ in $(seq 1 90); do
-            curl -sf -o /dev/null http://127.0.0.1:8091/ && break
+            if curl -sf -o /dev/null http://127.0.0.1:8091/api/health; then up=1; break; fi
             sleep 1
           done
+          if [ -z "$up" ]; then
+            echo "::error::the prepared-server app never answered"
+            docker logs ext-user
+            exit 1
+          fi
           curl -sf -o /dev/null http://127.0.0.1:8091/
+          export PGPASSWORD="$app_pw"
+          runtime_psql() {
+            docker exec -e PGPASSWORD ext-pg \
+              psql -h 127.0.0.1 -U narrare_app -d narrare -v ON_ERROR_STOP=1 "$@"
+          }
+          [ "$(runtime_psql -tAc 'SELECT 1')" = "1" ]
+          schema_create=$(runtime_psql -tAc \
+            "SELECT has_schema_privilege(current_user, 'public', 'CREATE')")
+          [ "$schema_create" = "f" ]
+          for sql in \
+            'CREATE TABLE runtime_probe (id integer)' \
+            'CREATE SCHEMA runtime_probe' \
+            'CREATE EXTENSION IF NOT EXISTS pgcrypto' \
+            'CREATE ROLE runtime_probe LOGIN' \
+            'CREATE DATABASE runtime_probe'; do
+            if runtime_psql -tAc "$sql" >/dev/null 2>&1; then
+              echo "::error::the runtime role unexpectedly succeeded: $sql"
+              exit 1
+            fi
+          done
+          unset PGPASSWORD
       - name: Incomplete parts are refused by name
         run: |
           set -euo pipefail
@@ -424,5 +543,7 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          docker rm -f ext-app ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
+          docker rm -f ext-migrate ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
           docker network rm ext >/dev/null 2>&1 || true
+          rm -rf "$work" || true

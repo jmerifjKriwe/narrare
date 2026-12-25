@@ -1563,6 +1563,210 @@
         "title": "DiffWordPairRead",
         "type": "object"
       },
+      "DisplacedSceneDetailRead": {
+        "description": "One rescue row with the stored body it keeps.",
+        "properties": {
+          "chapter_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Id"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_scene_id": {
+            "format": "uuid",
+            "title": "Source Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "source_scene_id",
+          "title",
+          "chapter_id",
+          "chapter_title",
+          "position",
+          "char_count",
+          "content_hash",
+          "created_at",
+          "text"
+        ],
+        "title": "DisplacedSceneDetailRead",
+        "type": "object"
+      },
+      "DisplacedSceneRead": {
+        "description": "One rescue row's metadata: a displaced scene kept by a replacing import.\n\n``id`` is the version row id, ``source_scene_id`` the original scene\nid; ``title``, ``chapter_id``, ``chapter_title`` and ``position``\nare the source scene and chapter metadata captured under the book lock.",
+        "properties": {
+          "chapter_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Id"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_scene_id": {
+            "format": "uuid",
+            "title": "Source Scene Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "source_scene_id",
+          "title",
+          "chapter_id",
+          "chapter_title",
+          "position",
+          "char_count",
+          "content_hash",
+          "created_at"
+        ],
+        "title": "DisplacedSceneRead",
+        "type": "object"
+      },
+      "DisplacedSceneRestore": {
+        "description": "The rescue restore body: the owned chapter to append the new scene to.",
+        "properties": {
+          "chapter_id": {
+            "format": "uuid",
+            "title": "Chapter Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter_id"
+        ],
+        "title": "DisplacedSceneRestore",
+        "type": "object"
+      },
       "DocumentEmptyBody": {
         "description": "The empty upload's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
@@ -19977,6 +20181,202 @@
           }
         },
         "summary": "Create Chapter",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes": {
+      "get": {
+        "description": "List a novel's assigned rescue rows, newest import first (metadata only).",
+        "operationId": "list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DisplacedSceneRead"
+                  },
+                  "title": "Response List Displaced Scenes Api Writing Novels  Novel Id  Displaced Scenes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Displaced Scenes",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}": {
+      "get": {
+        "description": "Return one rescue row's metadata and stored text under its novel.",
+        "operationId": "get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplacedSceneDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel or displaced scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Displaced Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore": {
+      "post": {
+        "description": "Restore a rescue row as a new scene in a chapter of the same novel.",
+        "operationId": "restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplacedSceneRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, displaced scene or chapter not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Displaced Scene",
         "tags": [
           "writing"
         ]

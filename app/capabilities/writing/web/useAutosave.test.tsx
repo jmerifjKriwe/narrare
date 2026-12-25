@@ -221,6 +221,29 @@ describe("the refused write", () => {
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("failed");
   });
+
+  it("a 404 save keeps the local draft and reports failure", async () => {
+    api.PUT.mockResolvedValueOnce({
+      error: { detail: "scene not found" },
+      response: new Response(null, { status: 404 }),
+    });
+    const { result } = mount();
+    act(() => result.current.schedule("Draft ohne Szene."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(result.current.status).toBe("failed");
+    expect(getSaveStatus()).toBe("failed");
+    expect(result.current.currentText()).toBe("Draft ohne Szene.");
+    expect(result.current.unsaved).toBe(true);
+    expect(result.current.documentConflict()).toBe(false);
+    // A retry carries the kept draft again; nothing was acknowledged.
+    api.PUT.mockResolvedValueOnce(refused());
+    let outcome!: string;
+    await act(async () => {
+      outcome = await result.current.flush();
+    });
+    expect(outcome).toBe("failed");
+    expect(api.PUT.mock.calls[1]![1].body).toEqual({ body: "Draft ohne Szene." });
+  });
 });
 
 describe("discard and stale answers", () => {

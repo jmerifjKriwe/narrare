@@ -10,7 +10,7 @@ import asyncio
 import io
 import struct
 import zipfile
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
@@ -33,6 +33,7 @@ from app.kernel.interchange import (
     serialize_archive,
     zip_bytes,
 )
+from app.kernel.llm.models import LlmAttemptKey, LlmUsageDaily
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -1034,3 +1035,141 @@ async def test_import_refuses_format_surface_symlinks_and_ignores_foreign_entrie
     assert external_meta.read_bytes() == snapshot["meta"]
     assert external_chapter.read_bytes() == snapshot["chapter"]
     assert external_kb.read_bytes() == snapshot["kb"]
+
+
+async def _replace_chapter_body(
+    client: AsyncClient, novel_id: UUID, chapter_id: UUID, body: str
+) -> None:
+    archive = NovelArchive(
+        title="Archiv",
+        chapters=[
+            ChapterFile(
+                title="Kapitel",
+                position=0,
+                body=body,
+                id=chapter_id,
+                updated=datetime.now(UTC) + timedelta(days=1),
+            )
+        ],
+        entities=[],
+    )
+    response = await client.post(
+        "/api/writing/novels/import",
+        data={"novel_id": str(novel_id)},
+        files={"archive": ("replacement.zip", zip_bytes(serialize_archive(archive)))},
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_deleting_book_removes_rescue_rows_and_keeps_usage_totals() -> None:
+    async with _client() as client:
+        novel_a = await _create_novel(client, "Buch A", chapter="Kapitel A")
+        chapter_a = UUID(
+            (await client.get(f"/api/writing/novels/{novel_a}/chapters")).json()[0]["id"]
+        )
+        old_scene = await client.post(
+            f"/api/writing/chapters/{chapter_a}/scenes",
+            json={"title": "Alt", "body": "Geretteter Text."},
+        )
+        assert old_scene.status_code == 201, old_scene.text
+        await _replace_chapter_body(client, novel_a, chapter_a, "## Neu\n\nNeuer Text.\n")
+        listed_a = (await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes")).json()
+        assert len(listed_a) == 1
+
+        novel_b = await _create_novel(client, "Buch B", chapter="Kapitel B")
+        chapter_b = UUID(
+            (await client.get(f"/api/writing/novels/{novel_b}/chapters")).json()[0]["id"]
+        )
+        kept_scene = await client.post(
+            f"/api/writing/chapters/{chapter_b}/scenes",
+            json={"title": "Bleibt", "body": "Bleibender Text."},
+        )
+        assert kept_scene.status_code == 201, kept_scene.text
+        await _replace_chapter_body(client, novel_b, chapter_b, "## Neu\n\nAnderer Text.\n")
+
+        async with Session() as session:
+            session.add(
+                LlmUsageDaily(
+                    user_id=LOCAL_USER_ID,
+                    day=date(2026, 12, 25),
+                    task_key="writing.rewrite",
+                    provider_kind="anthropic",
+                    model="claude-test",
+                    calls=3,
+                    errors=1,
+                    input_tokens=10,
+                    output_tokens=20,
+                    cost_usd=0.1,
+                    priced_calls=1,
+                )
+            )
+            session.add(LlmAttemptKey(attempt_id=uuid4(), user_id=LOCAL_USER_ID))
+            await session.commit()
+
+        deleted = await client.delete(f"/api/writing/novels/{novel_a}")
+        assert deleted.status_code == 204, deleted.text
+        assert (
+            await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes")
+        ).status_code == 404
+        listed_b = (await client.get(f"/api/writing/novels/{novel_b}/displaced-scenes")).json()
+        assert len(listed_b) == 1
+
+    async with Session() as session:
+        rescue_a = await session.scalar(
+            text("SELECT count(*) FROM scene_versions WHERE novel_id = :id"),
+            {"id": novel_a},
+        )
+        usage_calls = await session.scalar(
+            text(
+                "SELECT calls FROM llm_usage_daily "
+                "WHERE user_id = :user_id AND task_key = 'writing.rewrite'"
+            ),
+            {"user_id": LOCAL_USER_ID},
+        )
+        attempts = await session.scalar(
+            text("SELECT count(*) FROM llm_attempt_keys WHERE user_id = :user_id"),
+            {"user_id": LOCAL_USER_ID},
+        )
+    assert rescue_a == 0
+    assert usage_calls == 3
+    assert attempts == 1
+
+
+async def test_zip_export_excludes_versions_comments_and_rescue_data() -> None:
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Archiv", chapter="Kapitel")
+        chapter_id = UUID(
+            (await client.get(f"/api/writing/novels/{novel_id}/chapters")).json()[0]["id"]
+        )
+        old_text = "Alter Text nur in der Rettung."
+        old_scene = await client.post(
+            f"/api/writing/chapters/{chapter_id}/scenes",
+            json={"title": "Alt", "body": old_text},
+        )
+        assert old_scene.status_code == 201, old_scene.text
+        comment_body = "Geheimer Kommentar."
+        comment = await client.post(
+            f"/api/writing/scenes/{old_scene.json()['id']}/comments",
+            json={"body": comment_body},
+        )
+        assert comment.status_code == 201, comment.text
+        await _replace_chapter_body(client, novel_id, chapter_id, "## Neu\n\nImportierter Text.\n")
+        listed = (await client.get(f"/api/writing/novels/{novel_id}/displaced-scenes")).json()
+        assert len(listed) == 1
+        exported = await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "zip"})
+        assert exported.status_code == 200, exported.text
+        assert exported.headers["content-type"] == "application/zip"
+
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as bundle:
+        names = sorted(bundle.namelist())
+        combined = "\n".join(bundle.read(name).decode("utf-8", errors="replace") for name in names)
+    assert names
+    assert all(name == "metadata.json" or name.startswith("chapters/") for name in names)
+    assert not any(
+        marker in name for name in names for marker in ("scene_versions", "comment", "rescue")
+    )
+    assert old_text not in combined
+    assert comment_body not in combined
+    assert "Importierter Text." in combined
+    archive = parse_archive(open_zip(exported.content))
+    assert len(archive.chapters) == 1
