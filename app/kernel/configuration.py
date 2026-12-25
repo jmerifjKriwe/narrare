@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from httpx import URL, InvalidURL
 
 from app.kernel.embeddings import get_embedding_provider_from_environment
+from app.kernel.interchange.rooted import INTERCHANGE_ROOT_ENV, parse_interchange_root
 from app.kernel.llm.resolution import environment_provider
 
 if TYPE_CHECKING:
@@ -238,6 +239,10 @@ def _validate_operator_variables() -> None:
     catalog = environ.get("NARRE_EMBEDDING_CATALOG", "").strip()
     if catalog and not Path(catalog).is_file():
         raise RuntimeError(f"NARRE_EMBEDDING_CATALOG does not exist: {catalog!r}")
+    try:
+        parse_interchange_root(environ.get(INTERCHANGE_ROOT_ENV, ""))
+    except ValueError as error:
+        raise RuntimeError(f"{INTERCHANGE_ROOT_ENV} is invalid: {error}") from error
 
 
 def validate_configuration() -> None:
