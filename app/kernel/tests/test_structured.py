@@ -14,7 +14,8 @@ from sqlalchemy import text
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.audit import book_attempt
-from app.kernel.llm.contract import Delta, Usage
+from app.kernel.llm.contract import Delta, IncompleteStreamError, Usage, error_code
+from app.kernel.llm.models import LLMProvider, ProviderProfile
 from app.kernel.llm.structured import (
     AuditedCall,
     MalformedAnswerError,
@@ -274,6 +275,38 @@ async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> Non
     assert "the provider died" in str(calls[0].failure)
 
 
+class _IncompleteProvider(StubProvider):
+    """Reports an input count from a markerless stream, then raises incomplete."""
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.requests.append(request)
+        yield Delta("partial")
+        yield Usage(input_tokens=7, output_tokens=None)
+        raise IncompleteStreamError
+
+
+async def test_an_incomplete_stream_is_audited_with_its_partial_usage_and_reason() -> None:
+    """An adapter's incomplete EOF propagates as its typed error and audits once."""
+    provider = _IncompleteProvider([])
+    calls: list[AuditedCall] = []
+
+    with pytest.raises(IncompleteStreamError) as raised:
+        await ask_structured(
+            provider,
+            "prompt",
+            schema=SCHEMA,
+            parse=parse_items,
+            audit=_audit_into(calls),
+            max_tokens=512,
+        )
+
+    assert len(calls) == 1
+    assert calls[0].attempt_id is not None
+    assert isinstance(calls[0].failure, IncompleteStreamError)
+    assert raised.value.reason == calls[0].failure.reason
+    assert calls[0].usage == Usage(input_tokens=7, output_tokens=None)
+
+
 class _CancellingProvider(StubProvider):
     """Fails the chosen attempt with cancellation, as a shutting-down worker does."""
 
@@ -314,9 +347,32 @@ async def test_a_cancelled_attempt_is_audited_then_propagated(cancel_on: int) ->
 
 @pytest.mark.usefixtures("schema", "empty_tables")
 async def test_a_cancelled_attempt_books_its_error_row() -> None:
-    """A task cancellation books the attempt durably before propagating unchanged."""
+    """Cancellation books provider-error and marks the profile, then propagates."""
     owner = uuid4()
     await seed_user(owner)
+    provider_row, profile_row = uuid4(), uuid4()
+    async with Session() as session:
+        session.add(
+            LLMProvider(
+                id=provider_row,
+                user_id=owner,
+                name="provider",
+                kind="fake",
+                base_url=None,
+                api_key="",
+            )
+        )
+        await session.flush()
+        session.add(
+            ProviderProfile(
+                id=profile_row,
+                user_id=owner,
+                name="model",
+                provider_id=provider_row,
+                model="stub",
+            )
+        )
+        await session.commit()
     started = asyncio.Event()
 
     class _HangingProvider(StubProvider):
@@ -331,6 +387,7 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
 
     async def audit(call: AuditedCall) -> None:
         calls.append(call)
+        assert call.failure is not None
         await book_attempt(
             attempt_id=call.attempt_id,
             user_id=owner,
@@ -339,7 +396,8 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
             model="stub",
             latency_ms=call.latency_ms,
             status="error",
-            error_code="unknown",
+            error_code=str(error_code(call.failure)),
+            profile_id=profile_row,
             kind="fake",
         )
 
@@ -360,6 +418,10 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
     assert len(calls) == 1
     assert isinstance(calls[0].failure, asyncio.CancelledError)
     async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_row)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+        assert profile.last_error_at is not None
         key_id = await session.scalar(text("SELECT attempt_id FROM llm_attempt_keys"))
         bucket = (
             await session.execute(

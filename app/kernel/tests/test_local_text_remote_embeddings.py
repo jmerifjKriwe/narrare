@@ -36,6 +36,49 @@ EMBED_KEY = "sk-embed-test"
 OWNER = uuid4()
 
 
+class _FakeStream:
+    """The SDK decoded stream stand-in: one delta, marker already observed."""
+
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
+        self.saw_done = True
+
+    def __aiter__(self) -> AsyncIterator[Any]:
+        async def frames() -> AsyncIterator[Any]:
+            yield SimpleNamespace(
+                usage=None,
+                choices=[SimpleNamespace(delta=SimpleNamespace(content=self._reply))],
+            )
+
+        return frames()
+
+    async def close(self) -> None:
+        pass
+
+
+class _FakeResponse:
+    """The SDK streaming response stand-in: parses to the fake stream."""
+
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
+
+    async def parse(self, *, to: Any) -> _FakeStream:
+        return _FakeStream(self._reply)
+
+
+class _FakeResponseContext:
+    """The async context manager for the SDK streaming-response surface."""
+
+    def __init__(self, reply: str) -> None:
+        self._reply = reply
+
+    async def __aenter__(self) -> _FakeResponse:
+        return _FakeResponse(self._reply)
+
+    async def __aexit__(self, *args: object) -> bool:
+        return False
+
+
 class _FakeChatClient:
     """The SDK client stand-in: records its endpoint and key, streams one delta."""
 
@@ -44,16 +87,14 @@ class _FakeChatClient:
     ) -> None:
         calls.append((base_url, api_key))
         self._reply = reply
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
-
-    async def _create(self, **kwargs: Any) -> AsyncIterator[Any]:
-        async def frames() -> AsyncIterator[Any]:
-            yield SimpleNamespace(
-                usage=None,
-                choices=[SimpleNamespace(delta=SimpleNamespace(content=self._reply))],
+        self.chat = SimpleNamespace(
+            completions=SimpleNamespace(
+                with_streaming_response=SimpleNamespace(create=self._create)
             )
+        )
 
-        return frames()
+    def _create(self, **kwargs: Any) -> _FakeResponseContext:
+        return _FakeResponseContext(self._reply)
 
     async def close(self) -> None:
         pass
