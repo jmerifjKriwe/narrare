@@ -31,8 +31,9 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.stack import API_URL, ATTACH
 from app.kernel.testing.texts import t
+from app.kernel.testing.vendor import chat_vendor
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -74,6 +75,67 @@ def _passage(token: str, words: int = 16) -> str:
 
 def _question(token: str) -> str:
     return f"Wo zaehlte der Leuchtturmwaerter die {token} Boote?"
+
+
+def _assign_chat_to_standin(
+    base_url: str, *, request_timeout: float | None = None
+) -> tuple[str, str]:
+    """Point chat.ask at the local stand-in; a fake default keeps other tasks answering."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        fake_provider = client.post(
+            "/api/settings/providers", json={"name": "E2E Fake", "kind": "fake"}
+        )
+        assert fake_provider.status_code == 201, fake_provider.text
+        fake_model = client.post(
+            "/api/settings/models",
+            json={
+                "name": "E2E Fake Default",
+                "provider_id": fake_provider.json()["id"],
+                "model": "fake",
+            },
+        )
+        assert fake_model.status_code == 201, fake_model.text
+        standin = client.post(
+            "/api/settings/providers",
+            json={
+                "name": "E2E Stand-in",
+                "kind": "openai-chat",
+                "base_url": base_url,
+                "api_key": "sk-e2e-standin",
+            },
+        )
+        assert standin.status_code == 201, standin.text
+        payload: dict[str, object] = {
+            "name": "E2E Stand-in Model",
+            "provider_id": standin.json()["id"],
+            "model": "vendor-max",
+        }
+        if request_timeout is not None:
+            payload["request_timeout"] = request_timeout
+        model = client.post("/api/settings/models", json=payload)
+        assert model.status_code == 201, model.text
+        assigned = client.put(
+            "/api/settings/assignments/chat.ask",
+            json={"profile_id": model.json()["id"]},
+        )
+        assert assigned.status_code == 200, assigned.text
+        return str(model.json()["id"]), str(standin.json()["id"])
+
+
+def _standin_rows(
+    model_id: str,
+) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    audit = rows(
+        DATABASE,
+        "SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'chat.ask'",
+    )
+    turns = rows(DATABASE, "SELECT count(*) FROM assistant_turns")
+    marks = rows(
+        DATABASE,
+        "SELECT last_error_code FROM provider_profiles WHERE id = :id",
+        {"id": model_id},
+    )
+    return audit, turns, marks
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:
@@ -1389,3 +1451,70 @@ def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> Non
     _advance_autosave_cycles(page)
     assert writes == []
     assert _scene_body(scene_a_id) == body_a
+
+
+@pytest.mark.skipif(ATTACH, reason="the local stand-in vendor needs a spawned stack")
+def test_a_markerless_stream_keeps_its_partial_visible_as_a_failure_and_stores_nothing(
+    page: Page, installed: Stack
+) -> None:
+    """A stand-in closing without [DONE]: partial text stays visible, marked, nothing stored."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+    prose = "Der Nebel hob sich langsam ueber den See."
+
+    with chat_vendor() as vendor:
+        vendor.omit_done_marker()
+        vendor.set_answer(prose)
+        model_id, _provider_id = _assign_chat_to_standin(vendor.base_url)
+
+        _open_workspace(page, novel_id)
+        _open_chat(page)
+        composer = _send(page, question)
+
+        expect(page.get_by_test_id("chat-failure")).to_contain_text(
+            t("writing.chat.failedProviderError"), timeout=15_000
+        )
+        expect(page.get_by_test_id("chat-partial")).to_contain_text(prose)
+        expect(page.get_by_test_id("chat-partial-mark")).to_have_text(t("writing.chat.partialMark"))
+        expect(composer).to_have_value(question)
+        audit, turns, marks = _standin_rows(model_id)
+        assert audit == [(1, 1)]
+        assert turns == [(0,)]
+        assert marks == [("provider-error",)]
+        assert_accessible(page)
+
+
+@pytest.mark.skipif(ATTACH, reason="the local stand-in vendor needs a spawned stack")
+def test_an_endless_stream_times_out_coded_and_keeps_its_partial_visible(
+    page: Page, installed: Stack
+) -> None:
+    """An endless stand-in hits the budget: coded failure, partial visible, nothing stored."""
+    novel_id = _seed()
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.03)
+        model_id, _provider_id = _assign_chat_to_standin(vendor.base_url, request_timeout=0.6)
+
+        _open_workspace(page, novel_id)
+        _open_chat(page)
+        composer = _send(page, question)
+
+        expect(page.get_by_test_id("chat-failure")).to_contain_text(
+            t("writing.chat.failedProviderError"), timeout=15_000
+        )
+        expect(page.get_by_test_id("chat-partial")).to_contain_text("Teil 0")
+        expect(page.get_by_test_id("chat-partial-mark")).to_have_text(t("writing.chat.partialMark"))
+        expect(composer).to_have_value(question)
+        assert vendor.client_closed.wait(timeout=3.0)
+        audit, turns, marks = _standin_rows(model_id)
+        assert audit == [(1, 1)]
+        assert turns == [(0,)]
+        assert marks == [("provider-error",)]
+        assert_accessible(page)
