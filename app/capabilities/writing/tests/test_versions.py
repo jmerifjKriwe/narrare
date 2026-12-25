@@ -139,6 +139,46 @@ async def test_history_a_b_a_is_three_rows_newest_first() -> None:
         assert texts == [ALPHA, BRAVO, ALPHA]
 
 
+async def test_version_list_projects_metadata_without_loading_text() -> None:
+    """The history list loads metadata columns only: text is deferred on every
+    row and the endpoint keeps its metadata-only payload and order."""
+    async with _client() as client:
+        scene = await _create_scene(client, ALPHA)
+        first = await _snapshot(client, scene["id"], "alpha")
+        await _edit(client, scene["id"], BRAVO)
+        second = await _snapshot(client, scene["id"], "bravo")
+        response = await client.get(f"/api/writing/scenes/{scene['id']}/versions")
+
+    assert response.status_code == 200, response.text
+    history = response.json()
+    expected_keys = {
+        "id",
+        "scene_id",
+        "novel_id",
+        "kind",
+        "label",
+        "restored_from_version_id",
+        "char_count",
+        "content_hash",
+        "created_at",
+        "is_live",
+    }
+    assert [set(row) for row in history] == [expected_keys, expected_keys]
+    assert [row["id"] for row in history] == [second["id"], first["id"]]
+    assert [row["label"] for row in history] == ["bravo", "alpha"]
+    assert [row["is_live"] for row in history] == [True, False]
+    assert [row["char_count"] for row in history] == [len(BRAVO), len(ALPHA)]
+
+    async with Session() as session:
+        rows = await SceneVersionRepository(session, LOCAL_USER_ID).list_for_scene(
+            UUID(scene["id"])
+        )
+
+    assert [str(row.id) for row in rows] == [second["id"], first["id"]]
+    for row in rows:
+        assert "text" in inspect(row).unloaded
+
+
 async def test_restore_stale_stamp_409_carries_stored_scene() -> None:
     async with _client() as client:
         scene = await _create_scene(client, ALPHA)
@@ -248,7 +288,13 @@ async def test_failed_restore_rolls_back_preserved_body_and_restore() -> None:
 
     class FailingRestore(WritingService):
         async def _reresolve_scene(self, scene: Scene) -> None:
-            rows = await self.scene_versions.list_for_scene(scene.id)
+            rows = list(
+                await self.session.scalars(
+                    self.scene_versions.query()
+                    .where(SceneVersion.scene_id == scene.id)
+                    .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
+                )
+            )
             assert [(row.kind, row.text) for row in rows] == [
                 ("restore", ALPHA),
                 ("manual", BRAVO),

@@ -271,9 +271,15 @@ class SceneVersionRepository(ScopedRepository[SceneVersion]):
         )
 
     async def list_for_scene(self, scene_id: UUID) -> Sequence[SceneVersion]:
-        """Every version of a scene, newest first (the history order)."""
+        """Every version of a scene, newest first (the history order).
+
+        History metadata only: the snapshot text stays deferred, so this
+        list read never loads or transfers prose the list face does not
+        show; get()/get_by_id() and every writer still load it whole.
+        """
         result = await self.session.scalars(
             self.query()
+            .options(defer(SceneVersion.text))
             .where(SceneVersion.scene_id == scene_id)
             .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
         )
