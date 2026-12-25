@@ -22,7 +22,7 @@ from app.capabilities.settings.model_types import (
     ModelState,
     TestResult,
 )
-from app.kernel.configuration import fakes_allowed
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import effective_info
 from app.kernel.llm.contract import CompletionRequest, safe_failure_detail

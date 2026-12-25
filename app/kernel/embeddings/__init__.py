@@ -36,6 +36,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.contracts.user import User
 from app.kernel.embeddings.catalog import catalog_entry, load_catalog, model_dir
 from app.kernel.embeddings.contract import EmbeddingProvider
@@ -95,10 +96,6 @@ def get_embedding_provider_from_environment() -> EmbeddingProvider | None:
     environment alone names; the stored profiles are a read the database
     answers per request.
     """
-    # Imported here: configuration imports this module, so a module-level
-    # import would close the cycle.
-    from app.kernel.configuration import fakes_allowed
-
     name = environ.get("NARRE_EMBEDDING_PROVIDER", "").strip()
     if not name:
         return None
