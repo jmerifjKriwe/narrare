@@ -57,9 +57,33 @@ API serves it at `/THIRD-PARTY-NOTICES.txt`. That file travels with every
 served copy of the app and is the compliance artifact for the bundled
 libraries.
 
-## Python dependencies
+## The container image
 
-Not vendored: `uv` installs each package together with its own license, so
-nothing in this repository redistributes them. A future container image that
-distributes the installed packages must carry the Apache-2.0 license texts of
-`asyncpg` and `python-multipart` — an SBOM does not replace that.
+The published container image is a distribution of its own, so it carries the
+notices and license texts for everything it ships:
+
+- **Narrare.** The application code is MIT-licensed, as the image label
+  `org.opencontainers.image.licenses="MIT"` states; see [LICENSE](LICENSE).
+- **The built web app.** The image carries the production bundle at
+  `/app/web/dist/` together with its generated notices at
+  `/app/web/dist/THIRD-PARTY-NOTICES.txt`, which the API serves at
+  `/THIRD-PARTY-NOTICES.txt`. That file is the compliance artifact for the
+  bundled web libraries.
+- **Python packages.** `uv sync --no-dev --frozen` installs the runtime
+  dependency closure from `uv.lock` into `/app/.venv`. Where the wheel ships
+  one, a package's license files live in its `.dist-info/` directory, either
+  under `.dist-info/licenses/` or at the dist-info root. The Apache-2.0
+  packages `asyncpg` and `python-multipart` carry their full license texts
+  under `.dist-info/licenses/` at
+  `/app/.venv/lib/python3.14/site-packages/asyncpg-0.32.0.dist-info/licenses/LICENSE`
+  and
+  `/app/.venv/lib/python3.14/site-packages/python_multipart-0.0.34.dist-info/licenses/LICENSE.txt`.
+  The image build checks that these texts and the web notices file are present
+  and non-empty, and fails when either is missing or empty.
+- **Runtime operating-system packages.** The runtime stage builds on Debian
+  (trixie) and installs `ca-certificates`, `curl` and
+  `postgresql-client-18` (from PGDG) with their dependencies. Their
+  copyright and license files travel in the image under
+  `/usr/share/doc/<package>/copyright`.
+- **Release SBOM.** Each release publishes a Syft SPDX SBOM of the image that
+  lists every shipped component and its license.
