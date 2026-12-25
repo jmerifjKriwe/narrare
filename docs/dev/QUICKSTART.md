@@ -30,7 +30,7 @@ populated database, whose pre-upgrade copy is `pg_dump`'s to take and
 `PATH`, and the container image ships 18 for backups).
 
 The embedding models are not part of that toolchain. They are set up in the
-app, under **Settings → AI rules → Einbettung**, and downloaded into the model
+app, under **Settings → AI rules → Embedding**, and downloaded into the model
 directory — in a dev checkout `~/.cache/narrare/models` (`NARRE_MODEL_DIR`
 moves it), in the shipped image the `models` volume. Each catalogue entry
 carries its own measured minimum, and the download refuses a disk that cannot
