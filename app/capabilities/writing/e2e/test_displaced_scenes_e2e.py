@@ -239,6 +239,48 @@ def test_displaced_scenes_preview_restore_keyboard_and_persistence(
     expect(page.get_by_test_id("displaced-scenes-door")).to_be_visible()
 
 
+def test_displaced_scenes_list_failure_is_retryable(installed: Stack, page: Page) -> None:
+    seed = _seed_replacement_book()
+    novel_id = seed["novel_id"]
+    pattern = f"**/api/writing/novels/{novel_id}/displaced-scenes"
+    failed = {"count": 0}
+
+    def fail_once(route: Any) -> None:
+        if (
+            route.request.method == "GET"
+            and route.request.url.split("?")[0].endswith(
+                f"/api/writing/novels/{novel_id}/displaced-scenes"
+            )
+            and failed["count"] == 0
+        ):
+            failed["count"] += 1
+            route.fulfill(
+                status=500,
+                content_type="application/json",
+                body='{"detail":"displaced scenes unavailable"}',
+            )
+            return
+        route.continue_()
+
+    page.route(pattern, fail_once)
+    try:
+        _open(page, novel_id)
+        error = page.get_by_test_id("displaced-scenes-error")
+        expect(error).to_be_visible()
+        expect(error).to_contain_text(t("writing.displaced.listFailed"))
+        expect(page.get_by_test_id("displaced-scenes-door")).to_have_count(0)
+        assert failed["count"] == 1
+        assert_accessible(page)
+
+        error.get_by_role("button", name=t("writing.displaced.retry")).click()
+        expect(page.get_by_test_id("displaced-scenes-door")).to_be_visible()
+        expect(error).to_have_count(0)
+    finally:
+        page.unroute(pattern, fail_once)
+    dialog = _open_dialog(page)
+    expect(dialog.get_by_test_id("displaced-entry")).to_have_count(2)
+
+
 def test_displaced_scenes_dialog_clears_axe_in_the_dark(installed: Stack, page: Page) -> None:
     set_theme("dark")
     seed = _seed_replacement_book()

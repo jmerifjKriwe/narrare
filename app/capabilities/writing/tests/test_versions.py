@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
@@ -2167,3 +2167,43 @@ async def test_multi_chapter_import_shares_import_id_and_orders_rescues() -> Non
             assert row["position"] == position
             assert row["char_count"] == len(text)
             assert row["content_hash"] == hashlib.sha256(text.encode()).hexdigest()
+
+
+async def test_displaced_list_defers_text_while_detail_and_restore_keep_it() -> None:
+    body = "Erster Absatz.\n\nZweiter Absatz mit Umlaut äöü."
+    async with _client() as client:
+        novel_id, chapter_id = await _create_displaced_book(client)
+        await _create_displaced_scene(client, chapter_id, "Alt", body)
+        await _import_replacement(client, novel_id, chapter_id, [("Neu", "Neu.")])
+        listed = await _displaced_list(client, novel_id)
+        assert len(listed) == 1
+        entry = listed[0]
+
+        async with Session() as session:
+            repository = SceneVersionRepository(session, LOCAL_USER_ID)
+            rows = await repository.list_displaced_for_novel(UUID(novel_id))
+            assert len(rows) == 1
+            assert "text" in inspect(rows[0]).unloaded
+            assert rows[0].id == UUID(entry["id"])
+
+        async with Session() as detail_session:
+            detail_repository = SceneVersionRepository(detail_session, LOCAL_USER_ID)
+            loaded = await detail_repository.get_displaced(UUID(novel_id), UUID(entry["id"]))
+            assert loaded is not None
+            assert "text" not in inspect(loaded).unloaded
+            assert loaded.text == body
+
+        detail = await client.get(f"/api/writing/novels/{novel_id}/displaced-scenes/{entry['id']}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["text"] == body
+
+        target = await client.post(
+            f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ziel"}
+        )
+        assert target.status_code == 201, target.text
+        restored = await client.post(
+            f"/api/writing/novels/{novel_id}/displaced-scenes/{entry['id']}/restore",
+            json={"chapter_id": target.json()["id"]},
+        )
+        assert restored.status_code == 201, restored.text
+        assert restored.json()["body"] == body

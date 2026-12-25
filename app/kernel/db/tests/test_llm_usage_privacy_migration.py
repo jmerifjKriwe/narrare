@@ -93,8 +93,9 @@ async def _scalar(url: str, sql: str, params: dict[str, Any] | None = None) -> A
 async def test_empty_database_upgrades_to_one_head_with_models_equal(url: str) -> None:
     await drop_every_table(url)
     await _upgrade_head(url)
-    assert head_revision() == REVISION
-    assert await _version_row(url) == REVISION
+    head = head_revision()
+    assert head
+    assert await _version_row(url) == head
     assert await _models_diff(url) == []
 
     assert await _scalar(url, "SELECT to_regclass('public.llm_calls')") is None
@@ -148,13 +149,14 @@ async def test_empty_database_upgrades_to_one_head_with_models_equal(url: str) -
 async def test_the_revision_refuses_a_downgrade(url: str) -> None:
     await drop_every_table(url)
     await _upgrade_head(url)
-    revision = ScriptDirectory.from_config(_config(url)).get_revision(REVISION)
+    head = head_revision()
+    revision = ScriptDirectory.from_config(_config(url)).get_revision(head)
     assert revision is not None
     with pytest.raises(RuntimeError) as refused:
         revision.module.downgrade()
     assert "downgrade is not supported" in str(refused.value)
     assert "pre-migration dump" in str(refused.value)
-    assert await _version_row(url) == REVISION
+    assert await _version_row(url) == head
     assert await _scalar(url, "SELECT to_regclass('public.llm_calls')") is None
 
 

@@ -64,6 +64,7 @@ export function DisplacedScenesDialog({
   activeChapterId,
   openerId,
   onClose,
+  onRestoreStart,
   onRestored,
 }: {
   novelId: string;
@@ -71,6 +72,7 @@ export function DisplacedScenesDialog({
   activeChapterId: string | null;
   openerId: string;
   onClose: () => void;
+  onRestoreStart?: () => void;
   onRestored: (scene: Scene) => void;
 }) {
   const t = useTranslation();
@@ -100,6 +102,7 @@ export function DisplacedScenesDialog({
   function restoreSelected() {
     if (selectedId === null || chapterId === "") return;
     setRestoreError(false);
+    onRestoreStart?.();
     restore.mutate(
       { versionId: selectedId, chapterId },
       {

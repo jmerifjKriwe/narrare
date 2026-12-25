@@ -1049,6 +1049,22 @@ export function WorkspacePage() {
     }
   }
 
+  /** Pin the current editor's scene across a rescue restore's cache
+   *  refresh: the restored row is newest by updated_at, and a default
+   *  selection (`selection === null`) would otherwise switch to it before
+   *  the flush guard settles and retire an unsaved draft. Writing the
+   *  active scene as the explicit selection keeps the draft and editor
+   *  pinned until requestSelect's flush succeeds or the writer discards. */
+  function pinActiveSelection() {
+    const current = activeEntryRef.current;
+    if (current === null) return;
+    setSelection((previous) =>
+      previous?.kind === "scene" && previous.id === current.scene.id
+        ? previous
+        : { kind: "scene", id: current.scene.id },
+    );
+  }
+
   /** A landed rescue restore: the new scene is selected in the chosen
    *  chapter through the page's flush-first switch, and the chapter opens
    *  so the new row is visible in the tree. The dialog closes first; the
@@ -1501,7 +1517,9 @@ export function WorkspacePage() {
                   activity={activity}
                   storyboard={storyboard}
                   displacedCount={displacedScenes.data?.length ?? 0}
+                  displacedError={displacedScenes.isError}
                   onOpenDisplacedScenes={() => setDisplacedOpen(true)}
+                  onRetryDisplacedScenes={() => void displacedScenes.refetch()}
                 />
               </div>
             </div>
@@ -1639,6 +1657,7 @@ export function WorkspacePage() {
           activeChapterId={activeChapter?.id ?? null}
           openerId="displaced-scenes-door"
           onClose={() => setDisplacedOpen(false)}
+          onRestoreStart={pinActiveSelection}
           onRestored={handleDisplacedRestored}
         />
       )}

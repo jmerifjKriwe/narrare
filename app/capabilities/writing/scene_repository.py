@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import and_, func, literal, select, update
+from sqlalchemy.orm import defer
 
 from app.capabilities.writing.models import SceneComment, SceneVersion
 from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
@@ -401,6 +402,7 @@ class SceneVersionRepository(ScopedRepository[SceneVersion]):
         """Assigned rescue rows of one novel, newest import first, source order."""
         result = await self.session.scalars(
             self.query()
+            .options(defer(SceneVersion.text))
             .where(
                 SceneVersion.novel_id == novel_id,
                 SceneVersion.kind == "import-replace",
