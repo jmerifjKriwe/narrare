@@ -1,20 +1,20 @@
-"""The schema's two paths, held equal by one gate.
+"""The schema's two test/development helpers, held equal by one gate.
 
-``init_schema`` is the product's path: the three extensions, then the history
-— replayed on a fresh database, bootstrap-stamped onto a models-built one
-(design D4), upgraded in place on a versioned one — so an upgrade can reach a
-database that already exists, which ``create_all`` never could.
-``reset_schema`` is the tests' path: drop everything and build from the
-models, so what a test sees is exactly what the models say. The gate in
-``app/kernel/db/tests/test_migrations.py`` — an empty database replayed to
-head equals the models — is what keeps the two paths identical (design
-D12), not discipline.
+``init_schema`` is the privileged test/dev helper: the three extensions, then
+the history — replayed on a fresh database, bootstrap-stamped onto a
+models-built one (design D4), upgraded in place on a versioned one — so an
+upgrade can reach a database that already exists, which ``create_all`` never
+could. Production never starts from here: the app only verifies the head and
+schema setup runs through ``python -m app.kernel.db.migrate`` with its own
+privileged URL. ``reset_schema`` is the tests' path: drop everything and build
+from the models, so what a test sees is exactly what the models say. The gate
+in ``app/kernel/db/tests/test_migrations.py`` — an empty database replayed to
+head equals the models — is what keeps the two paths identical (design D12),
+not discipline.
 
-``just db-init`` brings the development database up idempotently;
-``just db-reset`` throws it away and re-runs it.
+``just db-init`` runs the migration command with an explicit privileged
+development URL; ``just db-reset`` throws the database away and re-runs it.
 """
-
-import asyncio
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -29,11 +29,11 @@ async def init_schema(database_url: str) -> None:
     A fresh database is replayed from nothing, a models-built one is
     bootstrap-stamped once its schema equals the models', a versioned one is
     upgraded in place — ``prepare_database`` decides, and refuses by name
-    anything else. The dump is the startup/upgrade path's concern (design
-    D5), and ``just db-init`` is that path for a development database: one
-    behind head takes the same pre-upgrade dump the app's own startup
-    would, under the same default — ``NARRE_MIGRATION_BACKUP``, a dump when
-    revisions are pending and tables exist. A suite that must not dump sets
+    anything else. The pre-migration dump is the migration command's concern
+    (design D5), and ``just db-init`` runs that command for a development
+    database: one behind head takes the same pre-upgrade dump, under the same
+    default — ``NARRE_MIGRATION_BACKUP``, a dump when revisions are pending
+    and tables exist. A suite that must not dump sets
     ``NARRE_MIGRATION_BACKUP=skip`` (the API conftest does).
     """
     await prepare_database(database_url)
@@ -62,20 +62,9 @@ async def reset_schema(database_url: str) -> None:
     await engine.dispose()
 
 
-def init_database(database_url: str) -> None:
-    """The sync entry point for recipes, conftests and scripts."""
-    asyncio.run(init_schema(database_url))
-
-
 if __name__ == "__main__":
-    # The bootstrap path logs its constraint renames at INFO; a bare
-    # ``python -m`` configures no logging, and the default root level would
-    # drop them from the recipe's output.
-    from logging import INFO, basicConfig
+    # Never promote the runtime URL to a privileged migration connection: the
+    # old module entry point delegates to the privileged migration command.
+    from app.kernel.db.migrate import main
 
-    basicConfig(level=INFO)
-
-    from app.kernel.db.session import DATABASE_URL
-
-    init_database(DATABASE_URL)
-    print(f"schema ready: {DATABASE_URL.rsplit('/', 1)[-1]}")
+    raise SystemExit(main())

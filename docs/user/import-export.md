@@ -35,34 +35,29 @@ on a server you control you can also export straight into a directory.
 ### Server paths in the packaged installation
 
 A server path is a path as seen inside Narrare's container, not a path on
-the host. The packaged image runs as UID 99 (GID 100), and the release
-compose file mounts only the `backups` volume at `/backups` and the `models`
-volume at `/var/lib/narrare/models`: there is no general data directory for
-archives, and a directory that exists only on the host is invisible to the
-API. A path export into an unmounted, unwritable location is refused as
-unwritable, and a path import from one is refused as not a readable
-directory. Mount an archives directory of your own before using path mode:
+the host. The packaged image runs as UID 99 (GID 100). The release compose
+file, the single container and the Unraid template provide a persistent
+`archives` volume at `/archives` and set `NARRE_INTERCHANGE_ROOT=/archives`,
+so server-side path mode is enabled and confined to that directory. The
+container's `/archives/exports/…` and `/archives/imports/…` below are then
+the same directories on the host under the volume (for the compose file,
+the `archives` named volume mounted at `/archives`; for a single container,
+the host directory passed with `-v /srv/narrare/archives:/archives`; for
+Unraid, the **Archives** path, by default
+`/mnt/user/appdata/narrare/archives`): retrieve a path export there, and
+place an import directory there, readable by UID 99.
 
-Create the directory on the host, owned by the container's UID 99 and
-GID 100 so Narrare can write exports into it and read imports from it —
-for example with `install -d -o 99 -g 100 /srv/narrare/archives`, run by a
-user allowed to set that ownership — then add this line to the `volumes`
-list of the `app` service in `docker-compose.release.yml`, beside the
-existing `backups` and `models` lines:
+Path mode accepts an absolute path under the configured root or a path
+relative to it; the root itself is refused. A path outside the root —
+including a prefix lookalike such as `/archives2` or any `..` component — and
+any symbolic link below the root, whether it points inside or outside, is
+refused with `422` on the `path` field and neither reads nor writes the
+target. Without `NARRE_INTERCHANGE_ROOT`, path mode is disabled: both path
+export and path import are refused with `422` on `path`, while ZIP export and
+multipart upload import keep working unchanged.
 
-```yaml
-      - /srv/narrare/archives:/archives
-```
-
-For the single container, pass `-v /srv/narrare/archives:/archives`
-instead. The container paths used below — `/archives/exports/…` and
-`/archives/imports/…` — are then the same directories on the host under
-`/srv/narrare/archives/…`: retrieve a path export there, and place an
-import directory there, readable by UID 99. Outside a container, use any
-directory the Narrare process can write to (export) or read (import) in
-place of the mounted `/archives`.
-
-On a server with that mount you can export straight into a directory:
+On a packaged install you can export straight into a directory under
+`/archives`:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/<novel_id>/export \
@@ -75,6 +70,16 @@ many chapters and entries it holds. The target must not already hold files:
 an existing non-empty directory is refused rather than overwritten, so an
 export never shrinks what a previous one wrote.
 
+**Upgrading from a manual archives mount:** an existing install that mounted
+a host directory or volume at `/archives` keeps that container path, and the
+image's default `NARRE_INTERCHANGE_ROOT=/archives` keeps working with it.
+Keep the old `- /srv/narrare/archives:/archives` (or equivalent) mount in
+place, or copy its contents into the new `archives` named volume and drop
+the manual mount. Native installs and individual directories set
+`NARRE_INTERCHANGE_ROOT` to the absolute directory the Narrare process can
+read and write; a malformed value refuses startup, and in a container the
+directory must exist and be accessible to UID 99/GID 100.
+
 The import half has no surface in the interface — it is an API call. As an
 upload, creating a new book:
 
@@ -84,8 +89,8 @@ curl -X POST http://localhost:8000/api/writing/novels/import \
 ```
 
 From a server-side directory holding the same layout instead — place the
-exported directory on the host at `/srv/narrare/archives/imports/my-book`,
-readable by UID 99, and name its container path:
+exported directory in the archives volume under `imports/my-book`, readable
+by UID 99, and name its container path:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/import \
@@ -106,6 +111,13 @@ chapters and entries merge into the named book. A successful import answers
 `201` with a report of what was new, revised, already current, renamed, or
 refused as a conflict.
 
+A merging import that revises a chapter replaces that chapter's scenes with
+the archive's scenes under new scene ids. The current text of every replaced
+scene is kept in the book as a rescue copy and can be restored as a new scene
+from the **Replaced scenes** dialog in the workspace. The ZIP format itself is
+unchanged: exports contain only manuscript and knowledge, never versions,
+comments or rescue copies. Deleting the book removes its rescue copies too.
+
 Two size limits bound an import, and they measure different things. An
 uploaded archive file may be at most 20,000,000 bytes; larger uploads are
 refused before parsing with `413`. Whatever the source, the archive's files
@@ -121,24 +133,26 @@ The refusals an operator meets, on import:
 - `413` — the uploaded archive is larger than 20,000,000 bytes; the limit is
   on the archive file itself, and re-exporting the same book gives the same
   archive, so it stays over the limit. Put the exported directory into the
-  target instance's mounted archives directory — on the host under
-  `/srv/narrare/archives/imports/…`, named in the container as
-  `/archives/imports/…`, as in the
+  target instance's configured archives volume — under `imports/my-book`
+  at `/archives/imports/my-book`, as in the
   [Server paths](#server-paths-in-the-packaged-installation) section above
   — and import it by that server path instead: the 20 MB check
   applies to uploads only, while the 100,000,000-byte expanded cap still
   applies.
 - `422` — the request or the archive is at fault, and the body says which:
-  a named field when both or neither of `archive`/`path` were given or the
-  server path is not a readable directory, or the offending archive file
-  with the reason when the archive is unreadable or malformed — including
-  one whose files expand past 100,000,000 bytes.
+  a named field when both or neither of `archive`/`path` were given, when
+  server-side path mode is disabled (`NARRE_INTERCHANGE_ROOT` unset), when
+  the server path is outside the root or crosses a symlink, or when it is
+  not a readable directory; or the offending archive file with the reason
+  when the archive is unreadable or malformed — including one whose files
+  expand past 100,000,000 bytes.
 
 On a path export the matching refusals are `404` for a book that does not
 exist, `409` with the code `target_not_empty` when the target directory
 already holds files, and `422` naming the `path` field when no path is
-given, the path is unwritable, or it names an existing file. A target
-directory that does not exist yet is created.
+given, path mode is disabled, the path is outside the root or crosses a
+symlink, the path is unwritable, or it names an existing file. A target
+directory that does not exist yet is created inside the root.
 
 ## What this is not
 

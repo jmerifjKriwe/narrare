@@ -35,6 +35,12 @@ app into a restart loop; recovery returns readiness to 200 without a restart.
   restart a container for being unhealthy under `restart: unless-stopped` (the
   probe does not kill the process). Recovery makes `/api/ready` return 200 again
   with the same process.
+- The app receives runtime credentials only (`NARRE_DB_USER`, `narrare_app`
+  by default, and `NARRE_DB_PASSWORD`); `NARRE_MIGRATION_DATABASE_URL` belongs
+  to the one-shot `migrate` service and never reaches the app. The app sets
+  `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1`; `migrate` provisions the runtime
+  role, creates the extensions and brings the schema to head before the app
+  starts.
 - The app does not exit on a database error in a request or probe; the existing
   startup order (`postgres` healthy → `migrate` completed → app) keeps a missing
   database at first start from spinning the app, and the documented restart
@@ -50,13 +56,17 @@ app into a restart loop; recovery returns readiness to 200 without a restart.
   `/api/health` stays 200 when the DB is down, no provider call.
 - `app/api/test_origin_guard.py`: `/api/ready` with an unknown Host is 403,
   with the configured Host is reachable, and safe GET without Origin works.
-- Container gate (`_container-gates.yml` / container-smoke): start Compose-like
-  stack, wait for healthy/ready 200, interrupt only the app's database link
-  (e.g. pause/stop postgres or block its port while the app container keeps
-  running), assert `/api/health` stays 200, `/api/ready` becomes 503, the app
-  container keeps its `StartedAt` and `RestartCount` does not increase; release
-  the database, assert `/api/ready` returns 200 without restart. No provider
-  request in the test.
+- Container gate (`_container-gates.yml` `container-readiness`): start a
+  pgvector PostgreSQL, run the privileged migration command
+  (`python -m app.kernel.db.migrate`) with `NARRE_MIGRATION_DATABASE_URL` and
+  runtime role `narrare_app`, then start the app with runtime credentials only
+  and `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1`; wait for `/api/health` and
+  `/api/ready` 200, interrupt only the app's database link (e.g. pause the
+  postgres container while the app keeps running), assert `/api/health` stays
+  200, `/api/ready` becomes 503, the app container keeps its `StartedAt` and
+  `RestartCount` does not increase; release the database, assert `/api/ready`
+  returns 200 without restart. No provider request in the test and no secret in
+  argv or logs (private env files, mode 600).
 - Static contract test: Compose healthcheck targets `/api/ready` and the
   Dockerfile comment no longer claims no route proves the database.
 - Docs: `docs/user/install.md` and `docs/user/troubleshooting.md` describe

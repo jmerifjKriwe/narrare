@@ -27,8 +27,8 @@ why each piece is shaped the way it is lives in the design spec, not here.
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
-smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
-gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
+smoke-starts it and pushes the candidate as `:sha-<commit>`; the four gates
+pull that same `:sha-<commit>` candidate. The final `publish` job reads
 the package's active GHCR version tags and decides which shared tags may move:
 `:<version>` is always promoted first from the tested candidate; in a second
 call, `:<major.minor>` is copied from `:<version>` only when the candidate is at

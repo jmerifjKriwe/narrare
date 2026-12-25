@@ -60,6 +60,22 @@ def test_dockerfile_keeps_the_probe_in_compose_and_drops_the_stale_comment() -> 
     assert "compose" in lowered
 
 
+def test_compose_starts_postgres_then_migrate_then_app_with_runtime_only_credentials() -> None:
+    compose = _yaml(COMPOSE)
+    services = compose["services"]
+    app = services["app"]
+    migrate = services["migrate"]
+    assert "NARRE_MIGRATION_DATABASE_URL" not in app["environment"]
+    assert app["environment"]["NARRE_DB_USER"] == "${NARRE_DB_USER:-narrare_app}"
+    assert app["environment"]["NARRE_REQUIRE_UNPRIVILEGED_RUNTIME"] == "1"
+    assert app["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert app["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert migrate["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert migrate["command"] == [".venv/bin/python", "-m", "app.kernel.db.migrate"]
+    assert "NARRE_MIGRATION_DATABASE_URL" in migrate["environment"]
+    assert migrate["environment"]["NARRE_DB_USER"] == "${NARRE_DB_USER:-narrare_app}"
+
+
 def test_container_gate_proves_a_database_outage_without_restarting_the_app() -> None:
     jobs = _yaml(GATES)["jobs"]
     assert "container-readiness" in jobs
@@ -82,6 +98,19 @@ def test_container_gate_proves_a_database_outage_without_restarting_the_app() ->
     assert "NARRE_ALLOW_FAKE" not in combined
     assert "NARRE_LLM_PROVIDER" not in combined
     assert "NARRE_EMBEDDING_PROVIDER" not in combined
+    assert "NARRE_MIGRATION_DATABASE_URL" in combined
+    assert "NARRE_DB_USER=narrare_app" in combined
+    assert "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1" in combined
+    assert "-m app.kernel.db.migrate" in combined
+    assert combined.index("app.kernel.db.migrate") < combined.index(
+        "docker run -d --name readiness-app"
+    )
+    assert combined.index("pg_isready") < combined.index("app.kernel.db.migrate")
+    assert "umask 077" in combined
+    assert "-e NARRE_DB_PASSWORD=" not in combined
+    assert "-e NARRE_MIGRATION_DATABASE_URL=" not in combined
+    assert "-e NARRE_SECRET_KEY=" not in combined
+    assert "--env-file" in combined
 
     start = next(
         text for text in runs.values() if "docker run -d --name readiness-app" in text
@@ -90,7 +119,12 @@ def test_container_gate_proves_a_database_outage_without_restarting_the_app() ->
         line for line in start.splitlines() if "docker run -d --name readiness-app" in line
     )
     assert "--restart unless-stopped" in app_run
-    assert "NARRE_UPDATE_CHECK_URL=off" in app_run
+    assert '--env-file "$work/app.env"' in app_run
+    assert "NARRE_UPDATE_CHECK_URL=off" in combined
+    assert "NARRE_MIGRATION_DATABASE_URL" not in app_run
 
     cleanup = next(step for step in steps if step.get("name") == "Clean up")
     assert cleanup.get("if") == "always()"
+    cleanup_run = str(cleanup.get("run", ""))
+    assert "readiness-migrate" in cleanup_run
+    assert 'rm -rf "$work"' in cleanup_run

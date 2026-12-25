@@ -28,7 +28,9 @@ VARIABLES = frozenset(
         "NARRE_DB_PASSWORD",
         "NARRE_DB_PORT",
         "NARRE_DB_SSLMODE",
+        "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME",
         "NARRE_SECRET_KEY",
+        "NARRE_INTERCHANGE_ROOT",
         "NARRE_ALLOWED_ORIGINS",
         "NARRE_EMBEDDING_PROVIDER",
         "NARRE_EMBEDDING_BASE_URL",
@@ -101,6 +103,7 @@ def test_secrets_are_masked() -> None:
         "NARRE_LLM_API_KEY",
     ):
         assert configs[name].get("Mask") == "true", f"{name} is visible in the template"
+    assert "NARRE_MIGRATION_DATABASE_URL" not in configs
 
 
 def test_the_shipped_artifacts_never_set_the_switch() -> None:
@@ -153,6 +156,25 @@ def test_the_model_directory_is_a_named_volume_and_a_path_field() -> None:
     assert "models" in compose["volumes"]
     models = _configs()["/var/lib/narrare/models"]
     assert (models.get("Type"), models.get("Required")) == ("Path", "false")
+
+
+def test_the_archives_volume_and_root_are_shipped_and_pinned() -> None:
+    """The named archives volume carries server-side path interchange, and the
+    template's Archives path plus NARRE_INTERCHANGE_ROOT point at it."""
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert "archives:/archives" in compose["services"]["app"]["volumes"]
+    assert "archives" in compose["volumes"]
+    assert compose["services"]["app"]["environment"]["NARRE_INTERCHANGE_ROOT"] == (
+        "${NARRE_INTERCHANGE_ROOT-/archives}"
+    )
+    configs = _configs()
+    archives = configs["/archives"]
+    assert archives.get("Mode") == "rw"
+    assert archives.get("Type") == "Path"
+    assert archives.get("Default", "").startswith("/mnt/user/")
+    root = configs["NARRE_INTERCHANGE_ROOT"]
+    assert root.get("Default") == "/archives"
+    assert root.get("Required") == "false"
 
 
 def test_the_container_reaches_a_host_endpoint_by_name() -> None:
@@ -238,3 +260,108 @@ def test_the_overview_names_the_prerequisite() -> None:
     overview = _root().findtext("Overview") or ""
     assert "CREATE EXTENSION vector" in overview
     assert "no database" in overview
+
+
+def _compose() -> Any:
+    import yaml  # pyright: ignore[reportMissingTypeStubs]
+
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+
+
+def test_release_compose_requires_postgres_credentials_without_shared_defaults() -> None:
+    """No default password may ship in the release compose file."""
+    raw = COMPOSE.read_text(encoding="utf-8")
+    services = _compose()["services"]
+    postgres = services["postgres"]["environment"]
+    assert postgres["POSTGRES_USER"] == "${POSTGRES_USER:?set POSTGRES_USER in .env}"
+    assert postgres["POSTGRES_PASSWORD"] == "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+    assert postgres["POSTGRES_DB"] == "${NARRE_DB_NAME:-narrare}"
+    healthcheck = " ".join(services["postgres"]["healthcheck"]["test"])
+    assert "POSTGRES_USER" in healthcheck
+    assert "NARRE_DB_USER:-narrare}" not in raw
+    for required in (
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "NARRE_DB_PASSWORD",
+        "NARRE_MIGRATION_DATABASE_URL",
+        "NARRE_SECRET_KEY",
+    ):
+        assert f"{required}:-" not in raw
+
+
+def test_release_compose_has_a_one_shot_migrate_service_and_start_order() -> None:
+    services = _compose()["services"]
+    app = services["app"]
+    migrate = services["migrate"]
+    postgres = services["postgres"]
+    assert migrate["image"] == app["image"]
+    assert migrate["restart"] == "no"
+    assert "app.kernel.db.migrate" in " ".join(str(part) for part in migrate["command"])
+    assert migrate["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+    assert postgres["healthcheck"]["test"]
+    assert app["depends_on"] == {
+        "postgres": {"condition": "service_healthy"},
+        "migrate": {"condition": "service_completed_successfully"},
+    }
+    env = migrate["environment"]
+    assert env["NARRE_MIGRATION_DATABASE_URL"].startswith("${NARRE_MIGRATION_DATABASE_URL:?")
+    assert env["NARRE_DB_USER"] == "${NARRE_DB_USER:-narrare_app}"
+    assert env["NARRE_DB_PASSWORD"].startswith("${NARRE_DB_PASSWORD:?")
+    assert env["NARRE_DB_HOST"] == "postgres"
+    assert env["NARRE_DB_PORT"] == "5432"
+    assert env["NARRE_DB_NAME"] == "${NARRE_DB_NAME:-narrare}"
+    assert "NARRE_FORMER_DB_USER" in env
+    assert "NARRE_DB_USER" in migrate["environment"]
+
+
+def test_release_compose_app_has_only_runtime_credentials() -> None:
+    app = _compose()["services"]["app"]
+    env = app["environment"]
+    assert "NARRE_MIGRATION_DATABASE_URL" not in env
+    assert env["NARRE_DB_USER"] == "${NARRE_DB_USER:-narrare_app}"
+    assert env["NARRE_DB_PASSWORD"].startswith("${NARRE_DB_PASSWORD:?")
+    assert env["NARRE_REQUIRE_UNPRIVILEGED_RUNTIME"] == "1"
+    assert env["NARRE_SECRET_KEY"].startswith("${NARRE_SECRET_KEY:?")
+    assert "NARRE_DB_SSLMODE" in env
+    # Healthcheck stays the image's own interpreter (Befund 22 comes later).
+    assert app["healthcheck"]["test"][0] == "CMD"
+
+
+def test_unraid_template_carries_runtime_credentials_only() -> None:
+    configs = _configs()
+    assert configs["NARRE_DB_USER"].get("Default") == "narrare_app"
+    assert configs["NARRE_DB_PASSWORD"].get("Required") == "true"
+    assert configs["NARRE_DB_PASSWORD"].get("Default") == ""
+    raw = TEMPLATE.read_text(encoding="utf-8")
+    for migration_only in ("NARRE_MIGRATION_DATABASE_URL", "NARRE_FORMER_DB_USER"):
+        assert migration_only not in configs, f"{migration_only} reaches the long-lived app"
+        assert migration_only not in raw, f"{migration_only} is named in the app template"
+
+
+def test_unraid_docs_keep_the_privileged_url_in_a_migration_only_env_file() -> None:
+    install = (ROOT / "docs/user/install.md").read_text(encoding="utf-8")
+    unraid = install.partition("## Unraid")[2].partition("## Upgrading")[0]
+    assert "/mnt/user/appdata/narrare/migrate.env" in unraid
+    assert "migration-only" in unraid.lower()
+    assert "docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env" in unraid
+    assert "never the privileged migration URL" in unraid
+    assert "mode 600" in unraid
+
+
+def test_container_smoke_runs_migrate_before_app_and_probes_runtime_denials() -> None:
+    action = (ROOT / ".github/actions/container-smoke/action.yml").read_text(encoding="utf-8")
+    assert "app.kernel.db.migrate" in action
+    assert action.index("app.kernel.db.migrate") < action.index("docker run -d --name smoke-app")
+    assert "docker exec smoke-pg pg_isready" in action
+    for statement in (
+        "CREATE TABLE",
+        "CREATE EXTENSION",
+        "CREATE ROLE",
+        "CREATE DATABASE",
+        "has_schema_privilege",
+    ):
+        assert statement in action
+    assert "narrare_app" in action
+    assert "-e NARRE_DB_PASSWORD=" not in action
+    assert "-e NARRE_SECRET_KEY=" not in action
+    assert "--env-file" in action

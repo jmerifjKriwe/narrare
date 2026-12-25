@@ -723,7 +723,6 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         CONTAINER_GATES: {
             "e2e-app",
             "readiness-app",
-            "ext-app",
             "ext-user",
             "ext-incomplete",
         },
@@ -747,18 +746,25 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
     assert not missing, "these fake app containers would refuse to start:\n" + "\n".join(missing)
 
 
-def test_the_plain_gate_passes_the_database_credentials_to_the_app() -> None:
-    # The plain-PostgreSQL step must fail on the missing extension, not on
-    # authentication: the app run carries the server's password and a
-    # generated secret key, exactly as the pre-dedup copies did.
+def test_the_plain_gate_passes_the_database_credentials_to_the_migration_command() -> None:
+    # The plain-PostgreSQL step must fail on the missing extension in the
+    # migration command's own logs, not on authentication: the migrate run
+    # gets the privileged URL and runtime role through a private env file,
+    # with no password in argv.
     plain = _step(
         _load_yaml(CONTAINER_GATES)["jobs"]["container-external"],
         "A plain PostgreSQL is refused by name",
     )
     run = str(plain.get("run", ""))
-    assert "key=$(docker run" in run
-    assert "-e NARRE_DB_PASSWORD=narrare" in run
-    assert '-e NARRE_SECRET_KEY="$key"' in run
+    assert "NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:narrare@ext-plain" in run
+    assert "NARRE_DB_USER=narrare_app" in run
+    assert "NARRE_DB_PASSWORD=" in run
+    assert "--env-file" in run
+    assert "-m app.kernel.db.migrate" in run
+    assert "-e NARRE_DB_PASSWORD=" not in run
+    assert "-e NARRE_SECRET_KEY=" not in run
+    assert "cannot provide the extension" in run
+    assert "'vector'" in run
 
 
 def test_the_smoke_starts_a_bare_container_without_a_provider_or_switch() -> None:
@@ -2015,7 +2021,7 @@ import time
 # kill this process (exit 141), not raise a swallowed BrokenPipeError.
 signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
-STARTUP = "database NARRE_DB_* → narrare@smoke-pg:5432/narrare"
+STARTUP = "database NARRE_DB_* → narrare_app@smoke-pg:5432/narrare"
 
 
 def startup_log():
@@ -2251,6 +2257,12 @@ def default_state():
         "volumes": {},
         "containers": {},
         "databases": {},
+        "runtime_password": "",
+        "former_password": "",
+        "former_login": True,
+        "migrations": [],
+        "previous_migrations": [],
+        "retires": [],
     }
 
 
@@ -2297,6 +2309,17 @@ def option(arguments, name):
     return ""
 
 
+def env_values(path):
+    values = {}
+    if not path:
+        return values
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+    return values
+
+
 def app_volume_name(arguments):
     for index, argument in enumerate(arguments):
         if argument == "-v" and index + 1 < len(arguments):
@@ -2322,14 +2345,16 @@ def start_app(arguments, state):
     if image == CANDIDATE:
         head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
         if database.get("revision") != head:
-            Path(SNAPSHOT).write_text(json.dumps(database), encoding="utf-8")
-            if os.environ.get("FAKE_MISSING_DUMP") != "1":
-                target_dir = Path(VOLUME_ROOT) / volume
-                target_dir.mkdir(parents=True, exist_ok=True)
-                (target_dir / "narrare-fake.dump").write_bytes(b"PGDMP fake archive")
-            database["revision"] = head
+            sys.stderr.write("DatabaseNotReady: run the migration command first\\n")
+            return 1
     else:
-        database["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+        if os.environ.get("FAKE_PREVIOUS_SPLIT") == "1":
+            expected = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
+            if database.get("revision") != expected:
+                sys.stderr.write("DatabaseNotReady: run the migration command first\\n")
+                return 1
+        else:
+            database["revision"] = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
         database["has_scenes"] = os.environ.get("FAKE_PREVIOUS_API") == "new"
     save_database(database)
     save_state(state)
@@ -2337,11 +2362,16 @@ def start_app(arguments, state):
     return 0
 
 
-def start_pg(name, state):
+def start_pg(arguments, state):
+    name = option(arguments, "--name")
     if name in state["containers"]:
         sys.stderr.write("fake docker: container %s exists\\n" % name)
         return 1
     state["containers"][name] = {"kind": "pg"}
+    env = env_values(option(arguments, "--env-file"))
+    if env.get("POSTGRES_PASSWORD"):
+        state["former_password"] = env["POSTGRES_PASSWORD"]
+        state["former_login"] = True
     save_state(state)
     print("pg-container-id")
     return 0
@@ -2359,6 +2389,11 @@ def ephemeral(arguments, state):
         if "head_revision" in script:
             print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
             return 0
+        if "app.kernel.db.roles" in script or "app.kernel.db.migrate" in script:
+            if os.environ.get("FAKE_PREVIOUS_SPLIT") == "1":
+                return 0
+            sys.stderr.write("ModuleNotFoundError: No module named 'app.kernel.db.roles'\\n")
+            return 1
     for index, argument in enumerate(arguments):
         if argument.endswith("/verify_restore.py"):
             subcommand = arguments[index + 1] if index + 1 < len(arguments) else ""
@@ -2368,6 +2403,13 @@ def ephemeral(arguments, state):
                 return 0
             if subcommand == "revision":
                 print(os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac"))
+                return 0
+            if subcommand == "verify-key":
+                if os.environ.get("FAKE_KEY_VERIFY_FAIL") == "1":
+                    sys.stderr.write("error: simulated provider key verification failure\\n")
+                    return 1
+                print("provider key decrypted")
+                print("provider key verified against pre-upgrade snapshot")
                 return 0
             if subcommand == "verify-restore":
                 if os.environ.get("FAKE_VERIFY_FAIL") == "1":
@@ -2384,6 +2426,64 @@ def ephemeral(arguments, state):
                 )
                 print("source database unchanged at %s" % head)
                 return 0
+    if "app.kernel.db.migrate" in arguments:
+        values = env_values(option(arguments, "--env-file"))
+        database = load_database()
+        head = os.environ.get("FAKE_CANDIDATE_HEAD", "dd4b8de714ac")
+        image = ""
+        if "-m" in arguments:
+            position = arguments.index("-m")
+            if position > 0:
+                image = arguments[position - 1]
+        if image != CANDIDATE:
+            if os.environ.get("FAKE_PREVIOUS_MIGRATE_FAIL") == "1":
+                sys.stderr.write("previous migration failed\\n")
+                return 1
+            if not database.get("revision"):
+                database["revision"] = os.environ.get(
+                    "FAKE_PREVIOUS_REVISION", "ff57b3d53f67"
+                )
+                save_database(database)
+            state.setdefault("previous_migrations", []).append(values)
+            save_state(state)
+            print(
+                "database narrare at %s; runtime role %s ready"
+                % (database["revision"], values.get("NARRE_DB_USER", ""))
+            )
+            return 0
+        if "retire" in arguments:
+            if values.get("NARRE_DB_USER") != "narrare_app":
+                sys.stderr.write("retire: wrong runtime role\\n")
+                return 1
+            if values.get("NARRE_DB_PASSWORD") != state.get("runtime_password"):
+                sys.stderr.write("retire: runtime probe failed\\n")
+                return 1
+            if database.get("revision") != head:
+                sys.stderr.write("retire: runtime schema is behind head\\n")
+                return 1
+            state["former_login"] = False
+            state.setdefault("retires", []).append("retire")
+            save_state(state)
+            print("retired former role narrare (NOLOGIN)")
+            return 0
+        former = values.get("NARRE_FORMER_DB_USER", "")
+        if database.get("revision") != head:
+            if former:
+                Path(SNAPSHOT).write_text(json.dumps(database), encoding="utf-8")
+                if os.environ.get("FAKE_MISSING_DUMP") != "1":
+                    volume = app_volume_name(arguments)
+                    target_dir = Path(VOLUME_ROOT) / volume
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    (target_dir / "narrare-fake.dump").write_bytes(b"PGDMP fake archive")
+            database["revision"] = head
+        state["runtime_password"] = values.get("NARRE_DB_PASSWORD", "")
+        state.setdefault("migrations", []).append(
+            {"password": state["runtime_password"], "former": former}
+        )
+        save_database(database)
+        save_state(state)
+        print("database narrare at %s; runtime role narrare_app ready" % head)
+        return 0
     sys.stderr.write("fake docker: unexpected ephemeral invocation %r\\n" % (arguments,))
     return 2
 
@@ -2400,11 +2500,50 @@ def exec_command(arguments, state):
         if argument == "pg_isready":
             print("accepting connections")
             return 0
+        user = option(arguments, "-U")
         sql = ""
         if "-c" in arguments[index + 1 :]:
             command_index = arguments.index("-c", index + 1)
             if command_index + 1 < len(arguments):
                 sql = arguments[command_index + 1]
+        elif "-tAc" in arguments[index + 1 :]:
+            sql = option(arguments, "-tAc")
+        else:
+            try:
+                sql = sys.stdin.read()
+            except Exception:
+                sql = ""
+        if "CREATE ROLE" in sql:
+            save_state(state)
+            return 0
+        if "ALTER ROLE" in sql:
+            state["former_login"] = "LOGIN" in sql.upper().replace("NOLOGIN", "")
+            save_state(state)
+            return 0
+        if sql.strip() in ("SELECT 1", "SELECT 1;"):
+            password = os.environ.get("PGPASSWORD", "")
+            # The pinned image trusts local sockets and loopback TCP, and asks
+            # for scram-sha-256 on every other address. A login probe over
+            # 127.0.0.1 therefore proves no password.
+            host = option(arguments, "-h")
+            trust = host in ("", "localhost", "127.0.0.1", "::1")
+            if user == "narrare_app":
+                if not trust and password != state.get("runtime_password"):
+                    sys.stderr.write("psql: password authentication failed for narrare_app\\n")
+                    return 2
+                print("1")
+                return 0
+            if user == "narrare":
+                if not state.get("former_login", True):
+                    sys.stderr.write("psql: role narrare is not permitted to log in\\n")
+                    return 2
+                if not trust and password != state.get("former_password"):
+                    sys.stderr.write("psql: password authentication failed for narrare\\n")
+                    return 2
+                print("1")
+                return 0
+            print("1")
+            return 0
         match = re.search(r'CREATE DATABASE "([^"]+)"', sql)
         if match:
             database = match.group(1)
@@ -2430,6 +2569,14 @@ def main(arguments):
         with open(calls, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(arguments) + "\\n")
     state = load_state()
+    if arguments[:1] == ["inspect"]:
+        name = arguments[-1]
+        entry = state["containers"].get(name)
+        if not entry or entry.get("kind") != "pg":
+            sys.stderr.write("fake docker: no such container %s\\n" % name)
+            return 1
+        print("172.18.0.2")
+        return 0
     if arguments[:2] == ["network", "create"]:
         name = arguments[2] if len(arguments) > 2 else ""
         if name in state["networks"]:
@@ -2462,7 +2609,7 @@ def main(arguments):
     if arguments[:1] == ["run"]:
         name = option(arguments, "--name")
         if name.startswith("upgrade-pg-"):
-            return start_pg(name, state)
+            return start_pg(arguments, state)
         if name.startswith("upgrade-app-"):
             return start_app(arguments, state)
         sys.stderr.write("fake docker: unexpected run name %r\\n" % name)
@@ -2490,6 +2637,10 @@ def main(arguments):
             entry = state["containers"].pop(name, None)
             if entry and entry.get("kind") == "app":
                 state["image"] = ""
+            if entry and entry.get("kind") == "pg":
+                for database, owner in list(state["databases"].items()):
+                    if owner == name:
+                        state["databases"].pop(database, None)
         save_state(state)
         return 0
     if arguments[:1] == ["logs"]:
@@ -2738,6 +2889,9 @@ def _upgrade_env(
     prose_lost: bool = False,
     missing_dump: bool = False,
     verify_fail: bool = False,
+    key_verify_fail: bool = False,
+    previous_split: bool = False,
+    previous_migrate_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -2764,6 +2918,9 @@ def _upgrade_env(
         "FAKE_PROSE_LOST": "1" if prose_lost else "0",
         "FAKE_MISSING_DUMP": "1" if missing_dump else "0",
         "FAKE_VERIFY_FAIL": "1" if verify_fail else "0",
+        "FAKE_KEY_VERIFY_FAIL": "1" if key_verify_fail else "0",
+        "FAKE_PREVIOUS_SPLIT": "1" if previous_split else "0",
+        "FAKE_PREVIOUS_MIGRATE_FAIL": "1" if previous_migrate_fail else "0",
         "FAKE_PREVIOUS_REVISION": "dd4b8de714ac" if not migration_pending else "ff57b3d53f67",
         "FAKE_CANDIDATE_HEAD": "dd4b8de714ac",
     }
@@ -2853,6 +3010,9 @@ def _run_upgrade_seed(
     prose_lost: bool = False,
     missing_dump: bool = False,
     verify_fail: bool = False,
+    key_verify_fail: bool = False,
+    previous_split: bool = False,
+    previous_migrate_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -2864,6 +3024,9 @@ def _run_upgrade_seed(
         prose_lost=prose_lost,
         missing_dump=missing_dump,
         verify_fail=verify_fail,
+        key_verify_fail=key_verify_fail,
+        previous_split=previous_split,
+        previous_migrate_fail=previous_migrate_fail,
         migration_pending=migration_pending,
         run_id=run_id,
         github_env=github_env,
@@ -2898,6 +3061,49 @@ def test_the_upgrade_seeds_prose_as_a_scene_on_a_newer_previous_image(
     completed = _run_upgrade_seed(tmp_path, previous_api="new")
 
     assert completed.returncode == 0, _upgrade_failure(completed)
+
+
+def test_the_upgrade_migrates_a_split_previous_image_before_seeding_it(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", previous_split=True)
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert len(state["previous_migrations"]) == 1
+    previous_env = state["previous_migrations"][0]
+    assert previous_env["NARRE_MIGRATION_DATABASE_URL"].startswith("postgresql+asyncpg://")
+    assert previous_env["NARRE_DB_USER"] == "narrare_app"
+    calls = [
+        json.loads(line)
+        for line in (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    ]
+    previous = "ghcr.io/owner/repo:0.3.1"
+    migrated_at = next(
+        index
+        for index, call in enumerate(calls)
+        if "-m" in call and "app.kernel.db.migrate" in call and previous in call
+    )
+    started_at = next(
+        index for index, call in enumerate(calls) if "--name" in call and call[-1] == previous
+    )
+    assert migrated_at < started_at
+
+
+def test_the_upgrade_stops_before_seeding_when_the_previous_migration_fails(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path,
+        previous_api="new",
+        previous_split=True,
+        previous_migrate_fail=True,
+    )
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    assert "previous image's migration command failed" in completed.stdout + completed.stderr
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    assert not any(entry.get("kind") == "app" for entry in state["containers"].values())
 
 
 def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> None:
@@ -2994,6 +3200,40 @@ def test_the_upgrade_reports_no_dump_expected_without_a_migration(tmp_path: Path
     )
     calls = (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
     assert not any("verify-restore" in line for line in calls)
+    assert any("verify-key" in line for line in calls)
+
+
+def test_the_upgrade_verifies_the_stored_key_without_pending_revisions(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path, previous_api="new", migration_pending=False, run_id="key-check"
+    )
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "no dump expected" in output, _upgrade_failure(completed)
+    assert "provider key verified against pre-upgrade snapshot" in output, _upgrade_failure(
+        completed
+    )
+    calls = (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    assert any("verify-key" in line for line in calls)
+    assert not any("verify-restore" in line for line in calls)
+
+
+def test_the_upgrade_fails_when_the_stored_key_check_fails_without_pending_revisions(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path,
+        previous_api="new",
+        migration_pending=False,
+        key_verify_fail=True,
+        run_id="key-check-fail",
+    )
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    assert "stored provider key verification failed" in completed.stdout + completed.stderr
 
 
 def _stale_resources() -> dict[str, Any]:
@@ -3345,6 +3585,168 @@ def test_partial_state_claim_failure_is_cleaned_after_owner_publication(
     assert not (tmp_path / "docker-calls").exists()
 
 
+def test_the_upgrade_runs_migrate_first_uses_env_files_and_retires_after_readiness() -> None:
+    action = _load_yaml(CONTAINER_UPGRADE)
+    seed = _step({"steps": action["runs"]["steps"]}, UPGRADE_SEED_STEP)
+    cleanup = _step({"steps": action["runs"]["steps"]}, "Clean up")
+    seed_run = str(seed.get("run", ""))
+    cleanup_run = str(cleanup.get("run", ""))
+    assert "former_role='narrare'" in seed_run
+    assert "privileged_role='narrare_migrator'" in seed_run
+    assert "runtime_role='narrare_app'" in seed_run
+    assert "NARRE_FORMER_DB_USER=$former_role" in seed_run
+    assert "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1" in seed_run
+    assert '-e PGUSER="$privileged_role" -e PGPASSWORD' in seed_run
+    assert "-e PGPASSWORD=" not in seed_run
+    assert "-e PGPASSWORD=" not in cleanup_run
+    assert "-e NARRE_DB_PASSWORD=" not in seed_run
+    assert "-e POSTGRES_PASSWORD=" not in seed_run
+    assert "PGPASSWORD=narrare" not in seed_run
+    assert seed_run.index('run_migrate "$workdir/migrate.env"') < seed_run.index(
+        'start "$candidate"'
+    )
+    assert "import app.kernel.db.migrate, app.kernel.db.roles" in seed_run
+    assert seed_run.index('run_migrate_image "$PREVIOUS" "$workdir/migrate.env"') < (
+        seed_run.index('start "$PREVIOUS"')
+    )
+    assert seed_run.index("/action/verify_restore.py verify-key") < seed_run.index(
+        'if [ "$before_revision" != "$head_revision" ]'
+    )
+    assert seed_run.index('printf \'%s\' "$synthetic_key" > "$workdir/upgrade-synthetic-key"') < (
+        seed_run.index("/action/verify_restore.py verify-key")
+    )
+    assert seed_run.index('if [ "$before_revision" != "$head_revision" ]') < seed_run.index(
+        "/action/verify_restore.py verify-restore"
+    )
+    assert seed_run.index("upgrade-scenes.json") < seed_run.index(
+        'run_migrate "$workdir/retire.env"'
+    )
+    assert seed_run.index('run_migrate "$workdir/rotate.env"') < seed_run.index(
+        'run_migrate "$workdir/rollback.env"'
+    )
+    assert seed_run.index('run_migrate "$workdir/rollback.env"') < seed_run.index(
+        'retire --former "$former_role"'
+    )
+    assert "ALTER ROLE narrare LOGIN PASSWORD" in seed_run
+    assert "retire --former" in seed_run
+    assert "PGPASSWORD=" not in cleanup_run
+    # Password probes must leave loopback: the pinned image trusts it.
+    assert (
+        "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \"$pg\""
+        in seed_run
+    )
+    assert 'psql -h "$pg_ip" -U "$runtime_role"' in seed_run
+    assert 'psql -h "$pg_ip" -U "$former_role"' in seed_run
+    assert "psql -h 127.0.0.1" not in seed_run
+    # Cleanup relies on removing the container's volume, not a NOLOGIN login.
+    assert "DROP DATABASE" not in cleanup_run
+    assert "psql -U narrare" not in cleanup_run
+
+
+def test_the_upgrade_rotates_the_runtime_password_with_rollback_and_retires(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new")
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "runtime role rotated and former role retired" in output, _upgrade_failure(completed)
+    state = json.loads((tmp_path / "docker-state").read_text(encoding="utf-8"))
+    migrations = state["migrations"]
+    assert len(migrations) == 3
+    assert migrations[0]["former"] == "narrare"
+    assert migrations[1]["former"] == ""
+    assert migrations[2]["former"] == ""
+    first_password = migrations[0]["password"]
+    rotated_password = migrations[1]["password"]
+    rolled_back_password = migrations[2]["password"]
+    assert first_password
+    assert rotated_password
+    assert first_password != rotated_password
+    assert rolled_back_password == first_password
+    assert state["retires"] == ["retire", "retire"]
+    assert state["former_login"] is False
+    calls = [
+        json.loads(line)
+        for line in (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    ]
+    joined = "\n".join(" ".join(str(part) for part in call) for call in calls)
+    for secret_marker in (
+        "PGPASSWORD=",
+        "NARRE_DB_PASSWORD=",
+        "POSTGRES_PASSWORD=",
+        "NARRE_MIGRATION_DATABASE_URL=",
+    ):
+        assert secret_marker not in joined
+    env_files = list(tmp_path.glob("upgrade-*/upgrade.env"))
+    assert env_files
+    app_env = env_files[0].read_text(encoding="utf-8")
+    assert "NARRE_DB_USER=narrare_app" in app_env
+    assert "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1" in app_env
+    assert "NARRE_MIGRATION_DATABASE_URL" not in app_env
+
+
+def test_container_e2e_chat_suite_uses_the_generated_database_password() -> None:
+    job = _load_yaml(CONTAINER_GATES)["jobs"]["container-e2e"]
+    start = str(_step(job, "Start the image and its database").get("run", ""))
+    suite = str(_step(job, "Drive the image with the chat suite").get("run", ""))
+    assert "pg_pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')" in start
+    assert 'cat > "$work/pg-url" <<EOF' in start
+    assert "postgresql+asyncpg://narrare:$pg_pw@127.0.0.1:5439/narrare" in start
+    assert "narrare:narrare@127.0.0.1:5439" not in start
+    assert "narrare:narrare@127.0.0.1:5439" not in suite
+    assert 'url=$(cat "$work/pg-url")' in suite
+    assert 'NARRE_DATABASE_URL="$url"' in suite
+    assert "NARRE_E2E_ATTACH=http://127.0.0.1:8080" in suite
+    assert "umask 077" in start
+
+
+def test_container_gates_start_migrate_before_app_and_probe_runtime_rights() -> None:
+    jobs = _load_yaml(CONTAINER_GATES)["jobs"]
+    e2e = _step(jobs["container-e2e"], "Start the image and its database")
+    e2e_run = str(e2e.get("run", ""))
+    assert "app.kernel.db.migrate" in e2e_run
+    assert "NARRE_MIGRATION_DATABASE_URL=" in e2e_run
+    assert "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1" in e2e_run
+    assert e2e_run.index("app.kernel.db.migrate") < e2e_run.index("docker run -d --name e2e-app")
+    assert e2e_run.index("pg_isready") < e2e_run.index("app.kernel.db.migrate")
+    plain = _step(jobs["container-external"], "A plain PostgreSQL is refused by name")
+    plain_run = str(plain.get("run", ""))
+    assert "app.kernel.db.migrate" in plain_run
+    assert "cannot provide the extension" in plain_run
+    assert "docker run -d --name ext-app" not in plain_run
+    prepared = _step(
+        jobs["container-external"], "An unprivileged user on a prepared server is served"
+    )
+    prepared_run = str(prepared.get("run", ""))
+    assert "GRANT ALL" not in prepared_run
+    assert "GRANT CREATE" not in prepared_run
+    assert "app.kernel.db.migrate" in prepared_run
+    assert "NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1" in prepared_run
+    assert "has_schema_privilege" in prepared_run
+    for statement in (
+        "CREATE TABLE",
+        "CREATE EXTENSION",
+        "CREATE ROLE",
+        "CREATE DATABASE",
+    ):
+        assert statement in prepared_run
+    assert "-e NARRE_DB_PASSWORD=" not in prepared_run
+
+
+def test_verify_restore_requires_pguser_from_the_environment() -> None:
+    script = ROOT / ".github/actions/container-upgrade/verify_restore.py"
+    env = {key: value for key, value in os.environ.items() if key not in ("PGUSER", "PGPASSWORD")}
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted helper script
+        [sys.executable, str(script), "revision", "--database", "narrare"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert completed.returncode != 0
+    assert "PGUSER is not set" in completed.stderr
+
+
 def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
     # One definition: the reusable gate is the only carrier of the seed
     # script now, so the two callers cannot drift apart again.
@@ -3396,8 +3798,9 @@ def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
     assert "state belongs to another invocation" in cleanup_run
     assert "no resources owned by this run" in cleanup_run
     assert "upgrade-state-$run_key" in cleanup_run
-    assert "OWN_TARGET_DB" in cleanup_run
-    assert "DROP DATABASE IF EXISTS" in cleanup_run
-    assert "$target_db" in cleanup_run
+    assert "OWN_TARGET_DB" not in cleanup_run
+    assert "DROP DATABASE" not in cleanup_run
+    assert "$target_db" not in cleanup_run
+    assert 'docker rm -f -v "$pg"' in cleanup_run
     assert 'docker volume rm "$volume"' in cleanup_run
     assert 'docker network rm "$network"' in cleanup_run

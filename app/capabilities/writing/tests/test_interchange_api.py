@@ -10,12 +10,12 @@ import asyncio
 import io
 import struct
 import zipfile
-from datetime import datetime
-from typing import TYPE_CHECKING
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import delete, text
 from starlette.datastructures import UploadFile
 
@@ -33,6 +33,7 @@ from app.kernel.interchange import (
     serialize_archive,
     zip_bytes,
 )
+from app.kernel.llm.models import LlmAttemptKey, LlmUsageDaily
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -44,6 +45,39 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
+
+
+@pytest.fixture
+def interchange_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An operator-configured interchange root under the test's tmp_path."""
+    root = tmp_path / "archives"
+    root.mkdir()
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", str(root))
+    return root
+
+
+def _write_archive(directory: Path, title: str = "Archiv") -> None:
+    """Write a minimal valid archive directory in the interchange format."""
+    directory.mkdir(parents=True, exist_ok=True)
+    files = serialize_archive(
+        NovelArchive(
+            title=title,
+            chapters=[ChapterFile(title="Eins", position=0, body="Text.\n")],
+            entities=[],
+        )
+    )
+    for relpath, data in files.items():
+        target = directory / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def _snapshot_files(directory: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    }
 
 
 async def _create_novel(client: AsyncClient, title: str, chapter: str | None = None) -> UUID:
@@ -122,9 +156,11 @@ async def test_export_zip_round_trips() -> None:
         assert [chapter.title for chapter in archive.chapters] == ["Erstes Kapitel"]
 
 
-async def test_export_path_writes_and_refuses_non_empty_target(tmp_path: Path) -> None:
+async def test_export_path_writes_and_refuses_non_empty_target(
+    interchange_root: Path,
+) -> None:
     """mode=path writes the archive to disk and refuses to shrink an existing one."""
-    target = tmp_path / "export"
+    target = interchange_root / "export"
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
 
@@ -148,9 +184,35 @@ async def test_export_path_writes_and_refuses_non_empty_target(tmp_path: Path) -
         assert again.json() == {"detail": {"code": "target_not_empty", "path": str(target)}}
 
 
-async def test_export_path_unwritable_is_422_named(tmp_path: Path) -> None:
+async def test_path_export_commit_failure_removes_a_new_target(
+    interchange_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed stamp/commit rolls back and removes only the newly written tree."""
+    from app.capabilities.writing.novel_repository import NovelRepository
+
+    async def fail_stamp(self: NovelRepository, novel_id: UUID) -> None:
+        raise RuntimeError("stamp failed")
+
+    monkeypatch.setattr(NovelRepository, "touch_exported", fail_stamp)
+    target = interchange_root / "export"
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        with pytest.raises(RuntimeError, match="stamp failed"):
+            await client.post(
+                f"/api/writing/novels/{novel_id}/export",
+                json={"mode": "path", "path": str(target)},
+            )
+
+    assert not target.exists()
+    assert list(interchange_root.iterdir()) == []
+    async with _client() as client:
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is None
+
+
+async def test_export_path_unwritable_is_422_named(interchange_root: Path) -> None:
     """An unreachable target is a 422 naming `path`, carrying the OS reason."""
-    blocker = tmp_path / "blocker"
+    blocker = interchange_root / "blocker"
     blocker.write_bytes(b"not a directory")
     target = blocker / "export"
     async with _client() as client:
@@ -166,9 +228,11 @@ async def test_export_path_unwritable_is_422_named(tmp_path: Path) -> None:
         assert "Not a directory" in detail[0]["msg"]
 
 
-async def test_export_path_target_that_is_a_file_is_422_named(tmp_path: Path) -> None:
+async def test_export_path_target_that_is_a_file_is_422_named(
+    interchange_root: Path,
+) -> None:
     """An existing file is not an export target: the truth is "is a file", 422."""
-    target = tmp_path / "already-here"
+    target = interchange_root / "already-here"
     target.write_bytes(b"not a directory yet")
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel")
@@ -201,9 +265,9 @@ async def test_zip_export_records_the_timestamp() -> None:
         assert datetime.fromisoformat(stamp).tzinfo is not None
 
 
-async def test_path_export_records_the_timestamp(tmp_path: Path) -> None:
+async def test_path_export_records_the_timestamp(interchange_root: Path) -> None:
     """A path export leaves the same trace as the ZIP delivery."""
-    target = tmp_path / "export"
+    target = interchange_root / "export"
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
         before = await client.get(f"/api/writing/novels/{novel_id}")
@@ -220,9 +284,9 @@ async def test_path_export_records_the_timestamp(tmp_path: Path) -> None:
         assert datetime.fromisoformat(stamp).tzinfo is not None
 
 
-async def test_a_refused_path_export_records_nothing(tmp_path: Path) -> None:
+async def test_a_refused_path_export_records_nothing(interchange_root: Path) -> None:
     """A refused export leaves no trace: the column stays None."""
-    target = tmp_path / "export"
+    target = interchange_root / "export"
     target.mkdir()
     (target / "metadata.json").write_text("{}")
     async with _client() as client:
@@ -299,9 +363,9 @@ async def test_import_zip_as_new_novel() -> None:
         assert [entity["name"] for entity in entities.json()] == ["Vega"]
 
 
-async def test_import_path_merge_into_existing(tmp_path: Path) -> None:
+async def test_import_path_merge_into_existing(interchange_root: Path) -> None:
     """A path import into an existing novel merges; report counts match the DB."""
-    export = tmp_path / "export"
+    export = interchange_root / "export"
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
         written = await client.post(
@@ -416,12 +480,12 @@ async def test_oversized_zip_is_refused_before_it_is_read(
         assert response.json() == {"detail": "archive too large"}
 
 
-async def test_directory_over_cap_is_422_at_api_level(tmp_path: Path) -> None:
+async def test_directory_over_cap_is_422_at_api_level(interchange_root: Path) -> None:
     """A server-side directory whose files expand past the cap answers 422,
     not 500 — the tree's named refusal reaches the HTTP surface (#367)."""
     from app.kernel.interchange.tree import MAX_UNCOMPRESSED_BYTES
 
-    source = tmp_path / "big"
+    source = interchange_root / "big"
     source.mkdir()
     (source / "metadata.json").write_text('{"title": "X"}')
     (source / "chapters").mkdir()
@@ -476,13 +540,15 @@ async def test_corrupted_archive_payload_is_422_with_file_named() -> None:
         assert detail["reason"]
 
 
-async def test_import_path_source_unreachable_is_422_named(tmp_path: Path) -> None:
+async def test_import_path_source_unreachable_is_422_named(
+    interchange_root: Path,
+) -> None:
     """A server-side path that is not there is a 422 naming `path` — not a
     500 and not a 404, and without the OS's own words for why it is not
     there: that answer would be a filesystem oracle."""
     async with _client() as client:
         response = await client.post(
-            "/api/writing/novels/import", data={"path": str(tmp_path / "missing")}
+            "/api/writing/novels/import", data={"path": str(interchange_root / "missing")}
         )
         assert response.status_code == 422
         detail = response.json()["detail"]
@@ -492,13 +558,13 @@ async def test_import_path_source_unreachable_is_422_named(tmp_path: Path) -> No
 
 
 async def test_import_path_answers_one_way_for_missing_and_non_directory(
-    tmp_path: Path,
+    interchange_root: Path,
 ) -> None:
     """A missing path and an existing regular file are the same 422: the
     form must not tell the caller which of the two the server sees."""
-    existing = tmp_path / "plain.txt"
+    existing = interchange_root / "plain.txt"
     existing.write_text("not an archive")
-    missing = tmp_path / "missing"
+    missing = interchange_root / "missing"
 
     async with _client() as client:
         file_answer = await client.post("/api/writing/novels/import", data={"path": str(existing)})
@@ -518,17 +584,17 @@ async def test_import_path_answers_one_way_for_missing_and_non_directory(
 
 
 async def test_import_path_os_error_does_not_disclose_the_backend_detail(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    interchange_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A permission failure is refused like any other unreadable path: the
     OS's ``strerror`` would disclose existence and access state."""
-    existing = tmp_path / "export"
+    existing = interchange_root / "export"
     existing.mkdir()
 
-    def denied(_path: Path) -> None:
-        raise PermissionError(13, "Permission denied", str(_path))
+    def denied(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("app.capabilities.writing.interchange.open_directory", denied)
+    monkeypatch.setattr("app.capabilities.writing.interchange.read_rooted_directory", denied)
     async with _client() as client:
         response = await client.post("/api/writing/novels/import", data={"path": str(existing)})
 
@@ -637,3 +703,473 @@ async def test_foreign_novel_is_404() -> None:
             f"/api/writing/novels/{foreign_id}/export", json={"mode": "zip"}
         )
         assert response.status_code == 404
+
+
+PATH_REFUSED_MESSAGE = "path is not allowed under the interchange root"
+
+
+def _path_refused(response: Response) -> str:
+    assert response.status_code == 422, response.text
+    detail = cast("list[dict[str, object]]", response.json()["detail"])
+    assert isinstance(detail, list), response.text
+    assert [entry["loc"] for entry in detail] == [["body", "path"]]
+    message = detail[0]["msg"]
+    assert isinstance(message, str)
+    assert message == PATH_REFUSED_MESSAGE
+    return message
+
+
+async def test_path_mode_is_refused_when_root_is_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without NARRE_INTERCHANGE_ROOT both server-side path forms refuse 422
+    naming the variable; ZIP export and upload import keep working."""
+    monkeypatch.delenv("NARRE_INTERCHANGE_ROOT", raising=False)
+    target = tmp_path / "export"
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        exported = await client.post(
+            f"/api/writing/novels/{novel_id}/export",
+            json={"mode": "path", "path": str(target)},
+        )
+        assert exported.status_code == 422
+        detail = exported.json()["detail"]
+        assert [entry["loc"] for entry in detail] == [["body", "path"]]
+        assert "NARRE_INTERCHANGE_ROOT" in detail[0]["msg"]
+        assert "disabled" in detail[0]["msg"]
+        assert not target.exists()
+
+        imported = await client.post("/api/writing/novels/import", data={"path": str(tmp_path)})
+        assert imported.status_code == 422
+        import_detail = imported.json()["detail"]
+        assert [entry["loc"] for entry in import_detail] == [["body", "path"]]
+        assert import_detail[0]["msg"] == detail[0]["msg"]
+
+        # The transports that do not consult the root stay untouched.
+        zipped = await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "zip"})
+        assert zipped.status_code == 200
+        uploaded = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("der-import.zip", _archive_zip("Der Upload"))},
+        )
+        assert uploaded.status_code == 201
+
+
+@pytest.mark.parametrize("kind", ["missing", "file", "relative"])
+async def test_path_mode_refuses_an_unusable_root_without_host_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    if kind == "missing":
+        root = tmp_path / "missing-root"
+        configured = str(root)
+    elif kind == "file":
+        root = tmp_path / "root-file"
+        root.write_bytes(b"not a directory")
+        configured = str(root)
+    else:
+        configured = "relative-root"
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", configured)
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+        exported = await client.post(
+            f"/api/writing/novels/{novel_id}/export",
+            json={"mode": "path", "path": configured + "/export"},
+        )
+        message = _path_refused(exported)
+        assert str(tmp_path) not in message
+        assert configured not in message
+
+        imported = await client.post("/api/writing/novels/import", data={"path": configured})
+        assert _path_refused(imported) == message
+
+
+async def test_in_root_relative_and_absolute_paths_round_trip(
+    interchange_root: Path,
+) -> None:
+    """Relative and absolute request paths under the root write and read, and
+    the receipt is the normalized root joined with the relative components."""
+    relative_target = "exports/first"
+    absolute_target = interchange_root / "absolute-export"
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        written = await client.post(
+            f"/api/writing/novels/{novel_id}/export",
+            json={"mode": "path", "path": relative_target},
+        )
+        assert written.status_code == 200
+        assert written.json()["path"] == str(interchange_root / "exports" / "first")
+        assert (interchange_root / "exports" / "first" / "metadata.json").is_file()
+
+        absolute = await client.post(
+            f"/api/writing/novels/{novel_id}/export",
+            json={"mode": "path", "path": str(absolute_target)},
+        )
+        assert absolute.status_code == 200
+        assert absolute.json()["path"] == str(absolute_target)
+
+        merged_relative = await client.post(
+            "/api/writing/novels/import",
+            data={"path": relative_target, "novel_id": str(novel_id)},
+        )
+        assert merged_relative.status_code == 201
+        assert merged_relative.json()["chapters_already_current"] == 1
+
+        imported_absolute = await client.post(
+            "/api/writing/novels/import",
+            data={"path": str(absolute_target)},
+        )
+        assert imported_absolute.status_code == 201
+        assert imported_absolute.json()["chapters_new"] == 1
+        imported_id = UUID(imported_absolute.json()["novel_id"])
+        imported = await client.get(f"/api/writing/novels/{imported_id}")
+        assert imported.json()["title"] == "Der Nebel"
+
+
+async def test_a_symlink_at_the_root_itself_is_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real-archives"
+    real.mkdir()
+    link = tmp_path / "archives-link"
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setenv("NARRE_INTERCHANGE_ROOT", str(link))
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        exported = await client.post(
+            f"/api/writing/novels/{novel_id}/export",
+            json={"mode": "path", "path": "from-link"},
+        )
+        assert exported.status_code == 200
+        assert exported.json()["path"] == str(link / "from-link")
+        assert (real / "from-link" / "metadata.json").is_file()
+        imported = await client.post("/api/writing/novels/import", data={"path": "from-link"})
+        assert imported.status_code == 201
+
+
+async def test_paths_outside_the_root_are_refused_and_outside_files_unchanged(
+    tmp_path: Path, interchange_root: Path
+) -> None:
+    outside = tmp_path / "outside"
+    _write_archive(outside, "Aussen")
+    lookalike = tmp_path / "archives2"
+    lookalike.mkdir()
+    (lookalike / "keep.bin").write_bytes(b"keep")
+    outside_snapshot = _snapshot_files(outside)
+    lookalike_snapshot = _snapshot_files(lookalike)
+    root_snapshot = _snapshot_files(interchange_root)
+
+    refused_paths = [
+        str(outside / "export"),
+        str(lookalike / "export"),
+        f"{interchange_root}/../outside/export",
+        "../outside/export",
+        str(interchange_root),
+        ".",
+        f"{interchange_root}/x\x00y",
+    ]
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+        for request_path in refused_paths:
+            response = await client.post(
+                f"/api/writing/novels/{novel_id}/export",
+                json={"mode": "path", "path": request_path},
+            )
+            message = _path_refused(response)
+            assert str(tmp_path) not in message
+
+        for request_path in (
+            str(outside),
+            str(lookalike),
+            f"{interchange_root}/../outside",
+            "../outside",
+            str(interchange_root),
+            "/",
+        ):
+            response = await client.post("/api/writing/novels/import", data={"path": request_path})
+            assert _path_refused(response) == PATH_REFUSED_MESSAGE
+
+        empty = await client.post("/api/writing/novels/import", data={"path": ""})
+        assert empty.status_code == 422
+        assert ["body", "path"] in [entry["loc"] for entry in empty.json()["detail"]]
+
+        assert _snapshot_files(outside) == outside_snapshot
+        assert _snapshot_files(lookalike) == lookalike_snapshot
+        assert _snapshot_files(interchange_root) == root_snapshot
+        novels = (await client.get("/api/writing/novels")).json()
+        assert [novel["title"] for novel in novels] == ["Der Nebel"]
+
+
+async def test_symlink_targets_and_parents_are_refused_without_touching_external_files(
+    tmp_path: Path, interchange_root: Path
+) -> None:
+    external = tmp_path / "external"
+    external.mkdir()
+    sentinel = external / "sentinel.txt"
+    sentinel.write_bytes(b"keep")
+
+    external_archive = tmp_path / "external-archive"
+    _write_archive(external_archive, "Extern")
+    external_archive_snapshot = _snapshot_files(external_archive)
+
+    target_link = interchange_root / "target-link"
+    target_link.symlink_to(external, target_is_directory=True)
+    parent_link = interchange_root / "parent-link"
+    parent_link.symlink_to(external, target_is_directory=True)
+    inside_dir = interchange_root / "inside-dir"
+    inside_dir.mkdir()
+    inside_link = interchange_root / "inside-link"
+    inside_link.symlink_to(inside_dir, target_is_directory=True)
+
+    archive_link = interchange_root / "archive-link"
+    archive_link.symlink_to(external_archive, target_is_directory=True)
+    real_archive = interchange_root / "real-archive"
+    _write_archive(real_archive, "Innen")
+    alias_archive = interchange_root / "alias-archive"
+    alias_archive.symlink_to(real_archive, target_is_directory=True)
+    import_parent_link = interchange_root / "import-parent-link"
+    import_parent_link.symlink_to(external_archive, target_is_directory=True)
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+
+        for request_path in (
+            str(target_link),
+            str(parent_link / "export"),
+            str(inside_link / "export"),
+        ):
+            response = await client.post(
+                f"/api/writing/novels/{novel_id}/export",
+                json={"mode": "path", "path": request_path},
+            )
+            assert _path_refused(response) == PATH_REFUSED_MESSAGE
+
+        for request_path in (
+            str(archive_link),
+            str(alias_archive),
+            str(import_parent_link / "sub"),
+        ):
+            response = await client.post("/api/writing/novels/import", data={"path": request_path})
+            assert _path_refused(response) == PATH_REFUSED_MESSAGE
+
+    assert target_link.is_symlink() and parent_link.is_symlink()
+    assert sentinel.read_bytes() == b"keep"
+    assert sorted(entry.name for entry in external.iterdir()) == ["sentinel.txt"]
+    assert not (inside_dir / "export").exists()
+    assert _snapshot_files(external_archive) == external_archive_snapshot
+    # No imported novel came from the symlinked archive.
+    async with _client() as client:
+        novels = (await client.get("/api/writing/novels")).json()
+        assert [novel["title"] for novel in novels] == ["Der Nebel"]
+
+
+async def test_import_refuses_format_surface_symlinks_and_ignores_foreign_entries(
+    tmp_path: Path, interchange_root: Path
+) -> None:
+    external_meta = tmp_path / "external-metadata.json"
+    external_meta.write_bytes(b'{"title":"Extern"}')
+    external_chapter = tmp_path / "external-chapter.md"
+    external_chapter.write_bytes(b"---\ntitle: Extern\nposition: 0\n---\n\nText.\n")
+    external_kb = tmp_path / "external-kb.md"
+    external_kb.write_bytes(b"---\ntype: location\nname: Extern\n---\n\nText.\n")
+    external_dir = tmp_path / "external-dir"
+    external_dir.mkdir()
+    snapshot = {
+        "meta": external_meta.read_bytes(),
+        "chapter": external_chapter.read_bytes(),
+        "kb": external_kb.read_bytes(),
+    }
+
+    sym_meta = interchange_root / "sym-meta"
+    _write_archive(sym_meta, "SymMeta")
+    (sym_meta / "metadata.json").unlink()
+    (sym_meta / "metadata.json").symlink_to(external_meta)
+
+    sym_chapter = interchange_root / "sym-chapter"
+    _write_archive(sym_chapter, "SymChapter")
+    (sym_chapter / "chapters" / "00-eins.md").unlink()
+    (sym_chapter / "chapters" / "00-eins.md").symlink_to(external_chapter)
+
+    sym_kb = interchange_root / "sym-kb"
+    _write_archive(sym_kb, "SymKb")
+    (sym_kb / "kb").mkdir()
+    (sym_kb / "kb" / "externe.md").symlink_to(external_kb)
+
+    sym_chapters_dir = interchange_root / "sym-chapters-dir"
+    _write_archive(sym_chapters_dir, "SymChaptersDir")
+    for child in (sym_chapters_dir / "chapters").iterdir():
+        child.unlink()
+    (sym_chapters_dir / "chapters").rmdir()
+    (sym_chapters_dir / "chapters").symlink_to(external_dir, target_is_directory=True)
+
+    valid_meta = interchange_root / "valid-metadata.json"
+    valid_meta.write_bytes(b'{"title":"Gueltig"}')
+    sym_inside = interchange_root / "sym-inside"
+    _write_archive(sym_inside, "SymInside")
+    (sym_inside / "metadata.json").unlink()
+    (sym_inside / "metadata.json").symlink_to(valid_meta)
+
+    async with _client() as client:
+        for request_path in (
+            str(sym_meta),
+            str(sym_chapter),
+            str(sym_kb),
+            str(sym_chapters_dir),
+            str(sym_inside),
+        ):
+            response = await client.post("/api/writing/novels/import", data={"path": request_path})
+            assert _path_refused(response) == PATH_REFUSED_MESSAGE
+
+        foreign_ok = interchange_root / "foreign-ok"
+        _write_archive(foreign_ok, "Fremd ignoriert")
+        (foreign_ok / "foreign-link").symlink_to(external_meta)
+        (foreign_ok / "chapters" / "ignored.txt").write_text("ignored")
+        imported = await client.post("/api/writing/novels/import", data={"path": "foreign-ok"})
+        assert imported.status_code == 201
+        novel = await client.get(f"/api/writing/novels/{imported.json()['novel_id']}")
+        assert novel.json()["title"] == "Fremd ignoriert"
+
+    assert external_meta.read_bytes() == snapshot["meta"]
+    assert external_chapter.read_bytes() == snapshot["chapter"]
+    assert external_kb.read_bytes() == snapshot["kb"]
+
+
+async def _replace_chapter_body(
+    client: AsyncClient, novel_id: UUID, chapter_id: UUID, body: str
+) -> None:
+    archive = NovelArchive(
+        title="Archiv",
+        chapters=[
+            ChapterFile(
+                title="Kapitel",
+                position=0,
+                body=body,
+                id=chapter_id,
+                updated=datetime.now(UTC) + timedelta(days=1),
+            )
+        ],
+        entities=[],
+    )
+    response = await client.post(
+        "/api/writing/novels/import",
+        data={"novel_id": str(novel_id)},
+        files={"archive": ("replacement.zip", zip_bytes(serialize_archive(archive)))},
+    )
+    assert response.status_code == 201, response.text
+
+
+async def test_deleting_book_removes_rescue_rows_and_keeps_usage_totals() -> None:
+    async with _client() as client:
+        novel_a = await _create_novel(client, "Buch A", chapter="Kapitel A")
+        chapter_a = UUID(
+            (await client.get(f"/api/writing/novels/{novel_a}/chapters")).json()[0]["id"]
+        )
+        old_scene = await client.post(
+            f"/api/writing/chapters/{chapter_a}/scenes",
+            json={"title": "Alt", "body": "Geretteter Text."},
+        )
+        assert old_scene.status_code == 201, old_scene.text
+        await _replace_chapter_body(client, novel_a, chapter_a, "## Neu\n\nNeuer Text.\n")
+        listed_a = (await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes")).json()
+        assert len(listed_a) == 1
+
+        novel_b = await _create_novel(client, "Buch B", chapter="Kapitel B")
+        chapter_b = UUID(
+            (await client.get(f"/api/writing/novels/{novel_b}/chapters")).json()[0]["id"]
+        )
+        kept_scene = await client.post(
+            f"/api/writing/chapters/{chapter_b}/scenes",
+            json={"title": "Bleibt", "body": "Bleibender Text."},
+        )
+        assert kept_scene.status_code == 201, kept_scene.text
+        await _replace_chapter_body(client, novel_b, chapter_b, "## Neu\n\nAnderer Text.\n")
+
+        async with Session() as session:
+            session.add(
+                LlmUsageDaily(
+                    user_id=LOCAL_USER_ID,
+                    day=date(2026, 12, 25),
+                    task_key="writing.rewrite",
+                    provider_kind="anthropic",
+                    model="claude-test",
+                    calls=3,
+                    errors=1,
+                    input_tokens=10,
+                    output_tokens=20,
+                    cost_usd=0.1,
+                    priced_calls=1,
+                )
+            )
+            session.add(LlmAttemptKey(attempt_id=uuid4(), user_id=LOCAL_USER_ID))
+            await session.commit()
+
+        deleted = await client.delete(f"/api/writing/novels/{novel_a}")
+        assert deleted.status_code == 204, deleted.text
+        assert (
+            await client.get(f"/api/writing/novels/{novel_a}/displaced-scenes")
+        ).status_code == 404
+        listed_b = (await client.get(f"/api/writing/novels/{novel_b}/displaced-scenes")).json()
+        assert len(listed_b) == 1
+
+    async with Session() as session:
+        rescue_a = await session.scalar(
+            text("SELECT count(*) FROM scene_versions WHERE novel_id = :id"),
+            {"id": novel_a},
+        )
+        usage_calls = await session.scalar(
+            text(
+                "SELECT calls FROM llm_usage_daily "
+                "WHERE user_id = :user_id AND task_key = 'writing.rewrite'"
+            ),
+            {"user_id": LOCAL_USER_ID},
+        )
+        attempts = await session.scalar(
+            text("SELECT count(*) FROM llm_attempt_keys WHERE user_id = :user_id"),
+            {"user_id": LOCAL_USER_ID},
+        )
+    assert rescue_a == 0
+    assert usage_calls == 3
+    assert attempts == 1
+
+
+async def test_zip_export_excludes_versions_comments_and_rescue_data() -> None:
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Archiv", chapter="Kapitel")
+        chapter_id = UUID(
+            (await client.get(f"/api/writing/novels/{novel_id}/chapters")).json()[0]["id"]
+        )
+        old_text = "Alter Text nur in der Rettung."
+        old_scene = await client.post(
+            f"/api/writing/chapters/{chapter_id}/scenes",
+            json={"title": "Alt", "body": old_text},
+        )
+        assert old_scene.status_code == 201, old_scene.text
+        comment_body = "Geheimer Kommentar."
+        comment = await client.post(
+            f"/api/writing/scenes/{old_scene.json()['id']}/comments",
+            json={"body": comment_body},
+        )
+        assert comment.status_code == 201, comment.text
+        await _replace_chapter_body(client, novel_id, chapter_id, "## Neu\n\nImportierter Text.\n")
+        listed = (await client.get(f"/api/writing/novels/{novel_id}/displaced-scenes")).json()
+        assert len(listed) == 1
+        exported = await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "zip"})
+        assert exported.status_code == 200, exported.text
+        assert exported.headers["content-type"] == "application/zip"
+
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as bundle:
+        names = sorted(bundle.namelist())
+        combined = "\n".join(bundle.read(name).decode("utf-8", errors="replace") for name in names)
+    assert names
+    assert all(name == "metadata.json" or name.startswith("chapters/") for name in names)
+    assert not any(
+        marker in name for name in names for marker in ("scene_versions", "comment", "rescue")
+    )
+    assert old_text not in combined
+    assert comment_body not in combined
+    assert "Importierter Text." in combined
+    archive = parse_archive(open_zip(exported.content))
+    assert len(archive.chapters) == 1

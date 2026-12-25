@@ -39,13 +39,18 @@ Files: `docker-compose.release.yml`, `Dockerfile` (comment only),
 
 - [ ] Compose healthcheck switches to `/api/ready` with a bounded urlopen
   timeout and `start_period`; keep `restart: unless-stopped` with no restart on
-  unhealthy; update Dockerfile comment; start order and migration from Befund
-  21 preserved (if 21 is already merged, merge/rebase first and keep its
-  migrate service/roles).
-- [ ] CI container gate: start app stack, wait ready 200, cut only the app's DB
-  connection, assert health 200, ready 503, same StartedAt/RestartCount;
-  recover and assert ready 200 without restart; no provider call; static pins
-  for Compose healthcheck/Dockerfile comment.
+  unhealthy; update Dockerfile comment; keep the migrated start order
+  `postgres` healthy → `migrate` completed → `app`, the app's runtime-only
+  credentials (`narrare_app`), `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1`, and the
+  privileged `NARRE_MIGRATION_DATABASE_URL` confined to `migrate`.
+- [ ] CI container gate: start pgvector PostgreSQL, run the privileged
+  `python -m app.kernel.db.migrate` command for extensions, runtime role
+  `narrare_app` and schema, start the app with runtime credentials only and
+  `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1`, wait health and ready 200, cut only
+  the app's DB connection, assert health 200, ready 503, same
+  StartedAt/RestartCount; recover and assert ready 200 without restart; no
+  provider call and no secrets in argv/logs; static pins for Compose
+  healthcheck/Dockerfile comment/start order.
 - [ ] Docs: health vs. readiness, unhealthy vs. restart, probe commands,
   recovery without restart; artifact pins updated; `just test-docs` and
   affected tests green; `heavy-slot run "lane6-22-b" -- just check`.
