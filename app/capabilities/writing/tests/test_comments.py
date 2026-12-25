@@ -942,10 +942,18 @@ async def test_import_rehomes_unique_and_reports_unanchored() -> None:
         first_comments = await _comments(client, first_id)
         second_comments = await _comments(client, second_id)
         new_history = await _history(client, first_id)
+        displaced_response = await client.get(f"/api/writing/novels/{novel_id}/displaced-scenes")
+        assert displaced_response.status_code == 200, displaced_response.text
+        displaced = displaced_response.json()
         async with Session() as session:
             old_versions = (
                 await session.execute(
-                    text("SELECT kind, text FROM scene_versions WHERE scene_id = :sid"),
+                    text(
+                        "SELECT kind, text, import_id, source_title, source_chapter_id, "
+                        "source_chapter_title, source_position "
+                        "FROM scene_versions WHERE scene_id = :sid "
+                        "AND kind = 'import-replace'"
+                    ),
                     {"sid": UUID(scene["id"])},
                 )
             ).all()
@@ -978,7 +986,20 @@ async def test_import_rehomes_unique_and_reports_unanchored() -> None:
     assert [r["kind"] for r in new_history if r["id"] == moved["scene_version_id"]] == [
         "import-replace"
     ]
-    assert ("import-replace", scene["body"]) in [(kind, txt) for kind, txt in old_versions]
+    assert len(old_versions) == 1
+    kind, txt, import_id, source_title, source_chapter_id, source_chapter_title, source_position = (
+        old_versions[0]
+    )
+    assert kind == "import-replace"
+    assert txt == scene["body"]
+    assert import_id is not None
+    assert source_title == "Scene"
+    assert source_chapter_id == UUID(chapter_id)
+    assert source_chapter_title == "One"
+    assert source_position == 1
+    # The comment's new-scene snapshot is not a displaced-scene rescue row.
+    assert len(displaced) == 1
+    assert displaced[0]["source_scene_id"] == scene["id"]
     assert {str(cid) for cid, _sid in stranded} == {lose["id"], multi["id"], level["id"]}
     assert {str(sid) for _cid, sid in stranded} == {scene["id"]}
 
