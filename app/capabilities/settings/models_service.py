@@ -12,7 +12,7 @@ cheap completion audited as ``settings.test``, asking for the model string
 the row carries.
 
 No side effect beyond the request's own transaction: each method commits
-once, and the test probe's audit row rides the audit finalizer's own short
+once, and the test probe's booking rides the audit finalizer's own short
 session the way every audited stream's does.
 """
 

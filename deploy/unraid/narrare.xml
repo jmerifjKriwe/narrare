@@ -67,10 +67,10 @@
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped /embeddings API."
           Type="Variable" Display="advanced" Required="false" Mask="false">https://api.openai.com/v1</Config>
   <Config Name="NARRE_EMBEDDING_MODEL" Target="NARRE_EMBEDDING_MODEL" Default="" Mode=""
-          Description="Only for openai-compatible: the embedding model name the endpoint expects. granite-embedding:278m measured best in the embedding bench (R@1 0.833 on corpus v2); the endpoint must be one the container can reach, and a non-loopback endpoint needs a key."
+          Description="Only for openai-compatible: the embedding model name the endpoint expects. granite-embedding:278m measured best in the embedding bench (R@1 0.833 on corpus v2); the endpoint must be one the container can reach. Only localhost, 127.0.0.1, ::1 and host.docker.internal work without a key; every other host needs one even over http://."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_EMBEDDING_API_KEY" Target="NARRE_EMBEDDING_API_KEY" Default="" Mode=""
-          Description="Only for openai-compatible with a remote endpoint; a server on this machine needs none."
+          Description="Only for openai-compatible on any host other than localhost, 127.0.0.1, ::1 and host.docker.internal; those four local hosts need none."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
   <Config Name="NARRE_EMBEDDING_DIMENSIONS" Target="NARRE_EMBEDDING_DIMENSIONS" Default="" Mode=""
           Description="Optional for openai-compatible: ask a truncation-capable vendor for fewer than the model's native dimensions."
@@ -80,7 +80,7 @@
           Type="Variable" Display="advanced" Required="false" Mask="false">16</Config>
 
   <Config Name="NARRE_LLM_PROVIDER" Target="NARRE_LLM_PROVIDER" Default="" Mode=""
-          Description="Optional: openai-compatible (a real chat model reached through the three values below). Leave empty to start without a model; AI actions then say no model is configured. The environment tier accepts an http:// endpoint on the LAN; a provider profile in the app requires https for a non-loopback host."
+          Description="Optional: openai-compatible (a real chat model reached through the three values below). Leave empty to start without a model; AI actions then say no model is configured. Only localhost, 127.0.0.1, ::1 and host.docker.internal work without a key; every other host — including another private IP literal on the LAN — needs NARRE_LLM_API_KEY even over http://. The environment tier applies no TLS check and accepts http:// on any host, keyless for those four and with a key elsewhere; a provider profile in the app requires a key for any host outside those four local names, requires https:// for a public or suffix-named host, and accepts http:// only on a private IP literal or an exact local name."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_LLM_BASE_URL" Target="NARRE_LLM_BASE_URL" Default="https://api.openai.com/v1" Mode=""
           Description="Only for openai-compatible: the endpoint that serves the OpenAI-shaped chat completions API."
@@ -89,7 +89,7 @@
           Description="Only for openai-compatible: the chat model name the endpoint expects."
           Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="NARRE_LLM_API_KEY" Target="NARRE_LLM_API_KEY" Default="" Mode=""
-          Description="Only for openai-compatible with an endpoint on another machine; any non-loopback host needs one, even when the server ignores its value. A server on this machine needs none."
+          Description="Only for openai-compatible with an endpoint on another host; every host other than localhost, 127.0.0.1, ::1 and host.docker.internal needs one, even when the server ignores its value. Those four local hosts need none."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""

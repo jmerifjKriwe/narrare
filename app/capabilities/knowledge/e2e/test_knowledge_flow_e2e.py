@@ -225,13 +225,15 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
     assert rows(DATABASE, "SELECT summary, status FROM consistency_findings") == [
         (FINDING_SUMMARY, "acknowledged")
     ]
-    # Both jobs audited: the fake tier, free, named for the novel's tasks.
+    # Both jobs booked anonymously: the fake tier, free, named for the tasks.
     assert rows(
         DATABASE,
-        "SELECT task_key, provider_kind, status, cost_usd FROM llm_calls ORDER BY created_at",
+        "SELECT task_key, provider_kind, errors, cost_usd FROM llm_usage_daily"
+        " WHERE task_key IN ('knowledge.extract-entities', 'knowledge.check-consistency')"
+        " ORDER BY task_key",
     ) == [
-        ("knowledge.extract-entities", "fake", "ok", 0.0),
-        ("knowledge.check-consistency", "fake", "ok", 0.0),
+        ("knowledge.check-consistency", "fake", 0, 0.0),
+        ("knowledge.extract-entities", "fake", 0, 0.0),
     ]
 
 
@@ -274,17 +276,28 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
     detail.raise_for_status()
     body = detail.json()
     assert body["findings"] == []
-    assert body["calls"][0]["prompt_key"] == "knowledge.extract-entities"
-    assert "prompt_text" not in body["calls"][0]
-    [(in_sum, out_sum, cost_sum)] = rows(
+    assert "calls" not in body
+    (
+        snapshot_calls,
+        snapshot_errors,
+        snapshot_in,
+        snapshot_out,
+        snapshot_cost,
+        snapshot_latency,
+    ) = rows(
         DATABASE,
-        "SELECT sum(input_tokens), sum(output_tokens), sum(cost_usd)"
-        " FROM llm_calls WHERE run_id = :run_id",
+        "SELECT usage_calls, usage_errors, usage_input_tokens, usage_output_tokens,"
+        " usage_cost_usd, usage_latency_ms FROM analysis_runs WHERE id = :run_id",
         {"run_id": UUID(str(run["id"]))},
-    )
-    assert body["usage"]["input_tokens"] == in_sum
-    assert body["usage"]["output_tokens"] == out_sum
-    assert body["usage"]["cost_usd"] == cost_sum
+    )[0]
+    assert body["usage"] == {
+        "calls": snapshot_calls,
+        "errors": snapshot_errors,
+        "input_tokens": snapshot_in,
+        "output_tokens": snapshot_out,
+        "cost_usd": snapshot_cost,
+        "latency_ms": snapshot_latency,
+    }
 
 
 def test_a_discarded_suggestion_creates_nothing(page: Page, installed: Stack) -> None:

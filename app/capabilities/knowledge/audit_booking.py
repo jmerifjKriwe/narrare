@@ -1,21 +1,24 @@
-"""Shared booking of one structured knowledge attempt in the audit.
+"""Shared booking and run-usage accumulation for one structured knowledge attempt.
 
 Extraction and consistency both ask through :func:`ask_structured` and map
-each :class:`AuditedCall` to one durable ``llm_calls`` row. The outcome,
-error code and token mapping is written once here; each caller names its task,
-prompt key, novel, job and run. A failed attempt is booked in its own short
-transaction so a later rollback of the job handler cannot erase it.
+each :class:`AuditedCall` to one anonymous bucket booking and one
+``AttemptUsage`` in the handler's run accumulator. The outcome, closed error
+code and token mapping is written once here; no prompt, answer, book, job or
+run identifier is passed to the accounting.
 """
 
 from typing import TYPE_CHECKING
 
+from app.capabilities.knowledge.usage_snapshot import AttemptUsage
 from app.kernel.errors import ErrorCode
-from app.kernel.llm.audit import book_call
+from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.contract import error_code
+from app.kernel.llm.usage import attempt_cost
 
 if TYPE_CHECKING:
     from uuid import UUID
 
+    from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
     from app.kernel.llm.resolution import ResolvedProvider
     from app.kernel.llm.structured import AuditedCall
 
@@ -26,42 +29,44 @@ async def book_audited_call(
     *,
     user_id: UUID,
     task_key: str,
-    prompt_key: str,
-    novel_id: UUID,
-    job_id: UUID,
-    run_id: UUID,
+    accumulator: RunUsageAccumulator,
 ) -> None:
-    """Book one structured attempt durably with its outcome and usage.
+    """Book one structured attempt and add its usage to the run accumulator.
 
-    A raise carries its failure text and the contract's closed error code; a
-    malformed answer carries the parse reason as ``extraction-failed``; a
-    clean attempt is ``ok``. Absent token counts stay NULL.
+    A raise carries the contract's closed error code; a malformed answer
+    carries ``extraction-failed``; a clean attempt is ``ok``. Absent token
+    counts stay NULL and unknown cost stays NULL in the snapshot.
     """
-    failure = call.failure_text
-    await book_call(
+    failed = call.failure is not None or call.parse_error is not None
+    if call.failure is not None:
+        code: str | None = str(error_code(call.failure))
+    elif call.parse_error is not None:
+        code = str(ErrorCode.EXTRACTION_FAILED)
+    else:
+        code = None
+    input_tokens = call.usage.input_tokens if call.usage else None
+    output_tokens = call.usage.output_tokens if call.usage else None
+    cost = attempt_cost(resolved, input_tokens, output_tokens)
+    accumulator.add(
+        AttemptUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=cost,
+            latency_ms=call.latency_ms,
+            failed=failed,
+        )
+    )
+    await book_attempt(
         attempt_id=call.attempt_id,
         user_id=user_id,
         task_key=task_key,
         provider_kind=resolved.kind,
         model=resolved.model,
         latency_ms=call.latency_ms,
-        status="error" if failure is not None or call.parse_error is not None else "ok",
-        prompt_text=call.prompt,
-        response_text=call.answer,
-        error=failure or call.parse_error,
-        error_code=(
-            str(error_code(call.failure))
-            if call.failure is not None
-            else ErrorCode.EXTRACTION_FAILED
-            if call.parse_error is not None
-            else None
-        ),
-        input_tokens=call.usage.input_tokens if call.usage else None,
-        output_tokens=call.usage.output_tokens if call.usage else None,
-        novel_id=novel_id,
-        prompt_key=prompt_key,
-        job_id=job_id,
-        run_id=run_id,
+        status="error" if failed else "ok",
+        error_code=code,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
         profile_id=resolved.profile_id,
         base_url=resolved.base_url,
         kind=resolved.kind,

@@ -39,7 +39,7 @@ from app.kernel.prompts.models import PromptTemplateRepository
 from app.kernel.secrets import KeyUnavailableError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -622,38 +622,43 @@ async def _save_override(prompt_key: str, content: str, novel_id: UUID | None) -
         await session.commit()
 
 
-async def _audit_rows() -> list[tuple[str, str, str]]:
-    """The audit's task key, prompt key and status, in insertion order."""
-    async with Session() as session:
-        rows = (
-            await session.execute(
-                text("SELECT task_key, prompt_key, status FROM llm_calls ORDER BY id")
-            )
-        ).all()
-    return [(row.task_key, row.prompt_key, row.status) for row in rows]
+_CAPTURED_BOOKINGS: list[dict[str, Any]] = []
+
+
+@pytest.fixture(autouse=True)
+def _capture_bookings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Capture the anonymous booking facts; the real writer still lands the bucket."""
+    _CAPTURED_BOOKINGS.clear()
+    original = chat_turns.book_attempt
+
+    async def recording(**kwargs: Any) -> None:
+        _CAPTURED_BOOKINGS.append(dict(kwargs))
+        await original(**kwargs)
+
+    monkeypatch.setattr(chat_turns, "book_attempt", recording)
+    yield
+    _CAPTURED_BOOKINGS.clear()
+
+
+async def _audit_rows() -> list[tuple[str, str | None, str]]:
+    """The booked attempts' task key, absent prompt key and status, in booking order."""
+    return [
+        (str(booking["task_key"]), None, str(booking["status"])) for booking in _CAPTURED_BOOKINGS
+    ]
 
 
 async def _audit_details() -> list[dict[str, object]]:
-    """The audit's successful and failed facts, in insertion order."""
-    async with Session() as session:
-        rows = (
-            await session.execute(
-                text(
-                    "SELECT status, error_code, error, prompt_text, response_text, latency_ms "
-                    "FROM llm_calls ORDER BY id"
-                )
-            )
-        ).all()
+    """The booked attempts' outcome facts, in booking order."""
     return [
         {
-            "status": row.status,
-            "error_code": row.error_code,
-            "error": row.error,
-            "prompt_text": row.prompt_text,
-            "response_text": row.response_text,
-            "latency_ms": row.latency_ms,
+            "status": booking["status"],
+            "error_code": booking.get("error_code"),
+            "latency_ms": booking["latency_ms"],
+            "attempt_id": booking["attempt_id"],
+            "prompt_text": "",
+            "response_text": "",
         }
-        for row in rows
+        for booking in _CAPTURED_BOOKINGS
     ]
 
 
@@ -951,7 +956,7 @@ async def test_a_turn_writes_two_rows_and_the_proposal(
         (1, "user", "Sie heißt Mira."),
         (2, "assistant", "Notiert. Wie sieht sie aus?"),
     ]
-    assert await _audit_rows() == [("chat.ask", "knowledge.entity-interview", "ok")]
+    assert await _audit_rows() == [("chat.ask", None, "ok")]
 
 
 @pytest.mark.usefixtures("two_users")
@@ -1955,22 +1960,19 @@ async def test_unparseable_twice_is_502_with_two_audit_rows_and_no_turn(
     assert detail.json()["turns"] == []
     assert detail.json()["proposal"] is None
     assert await _audit_rows() == [
-        ("chat.ask", "knowledge.entity-interview", "error"),
-        ("chat.ask", "knowledge.entity-interview", "error"),
+        ("chat.ask", None, "error"),
+        ("chat.ask", None, "error"),
     ]
-    async with Session() as session:
-        attempt_ids = (await session.execute(text("SELECT id FROM llm_calls"))).scalars().all()
-    assert len(set(attempt_ids)) == 2
     rows = await _audit_details()
+    assert len({row["attempt_id"] for row in rows}) == 2
     assert [row["error_code"] for row in rows] == ["extraction-failed", "extraction-failed"]
-    assert all(row["error"] for row in rows)
 
 
 @pytest.mark.usefixtures("two_users")
-async def test_a_successful_turn_audit_row_rolls_back_with_the_turn(
+async def test_a_successful_turn_booking_stands_when_the_turn_commit_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The ok audit row rides the turn's commit: a failed commit leaves no row."""
+    """The anonymous booking is durable; a failed turn commit leaves no turn but keeps the count."""
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
     provider = _StubProvider(echo=True)
@@ -1989,7 +1991,7 @@ async def test_a_successful_turn_audit_row_rolls_back_with_the_turn(
             )
         detail = await client.get(f"/api/chat/sessions/{session_id}")
     assert detail.json()["turns"] == []
-    assert await _audit_rows() == []
+    assert await _audit_rows() == [("chat.ask", None, "ok")]
 
 
 @pytest.mark.usefixtures("two_users")
@@ -2054,13 +2056,10 @@ async def test_provider_error_is_502_provider_error(
     assert response.json()["detail"]["code"] == "provider-error"
     assert type(failure).__name__ in response.json()["detail"]["detail"]
     assert detail.json()["turns"] == []
-    assert await _audit_rows() == [("chat.ask", "knowledge.entity-interview", "error")]
+    assert await _audit_rows() == [("chat.ask", None, "error")]
     [row] = await _audit_details()
     assert row["error_code"] == "provider-error"
-    assert str(failure) in cast("str", row["error"])
-    assert row["response_text"] == ""
-    assert cast("str", row["prompt_text"])
-    # The attempt slept 10 ms before raising: its row carries the measured time,
+    # The attempt slept 10 ms before raising: its booking carries the measured time,
     # never the constant zero a missing measurement wrote.
     assert cast("int", row["latency_ms"]) >= 5
 
@@ -2086,13 +2085,10 @@ async def test_a_malformed_first_attempt_keeps_its_own_audit_beside_a_raising_re
     assert detail.json()["turns"] == []
     assert detail.json()["proposal"] is None
     rows = await _audit_details()
-    by_answer = {cast("str", row["response_text"]): row for row in rows}
-    malformed = by_answer["this is prose, not JSON {{"]
-    failed = by_answer[""]
-    assert (malformed["status"], malformed["error_code"]) == ("error", "extraction-failed")
-    assert "reply" in cast("str", malformed["error"])
-    assert (failed["status"], failed["error_code"]) == ("error", "provider-error")
-    assert "the retry died" in cast("str", failed["error"])
+    assert [(row["status"], row["error_code"]) for row in rows] == [
+        ("error", "extraction-failed"),
+        ("error", "provider-error"),
+    ]
 
 
 @pytest.mark.usefixtures("two_users")
@@ -2184,7 +2180,7 @@ async def test_a_close_between_the_read_and_the_write_answers_409(
     assert len(provider.requests) == 1
     assert detail.json()["turns"] == []
     assert detail.json()["closed_at"] is not None
-    assert await _audit_rows() == [("chat.ask", "knowledge.entity-interview", "error")]
+    assert await _audit_rows() == [("chat.ask", None, "error")]
     [row] = await _audit_details()
     assert row["error_code"] == "session-closed"
 

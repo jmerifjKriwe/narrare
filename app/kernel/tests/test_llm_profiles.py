@@ -1,22 +1,22 @@
 """ProviderProfile and TaskAssignment: the columns, the scoping, the cascade.
 
 Task 3's resolver and Task 4's settings surface sit on these rows, so the
-column sets are pinned here the way llm_calls' are — a drift fails at its
-first commit — and the two-user cases prove the repositories stay narrowed to
-their owner. Invariant logic (the default flip, the delete guard, D7) belongs
-to the settings service, not here.
+column sets are pinned here — a drift fails at its first commit — and the
+two-user cases prove the repositories stay narrowed to their owner. Invariant
+logic (the default flip, the delete guard, D7) belongs to the settings
+service, not here.
 """
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
 
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.llm.models import LlmCall, ProviderProfile, TaskAssignment
+from app.kernel.llm.models import ProviderProfile, TaskAssignment
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 
 if TYPE_CHECKING:
@@ -35,6 +35,8 @@ PROVIDER_PROFILE_COLUMNS = {
     "max_output_tokens",
     "temperature",
     "request_timeout",
+    "last_error_code",
+    "last_error_at",
     "created_at",
     "updated_at",
 }
@@ -304,37 +306,19 @@ async def test_assignments_are_scoped_per_user_even_for_the_same_task() -> None:
 
 
 @pytest.mark.usefixtures("two_users")
-async def test_an_llm_call_row_round_trips_its_profile_id() -> None:
-    """Verify the audit column carries a profile id and stays nullable."""
+async def test_a_profile_round_trips_its_slim_failure_mark() -> None:
+    """The profile keeps only a closed code and timestamp, both nullable."""
     async with Session() as session:
         profile = await _profile(session, OWNER, "One")
-        session.add(
-            LlmCall(
-                user_id=OWNER,
-                task_key="a.with-profile",
-                provider_kind="fake",
-                model="fake",
-                latency_ms=3,
-                status="ok",
-                prompt_text="",
-                response_text="",
-                profile_id=profile.id,
-            )
-        )
-        session.add(
-            LlmCall(
-                user_id=OWNER,
-                task_key="b.without-profile",
-                provider_kind="fake",
-                model="fake",
-                latency_ms=3,
-                status="ok",
-                prompt_text="",
-                response_text="",
-            )
-        )
+        assert (profile.last_error_code, profile.last_error_at) == (None, None)
+        stamp = datetime.now(UTC)
+        profile.last_error_code = "provider-auth"
+        profile.last_error_at = stamp
         await session.commit()
+        profile_id = profile.id
 
     async with Session() as session:
-        rows = (await session.scalars(select(LlmCall).order_by(LlmCall.task_key))).unique().all()
-    assert [row.profile_id for row in rows] == [profile.id, None]
+        stored = await session.get(ProviderProfile, profile_id)
+        assert stored is not None
+        assert stored.last_error_code == "provider-auth"
+        assert stored.last_error_at == stamp

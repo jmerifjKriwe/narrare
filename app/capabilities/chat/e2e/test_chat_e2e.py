@@ -122,13 +122,13 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
     assert "event: done\ndata: {}\n\n" in body
     assert "error" not in event_names(body)
 
-    # audited_stream commits before _events yields DONE_FRAME; the body is complete here.
-    status, response_text = rows(
+    # audited_stream books before _events yields DONE_FRAME; the body is complete here.
+    calls, error_count = rows(
         DATABASE,
-        "SELECT status, response_text FROM llm_calls "
-        "WHERE task_key = 'chat.ask' ORDER BY created_at DESC LIMIT 1",
+        "SELECT COALESCE(SUM(calls), 0), COALESCE(SUM(errors), 0)"
+        " FROM llm_usage_daily WHERE task_key = 'chat.ask'",
     )[0]
-    assert status == "ok"
-    assert response_text == answer_text
+    assert calls >= 1
+    assert error_count == 0
     assert errors == []
     assert_accessible(page)
