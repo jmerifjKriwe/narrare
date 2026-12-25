@@ -631,6 +631,45 @@ async def test_a_terminal_second_call_failure_writes_a_partial_run(
     assert rows("SELECT char_count FROM source_versions") == [(len(body),)]
 
 
+async def test_a_progress_report_failure_is_not_recorded_as_a_partial_call_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing report after the last completed call is not a provider failure.
+
+    Progress is advisory; its failure must not write a partial run that names
+    a completed call as failed.
+    """
+    from app.kernel.jobs.worker import Worker
+
+    provider = _RecordingProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+
+    async def failing_report(self: Worker, job: object, value: int) -> None:
+        if value == 100:
+            raise RuntimeError("progress write failed")
+
+    monkeypatch.setattr(Worker, "_report_progress", failing_report)
+
+    body = "x" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        assert await _run_lane_once() is True
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert job["status"] == "failed"
+    assert job["result"] is None
+    assert job["error"] == "RuntimeError"
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM entity_suggestions") == [(0,)]
+
+
 async def test_a_stale_or_missing_digest_refuses_multi_call_extraction_before_any_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

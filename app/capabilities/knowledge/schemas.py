@@ -1,7 +1,7 @@
 """Request and response shapes for the knowledge capability."""
 
 from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID  # noqa: TC003
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
@@ -10,6 +10,9 @@ from app.kernel.contracts.voice_profile_schemas import (
     VoiceProfileReadBase,
     VoiceProfileUpdateBase,
 )
+
+if TYPE_CHECKING:
+    from app.capabilities.knowledge.extraction import AnalysisPlan
 
 
 class KnowledgeErrorRead(BaseModel):
@@ -322,6 +325,31 @@ class AnalysisPlanRead(BaseModel):
     estimated_cost_usd: float | None
     segments: list[PlannedSegmentRead]
     plan_digest: str
+
+
+def plan_read(plan: AnalysisPlan) -> AnalysisPlanRead:
+    """The preview's read shape for one computed analysis plan."""
+    return AnalysisPlanRead(
+        analysis=plan.analysis,
+        planned_calls=plan.planned_calls,
+        max_calls=plan.max_calls,
+        answer_retries=plan.answer_retries,
+        job_attempts=plan.job_attempts,
+        estimated_cost_usd=plan.estimated_cost_usd,
+        segments=[
+            PlannedSegmentRead(
+                chapter_id=segment.chapter_id,
+                position=segment.position,
+                title=segment.title,
+                start=segment.start,
+                end=segment.end,
+                chars=segment.end - segment.start,
+                call=segment.call,
+            )
+            for segment in plan.segments
+        ],
+        plan_digest=plan.plan_digest,
+    )
 
 
 class PlanRefusalDetail(BaseModel):

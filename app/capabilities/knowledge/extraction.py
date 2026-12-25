@@ -36,7 +36,6 @@ from app.capabilities.knowledge.parsing import parse_entities
 from app.capabilities.knowledge.prompts import EXTRACTION_KEY, extraction_variables
 from app.capabilities.knowledge.prose import owner, projected_prose
 from app.capabilities.knowledge.repository import EntitySuggestionRepository, scenes_for_chapter
-from app.capabilities.knowledge.schemas import AnalysisPlanRead, PlannedSegmentRead
 from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.context import CHARS_PER_TOKEN, BudgetImpossibleError, text_budget
@@ -188,31 +187,6 @@ class AnalysisPlan:
     job_attempts: int
     estimated_cost_usd: float | None
     plan_digest: str
-
-
-def plan_read(plan: AnalysisPlan) -> AnalysisPlanRead:
-    """The preview's read shape for one computed analysis plan."""
-    return AnalysisPlanRead(
-        analysis=plan.analysis,
-        planned_calls=plan.planned_calls,
-        max_calls=plan.max_calls,
-        answer_retries=plan.answer_retries,
-        job_attempts=plan.job_attempts,
-        estimated_cost_usd=plan.estimated_cost_usd,
-        segments=[
-            PlannedSegmentRead(
-                chapter_id=segment.chapter_id,
-                position=segment.position,
-                title=segment.title,
-                start=segment.start,
-                end=segment.end,
-                chars=segment.end - segment.start,
-                call=segment.call,
-            )
-            for segment in plan.segments
-        ],
-        plan_digest=plan.plan_digest,
-    )
 
 
 def analysis_plan_digest(payload: Mapping[str, object]) -> str:
@@ -505,9 +479,9 @@ async def extract_entities(
     collected: list[ParsedEntity] = []
     completed_calls = 0
     current_call = 0
-    try:
-        for index, segment in enumerate(plan.segments):
-            current_call = index
+    for index, segment in enumerate(plan.segments):
+        current_call = index
+        try:
             prompt = await render(
                 session,
                 owner(job),
@@ -531,32 +505,32 @@ async def extract_entities(
             )
             collected.extend(found)
             completed_calls += 1
-            await report(round(completed_calls / plan.planned_calls * 100))
-    except Exception:
-        if job.retry_count + 1 >= MAX_ATTEMPTS:
-            # Clear the flushed run/versions first so the fresh partial
-            # transaction can take the job's one unique run slot.
-            await session.rollback()
-            await record_partial_run(
-                user_id=owner(job),
-                job=job,
-                analysis="knowledge.extract-entities",
-                novel_id=novel_id,
-                sources=scene_sources,
-                prompt=identity,
-                schema=ENTITIES_SCHEMA,
-                resolved=resolved,
-                outcome={
-                    "partial": True,
-                    "failed_call": current_call,
-                    "completed_calls": completed_calls,
-                    "planned_calls": plan.planned_calls,
-                    "suggestions": 0,
-                    "segments": _segment_payload(plan),
-                },
-                usage=accumulator.snapshot(),
-            )
-        raise
+        except Exception:
+            if job.retry_count + 1 >= MAX_ATTEMPTS:
+                # Clear the flushed run/versions first so the fresh partial
+                # transaction can take the job's one unique run slot.
+                await session.rollback()
+                await record_partial_run(
+                    user_id=owner(job),
+                    job=job,
+                    analysis="knowledge.extract-entities",
+                    novel_id=novel_id,
+                    sources=scene_sources,
+                    prompt=identity,
+                    schema=ENTITIES_SCHEMA,
+                    resolved=resolved,
+                    outcome={
+                        "partial": True,
+                        "failed_call": current_call,
+                        "completed_calls": completed_calls,
+                        "planned_calls": plan.planned_calls,
+                        "suggestions": 0,
+                        "segments": _segment_payload(plan),
+                    },
+                    usage=accumulator.snapshot(),
+                )
+            raise
+        await report(round(completed_calls / plan.planned_calls * 100))
 
     suggestions = EntitySuggestionRepository(session, owner(job))
     await suggestions.create_many(chapter.novel_id, chapter_id, collected)

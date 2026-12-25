@@ -10,7 +10,6 @@ from uuid import UUID  # noqa: TC003
 from fastapi import APIRouter
 
 from app.capabilities.knowledge.deps import ServiceDep  # noqa: TC001
-from app.capabilities.knowledge.extraction import plan_read
 from app.capabilities.knowledge.schemas import (
     AnalysisPlanRead,
     ConsistencyAccepted,
@@ -21,6 +20,7 @@ from app.capabilities.knowledge.schemas import (
     KnowledgeErrorRead,
     LlmNotConfiguredBody,
     PlanRefusalBody,
+    plan_read,
 )
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])

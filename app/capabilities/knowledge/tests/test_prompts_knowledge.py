@@ -525,6 +525,44 @@ async def test_a_refused_render_refuses_preview_and_enqueue() -> None:
         assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
+async def test_a_missing_include_chain_refuses_preview_and_enqueue() -> None:
+    """An override whose include has no source refuses 409 prompt-refused."""
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    async with Session() as session:
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repository.save(
+            "knowledge.extract-entities", "{% include 'knowledge.no-such-prompt' %}", None
+        )
+        await repository.save(
+            "knowledge.check-consistency", "{% include 'knowledge.no-such-prompt' %}", None
+        )
+        await session.commit()
+
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        previews = [
+            await client.get(
+                f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+            ),
+            await client.get(f"/api/knowledge/consistency/{novel_id}/plan"),
+        ]
+        enqueues = [
+            await client.post(
+                f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+            ),
+            await client.post(f"/api/knowledge/consistency/{novel_id}"),
+        ]
+
+    for response in previews + enqueues:
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
 async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
     """A render the chain refuses fails the job the way a malformed answer does.
 

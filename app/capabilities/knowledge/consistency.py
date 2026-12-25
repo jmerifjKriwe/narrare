@@ -578,9 +578,9 @@ async def check_consistency(
         await report(0)
     completed_calls = 0
     current_call = 0
-    try:
-        for call_index, call_segments in enumerate(planned_calls):
-            current_call = call_index
+    for call_index, call_segments in enumerate(planned_calls):
+        current_call = call_index
+        try:
             # Render through the snapshot: the entry source and every include
             # come from the map the run recorded, so each call renders exactly
             # what the fingerprint hashed. (Without the snapshot the chain
@@ -627,30 +627,30 @@ async def check_consistency(
                 seen.add(finding.summary)
                 findings.append(EvidenceFinding(finding, resolved_quotes))
             completed_calls += 1
-            await report(round(completed_calls / plan.planned_calls * 100))
-    except Exception:
-        if job.retry_count + 1 >= MAX_ATTEMPTS:
-            await session.rollback()
-            await record_partial_run(
-                user_id=owner(job),
-                job=job,
-                analysis="knowledge.check-consistency",
-                novel_id=novel_id,
-                sources=scene_sources,
-                prompt=identity,
-                schema=FINDINGS_SCHEMA,
-                resolved=resolved,
-                outcome={
-                    "partial": True,
-                    "failed_call": current_call,
-                    "completed_calls": completed_calls,
-                    "planned_calls": plan.planned_calls,
-                    "findings": 0,
-                    "segments": _segment_payload(plan),
-                },
-                usage=accumulator.snapshot(),
-            )
-        raise
+        except Exception:
+            if job.retry_count + 1 >= MAX_ATTEMPTS:
+                await session.rollback()
+                await record_partial_run(
+                    user_id=owner(job),
+                    job=job,
+                    analysis="knowledge.check-consistency",
+                    novel_id=novel_id,
+                    sources=scene_sources,
+                    prompt=identity,
+                    schema=FINDINGS_SCHEMA,
+                    resolved=resolved,
+                    outcome={
+                        "partial": True,
+                        "failed_call": current_call,
+                        "completed_calls": completed_calls,
+                        "planned_calls": plan.planned_calls,
+                        "findings": 0,
+                        "segments": _segment_payload(plan),
+                    },
+                    usage=accumulator.snapshot(),
+                )
+            raise
+        await report(round(completed_calls / plan.planned_calls * 100))
 
     repository = ConsistencyFindingRepository(session, owner(job))
     filed = await repository.create_many(

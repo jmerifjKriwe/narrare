@@ -65,22 +65,22 @@ class EnqueueMixin(KnowledgeServiceBase):
         scenes = await scenes_for_chapter(self.session, self.user_id, chapter.id)
         body = projected_prose(scenes).get(chapter.id, "")
         series_id = novel.series_id
-        prompt_map = await prompt_sources(
-            self.session,
-            self.user_id,
-            EXTRACTION_KEY,
-            chapter.novel_id,
-            series_id=series_id,
-        )
-        prompt_version = await prompt_fingerprint(
-            self.session,
-            self.user_id,
-            EXTRACTION_KEY,
-            chapter.novel_id,
-            series_id=series_id,
-            sources=prompt_map,
-        )
         try:
+            prompt_map = await prompt_sources(
+                self.session,
+                self.user_id,
+                EXTRACTION_KEY,
+                chapter.novel_id,
+                series_id=series_id,
+            )
+            prompt_version = await prompt_fingerprint(
+                self.session,
+                self.user_id,
+                EXTRACTION_KEY,
+                chapter.novel_id,
+                series_id=series_id,
+                sources=prompt_map,
+            )
             return await build_extraction_plan(
                 self.session,
                 self.user_id,
@@ -124,22 +124,22 @@ class EnqueueMixin(KnowledgeServiceBase):
             novel.id
         )
         canon = [(item.entity.name, item.entity.type, item.scope) for item in effective]
-        prompt_map = await prompt_sources(
-            self.session,
-            self.user_id,
-            CONSISTENCY_KEY,
-            novel.id,
-            series_id=novel.series_id,
-        )
-        prompt_version = await prompt_fingerprint(
-            self.session,
-            self.user_id,
-            CONSISTENCY_KEY,
-            novel.id,
-            series_id=novel.series_id,
-            sources=prompt_map,
-        )
         try:
+            prompt_map = await prompt_sources(
+                self.session,
+                self.user_id,
+                CONSISTENCY_KEY,
+                novel.id,
+                series_id=novel.series_id,
+            )
+            prompt_version = await prompt_fingerprint(
+                self.session,
+                self.user_id,
+                CONSISTENCY_KEY,
+                novel.id,
+                series_id=novel.series_id,
+                sources=prompt_map,
+            )
             return await build_consistency_plan(
                 self.session,
                 self.user_id,
