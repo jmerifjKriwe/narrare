@@ -596,9 +596,9 @@ class FindingRead(BaseModel):
 
 
 class UsageRead(BaseModel):
-    """One run's usage record, derived from the `llm_calls` audit at read
-    time (contract 2.1, design section 6.3). A figure is NULL when any
-    counted call did not report it — unknown is never read as zero. A
+    """One run's usage record, read from the run's aggregated snapshot
+    columns (contract 2.1, design section 6.3). A figure is NULL when any
+    counted attempt did not report it — unknown is never read as zero. A
     deterministic run (no provider call) reads calls/errors 0 with every
     figure NULL."""
 
@@ -616,23 +616,6 @@ class RunSourceRead(BaseModel):
     scene_id: UUID
     content_hash: str
     char_count: int
-
-
-class RunCallRead(BaseModel):
-    """One audited provider call's identification: never its prompt or
-    response text (decision D6)."""
-
-    task_key: str
-    prompt_key: str | None
-    provider_kind: str
-    model: str
-    status: str
-    error_code: str | None
-    input_tokens: int | None
-    output_tokens: int | None
-    cost_usd: float | None
-    latency_ms: int
-    created_at: datetime
 
 
 class FindingRefRead(BaseModel):
@@ -669,10 +652,9 @@ class RunRead(BaseModel):
 
 
 class RunDetailRead(RunRead):
-    """One run in full: source metadata, per-call identification and the
-    findings it filed (empty for extraction runs — suggestions carry no
-    run link in 2.1)."""
+    """One run in full: source metadata and the findings it filed (empty for
+    extraction runs — suggestions carry no run link in 2.1). No per-call
+    list exists after the anonymous-usage cut."""
 
     sources: list[RunSourceRead]
-    calls: list[RunCallRead]
     findings: list[FindingRefRead]

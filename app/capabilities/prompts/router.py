@@ -282,7 +282,8 @@ async def live_test_prompt(
     Absent body (or content) tests the saved effective. The draft passes the
     save gate before any provider call and is never persisted; the call
     rides the key's task assignment and its own real context assembly; the
-    answer streams and lands only in the audit row the task's calls share.
+    answer streams and only anonymous usage totals plus the profile's safe
+    failure mark are booked.
     """
     prepared = await service.prepare_live_test(
         key,
@@ -306,13 +307,11 @@ async def live_test_prompt(
         request,
         user_id=user_id,
         task_key=prepared.task_key,
-        novel_id=prepared.novel_id,
-        prompt_key=prepared.key,
     )
     # Prime the stream: the first event decides the face. A provider that
     # fails before its first byte never starts a 200 — the coded 502 carries
-    # the failure instead, and the audit's own row (the call ran) is already
-    # written by the generator's finalizer.
+    # the failure instead, and the attempt (the call ran) is already booked
+    # anonymously by the generator's finalizer.
     try:
         first = await anext(events)
     except StopAsyncIteration:

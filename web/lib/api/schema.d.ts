@@ -1219,7 +1219,8 @@ export interface paths {
          *     Absent body (or content) tests the saved effective. The draft passes the
          *     save gate before any provider call and is never persisted; the call
          *     rides the key's task assignment and its own real context assembly; the
-         *     answer streams and lands only in the audit row the task's calls share.
+         *     answer streams and only anonymous usage totals plus the profile's safe
+         *     failure mark are booked.
          */
         post: operations["live_test_prompt_api_prompts__key__live_test_post"];
         delete?: never;
@@ -1757,7 +1758,7 @@ export interface paths {
          * Probe Provider Endpoint
          * @description One short completion against the endpoint the form names, by value.
          *
-         *     The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+         *     The wizard's "Verbindung prüfen": stores nothing — no row, no usage booking,
          *     no keyring write — so the step can test before anything is saved. The
          *     user dependency rides every settings route; storing nothing removes the
          *     session from this one, not the user. The gate's refusals keep the
@@ -1829,7 +1830,7 @@ export interface paths {
          * @description The effective provider per known task key, for the page's task list.
          *
          *     Reads only: each row is the resolution cascade's answer, never a write
-         *     and never an audit row. A provider whose key its tier can no longer
+         *     and never a usage booking. A provider whose key its tier can no longer
          *     produce fails the read by name — the coded 503, as discovery answers
          *     the same class — so a lost key is never a bare 500.
          */
@@ -4841,8 +4842,9 @@ export interface components {
          *     four state fields are the settings row's marks, read-only facts:
          *     ``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`
          *     with the provider's vendor — no second lookup path), and the
-         *     ``last_error_*`` pair is the model's newest audit row, kept only when that
-         *     call failed, so a later success clears the mark. ``catalog_max_output_tokens``
+         *     ``last_error_*`` pair is the profile's slim safe failure mark, kept only
+         *     when the newest attempt was a coded failure, so a later clean call clears
+         *     the mark. ``catalog_max_output_tokens``
          *     is that same lookup's own output ceiling for the model string — beside,
          *     never merged into, the model's stored ``max_output_tokens``, whose column
          *     keeps its own meaning (the one ceiling a custom choice is bounded by).
@@ -6226,48 +6228,14 @@ export interface components {
             structure_id: string;
         };
         /**
-         * RunCallRead
-         * @description One audited provider call's identification: never its prompt or
-         *     response text (decision D6).
-         */
-        RunCallRead: {
-            /** Cost Usd */
-            cost_usd: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Error Code */
-            error_code: string | null;
-            /** Input Tokens */
-            input_tokens: number | null;
-            /** Latency Ms */
-            latency_ms: number;
-            /** Model */
-            model: string;
-            /** Output Tokens */
-            output_tokens: number | null;
-            /** Prompt Key */
-            prompt_key: string | null;
-            /** Provider Kind */
-            provider_kind: string;
-            /** Status */
-            status: string;
-            /** Task Key */
-            task_key: string;
-        };
-        /**
          * RunDetailRead
-         * @description One run in full: source metadata, per-call identification and the
-         *     findings it filed (empty for extraction runs — suggestions carry no
-         *     run link in 2.1).
+         * @description One run in full: source metadata and the findings it filed (empty for
+         *     extraction runs — suggestions carry no run link in 2.1). No per-call
+         *     list exists after the anonymous-usage cut.
          */
         RunDetailRead: {
             /** Analysis */
             analysis: string;
-            /** Calls */
-            calls: components["schemas"]["RunCallRead"][];
             /**
              * Created At
              * Format: date-time
@@ -8046,9 +8014,9 @@ export interface components {
         };
         /**
          * UsageRead
-         * @description One run's usage record, derived from the `llm_calls` audit at read
-         *     time (contract 2.1, design section 6.3). A figure is NULL when any
-         *     counted call did not report it — unknown is never read as zero. A
+         * @description One run's usage record, read from the run's aggregated snapshot
+         *     columns (contract 2.1, design section 6.3). A figure is NULL when any
+         *     counted attempt did not report it — unknown is never read as zero. A
          *     deterministic run (no provider call) reads calls/errors 0 with every
          *     figure NULL.
          */
@@ -8074,7 +8042,7 @@ export interface components {
          *     ``sum(by_task.calls) == totals.calls`` holds by construction. Both
          *     groupings come from the one statement that reads them, so they
          *     partition the same snapshot and ``sum(by_model.calls) == totals.calls``
-         *     holds likewise (never by a second read racing a committing call).
+         *     holds likewise.
          */
         UsageSummary: {
             /** By Model */

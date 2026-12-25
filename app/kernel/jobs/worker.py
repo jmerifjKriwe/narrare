@@ -226,9 +226,12 @@ class Worker:
         """Persist one progress report on the lane's own short transaction.
 
         The handler's session is never touched, so its terminal commit stays
-        the only commit the work rides: a failed job still writes no audit
-        row (D3), while the progress it reported before failing stays on the
-        row — the lane's honesty about how far a run reached.
+        the only commit the handler's own work rides: a failed job lands no
+        run or findings. Each real provider attempt is booked in its own
+        short transaction via ``book_attempt``, so a failed job still counts
+        in the anonymous usage buckets, while the progress it reported before
+        failing stays on the row — the lane's honesty about how far a run
+        reached.
 
         A write that dies is logged, not raised: progress is advisory, and a
         dead percentage must not fail finished work, roll it back and earn

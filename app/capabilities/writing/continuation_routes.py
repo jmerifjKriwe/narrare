@@ -7,12 +7,10 @@ from collections.abc import AsyncGenerator  # noqa: TC003
 from uuid import UUID  # noqa: TC003
 
 from fastapi import APIRouter
-from sqlalchemy import select
 
 from app.capabilities.writing.deps import SSE_HEADERS, ServiceDep, UserDep, logger
 from app.capabilities.writing.schemas import SceneContinue, WritingErrorRead
 from app.kernel.context import BudgetImpossibleError
-from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.errors import ErrorCode
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest, Message
@@ -29,7 +27,7 @@ router = APIRouter(prefix="/api/writing", tags=["writing"])
 
 
 def _continuation_events(
-    resolved: ResolvedProvider, prompt: str, novel_id: UUID | None, user_id: UUID
+    resolved: ResolvedProvider, prompt: str, user_id: UUID
 ) -> AsyncGenerator[str]:
     """Deltas, then done — or an error frame if the provider dies mid-stream.
 
@@ -40,9 +38,9 @@ def _continuation_events(
     rides: the assignment's profile target, capped by the model's stored
     ceiling where one exists (W8). A profile always answers a number, so no
     default is invented when the facts leave the ceiling unknown. However the
-    stream ends — done, error, disconnect, cancel — the call is audited
-    (§3.4): success and failure alike leave their row, a disconnect records
-    "stream interrupted".
+    stream ends — done, error, disconnect, cancel — the attempt is booked
+    anonymously (§3.4): success, failure and disconnect alike count, with a
+    disconnect carrying no failure code.
     """
     request = CompletionRequest(
         messages=(Message(role="user", content=prompt),),
@@ -54,7 +52,6 @@ def _continuation_events(
         request,
         user_id=user_id,
         task_key="writing.continuation",
-        novel_id=novel_id,
     )
     return answer_events(events, log="continuation stream failed")
 
@@ -100,7 +97,7 @@ async def continue_scene(
     # Resolution reads the user's profiles on the request's own session, so it
     # must run before the connection goes back. A profile whose key its tier
     # can no longer produce ends the stream with the coded error frame a dead
-    # provider gets — no call ran, so no audit row.
+    # provider gets — no call ran, so no usage booking.
     try:
         resolved = await resolve_provider(service.session, user_id, "writing.continuation")
     except KeyUnavailableError:
@@ -129,7 +126,7 @@ async def continue_scene(
         )
     # The builder sizes its slices from the resolved facts; a pair whose output
     # reserve fills the window refused there — mapped like the lost key above:
-    # the one coded error frame, no provider call, no audit row. The reserve is
+    # the one coded error frame, no provider call, no usage booking. The reserve is
     # the task's resolved output (the profile, capped at a stored ceiling), so
     # a profile can turn a pair the raw ceiling allowed into a refusal — the
     # honest answer, never a clamp. A prompt the effective chain refuses (an
@@ -157,20 +154,11 @@ async def continue_scene(
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )
-    # The audit names the novel, so read its id before the response starts,
-    # while the request's session is still open — one scalar, scoped to the
-    # owner continuation_prompt already proved (plan §3.4). The scene reaches
-    # its novel through the chapter it hangs off.
-    novel_id = await service.session.scalar(
-        select(Chapter.novel_id)
-        .join(Scene, Scene.chapter_id == Chapter.id)
-        .where(Scene.id == scene_id, Scene.user_id == user_id)
-    )
     # The pooled connection goes back before the provider stream holds the
     # response open: nothing reads the database during the stream.
     await service.session.close()
     return FinalizingStreamingResponse(
-        _continuation_events(resolved, prompt, novel_id, user_id),
+        _continuation_events(resolved, prompt, user_id),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )

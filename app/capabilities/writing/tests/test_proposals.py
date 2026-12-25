@@ -171,18 +171,50 @@ async def test_create_stores_paragraph_hunks_with_run_metadata(
         assert listed.status_code == 200
         assert [row["id"] for row in listed.json()] == [proposal["id"]]
 
-    # The generation rode the purpose marker and the source passage.
+    # The generation rode the purpose marker, the resolved limit and the source passage.
     assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
     prompt = provider.request.messages[0].content
     assert f"{PURPOSE_PREFIX}{PURPOSE_REWRITE}" in prompt
     assert f"{SOURCE_PREFIX}{read['body']}" in prompt
     async with Session() as session:
         audit = (
-            await session.execute(text("SELECT task_key, status, response_text FROM llm_calls"))
+            await session.execute(
+                text("SELECT task_key, calls, errors, cost_usd, priced_calls FROM llm_usage_daily")
+            )
         ).one()
     assert audit.task_key == "writing.rewrite"
-    assert audit.status == "ok"
-    assert audit.response_text == PROPOSED
+    assert (audit.calls, audit.errors) == (1, 0)
+    assert audit.cost_usd == 0.0
+    assert audit.priced_calls == 1
+
+
+async def test_a_successful_rewrite_booking_stands_when_the_proposal_write_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The attempt is booked in its own short transaction: a failed proposal
+    write leaves no proposal but keeps the anonymous count."""
+    _install_stub(monkeypatch, PROPOSED)
+    from app.capabilities.writing.proposal_repository import ProposalHunkRepository
+
+    async def fail_hunks(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("proposal write failed")
+
+    monkeypatch.setattr(ProposalHunkRepository, "create_many", fail_hunks)
+    async with _client() as client:
+        novel_id, _c, scene_id, read = await _setup_scene(client)
+        with pytest.raises(RuntimeError, match="proposal write failed"):
+            await client.post(
+                _proposals_path(novel_id, scene_id),
+                json={"passage": read["body"], "expected_version": read["body_version"]},
+            )
+        listed = await client.get(_proposals_path(novel_id, scene_id))
+    assert listed.json() == []
+    async with Session() as session:
+        count = await session.scalar(
+            text("SELECT calls FROM llm_usage_daily WHERE task_key = 'writing.rewrite'")
+        )
+    assert count == 1
 
 
 async def test_two_sequential_accepts_in_odd_order_compose(
@@ -689,15 +721,17 @@ async def test_a_save_landing_mid_generation_refuses_the_creation(
         assert response.json()["detail"]["code"] == "scene_conflict"
         listed = await client.get(_proposals_path(novel_id, scene_id))
         assert listed.json() == []
-        # The raced call is booked as the error it became for this request.
+        # The raced call is booked as an error for this request.
         async with Session() as session:
             audit = (
                 await session.execute(
-                    text("SELECT status, error FROM llm_calls WHERE task_key = 'writing.rewrite'")
+                    text(
+                        "SELECT calls, errors FROM llm_usage_daily"
+                        " WHERE task_key = 'writing.rewrite'"
+                    )
                 )
             ).one()
-        assert audit.status == "error"
-        assert "scene changed" in audit.error
+        assert (audit.calls, audit.errors) == (1, 1)
 
 
 class _DeletingProvider(_ScriptedProvider):
@@ -758,11 +792,10 @@ async def test_a_scene_deleted_mid_generation_404s_and_books_the_call(
     async with Session() as session:
         audit = (
             await session.execute(
-                text("SELECT status, error FROM llm_calls WHERE task_key = 'writing.rewrite'")
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'writing.rewrite'")
             )
         ).one()
-    assert audit.status == "error"
-    assert "disappeared" in audit.error
+    assert (audit.calls, audit.errors) == (1, 1)
 
 
 class _DyingProvider(_ScriptedProvider):
@@ -808,15 +841,10 @@ async def test_a_dying_provider_answers_502_and_books_the_failed_call(
     async with Session() as session:
         audit = (
             await session.execute(
-                text(
-                    "SELECT status, error, error_code, response_text FROM llm_calls "
-                    "WHERE task_key = 'writing.rewrite'"
-                )
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'writing.rewrite'")
             )
         ).one()
-    assert audit.status == "error"
-    assert "the provider died" in audit.error
-    assert audit.response_text == "Alpha partly."
+    assert (audit.calls, audit.errors) == (1, 1)
 
 
 def test_the_create_door_declares_the_key_unavailable_503() -> None:
@@ -866,7 +894,7 @@ async def test_no_provider_and_a_lost_key_keep_their_own_codes(
         assert listed.json() == []
     async with Session() as session:
         count = await session.scalar(
-            text("SELECT count(*) FROM llm_calls WHERE task_key = 'writing.rewrite'")
+            text("SELECT count(*) FROM llm_usage_daily WHERE task_key = 'writing.rewrite'")
         )
     assert count == 0
 

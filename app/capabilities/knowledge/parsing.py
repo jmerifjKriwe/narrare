@@ -29,9 +29,14 @@ MAX_TARGET_LENGTH = 200
 MAX_RELATION_TYPE_LENGTH = 80
 
 
-def _refuse(shape: str, reason: str, shown: object) -> MalformedAnswerError:
-    """Build a parse error with at most 200 characters of the rejected value's repr."""
-    return MalformedAnswerError(f"not a JSON array of {shape}: {reason} ({repr(shown)[:200]})")
+def _refuse(shape: str, reason: str) -> MalformedAnswerError:
+    """Build a parse error from the reason only.
+
+    The rejected answer is never echoed: the message is persisted on a failed
+    job and would retain model output or book prose. Callers that need a
+    diagnosable count keep it in the reason text itself.
+    """
+    return MalformedAnswerError(f"not a JSON array of {shape}: {reason}")
 
 
 def _items_of(shape: str, document: object) -> list[object]:
@@ -42,13 +47,13 @@ def _items_of(shape: str, document: object) -> list[object]:
     — accepting both would let a prompt regression pass as green.
     """
     if not isinstance(document, dict):
-        raise _refuse(shape, "the answer is not an object with an items array", document)
+        raise _refuse(shape, "the answer is not an object with an items array")
     # JSON object keys are strings by contract (RFC 8259); the cast states
     # that contract on the type level — the value is re-checked right below.
     record = cast("dict[str, object]", document)
     raw_items = record.get("items")
     if not isinstance(raw_items, list):
-        raise _refuse(shape, "the answer is not an object with an items array", record)
+        raise _refuse(shape, "the answer is not an object with an items array")
     # isinstance narrows to list[Unknown]; the cast restates the check above
     # as the type the callers' loops already re-verify per item.
     return cast("list[object]", raw_items)
@@ -73,12 +78,12 @@ def parse_entities(answer: str) -> list[ParsedEntity]:
     try:
         document: object = loads(answer)
     except JSONDecodeError as error:
-        raise _refuse("entities", "the answer is not JSON", answer) from error
+        raise _refuse("entities", "the answer is not JSON") from error
     items = _items_of("entities", document)
     entities: list[ParsedEntity] = []
     for entry in items:
         if not isinstance(entry, dict):
-            raise _refuse("entities", "an item is not an object", entry)
+            raise _refuse("entities", "an item is not an object")
         # JSON object keys are strings by contract (RFC 8259); the cast states
         # that contract on the type level — every value is still checked below.
         item = cast("dict[str, object]", entry)
@@ -86,22 +91,18 @@ def parse_entities(answer: str) -> list[ParsedEntity]:
         type_ = item.get("type")
         description = item.get("description")
         if not isinstance(name, str) or not name.strip():
-            raise _refuse("entities", "an item has no name", item)
+            raise _refuse("entities", "an item has no name")
         if len(name) > MAX_NAME_LENGTH:
             raise _refuse(
-                # The name's true length rides the reason: the repr below
-                # clips the shown item, so without the count a 2000-character
-                # name would look like a 200-character one.
+                # The name's true length rides the reason: a 2000-character
+                # name stays diagnosable as its count, not as an echoed answer.
                 "entities",
                 f"an item's name is {len(name)} characters, over the {MAX_NAME_LENGTH} limit",
-                item,
             )
         if type_ not in ENTITY_TYPES:
-            raise _refuse(
-                "entities", f"an item's type is not one of {'|'.join(ENTITY_TYPES)}", item
-            )
+            raise _refuse("entities", f"an item's type is not one of {'|'.join(ENTITY_TYPES)}")
         if description is not None and not isinstance(description, str):
-            raise _refuse("entities", "an item's description is not a string", item)
+            raise _refuse("entities", "an item's description is not a string")
         entities.append(ParsedEntity(name, type_, description, _parse_relations(item)))
     return entities
 
@@ -111,34 +112,32 @@ def _parse_relations(item: dict[str, object]) -> list[ParsedRelation]:
     must carry a target and a type the columns can hold."""
     relations = item.get("relations")
     if not isinstance(relations, list):
-        raise _refuse("entities", "an item has no relations array", item)
+        raise _refuse("entities", "an item has no relations array")
     # isinstance narrows to list[Unknown]; the cast restates the check above
     # as the type the loop below re-verifies per proposal.
     proposals = cast("list[object]", relations)
     parsed: list[ParsedRelation] = []
     for proposal in proposals:
         if not isinstance(proposal, dict):
-            raise _refuse("entities", "a relation is not an object", proposal)
+            raise _refuse("entities", "a relation is not an object")
         proposal_item = cast("dict[str, object]", proposal)
         target = proposal_item.get("target")
         relation_type = proposal_item.get("type")
         if not isinstance(target, str) or not target.strip():
-            raise _refuse("entities", "a relation has no target", proposal_item)
+            raise _refuse("entities", "a relation has no target")
         if len(target) > MAX_TARGET_LENGTH:
             raise _refuse(
                 "entities",
                 f"a relation's target is {len(target)} characters,"
                 f" over the {MAX_TARGET_LENGTH} limit",
-                proposal_item,
             )
         if not isinstance(relation_type, str) or not relation_type.strip():
-            raise _refuse("entities", "a relation has no type", proposal_item)
+            raise _refuse("entities", "a relation has no type")
         if len(relation_type) > MAX_RELATION_TYPE_LENGTH:
             raise _refuse(
                 "entities",
                 f"a relation's type is {len(relation_type)} characters,"
                 f" over the {MAX_RELATION_TYPE_LENGTH} limit",
-                proposal_item,
             )
         parsed.append(ParsedRelation(target, relation_type))
     return parsed
@@ -169,28 +168,28 @@ def parse_findings(answer: str) -> list[ParsedFinding]:
     try:
         document: object = loads(answer)
     except JSONDecodeError as error:
-        raise _refuse("findings", "the answer is not JSON", answer) from error
+        raise _refuse("findings", "the answer is not JSON") from error
     items = _items_of("findings", document)
     findings: list[ParsedFinding] = []
     for entry in items:
         if not isinstance(entry, dict):
-            raise _refuse("findings", "an item is not an object", entry)
+            raise _refuse("findings", "an item is not an object")
         item = cast("dict[str, object]", entry)
         summary = item.get("summary")
         detail = item.get("detail")
         if not isinstance(summary, str) or not summary.strip():
-            raise _refuse("findings", "an item has no summary", item)
+            raise _refuse("findings", "an item has no summary")
         if len(summary) > MAX_SUMMARY_LENGTH:
             raise _refuse(
                 # The summary's true length rides the reason, the way the
-                # entity parse's does: the repr below clips the shown item.
+                # entity parse's does: the count keeps an over-long answer
+                # diagnosable without echoing it.
                 "findings",
                 f"an item's summary is {len(summary)} characters,"
                 f" over the {MAX_SUMMARY_LENGTH} limit",
-                item,
             )
         if detail is not None and not isinstance(detail, str):
-            raise _refuse("findings", "an item's detail is not a string", item)
+            raise _refuse("findings", "an item's detail is not a string")
         quotes, dropped = _parse_quotes(item)
         findings.append(ParsedFinding(summary, detail, quotes, dropped))
     return findings
