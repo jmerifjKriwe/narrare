@@ -31,14 +31,74 @@ endpoint entry — and an embedding model for source search: either a catalogue
 download that unlocks behind the Gemma licence checkbox, or your own endpoint.
 Both connections are tested before the wizard continues. The explicit way
 past is „Ohne KI fortfahren":
-after a confirmation it sets the instance up without AI, and every AI action
-stays switched off until you turn AI back on under **Settings → AI rules**. A
+after a confirmation it sets the instance up without AI, and normal AI actions
+stay switched off until you turn AI back on under **Settings → AI rules**;
+connection tests in Settings can still probe a configured provider. A
 key you enter in the wizard needs a place to be stored: the operating system's
 keychain when one is available, otherwise encryption with `NARRE_SECRET_KEY` —
 with neither, the set-up refuses the key and names what is missing. Models can
 also be added or changed after the first start under **Settings → AI rules**;
 the [Embeddings](#embeddings) section explains the embedding side, and the
 environment variables below stay the headless alternative.
+
+## Data paths and providers
+
+Text models and embeddings are configured separately and resolve independently,
+so a local text model can pair with an external embedding service (or the other
+way round). Both boundaries have the same two data paths:
+
+- **On your machine or home network.** An OpenAI-compatible endpoint on
+  `localhost`, `127.0.0.1`, `::1`, `host.docker.internal` or a LAN host — running
+  Ollama, LM Studio, llama.cpp, vLLM or another OpenAI-compatible server — keeps
+  prompts, source text and embeddings on that machine or network. For embeddings
+  the catalogue also provides an ONNX model that runs in-process and needs no
+  network once downloaded. Narrare is usable cloud-free, including with your own
+  LAN model; there is no technical lock.
+- **Optional external providers.** You can choose a cloud provider for a task or
+  for embeddings. A cloud text model receives the prompts and relevant text of
+  that task; a cloud embedding service receives the text it indexes, every
+  search query and every chat question. External top models can give better
+  results on some tasks than a smaller local model; the advantage depends on
+  the task and the model, and is a choice rather than a requirement.
+
+**Which provider serves.** The fallback is this cascade only: there is no
+automatic switch between local and cloud, and a failed call is not retried on
+another provider.
+
+- **Text, per task:** with AI switched off, the user's switch answers before
+  every tier: every task row reads as not configured with no token allowance,
+  normal AI actions are refused with the AI-switched-off error, and the
+  diagnostics driver reads *AI disabled*. Explicitly clicked connection tests
+  in **Settings → AI rules** are not gated by the switch and can still send a
+  short fixed probe text to a configured provider. Otherwise the first
+  applicable tier wins: the task's own assignment, an assignment on another task
+  of the same capability segment (the key before the first dot), the default
+  model, the environment tier (`NARRE_LLM_PROVIDER` with `NARRE_LLM_BASE_URL`,
+  `NARRE_LLM_MODEL` and `NARRE_LLM_API_KEY`), then nothing — the surface says no
+  model is configured.
+- **Embeddings:** with AI switched off, the switch stands before the active
+  profile and the environment tier, so source search and ingestion are refused
+  with the AI-switched-off error; explicitly clicked embedding tests in
+  **Settings → AI rules** are not gated by the switch and can still embed a
+  short fixed probe text through the configured endpoint. Otherwise the active
+  embedding profile serves — an in-process ONNX catalogue entry or an
+  `openai-compatible` endpoint — then the environment tier
+  (`NARRE_EMBEDDING_PROVIDER` and the other `NARRE_EMBEDDING_*` values), then
+  unconfigured, and search and ingestion say so.
+
+**Where the app shows it.** Under **Settings → AI rules**, the tasks section
+resolves each task row through the same cascade and shows its effective chip (a
+stored model's name on hover, the offline fake mark, or not configured);
+**Einbettung** shows the active profile, that the environment serves, or that
+none is set up; **System-Diagnose** reports the driver state (configured,
+fake/offline, unconfigured or AI disabled) and failed model tests. A task row
+that falls through to an environment-backed real text model has no stored
+profile name, so its chip shows only the effective token allowance (the balanced
+4,096-token default) with no hover name, no fake mark and no *Not configured*
+label, and the diagnostics driver reads *configured*; verify that model and
+endpoint in the deployment's `NARRE_LLM_MODEL` and `NARRE_LLM_BASE_URL`. The
+endpoint rules are below under
+[Chat models from the environment](#chat-models-from-the-environment).
 
 ## The compose installation
 
@@ -199,7 +259,7 @@ a browser at hand.
   your model is slow.
 
 `openai-compatible` reaches a model through an endpoint you run or rent:
-Ollama, llama.cpp, vLLM or a cloud API. The model that measured best in our
+Ollama, LM Studio, llama.cpp, vLLM or a cloud API. The model that measured best in our
 [embedding bench](../superpowers/reports/embedding-eval/RESULTS.md) on the v2
 corpus is `granite-embedding:278m`: R@1 0.833 at 768 dimensions, and the
 smallest parameter count measured on that corpus. One endpoint configuration
@@ -210,9 +270,10 @@ NARRE_EMBEDDING_PROVIDER=openai-compatible
 NARRE_EMBEDDING_BASE_URL=http://192.168.1.20:11434/v1
 NARRE_EMBEDDING_MODEL=granite-embedding:278m
 # A container reaches the endpoint host through an address like this one;
-# inside the container, 127.0.0.1 is the container itself. Any non-loopback
-# host needs a key, even when the server ignores its value. Without a
-# container, http://127.0.0.1:11434/v1 needs none.
+# inside the container, 127.0.0.1 is the container itself. Every host other
+# than localhost, 127.0.0.1, ::1 and host.docker.internal needs a key, even
+# when the server ignores its value. Without a container,
+# http://127.0.0.1:11434/v1 needs none.
 NARRE_EMBEDDING_API_KEY=local-model
 ```
 
@@ -256,8 +317,8 @@ switched back on under **Settings → AI rules**.
 NARRE_LLM_PROVIDER=openai-compatible
 NARRE_LLM_BASE_URL=http://192.168.1.20:11434/v1
 NARRE_LLM_MODEL=llama3.1
-# Any non-loopback host needs a key at this tier, even when the server ignores
-# its value; only localhost, 127.0.0.1, ::1 and host.docker.internal may omit it.
+# Any other host needs a key at this tier, even when the server ignores its
+# value; only localhost, 127.0.0.1, ::1 and host.docker.internal may omit it.
 NARRE_LLM_API_KEY=local-model
 ```
 
@@ -269,14 +330,21 @@ install must also set its own base URL: a model and key without one send every
 request to OpenAI.
 
 The tier differs from a provider profile in one way that matters for a
-self-hosted model on the LAN: the environment tier accepts an `http://`
-endpoint on another machine — it asks for a key there, but not for TLS. Over
-`http://` that key is only a placeholder: it crosses the LAN in cleartext, so
-use a throwaway value the server accepts, never a real secret. A provider
-profile created in the app refuses a non-loopback `http://` endpoint, because
-the key would cross the network in cleartext; that path needs `https://`. An
-http-only LAN model is therefore reachable through this tier and not through a
-profile.
+self-hosted model on the LAN: the environment tier applies no TLS check to its
+endpoint — it requires a key for any host other than `localhost`, `127.0.0.1`,
+`::1` and `host.docker.internal`, and accepts `http://` there too. Over
+`http://` that key is only a placeholder: it crosses the network in cleartext,
+so use a throwaway value the server accepts, never a real secret, and prefer
+`https://` outside a trusted LAN.
+
+A provider profile created in the app (for text or embeddings) requires a key
+for any host outside those four local names, and applies the cleartext rule:
+`https://` is required for a public host and for suffix-named hosts such as
+`ollama.lan`; plain `http://` is accepted only when the host is a private IP
+literal (for example `192.168.1.20`) or one of the exact local names above.
+With a private IP literal the key may therefore be a placeholder value too.
+A LAN model with an `http://` base URL is reachable from a profile on a private
+IP literal, and from the environment tier on any host as long as a key is set.
 
 ## Unraid
 
