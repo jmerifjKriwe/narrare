@@ -12734,7 +12734,7 @@
         ]
       },
       "post": {
-        "description": "Ingest a text file. Plain text only; the body is decoded as UTF-8.",
+        "description": "Ingest a text file. Plain text only; the body is decoded as UTF-8.\n\nRead at most MAX_UPLOAD_BYTES + 1 bytes: enough to know the body is too\nlarge without holding or decoding the rest. An oversized upload raises\nDocumentTooLargeError (HTTP 413) before any decoding or ingestion.",
         "operationId": "upload_document_api_knowledge_documents_post",
         "requestBody": {
           "content": {

@@ -1996,16 +1996,25 @@ async def test_a_successful_turn_booking_stands_when_the_turn_commit_fails(
 
 @pytest.mark.usefixtures("two_users")
 @pytest.mark.parametrize(
-    "failure",
+    ("failure", "expected_detail"),
     [
-        RuntimeError("no provider is configured for chat.ask"),
-        ValueError("provider carries unknown kind 'mystery'"),
-        KeyUnavailableError("the keychain no longer holds the key"),
+        (
+            RuntimeError("no provider is configured for chat.ask"),
+            "the provider could not be resolved (RuntimeError)",
+        ),
+        (
+            ValueError("provider carries unknown kind 'mystery'"),
+            "the provider could not be resolved (ValueError)",
+        ),
+        (
+            KeyUnavailableError("the keychain no longer holds the key"),
+            "the keychain no longer holds the key",
+        ),
     ],
     ids=["runtime", "value", "key-unavailable"],
 )
 async def test_provider_missing_is_502_provider_unavailable(
-    failure: Exception, monkeypatch: pytest.MonkeyPatch
+    failure: Exception, expected_detail: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A cascade with no serving tier answers the reason it carried; nothing is written."""
     novel = await _seed_novel()
@@ -2025,7 +2034,7 @@ async def test_provider_missing_is_502_provider_unavailable(
     assert response.status_code == 502
     assert response.json()["detail"] == {
         "code": "provider-unavailable",
-        "detail": str(failure),
+        "detail": expected_detail,
     }
     assert detail.json()["turns"] == []
     assert await _audit_rows() == []
@@ -2082,6 +2091,8 @@ async def test_a_malformed_first_attempt_keeps_its_own_audit_beside_a_raising_re
 
     assert response.status_code == 502
     assert response.json()["detail"]["code"] == "provider-error"
+    assert "the retry died" not in response.text
+    assert "this is prose, not JSON" not in response.text
     assert detail.json()["turns"] == []
     assert detail.json()["proposal"] is None
     rows = await _audit_details()

@@ -836,6 +836,9 @@ async def test_a_dying_provider_answers_502_and_books_the_failed_call(
         )
         assert response.status_code == 502, response.text
         assert response.json()["detail"]["code"] == "provider-error"
+        assert response.json()["detail"]["detail"] == "the provider call failed (RuntimeError)"
+        assert "the provider died" not in response.text
+        assert "Alpha partly." not in response.text
         listed = await client.get(_proposals_path(novel_id, scene_id))
         assert listed.json() == []
     async with Session() as session:

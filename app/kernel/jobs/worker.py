@@ -19,6 +19,7 @@ from logging import getLogger
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.kernel.errors import SafeError, safe_error_text
 from app.kernel.jobs.models import DONE, FAILED, QUEUED, RUNNING, Job
 
 # What a handler reports as it goes: 0-100 on the claimed row, persisted by
@@ -43,7 +44,7 @@ MAX_ATTEMPTS = 2  # the first run and the one re-run a failure earns
 HEARTBEAT_EVERY = 2.0  # seconds between freshness writes on a live claim
 
 
-class JobFailed(Exception):  # noqa: N818 — the lane's vocabulary name, not a fault class
+class JobFailed(SafeError, Exception):  # noqa: N818 — the lane's vocabulary name, not a fault class
     """A handler's deterministic refusal, raised to end the job terminally.
 
     A handler maps its own named refusals — a checksum the source does not
@@ -173,7 +174,7 @@ class Worker:
                 await self._write(
                     job,
                     status=FAILED,
-                    error=str(failure),
+                    error=safe_error_text(failure),
                     retry_count=job.retry_count + 1,
                 )
             except Exception as failure:
@@ -184,7 +185,7 @@ class Worker:
                 await self._write(
                     job,
                     status=QUEUED if attempts < MAX_ATTEMPTS else FAILED,
-                    error=str(failure),
+                    error=safe_error_text(failure, fallback=type(failure).__name__),
                     retry_count=attempts,
                 )
             else:
