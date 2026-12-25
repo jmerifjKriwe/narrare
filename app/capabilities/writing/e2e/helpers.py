@@ -208,6 +208,22 @@ def get_activity(days: int | None = None) -> dict[str, Any]:
     return activity
 
 
+def scene_ids(chapter_id: str) -> list[str]:
+    """The stored scene order — the server's truth, read through the API."""
+    with _client() as client:
+        response = client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+    response.raise_for_status()
+    return [scene["id"] for scene in response.json()]
+
+
+def chapter_ids(novel_id: str) -> list[str]:
+    """The stored chapter order — the server's truth, read through the API."""
+    with _client() as client:
+        response = client.get(f"/api/writing/novels/{novel_id}/chapters")
+    response.raise_for_status()
+    return [chapter["id"] for chapter in response.json()]
+
+
 def workspace_url(novel_id: str) -> str:
     """The workspace address the browser legs open (the continuation leg's door)."""
     return f"{WEB_URL}/novels/{novel_id}"
@@ -258,6 +274,11 @@ def set_daily_goal(words: int | None) -> None:
     """The atelier's daily goal — the settings PATCH the banner's aggregate
     reads (W4 row 25)."""
     _patch_settings(daily_goal_words=words)
+
+
+def set_locale(locale: str | None) -> None:
+    """The stored language — the locale the shell adopts at boot (D17)."""
+    _patch_settings(locale=locale)
 
 
 def set_author_name(name: str | None) -> None:
