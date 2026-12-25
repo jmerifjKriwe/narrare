@@ -8,6 +8,8 @@ Seeds three bundled demos and deterministic 10k/50k/100k-word synthetic books
 and writes raw JSON to <out>/<variant>/measurements.json without overwriting an
 existing variant. Measurements, not usage limits. Each flow cold-starts in one fresh
 browser context and reuses that same context and page for five warm repetitions.
+A workspace whose network does not go quiet before a capture window or at a flow's end
+refuses the whole run (`measurement refused:` on stderr, exit 2) instead of recording it.
 """
 from __future__ import annotations
 
@@ -87,6 +89,8 @@ def variant_dir(out: str, variant: str) -> Path:
     path = Path(out) / variant
     if path.exists(): raise FileExistsError(f"refusing to overwrite existing variant directory: {path}")
     return path
+class DrainTimeoutError(RuntimeError):
+    """The workspace network did not drain; the measurement is refused, never recorded as drained."""
 class Capture:
     """Network recorder for one flow window; bodies read when the window closes."""
     active: bool
@@ -94,8 +98,8 @@ class Capture:
     resps: list[Response]
     started: set[Request]
     pending: set[Request]
-    def __init__(self, page: Page) -> None:
-        self.active = False; self.reqs = []; self.resps = []; self.started = set(); self.pending = set()
+    def __init__(self, page: Page, flow: str = "", book: dict[str, Any] | None = None) -> None:
+        self.flow, self.book = flow, book or {}; self.active = False; self.reqs = []; self.resps = []; self.started = set(); self.pending = set()
         page.on("request", self._request); page.on("requestfinished", self._done)
         page.on("requestfailed", self._done); page.on("response", self._response)
     def _request(self, request: Request) -> None:
@@ -104,6 +108,7 @@ class Capture:
     def _response(self, response: Response) -> None:
         if self.active and response.request in self.started: self.resps.append(response)
     def start(self) -> None:
+        if self.pending: raise DrainTimeoutError(f"capture window opened before the workspace drained: {location('capture_window_start', self.flow, self.book)} requests_still_pending={len(self.pending)} {describe(self)}")
         self.reqs = []; self.resps = []; self.started = set(); self.pending = set(); self.active = True
     def stop(self) -> dict[str, Any]:
         self.active = False; total = fields = field_bytes = 0; api: list[dict[str, Any]] = []
@@ -121,14 +126,27 @@ class Capture:
             if "/api/" in request.url:
                 api.append({"method": request.method, "path": urlsplit(request.url).path, "status": response.status, "bytes": len(body), "text_fields": count, "text_field_bytes": chars})
         return {"requests": len(self.reqs), "responses": len(self.resps), "response_bytes": total, "network_text_fields": fields, "network_text_field_bytes": field_bytes, "api_requests": api}
-def settle(page: Page, capture: Capture, idle_ms: int = 300, timeout: float = 8.0) -> None:
-    """Wait until no request is in flight and none started for idle_ms."""
-    deadline, quiet_since = time.monotonic() + timeout, None
+def settle(page: Page, capture: Capture, idle_ms: int = 300, timeout: float = 8.0) -> bool:
+    """Wait until no request is in flight and none started for idle_ms; False when the deadline passes first."""
+    deadline, quiet_since, seen = time.monotonic() + timeout, None, len(capture.reqs)
     while time.monotonic() < deadline:
         page.wait_for_timeout(50)
-        if capture.pending: quiet_since = None
+        if capture.pending or len(capture.reqs) != seen: quiet_since, seen = None, len(capture.reqs)
         elif quiet_since is None: quiet_since = time.monotonic()
-        elif (time.monotonic() - quiet_since) * 1000 >= idle_ms: return
+        elif (time.monotonic() - quiet_since) * 1000 >= idle_ms: return True
+    return False
+def location(stage: str, flow: str, book: dict[str, Any]) -> str:
+    """The fields that place a refusal: stage, flow when known, book by key or else by novel id."""
+    return " ".join(f"{key}={value}" for key, value in (("stage", stage), ("flow", flow), ("book", book.get("key") or book.get("novel_id", "-"))) if value)
+def describe(capture: Capture) -> str:
+    """The requests behind a refusal: up to three pending ones, else the newest that restarted the quiet interval."""
+    if capture.pending: return "pending=[" + ", ".join(f"{r.method} {urlsplit(r.url).path}" for r in sorted(capture.pending, key=lambda r: (r.method, r.url))[:3]) + "]"
+    if not capture.reqs: return "last_started=none (no request recorded in this window)"
+    last = capture.reqs[-1]; return f"last_started={last.method} {urlsplit(last.url).path} (quiet interval restarted within idle_ms)"
+def drain(page: Page, capture: Capture, stage: str, flow: str, book: dict[str, Any], timeout: float = 8.0) -> None:
+    """Wait for network quiet at one measurement stage; a drain that only ends at its deadline refuses the run."""
+    if not settle(page, capture, timeout=timeout):
+        raise DrainTimeoutError(f"drain timed out after {timeout}s: {location(stage, flow, book)} requests_still_pending={len(capture.pending)} {describe(capture)}")
 def wait_js(page: Page, expression: str, arg: Any) -> None:
     page.wait_for_function(expression, arg=arg, timeout=60000, polling="raf")
 def demo_raw_stats() -> dict[str, dict[str, Any]]:
@@ -198,33 +216,33 @@ async def repo_version_measures(database: str, scene_ids: dict[str, str]) -> dic
         loaded_bytes = sum(len(row.__dict__["text"].encode()) for row in loaded)
         out[key] = {"rows": len(rows), "repository_loaded_text_fields": len(loaded), "repository_loaded_text_bytes": loaded_bytes, "sql_selects_text_column": any("scene_versions.text" in s for s in statements), "repository_sql": statements}
     await engine.dispose(); return out
-def open_workspace(page: Page, book: dict[str, Any], capture: Capture) -> None:
+def open_workspace(page: Page, book: dict[str, Any], capture: Capture, flow: str = "") -> None:
     capture.start()
     page.goto(f"{WEB_URL}/novels/{book['novel_id']}", wait_until="domcontentloaded")
     page.get_by_role("textbox", name=PROSE).wait_for(state="visible")
-    settle(page, capture)
+    drain(page, capture, "workspace_open", flow, book)
 def run_flow(page: Page, book: dict[str, Any], flow: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    capture = Capture(page); observed: dict[str, Any] = {}; extra: dict[str, Any] = {}; page.set_default_timeout(60000)
+    capture = Capture(page, flow, book); observed: dict[str, Any] = {}; extra: dict[str, Any] = {}; page.set_default_timeout(60000)
     editable = "document.querySelector('[role=textbox][contenteditable=true]')"
     if flow == "shelf":
         page.wait_for_load_state("networkidle")
         capture.start(); start = time.perf_counter(); page.goto(f"{WEB_URL}/", wait_until="domcontentloaded")
         wait_js(page, "(n) => document.querySelectorAll('article h3').length === n", 5)
-        latency = (time.perf_counter() - start) * 1000; settle(page, capture)
+        latency = (time.perf_counter() - start) * 1000; drain(page, capture, "flow_end", flow, book)
         observed["card_titles"] = page.locator("article h3").all_inner_texts()
     elif flow == "chapter_switch":
-        open_workspace(page, book, capture); capture.start(); start = time.perf_counter()
+        open_workspace(page, book, capture, flow); capture.start(); start = time.perf_counter()
         page.get_by_test_id(f"tree-chapter-{book['switch_chapter_id']}").locator("button").nth(1).click()
         wait_js(page, "(p) => " + editable + "?.textContent?.includes(p)", book["switch_scene_prefix"])
-        latency = (time.perf_counter() - start) * 1000; settle(page, capture); observed["target_prefix"] = book["switch_scene_prefix"]
+        latency = (time.perf_counter() - start) * 1000; drain(page, capture, "flow_end", flow, book); observed["target_prefix"] = book["switch_scene_prefix"]
     elif flow == "version_list":
-        open_workspace(page, book, capture); capture.start(); start = time.perf_counter()
+        open_workspace(page, book, capture, flow); capture.start(); start = time.perf_counter()
         page.get_by_test_id("version-history-door").click()
         wait_js(page, "() => document.querySelectorAll('[data-testid=version-row]').length === 3", None)
-        latency = (time.perf_counter() - start) * 1000; settle(page, capture)
+        latency = (time.perf_counter() - start) * 1000; drain(page, capture, "flow_end", flow, book)
         observed = {"version_rows": page.locator('[data-testid="version-row"]').count(), "live_flags": page.locator('[data-testid="version-live-flag"]').count()}
     else:
-        helpers.patch_scene(book["target_scene_id"], body=book["original_body"]); open_workspace(page, book, capture); zen = flow == "typing_with_zen"
+        helpers.patch_scene(book["target_scene_id"], body=book["original_body"]); open_workspace(page, book, capture, flow); zen = flow == "typing_with_zen"
         capture.start(); start = time.perf_counter()
         if zen:
             page.keyboard.press("F9")
@@ -235,7 +253,7 @@ def run_flow(page: Page, book: dict[str, Any], flow: str) -> tuple[dict[str, Any
         latency = (time.perf_counter() - typing_start) * 1000
         helpers.await_stored_body_containing(book["target_scene_id"], TOKEN, timeout=30.0)
         if not zen: page.get_by_text(SAVED).wait_for(state="visible")
-        settle(page, capture)
+        drain(page, capture, "flow_end", flow, book)
         observed["cursor"] = page.evaluate("() => { const s = window.getSelection(); return s ? {anchor: s.anchorOffset, focus: s.focusOffset, text_len: s.anchorNode ? s.anchorNode.textContent.length : null} : null; }")
         helpers.patch_scene(book["target_scene_id"], body=book["original_body"])
     metrics = capture.stop(); metrics.update(extra); metrics["latency_ms"] = latency
@@ -282,7 +300,9 @@ def measure(variant: str, out: str) -> Path:
     return path
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument("--variant", required=True, help="label written under --out, e.g. before"); parser.add_argument("--out", default=".superpowers/sdd/lane7-13")
-    args = parser.parse_args(argv); path = measure(args.variant, args.out)
+    args = parser.parse_args(argv)
+    try: path = measure(args.variant, args.out)
+    except DrainTimeoutError as error: print(f"measurement refused: {error}", file=sys.stderr); return 2
     data = json.loads(path.read_text(encoding="utf-8")); print(f"wrote {path} content_sha256={data['verification']['content_sha256']} script_sha256={data['environment']['script_sha256']['measure_writing.py']} test_sha256={data['environment']['script_sha256']['test_measure_writing.py']}")
     return 0
 if __name__ == "__main__":

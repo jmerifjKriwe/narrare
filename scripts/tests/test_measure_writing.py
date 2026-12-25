@@ -185,6 +185,45 @@ def test_capture_records_requests_responses_text_fields_and_api_details() -> Non
     assert len(capture.reqs) == 4
 
 
+def test_capture_start_refuses_while_a_request_is_still_pending() -> None:
+    page = FakeEventPage()
+    capture = mw.Capture(cast("Any", page), flow="chapter_switch", book={"key": "dead-signal"})
+    capture.start()  # the first window of a flow: nothing is in flight yet
+    pending = FakeRequest("http://localhost/api/writing/novels/n1/scenes")
+    page.handlers["request"](pending)
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        capture.start()
+    assert str(info.value) == (
+        "capture window opened before the workspace drained: stage=capture_window_start "
+        "flow=chapter_switch book=dead-signal requests_still_pending=1 "
+        "pending=[GET /api/writing/novels/n1/scenes]"
+    )
+    # The refused start leaves the window and the pending request untouched.
+    assert pending in capture.pending and len(capture.reqs) == 1 and capture.active is True
+    page.handlers["requestfinished"](pending)
+    capture.start()
+    assert capture.pending == set() and capture.reqs == [] and capture.active is True
+
+
+def test_capture_start_counts_only_requests_that_are_still_pending() -> None:
+    page = FakeEventPage()
+    capture = mw.Capture(cast("Any", page), flow="version_list", book={"novel_id": "n1"})
+    capture.start()
+    finished = FakeRequest("http://localhost/api/writing/novels/n1/chapters")
+    outstanding = FakeRequest("http://localhost/api/writing/scenes/s1/versions", method="POST")
+    page.handlers["request"](finished)
+    page.handlers["request"](outstanding)
+    page.handlers["requestfinished"](finished)
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        capture.start()
+    # Two requests were recorded in this window; only the outstanding one is still pending.
+    assert str(info.value) == (
+        "capture window opened before the workspace drained: stage=capture_window_start "
+        "flow=version_list book=n1 requests_still_pending=1 "
+        "pending=[POST /api/writing/scenes/s1/versions]"
+    )
+
+
 class FakeWaitPage:
     def __init__(self, pending_script: Sequence[bool] | None = None) -> None:
         self.waits: list[int] = []
@@ -209,7 +248,7 @@ def test_settle_waits_for_quiet_and_times_out(monkeypatch: pytest.MonkeyPatch) -
     now = [0.0]
     monkeypatch.setattr(mw.time, "monotonic", lambda: now[0])
     page = FakeWaitPage()
-    capture = SimpleNamespace(pending={"req"})
+    capture = SimpleNamespace(pending={"req"}, reqs=[])
 
     def step(ms: int) -> None:
         page.waits.append(ms)
@@ -218,20 +257,124 @@ def test_settle_waits_for_quiet_and_times_out(monkeypatch: pytest.MonkeyPatch) -
             capture.pending = set()
 
     page.wait_for_timeout = cast("Any", step)
-    mw.settle(cast("Any", page), cast("Any", capture), idle_ms=100, timeout=1.0)
-    assert now[0] < 1.0 and len(page.waits) >= 4
+    settled = mw.settle(cast("Any", page), cast("Any", capture), idle_ms=100, timeout=1.0)
+    assert settled is True and now[0] < 1.0 and len(page.waits) >= 4
 
     now[0] = 0.0
     page.waits.clear()
-    capture_timeout = SimpleNamespace(pending={"always"})
+    capture_timeout = SimpleNamespace(pending={"always"}, reqs=[])
 
     def step_timeout(ms: int) -> None:
         page.waits.append(ms)
         now[0] += ms / 1000
 
     page.wait_for_timeout = cast("Any", step_timeout)
-    mw.settle(cast("Any", page), cast("Any", capture_timeout), idle_ms=100, timeout=0.12)
-    assert now[0] >= 0.12
+    timed_out = mw.settle(
+        cast("Any", page), cast("Any", capture_timeout), idle_ms=100, timeout=0.12
+    )
+    assert timed_out is False and now[0] >= 0.12
+
+
+def test_settle_restarts_quiet_when_requests_start_between_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(mw.time, "monotonic", lambda: now[0])
+    page = FakeWaitPage()
+    capture = SimpleNamespace(pending=set(), reqs=[])
+
+    def step(_ms: int) -> None:
+        # An exact binary step keeps the idle comparison free of float drift.
+        page.waits.append(_ms)
+        now[0] += 0.125
+
+    page.wait_for_timeout = cast("Any", step)
+    assert mw.settle(cast("Any", page), cast("Any", capture), idle_ms=250, timeout=10.0) is True
+    assert len(page.waits) == 3
+
+    now[0] = 0.0
+    page.waits.clear()
+
+    def step_after_request(_ms: int) -> None:
+        step(_ms)
+        if len(page.waits) == 2:
+            # Pending at no poll, but started inside the quiet interval.
+            capture.reqs.append("late")
+
+    page.wait_for_timeout = cast("Any", step_after_request)
+    assert mw.settle(cast("Any", page), cast("Any", capture), idle_ms=250, timeout=10.0) is True
+    assert len(page.waits) == 5
+
+    now[0] = 0.0
+    page.waits.clear()
+
+    def step_busy(_ms: int) -> None:
+        step(_ms)
+        capture.reqs.append("busy")
+
+    page.wait_for_timeout = cast("Any", step_busy)
+    assert mw.settle(cast("Any", page), cast("Any", capture), idle_ms=250, timeout=1.0) is False
+    assert len(page.waits) == 8 and now[0] == 1.0
+
+
+def test_drain_raises_a_named_refusal_when_settle_reaches_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeouts: list[float] = []
+
+    def fake_settle(_page: Any, _capture: Any, *, timeout: float) -> bool:
+        timeouts.append(timeout)
+        return False
+
+    monkeypatch.setattr(mw, "settle", fake_settle)
+    outstanding = {
+        FakeRequest("http://localhost/a"),
+        FakeRequest("http://localhost/api/writing/novels/n1/scenes", method="POST"),
+    }
+    page, capture = FakeWaitPage(), SimpleNamespace(pending=outstanding)
+    book: dict[str, Any] = {"novel_id": "n1"}
+    book["key"] = "synthetic-50k"
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.drain(cast("Any", page), cast("Any", capture), "flow_end", "version_list", book)
+    assert str(info.value) == (
+        "drain timed out after 8.0s: stage=flow_end flow=version_list book=synthetic-50k "
+        "requests_still_pending=2 pending=[GET /a, POST /api/writing/novels/n1/scenes]"
+    )
+    assert timeouts == [8.0]
+
+    # Without a flow the message omits it; a book without a key is named by its novel id.
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.drain(cast("Any", page), cast("Any", capture), "workspace_open", "", {"novel_id": "n1"})
+    assert str(info.value) == (
+        "drain timed out after 8.0s: stage=workspace_open book=n1 "
+        "requests_still_pending=2 pending=[GET /a, POST /api/writing/novels/n1/scenes]"
+    )
+
+    def quiet_settle(_page: Any, _capture: Any, **_kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(mw, "settle", quiet_settle)
+    assert mw.drain(cast("Any", page), cast("Any", capture), "flow_end", "shelf", book) is None
+
+
+def test_describe_names_pending_or_last_started_requests() -> None:
+    page = FakeEventPage()
+    capture = mw.Capture(cast("Any", page))
+    capture.start()
+    assert mw.describe(capture) == "last_started=none (no request recorded in this window)"
+    finished = FakeRequest("http://localhost/lib/api/client.ts?t=1")
+    page.handlers["request"](finished)
+    page.handlers["requestfinished"](finished)
+    # Nothing in flight any more: the request that restarted the quiet interval is named.
+    assert (
+        mw.describe(capture)
+        == "last_started=GET /lib/api/client.ts (quiet interval restarted within idle_ms)"
+    )
+    for path in ("/c", "/a", "/b"):
+        page.handlers["request"](FakeRequest(f"http://localhost/api{path}", method="POST"))
+    page.handlers["request"](FakeRequest("http://localhost/api/writing/activity"))
+    # While requests are pending, up to three of them by method then url.
+    assert mw.describe(capture) == "pending=[GET /api/writing/activity, POST /api/a, POST /api/b]"
 
 
 def test_wait_js_passes_timeout_and_raf_polling() -> None:
@@ -684,6 +827,7 @@ class FlowHooks:
     def __init__(self) -> None:
         self.wait_js: list[tuple[str, Any]] = []
         self.settle: list[Any] = []
+        self.settle_results: list[bool] = []
 
 
 @pytest.fixture
@@ -693,8 +837,9 @@ def flow_hooks(monkeypatch: pytest.MonkeyPatch) -> FlowHooks:
     def fake_wait_js(_page: Any, expression: str, arg: Any) -> None:
         hooks.wait_js.append((expression, arg))
 
-    def fake_settle(_page: Any, capture: Any) -> None:
+    def fake_settle(_page: Any, capture: Any, **_kwargs: Any) -> bool:
         hooks.settle.append(capture)
+        return hooks.settle_results.pop(0) if hooks.settle_results else True
 
     monkeypatch.setattr(mw, "wait_js", fake_wait_js)
     monkeypatch.setattr(mw, "settle", fake_settle)
@@ -717,6 +862,147 @@ def test_open_workspace_waits_for_editor_and_drains_requests(
     assert not any(call[0] == "load_state" for call in page.calls)
     assert flow_hooks.settle == [capture]
     assert capture.active is True
+
+
+class FakeDrainPage(FakeFlowPage):
+    """A workspace page whose clock only advances while settle polls it."""
+
+    def __init__(self, now: list[float]) -> None:
+        super().__init__()
+        self.now = now
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.now[0] += ms / 1000
+
+
+def test_open_workspace_refuses_when_the_workspace_never_drains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(mw.time, "monotonic", lambda: now[0])
+    page = FakeDrainPage(now)
+    pending = FakeRequest("http://localhost/api/writing/novels/n1/scenes")
+
+    def goto(url: str, **kwargs: Any) -> None:
+        page.calls.append(("goto", url, kwargs))
+        page.handlers["request"](pending)
+
+    page.goto = goto
+    capture = mw.Capture(cast("Any", page))
+    book = {"novel_id": "n1"}
+    book["key"] = "synthetic-50k"
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.open_workspace(cast("Any", page), book, capture, "chapter_switch")
+    assert str(info.value) == (
+        "drain timed out after 8.0s: stage=workspace_open flow=chapter_switch book=synthetic-50k "
+        "requests_still_pending=1 pending=[GET /api/writing/novels/n1/scenes]"
+    )
+    # The whole drain deadline was waited and the request is still recorded as pending.
+    assert now[0] >= 8.0 and pending in capture.pending and capture.active is True
+    # Nothing ran after the editor wait: the refusal comes before any timed action.
+    assert page.calls[-1] == ("wait_for", "role:textbox", {"state": "visible"})
+
+
+FLOW_BOOK: dict[str, Any] = {
+    "key": "demo",
+    "novel_id": "n1",
+    "switch_chapter_id": "c2",
+    "switch_scene_prefix": "Neue Szene",
+    "target_scene_id": "s1",
+    "original_body": "Original",
+}
+WORKSPACE_FLOWS = ("chapter_switch", "version_list", "typing_without_zen", "typing_with_zen")
+
+
+@pytest.fixture
+def closed_windows(monkeypatch: pytest.MonkeyPatch) -> list[mw.Capture]:
+    """Every capture window that is closed although a drain was refused lands here."""
+    stopped: list[mw.Capture] = []
+
+    def stop(self: mw.Capture) -> dict[str, Any]:
+        stopped.append(self)
+        raise AssertionError("capture.stop() ran although the workspace was not drained")
+
+    monkeypatch.setattr(mw.Capture, "stop", stop)
+    return stopped
+
+
+@pytest.mark.parametrize("flow", mw.FLOWS)
+def test_run_flow_refuses_when_the_end_of_flow_drain_times_out(
+    flow_hooks: FlowHooks,
+    closed_windows: list[mw.Capture],
+    monkeypatch: pytest.MonkeyPatch,
+    flow: str,
+) -> None:
+    monkeypatch.setattr(mw, "helpers", FakeHelpers())
+
+    outstanding: list[FakeRequest] = []
+
+    def request_during_action(page: Any, _expression: str, _arg: Any) -> None:
+        # Every flow waits for its rendered target while the capture window is open;
+        # the Zen flow waits twice, and one outstanding request is the case here.
+        if not outstanding:
+            outstanding.append(FakeRequest("http://localhost/api/writing/scenes/s1"))
+            page.handlers["request"](outstanding[0])
+
+    monkeypatch.setattr(mw, "wait_js", request_during_action)
+    flow_hooks.settle_results = [True, False] if flow in WORKSPACE_FLOWS else [False]
+    page = FakeFlowPage()
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.run_flow(cast("Any", page), FLOW_BOOK, flow)
+    assert str(info.value) == (
+        f"drain timed out after 8.0s: stage=flow_end flow={flow} book=demo "
+        "requests_still_pending=1 pending=[GET /api/writing/scenes/s1]"
+    )
+    # No metrics are taken from a window that was not drained, and the request stays pending.
+    assert closed_windows == [] and len(flow_hooks.settle[-1].pending) == 1
+
+
+@pytest.mark.parametrize("flow", WORKSPACE_FLOWS)
+def test_run_flow_refuses_before_the_timed_action_when_the_workspace_never_drains(
+    flow_hooks: FlowHooks,
+    closed_windows: list[mw.Capture],
+    monkeypatch: pytest.MonkeyPatch,
+    flow: str,
+) -> None:
+    monkeypatch.setattr(mw, "helpers", FakeHelpers())
+    flow_hooks.settle_results = [False]
+    page = FakeFlowPage()
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.run_flow(cast("Any", page), FLOW_BOOK, flow)
+    # This page records no request at all, so there is none to name behind the count.
+    assert str(info.value) == (
+        f"drain timed out after 8.0s: stage=workspace_open flow={flow} book=demo "
+        "requests_still_pending=0 last_started=none (no request recorded in this window)"
+    )
+    # No chapter is switched, no door opened, nothing typed or evaluated.
+    assert not any(call[0] in {"click", "type", "press", "evaluate"} for call in page.calls)
+    assert closed_windows == [] and len(flow_hooks.settle) == 1
+
+
+def test_run_flow_places_the_window_refusal_by_flow_and_book(
+    flow_hooks: FlowHooks, closed_windows: list[mw.Capture], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The drain reports quiet, then a request starts and never finishes:
+    # the window itself refuses, placed by flow and book.
+
+    class UndrainedPage(FakeFlowPage):
+        def goto(self, url: str, **kwargs: Any) -> None:
+            super().goto(url, **kwargs)
+            self.handlers["request"](FakeRequest("http://api.invalid/api/writing/novels/n1/scenes"))
+
+    monkeypatch.setattr(mw, "helpers", FakeHelpers())
+    page = UndrainedPage()
+    with pytest.raises(mw.DrainTimeoutError) as info:
+        mw.run_flow(cast("Any", page), FLOW_BOOK, "chapter_switch")
+    assert str(info.value) == (
+        "capture window opened before the workspace drained: stage=capture_window_start "
+        "flow=chapter_switch book=demo requests_still_pending=1 "
+        "pending=[GET /api/writing/novels/n1/scenes]"
+    )
+    # No chapter is switched, nothing typed, pressed or evaluated, and no window is closed.
+    assert not any(call[0] in {"click", "type", "press", "evaluate"} for call in page.calls)
+    assert closed_windows == [] and len(flow_hooks.settle) == 1
 
 
 def test_run_flow_shelf_measures_navigation_and_card_titles(flow_hooks: FlowHooks) -> None:
@@ -1087,6 +1373,58 @@ def test_measure_stops_shared_web_when_seeding_raises(
         mw.measure("before", measure_fakes.out)
     assert measure_fakes.stop_calls == [True]
     assert not (tmp_path / "before").exists()
+
+
+def test_measure_propagates_a_refused_measurement_and_writes_nothing(
+    measure_fakes: MeasureFakes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refusing_run_flow(
+        _page: Any, book: dict[str, Any], flow: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        raise mw.DrainTimeoutError(
+            f"drain timed out after 8.0s: stage=flow_end flow={flow} book={book['key']} "
+            "requests_still_pending=1"
+        )
+
+    monkeypatch.setattr(mw, "run_flow", refusing_run_flow)
+    with pytest.raises(
+        mw.DrainTimeoutError, match="stage=flow_end flow=shelf book=demo requests_still_pending=1"
+    ):
+        mw.measure("after", measure_fakes.out)
+    assert measure_fakes.stop_calls == [True]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_main_refuses_on_stderr_with_a_non_zero_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refusing_measure(_variant: str, _out: str) -> Path:
+        raise mw.DrainTimeoutError(
+            "drain timed out after 8.0s: stage=workspace_open flow=typing_with_zen "
+            "book=synthetic-100k requests_still_pending=2"
+        )
+
+    monkeypatch.setattr(mw, "measure", refusing_measure)
+    assert mw.main(["--variant", "after", "--out", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "measurement refused: drain timed out after 8.0s: stage=workspace_open "
+        "flow=typing_with_zen book=synthetic-100k requests_still_pending=2\n"
+    )
+
+
+def test_main_lets_every_other_error_propagate_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_measure(_variant: str, _out: str) -> Path:
+        raise RuntimeError("seed failed")
+
+    monkeypatch.setattr(mw, "measure", failing_measure)
+    with pytest.raises(RuntimeError, match="seed failed"):
+        mw.main(["--variant", "after", "--out", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
 
 
 def test_main_parses_args_calls_measure_and_prints_hashes(
