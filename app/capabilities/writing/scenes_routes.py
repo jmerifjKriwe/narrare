@@ -9,6 +9,9 @@ from fastapi import APIRouter
 
 from app.capabilities.writing.deps import ServiceDep  # noqa: TC001
 from app.capabilities.writing.schemas import (
+    DisplacedSceneDetailRead,
+    DisplacedSceneRead,
+    DisplacedSceneRestore,
     SceneCommentCreate,
     SceneCommentRead,
     SceneCommentUpdate,
@@ -411,3 +414,48 @@ async def delete_scene(scene_id: UUID, service: ServiceDep) -> None:
     Raise HTTP 404 for an absent or unowned scene.
     """
     await service.delete_scene(scene_id)
+
+
+@router.get(
+    "/novels/{novel_id}/displaced-scenes",
+    response_model=list[DisplacedSceneRead],
+    responses={404: {"model": WritingErrorRead, "description": "Novel not found"}},
+)
+async def list_displaced_scenes(novel_id: UUID, service: ServiceDep) -> list[DisplacedSceneRead]:
+    """List a novel's assigned rescue rows, newest import first (metadata only)."""
+    return list(await service.list_displaced_scenes(novel_id))
+
+
+@router.get(
+    "/novels/{novel_id}/displaced-scenes/{version_id}",
+    response_model=DisplacedSceneDetailRead,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Novel or displaced scene not found"}
+    },
+)
+async def get_displaced_scene(
+    novel_id: UUID, version_id: UUID, service: ServiceDep
+) -> DisplacedSceneDetailRead:
+    """Return one rescue row's metadata and stored text under its novel."""
+    return await service.get_displaced_scene(novel_id, version_id)
+
+
+@router.post(
+    "/novels/{novel_id}/displaced-scenes/{version_id}/restore",
+    response_model=SceneRead,
+    status_code=201,
+    responses={
+        404: {
+            "model": WritingErrorRead,
+            "description": "Novel, displaced scene or chapter not found",
+        }
+    },
+)
+async def restore_displaced_scene(
+    novel_id: UUID,
+    version_id: UUID,
+    payload: DisplacedSceneRestore,
+    service: ServiceDep,
+) -> SceneRead:
+    """Restore a rescue row as a new scene in a chapter of the same novel."""
+    return await service.restore_displaced_scene(novel_id, version_id, payload)

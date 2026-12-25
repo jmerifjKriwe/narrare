@@ -111,6 +111,13 @@ chapters and entries merge into the named book. A successful import answers
 `201` with a report of what was new, revised, already current, renamed, or
 refused as a conflict.
 
+A merging import that revises a chapter replaces that chapter's scenes with
+the archive's scenes under new scene ids. The current text of every replaced
+scene is kept in the book as a rescue copy and can be restored as a new scene
+from the **Replaced scenes** dialog in the workspace. The ZIP format itself is
+unchanged: exports contain only manuscript and knowledge, never versions,
+comments or rescue copies. Deleting the book removes its rescue copies too.
+
 Two size limits bound an import, and they measure different things. An
 uploaded archive file may be at most 20,000,000 bytes; larger uploads are
 refused before parsing with `413`. Whatever the source, the archive's files

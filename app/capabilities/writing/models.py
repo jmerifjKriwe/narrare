@@ -224,6 +224,11 @@ class SceneVersion(UserOwned):
     cascading FK would silently delete history; the novel is the
     deletion unit. ``restored_from_version_id`` is likewise a plain
     value naming the version a restore came from.
+
+    Rescue rows for a replacing import carry ``import_id`` plus the source
+    scene and chapter metadata. The unique key one rescue row per displaced
+    scene per import is the invariant; PostgreSQL treats NULL ``import_id``
+    as distinct, so ordinary history rows are unaffected.
     """
 
     __tablename__ = "scene_versions"
@@ -238,6 +243,13 @@ class SceneVersion(UserOwned):
             "scene_id",
             text("created_at DESC"),
             text("id DESC"),
+        ),
+        UniqueConstraint(
+            "user_id",
+            "novel_id",
+            "import_id",
+            "scene_id",
+            name="uq_scene_versions_import_scene",
         ),
     )
 
@@ -254,6 +266,11 @@ class SceneVersion(UserOwned):
     kind: Mapped[str] = mapped_column(String(16))
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     restored_from_version_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    import_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    source_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_chapter_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    source_chapter_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
