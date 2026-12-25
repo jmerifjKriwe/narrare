@@ -10,10 +10,13 @@
 # runs against the checkout; with no common ancestor (first push, unrelated
 # history) it selects all tracked paths and does not stash. Untracked files
 # remain in the checkout. A pre-push hook therefore matches the pushed tree
-# only in a clean checkout checked out at that commit; CI on the pushed commit
-# is the final proof. The web suite follows the stage split: the commit runs
-# only the tests the change reaches, the full suite runs in CI. Locally, push
-# runs typecheck + lock only.
+# only in a clean checkout checked out at that commit. Pull-request CI checks
+# GitHub's merge revision (the PR head merged into its base branch), not the
+# branch tip alone; a push to main checks out the pushed commit. The final
+# proof for a branch is PR CI on its merge revision into main; on main it is
+# CI on the pushed commit. The web suite follows the stage split: the commit
+# runs only the tests the change reaches, the full suite runs in CI. Locally,
+# push runs typecheck + lock only.
 default_install_hook_types: [pre-commit, pre-push, commit-msg]
 
 repos:
@@ -84,7 +87,8 @@ repos:
       # selects all tracked paths without stashing, so the guard refuses even
       # unstaged dependency changes. The check matches the pushed commit only
       # in a clean checkout at that commit; CI's frozen-lockfile install is
-      # final.
+      # final on PR CI's merge revision into main and on the pushed commit for
+      # a push to main.
       - id: uv-lock
         name: Lockfile (uv)
         entry: bash -c 'git diff --quiet HEAD -- pyproject.toml uv.lock || { echo "uncommitted dependency change — commit or revert it before pushing"; exit 1; }; uv lock --check'
@@ -99,7 +103,8 @@ repos:
       # the checkout's whole project, not the pushed tree; without a common
       # ancestor no stash is taken, so local edits are included and can mask a
       # type error in the pushed commit. It matches the pushed commit only in
-      # a clean checkout at that commit; CI is final.
+      # a clean checkout at that commit; the final proof is PR CI's merge
+      # revision into main and, on main, CI's pushed commit.
       - id: pyright-full
         name: Pyright (whole project)
         entry: uv run pyright

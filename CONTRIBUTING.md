@@ -245,8 +245,12 @@ type error in the pushed commit. Because pre-push hooks do not check out the
 pushed commit, they check the pushed tree only when the checkout is clean and
 checked out at that commit; staged-but-uncommitted changes, another
 checked-out ref, pushing another ref, or untracked files a whole-project tool
-reads can make them check a different tree. CI on the pushed commit is the
-final proof.
+reads can make them check a different tree. Pull-request CI checks GitHub's
+merge revision (the PR head merged into its base branch, main), not the
+branch tip alone, so a PR behind main is tested together with main's
+changes; CI on a push to main checks the pushed commit. The final proof for a
+branch is PR CI on its merge revision into main; on main it is CI on the
+pushed commit.
 
 CI installs with frozen lockfiles (`uv sync --locked`, `pnpm install
 --frozen-lockfile`) and runs the full Python and web suites. On an ordinary
