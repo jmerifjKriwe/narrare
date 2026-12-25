@@ -146,16 +146,19 @@ async def test_empty_database_upgrades_to_one_head_with_models_equal(url: str) -
         )
 
 
-async def test_the_revision_refuses_a_downgrade(url: str) -> None:
+async def test_every_revision_refuses_a_downgrade(url: str) -> None:
+    """The privacy revision and the current head both refuse a downgrade."""
     await drop_every_table(url)
     await _upgrade_head(url)
     head = head_revision()
-    revision = ScriptDirectory.from_config(_config(url)).get_revision(head)
-    assert revision is not None
-    with pytest.raises(RuntimeError) as refused:
-        revision.module.downgrade()
-    assert "downgrade is not supported" in str(refused.value)
-    assert "pre-migration dump" in str(refused.value)
+    for revision_id in dict.fromkeys((REVISION, head)):
+        revision = ScriptDirectory.from_config(_config(url)).get_revision(revision_id)
+        assert revision is not None
+        with pytest.raises(RuntimeError) as refused:
+            revision.module.downgrade()
+        message = str(refused.value)
+        assert "downgrade is not supported" in message
+        assert "pre-migration dump" in message
     assert await _version_row(url) == head
     assert await _scalar(url, "SELECT to_regclass('public.llm_calls')") is None
 
