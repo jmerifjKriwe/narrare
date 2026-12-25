@@ -24,6 +24,8 @@ from typing import Any, cast
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
+from scripts import release_compose
+
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = WORKFLOWS / "publish.yml"
@@ -852,6 +854,11 @@ def _fake_tools(
         "  printf '%s\\n' \"${FAKE_DRAFT:-true}\"\n"
         "  exit 0\n"
         "fi\n"
+        'if [ "${1:-}" = release ] && [ "${2:-}" = upload ]; then\n'
+        '  if [ "${FAKE_UPLOAD_STATUS:-0}" != 0 ]; then exit "${FAKE_UPLOAD_STATUS}"; fi\n'
+        '  cp "${4:?}" "${FAKE_UPLOAD_OUT:?}"\n'
+        "  exit 0\n"
+        "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = edit ]; then\n'
         '  if [ "${FAKE_EDIT_STATUS:-0}" != 0 ]; then exit "${FAKE_EDIT_STATUS}"; fi\n'
         '  previous=""\n'
@@ -883,6 +890,10 @@ def _fake_tools(
         "  count=$((count + 1))\n"
         '  printf \'%s\\n\' "$count" > "${FAKE_DOCKER_COUNTER:?}"\n'
         '  if [ "${FAKE_CREATE_FAIL_ON:-0}" = "$count" ]; then exit 1; fi\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then\n'
+        "  printf '%s\\n' \"${FAKE_REPO_DIGEST:-}\"\n"
         "  exit 0\n"
         "fi\n"
         'if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
@@ -920,6 +931,8 @@ def _base_env(bin_dir: Path, tmp_path: Path, output: Path) -> dict[str, str]:
         "FAKE_TAGS_STATUS": "0",
         "FAKE_CREATE_FAIL_ON": "0",
         "FAKE_DOCKER_COUNTER": str(tmp_path / "docker-count"),
+        "FAKE_UPLOAD_STATUS": "0",
+        "FAKE_UPLOAD_OUT": str(tmp_path / "uploaded-asset"),
     }
 
 
@@ -1264,8 +1277,9 @@ def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
         "Record the internal-commit count in the draft notes"
     )
     assert names.index("Record the internal-commit count in the draft notes") < names.index(
-        "Say so when the promotion did not happen"
+        COMPOSE_ASSET_STEP
     )
+    assert names.index(COMPOSE_ASSET_STEP) < names.index("Say so when the promotion did not happen")
 
 
 def _run_notes_cleanup(tmp_path: Path, body: str) -> tuple[subprocess.CompletedProcess[str], Path]:
@@ -1639,7 +1653,9 @@ def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
 
 SHARED_TAG_STEP = "Choose the shared tags this release may move"
 PROMOTE_STEP = "Promote the tested digest to the version tags"
+COMPOSE_ASSET_STEP = "Attach the digest-pinned compose file to the draft release"
 PUBLISH_STEP = "Publish the draft"
+COMPOSE_DIGEST = "sha256:" + "0123456789abcdef" * 4
 
 
 def _publish_steps() -> list[dict[str, Any]]:
@@ -1985,6 +2001,270 @@ def test_publish_refuses_an_undecided_latest_flag(tmp_path: Path) -> None:
     assert completed.returncode != 0
     assert "did not decide" in completed.stdout + completed.stderr
     assert "release edit" not in gh_log, "an undecided release must never publish"
+
+
+def test_the_compose_asset_is_rendered_from_the_build_digest_before_publication() -> None:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+    publish = jobs["publish"]
+    steps = _steps(publish)
+    names = [str(step.get("name", "")) for step in steps]
+
+    assert COMPOSE_ASSET_STEP in names
+    asset_index = names.index(COMPOSE_ASSET_STEP)
+    assert names.index(PROMOTE_STEP) < asset_index
+    assert names.index("Sign the promoted image (keyless, Sigstore)") < asset_index
+    assert names.index("Record the internal-commit count in the draft notes") < asset_index
+    assert asset_index < names.index("Say so when the promotion did not happen")
+    assert asset_index < names.index(PUBLISH_STEP)
+
+    step = _step(publish, COMPOSE_ASSET_STEP)
+    env = step["env"]
+    assert env["DIGEST"] == "${{ needs.container.outputs.digest }}"
+    assert env["TAG"] == "${{ needs.resolve.outputs.tag }}"
+    assert env["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert env["GH_REPO"] == "${{ github.repository }}"
+
+    run = str(step["run"])
+    assert "scripts/release_compose.py" in run
+    assert "--template docker-compose.release.yml" in run
+    assert '--digest "$DIGEST"' in run
+    assert "docker-compose.release.yml" in run
+    assert 'gh release upload "$TAG" "$asset" --clobber' in run
+    assert "imagetools" not in run, "the compose asset must never be built from a tag lookup"
+
+    # The renderer reads the template from the commit resolve bound, not a
+    # mutable checkout and never a resolved version tag.
+    checkout_index = next(
+        index
+        for index, candidate in enumerate(steps)
+        if str(candidate.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout_index < asset_index
+    checkout = steps[checkout_index]
+    assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.commit }}"
+    assert checkout["with"]["persist-credentials"] == "false"
+    assert re.fullmatch(r"[0-9a-f]{40}", str(checkout["uses"]).split("@", 1)[1])
+
+    container = jobs["container"]
+    assert container["outputs"]["digest"] == "${{ steps.push.outputs.digest }}"
+    push = _step(container, "Push the tested image under its commit")
+    assert push.get("id") == "push"
+    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in str(push["run"])
+
+    notes = _step(publish, "Record the digest and the size in the draft notes")
+    assert "docker-compose.release.yml" in str(notes["run"]), (
+        "the digest block in the draft notes must name the attached compose asset"
+    )
+
+
+def _run_compose_asset(
+    tmp_path: Path,
+    digest: str,
+    *,
+    upload_status: int = 0,
+    upload_out: Path | None = None,
+) -> tuple[subprocess.CompletedProcess[str], str, Path]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], COMPOSE_ASSET_STEP)
+    run = step.get("run")
+    assert isinstance(run, str), "the compose asset step has no shell script"
+
+    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, [], set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    uploaded = upload_out if upload_out is not None else tmp_path / "uploaded-asset"
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TAG": "v1.2.3",
+        "DIGEST": digest,
+        "RUNNER_TEMP": str(tmp_path / "runner-temp"),
+        "FAKE_UPLOAD_STATUS": str(upload_status),
+        "FAKE_UPLOAD_OUT": str(uploaded),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, gh_log.read_text(encoding="utf-8"), uploaded
+
+
+def test_the_compose_asset_equals_the_renderer_output_for_the_digest(tmp_path: Path) -> None:
+    completed, gh_log, uploaded = _run_compose_asset(tmp_path, COMPOSE_DIGEST)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert uploaded.exists(), "the rendered compose file was not uploaded"
+    template = (ROOT / "docker-compose.release.yml").read_text(encoding="utf-8")
+    expected = release_compose.render(template, COMPOSE_DIGEST)
+    assert uploaded.read_bytes() == expected.encode("utf-8")
+    rendered = uploaded.read_text(encoding="utf-8")
+    assert f"${{NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare@{COMPOSE_DIGEST}}}" in rendered
+    assert "ghcr.io/jmerifjkriwe/narrare:latest" not in rendered, (
+        "the release asset must pin the digest, never the moving tag"
+    )
+    expected_path = tmp_path / "runner-temp" / "narrare-release" / "docker-compose.release.yml"
+    assert gh_log.strip() == f"release upload v1.2.3 {expected_path} --clobber"
+
+
+def test_a_retry_with_the_same_digest_uploads_identical_bytes_with_clobber(
+    tmp_path: Path,
+) -> None:
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    first, first_log, first_asset = _run_compose_asset(
+        first_dir, COMPOSE_DIGEST, upload_out=first_dir / "asset"
+    )
+    second, second_log, second_asset = _run_compose_asset(
+        second_dir, COMPOSE_DIGEST, upload_out=second_dir / "asset"
+    )
+
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert first_asset.read_bytes() == second_asset.read_bytes()
+    assert "--clobber" in first_log
+    assert "--clobber" in second_log
+
+
+def test_a_failed_compose_upload_fails_before_the_draft_is_published(tmp_path: Path) -> None:
+    completed, gh_log, uploaded = _run_compose_asset(tmp_path, COMPOSE_DIGEST, upload_status=1)
+
+    assert completed.returncode != 0
+    assert "release upload v1.2.3" in gh_log
+    assert not uploaded.exists(), "a failed upload must not leave an uploaded asset"
+    rendered = tmp_path / "runner-temp" / "narrare-release" / "docker-compose.release.yml"
+    assert rendered.exists(), "the render succeeded before the upload failed"
+    publish = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PUBLISH_STEP)
+    assert "if" not in publish, "a failed upload must skip the unconditional draft publication"
+
+
+def test_a_refused_digest_fails_before_any_upload_or_publication(tmp_path: Path) -> None:
+    completed, gh_log, uploaded = _run_compose_asset(tmp_path, "v1.2.3")
+
+    assert completed.returncode != 0
+    rendered = tmp_path / "runner-temp" / "narrare-release" / "docker-compose.release.yml"
+    assert not rendered.exists(), "a refused digest must not write the rendered asset"
+    assert not uploaded.exists(), "a refused digest must not upload an asset"
+    assert "release upload" not in gh_log
+
+
+def _run_failure_warning(
+    tmp_path: Path,
+    promoted: str,
+) -> tuple[subprocess.CompletedProcess[str], Path, str]:
+    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], "Say so when the promotion did not happen")
+    run = step.get("run")
+    assert isinstance(run, str), "the warning step has no shell script"
+
+    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, [], set())
+    body_path = tmp_path / "draft-body"
+    body_path.write_text(
+        "## What's Changed\n\n* a real change by @someone in #1\n", encoding="utf-8"
+    )
+    notes_out = tmp_path / "edited-notes"
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TAG": "v1.2.3",
+        "IMAGE": "ghcr.io/owner/repo",
+        "PROMOTED": promoted,
+        "FAKE_BODY": str(body_path),
+        "FAKE_NOTES_OUT": str(notes_out),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, notes_out, gh_log.read_text(encoding="utf-8")
+
+
+def test_a_post_promotion_failure_warns_truthfully_and_leaves_the_draft_unpublished(
+    tmp_path: Path,
+) -> None:
+    completed, notes_out, gh_log = _run_failure_warning(tmp_path, "success")
+
+    assert completed.returncode != 0, "the warning step must fail the run"
+    notes = notes_out.read_text(encoding="utf-8")
+    assert "The image tags moved" in notes
+    assert "did not finish" in notes
+    assert "Release stays a draft" in notes
+    assert "could not record the digest" not in notes
+    assert "release edit v1.2.3 --notes-file" in gh_log
+    assert "--draft=false" not in gh_log
+
+
+def _run_container_push(
+    tmp_path: Path,
+    repo_digest: str,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["container"],
+        "Push the tested image under its commit",
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the container push step has no shell script"
+
+    bin_dir, _gh_log, docker_log = _fake_tools(tmp_path, [], set())
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    source = "ghcr.io/owner/repo:sha-" + "a" * 40
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TOKEN": "token-123",
+        "ACTOR": "actor",
+        "SOURCE": source,
+        "FAKE_REPO_DIGEST": repo_digest,
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output), docker_log.read_text(encoding="utf-8")
+
+
+def test_the_container_push_exports_the_pushed_digest(tmp_path: Path) -> None:
+    source = "ghcr.io/owner/repo:sha-" + "a" * 40
+    completed, outputs, docker_log = _run_container_push(
+        tmp_path, f"ghcr.io/owner/repo@{COMPOSE_DIGEST}"
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert outputs == {"digest": COMPOSE_DIGEST}
+    assert f"push {source}" in docker_log
+
+
+@pytest.mark.parametrize(
+    "repo_digest", ["", "ghcr.io/owner/repo@sha256:nothex", "ghcr.io/owner/repo"]
+)
+def test_the_container_push_refuses_a_missing_or_malformed_digest(
+    tmp_path: Path, repo_digest: str
+) -> None:
+    completed, outputs, _docker_log = _run_container_push(tmp_path, repo_digest)
+
+    assert completed.returncode != 0
+    assert "digest" not in outputs
 
 
 FIRST_BOOT_STEP = "Assert the first boot"

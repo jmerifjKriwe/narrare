@@ -17,6 +17,7 @@
 - The pgvector pin in `docker-compose.release.yml` stays unchanged (`test_check_pins.py`). Existing tests that pin the repository compose default (`test_unraid_template.py`) keep their contract.
 - A `.github/workflows/` change owes the `settings` smoke suite (CONSTRAINTS rule 2) through `just test-e2e-local` (bounded subset locally, full suite in PR CI; 2 nodes).
 - Every log ends with `EXIT=<code>`; heavy gates through heavy-slot; output read, not assumed.
+- This branch merges only after #1547 (finding 10): without it the compose asset would pin the manifest digest while the notes and signature use the tag-resolved index digest.
 
 ---
 

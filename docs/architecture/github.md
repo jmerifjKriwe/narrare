@@ -22,7 +22,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
 | `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
 | `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (collect the films and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, attach the digest-pinned compose asset, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -42,7 +42,10 @@ The read uses the organization package endpoint with `state=active`; a
 user-owned repository uses the bare user endpoint, which takes no query
 parameters and lists public packages only, so a private user package fails the
 job closed. It writes
-the digest into the draft notes and publishes the draft with `--latest=true` or
+the digest into the draft notes, renders `docker-compose.release.yml` with
+`scripts/release_compose.py` from the candidate's digest (never by resolving a
+tag), uploads it to the still-draft Release as the `docker-compose.release.yml`
+asset with `--clobber`, and publishes the draft with `--latest=true` or
 `--latest=false` from the same verdict, as its last step. An older draft can
 therefore publish its own version image and its Release page, but never moves a
 shared tag or the Latest designation backward.
