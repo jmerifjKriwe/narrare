@@ -1,17 +1,20 @@
-"""The one writer of llm_calls (plan §3.4).
+"""The writers of llm_calls (plan §3.4).
 
-It adds to the caller's session and never commits: the job handler's terminal
-commit or the stream finalizer's own short session owns that (D14). The two
-text columns are capped at 64 KB with a truncated flag, so a runaway prompt
-cannot bloat the audit while the row still proves the call happened.
+``record_call`` adds to the caller's session and never commits; ``book_call``
+books one attempt durably in its own short session under the caller's stable
+attempt UUID. The two text columns are capped at 64 KB with a truncated flag,
+so a runaway prompt cannot bloat the audit while the row still proves the call.
 """
 
 from collections.abc import AsyncGenerator  # noqa: TC003
+from datetime import UTC, datetime
 from logging import getLogger
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict, Unpack
+from uuid import uuid4
 
 from anyio import CancelScope
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.kernel.db.session import Session
@@ -43,41 +46,89 @@ def _capped(text: str) -> tuple[str, bool]:
     return text[:CAP], True
 
 
+class CallFields(TypedDict):
+    """The audit row's keyword fields, shared by both writers and their callers.
+
+    ``attempt_id`` is named separately: :func:`book_call` requires it and
+    :func:`record_call` generates one when it is absent.
+    """
+
+    user_id: UUID
+    task_key: str
+    provider_kind: str
+    model: str
+    latency_ms: int
+    status: str
+    prompt_text: str
+    response_text: str
+    input_tokens: NotRequired[int | None]
+    output_tokens: NotRequired[int | None]
+    novel_id: NotRequired[UUID | None]
+    prompt_key: NotRequired[str | None]
+    job_id: NotRequired[UUID | None]
+    run_id: NotRequired[UUID | None]
+    error: NotRequired[str | None]
+    error_code: NotRequired[str | None]
+    profile_id: NotRequired[UUID | None]
+    base_url: NotRequired[str | None]
+    kind: NotRequired[str | None]
+    info: NotRequired[ModelInfo | None]
+
+
+def _call_values(attempt_id: UUID, fields: CallFields) -> dict[str, object]:
+    """The LlmCall column values one attempt's fields spell, cost included."""
+    prompt_text, prompt_clipped = _capped(fields["prompt_text"])
+    response_text, response_clipped = _capped(fields["response_text"])
+    input_tokens = fields.get("input_tokens")
+    output_tokens = fields.get("output_tokens")
+    return {
+        "id": attempt_id,
+        "user_id": fields["user_id"],
+        "task_key": fields["task_key"],
+        "provider_kind": fields["provider_kind"],
+        "model": fields["model"],
+        "latency_ms": fields["latency_ms"],
+        "status": fields["status"],
+        "prompt_text": prompt_text,
+        "response_text": response_text,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "novel_id": fields.get("novel_id"),
+        "prompt_key": fields.get("prompt_key"),
+        "job_id": fields.get("job_id"),
+        "run_id": fields.get("run_id"),
+        "error": fields.get("error"),
+        "error_code": fields.get("error_code"),
+        "truncated": prompt_clipped or response_clipped,
+        "profile_id": fields.get("profile_id"),
+        "cost_usd": compute_cost(
+            fields.get("info"),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            base_url=fields.get("base_url"),
+            kind=fields.get("kind"),
+        ),
+    }
+
+
 async def record_call(
     session: AsyncSession,
     *,
-    user_id: UUID,
-    task_key: str,
-    provider_kind: str,
-    model: str,
-    latency_ms: int,
-    status: str,
-    prompt_text: str,
-    response_text: str,
-    input_tokens: int | None = None,
-    output_tokens: int | None = None,
-    novel_id: UUID | None = None,
-    prompt_key: str | None = None,
-    job_id: UUID | None = None,
-    run_id: UUID | None = None,
-    error: str | None = None,
-    error_code: str | None = None,
-    profile_id: UUID | None = None,
-    base_url: str | None = None,
-    kind: str | None = None,
-    info: ModelInfo | None = None,
+    attempt_id: UUID | None = None,
+    **fields: Unpack[CallFields],
 ) -> None:
     """Add one audit row on the caller's session; the caller's commit lands it.
 
     Prompt and response are each limited to 65,536 characters; ``truncated``
     is true if either was shortened. Text exactly at the limit is preserved.
     ``latency_ms`` is the caller's elapsed time in milliseconds; absent token
-    counts remain NULL. ``error_code`` is the closed wire code a failed call's
-    contract failure maps to (:func:`app.kernel.llm.contract.error_code`),
-    absent for a clean call. ``job_id`` and ``run_id`` name the lane's job and
-    the run row the call rode when it rode one — values, no FK, like
-    ``novel_id``; NULL for a call outside a job-driven run. This function
-    neither flushes nor commits the session.
+    counts remain NULL; ``attempt_id`` when given is the row's primary key.
+    ``error_code`` is the closed wire code a failed call's contract failure
+    maps to (:func:`app.kernel.llm.contract.error_code`), absent for a clean
+    call. ``job_id`` and ``run_id`` name the lane's job and the run row the
+    call rode when it rode one — values, no FK, like ``novel_id``; NULL for a
+    call outside a job-driven run. This function neither flushes nor commits
+    the session.
 
     The cost comes from the caller's facts: ``kind`` is the resolved kind (the
     fake tier is free whatever else is known), ``info`` is the catalog entry
@@ -85,37 +136,35 @@ async def record_call(
     locality — a local endpoint is free, an unknown price stays NULL, never 0
     (the truth table, design D4).
     """
-    prompt_text, prompt_clipped = _capped(prompt_text)
-    response_text, response_clipped = _capped(response_text)
-    session.add(
-        LlmCall(
-            user_id=user_id,
-            task_key=task_key,
-            provider_kind=provider_kind,
-            model=model,
-            latency_ms=latency_ms,
-            status=status,
-            prompt_text=prompt_text,
-            response_text=response_text,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            novel_id=novel_id,
-            prompt_key=prompt_key,
-            job_id=job_id,
-            run_id=run_id,
-            error=error,
-            error_code=error_code,
-            truncated=prompt_clipped or response_clipped,
-            profile_id=profile_id,
-            cost_usd=compute_cost(
-                info,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                base_url=base_url,
-                kind=kind,
-            ),
-        )
-    )
+    values = _call_values(attempt_id if attempt_id is not None else uuid4(), fields)
+    session.add(LlmCall(**values))
+
+
+async def book_call(
+    *,
+    attempt_id: UUID,
+    **fields: Unpack[CallFields],
+) -> None:
+    """Book one provider attempt durably in its own shielded short transaction.
+
+    ``attempt_id`` is the stable identifier generated before the call: the
+    primary key under ``ON CONFLICT (id) DO NOTHING``, so booking the same
+    attempt twice leaves one row and a new attempt gets a new UUID. A failed
+    insert is logged under ``task_key``, never raised; absent tokens stay NULL.
+    """
+    values = _call_values(attempt_id, fields)
+    values["created_at"] = datetime.now(UTC)
+    with CancelScope(shield=True):
+        try:
+            async with Session() as session:
+                await session.execute(
+                    pg_insert(LlmCall)
+                    .values(**values)
+                    .on_conflict_do_nothing(index_elements=[LlmCall.id])
+                )
+                await session.commit()
+        except Exception:
+            logger.exception("%s audit failed", fields["task_key"])
 
 
 async def audited_stream(
@@ -147,6 +196,7 @@ async def audited_stream(
     The row lands before the caller yields its terminal frame — the audit's
     commit happens on the ``__anext__`` that ends or raises.
     """
+    attempt_id = uuid4()
     pieces: list[str] = []
     usage: Usage | None = None
     started = monotonic()
@@ -175,30 +225,24 @@ async def audited_stream(
     else:
         status, error = OK, None
     finally:
-        with CancelScope(shield=True):
-            try:
-                async with Session() as session:
-                    await record_call(
-                        session,
-                        user_id=user_id,
-                        task_key=task_key,
-                        provider_kind=resolved.kind,
-                        model=resolved.model,
-                        latency_ms=round((monotonic() - started) * 1000),
-                        status=status,
-                        prompt_text="\n".join(message.content for message in request.messages),
-                        response_text="".join(pieces),
-                        input_tokens=usage.input_tokens if usage else None,
-                        output_tokens=usage.output_tokens if usage else None,
-                        novel_id=novel_id,
-                        prompt_key=prompt_key,
-                        error=error,
-                        error_code=code,
-                        profile_id=resolved.profile_id,
-                        base_url=resolved.base_url,
-                        kind=resolved.kind,
-                        info=resolved.info,
-                    )
-                    await session.commit()
-            except Exception:
-                logger.exception("%s audit failed", task_key)
+        await book_call(
+            attempt_id=attempt_id,
+            user_id=user_id,
+            task_key=task_key,
+            provider_kind=resolved.kind,
+            model=resolved.model,
+            latency_ms=round((monotonic() - started) * 1000),
+            status=status,
+            prompt_text="\n".join(message.content for message in request.messages),
+            response_text="".join(pieces),
+            input_tokens=usage.input_tokens if usage else None,
+            output_tokens=usage.output_tokens if usage else None,
+            novel_id=novel_id,
+            prompt_key=prompt_key,
+            error=error,
+            error_code=code,
+            profile_id=resolved.profile_id,
+            base_url=resolved.base_url,
+            kind=resolved.kind,
+            info=resolved.info,
+        )

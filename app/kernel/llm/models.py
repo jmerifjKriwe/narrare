@@ -10,7 +10,9 @@ points one task key at one profile. ``LlmCall`` is a log, not user data:
 ``novel_id`` and ``profile_id`` carry no foreign key on purpose, so the
 audit outlives the novel and the profile it names. ``cost_usd`` stays NULL
 until a catalog prices it — NULL, never 0 — and
-:func:`app.kernel.llm.audit.record_call` is the one writer.
+:func:`app.kernel.llm.audit.record_call` (session-bound) and
+:func:`app.kernel.llm.audit.book_call` (one durable attempt row in its own
+short commit) are the writers.
 """
 
 from datetime import UTC, datetime
@@ -34,7 +36,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.kernel.db.base import UserOwned
 
 # The audit's whole status vocabulary: a call answered, or one that errored —
-# a failed job writes no row at all (D3/D14), but a failed stream does.
+# every real provider attempt is booked, including a failed stream, a failed
+# attempt inside a job, and the attempt a final failed job left behind.
 OK = "ok"
 ERROR = "error"
 
@@ -68,6 +71,14 @@ DEFAULT_OUTPUT_PROFILE = "balanced"
 The profile column has no two-state semantics (W8): absent and carried null
 both mean this, the column defaults to it, and the migration backfills it —
 a save that does not name a profile states ``balanced`` by that fact.
+"""
+
+DEFAULT_MAX_TOKENS = OUTPUT_PROFILES[DEFAULT_OUTPUT_PROFILE]
+"""The safe output limit when no per-task reservation is available yet.
+
+The wire's bounded default (the ``balanced`` profile's target), used by
+probes and as the last-resort fallback in :func:`ask_structured` — never an
+unlimited call.
 """
 
 CUSTOM_OUTPUT_PROFILE = "custom"

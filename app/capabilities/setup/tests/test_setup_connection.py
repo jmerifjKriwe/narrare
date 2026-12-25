@@ -49,6 +49,7 @@ from app.kernel.testing.vendor import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
+    from uuid import UUID
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -676,6 +677,28 @@ async def test_a_failed_commit_erases_both_stored_keys(
     assert (await _rows_of(User)) == 0
     assert (await _rows_of(LLMProvider)) == 0
     assert (await _rows_of(EmbeddingProfile)) == 0
+
+
+async def test_a_store_failure_after_the_keychain_write_erases_both_new_keys(
+    embeddings: EmbeddingsVendor,
+    chat: ChatVendor,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.capabilities.setup.service import store_key as real_store
+
+    def store_then_fail(profile_id: UUID, plaintext: str) -> tuple[str, str | None]:
+        real_store(profile_id, plaintext)
+        raise RuntimeError("the store died after writing")
+
+    monkeypatch.setattr("app.capabilities.setup.service.store_key", store_then_fail)
+    llm = {"kind": "openai-chat", "base_url": chat.base_url, "api_key": SECRET, "model": "m"}
+    embedding = {"base_url": embeddings.base_url, "api_key": SECRET, "model": "m"}
+    body = {"novel_title": "N", "connection": {"llm": llm, "embedding": embedding}}
+    async with _client() as client:
+        with pytest.raises(RuntimeError) as raised:
+            await client.post("/api/setup", json=body)
+    assert memory_keyring.entries == {} and "store died after writing" in str(raised.value)
 
 
 # HeyDeer 079dde64: derived display names are bounded to the name column —
