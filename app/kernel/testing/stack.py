@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.init import reset_schema
+from app.kernel.db.migrate import prepare_database
 from app.kernel.db.testsupport import ensure_database, url_for
 from app.kernel.testing import db_rows
 from app.kernel.testing.e2e_guard import (
@@ -257,6 +258,10 @@ def _prepare(database: str, seed_user: bool) -> None:
     # session's locks would block that drop before any cleanup could run.
     asyncio.run(_terminate_other_backends(database))
     asyncio.run(reset_schema(url_for(database)))
+    # The API's lifespan verifies the Alembic head and runs no DDL; stamp the
+    # models-built test schema at head here, with the privileged test role and
+    # without a pre-migration dump.
+    asyncio.run(prepare_database(url_for(database), backup=False))
     asyncio.run(_reset(database, seed_user))
 
 

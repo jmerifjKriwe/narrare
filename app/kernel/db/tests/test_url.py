@@ -11,7 +11,12 @@ is a line an operator can read in the log.
 import pytest
 from sqlalchemy.engine import make_url
 
-from app.kernel.db.url import DatabaseConfigurationError, resolve
+from app.kernel.db.url import (
+    DatabaseConfigurationError,
+    MigrationConfigurationError,
+    resolve,
+    resolve_migration_url,
+)
 
 PARTS = {
     "NARRE_DB_HOST": "postgres",
@@ -166,3 +171,64 @@ def test_the_url_wins_even_when_the_dev_db_port_is_invalid() -> None:
     )
     assert config.url.port == 6543
     assert config.source == "NARRE_DATABASE_URL"
+
+
+def test_a_migration_url_is_required_and_never_falls_back_to_the_runtime_url() -> None:
+    """NARRE_MIGRATION_DATABASE_URL has no fallback: the runtime URL is never privileged."""
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url({"NARRE_DATABASE_URL": "postgresql+asyncpg://u:p@h:5432/db"})
+    assert "NARRE_MIGRATION_DATABASE_URL" in str(refused.value)
+    assert "fallback" in str(refused.value).lower()
+    assert "p@" not in str(refused.value)
+
+
+def test_a_blank_migration_url_counts_as_missing() -> None:
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url({"NARRE_MIGRATION_DATABASE_URL": "   "})
+    assert "NARRE_MIGRATION_DATABASE_URL" in str(refused.value)
+
+
+def test_a_migration_url_without_a_database_is_refused_without_echoing_it() -> None:
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url(
+            {"NARRE_MIGRATION_DATABASE_URL": "postgresql+asyncpg://u:secret@h:5432"}
+        )
+    message = str(refused.value)
+    assert "NARRE_MIGRATION_DATABASE_URL" in message
+    assert "names no database" in message
+    assert "secret" not in message
+
+
+def test_a_migration_url_without_a_privileged_role_is_refused() -> None:
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url({"NARRE_MIGRATION_DATABASE_URL": "postgresql+asyncpg://h:5432/db"})
+    message = str(refused.value)
+    assert "NARRE_MIGRATION_DATABASE_URL" in message
+    assert "names no privileged role" in message
+
+
+def test_a_migration_url_is_parsed_as_an_asyncpg_url() -> None:
+    url = resolve_migration_url(
+        {"NARRE_MIGRATION_DATABASE_URL": "postgresql+asyncpg://u:p@h:5432/db"}
+    )
+    assert (url.drivername, url.username, url.database) == (
+        "postgresql+asyncpg",
+        "u",
+        "db",
+    )
+
+
+def test_a_migration_url_with_an_unsupported_driver_is_refused_without_echoing_it() -> None:
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url({"NARRE_MIGRATION_DATABASE_URL": "sqlite:///secret-password.db"})
+    message = str(refused.value)
+    assert "NARRE_MIGRATION_DATABASE_URL" in message
+    assert "secret-password" not in message
+
+
+def test_an_unparseable_migration_url_is_refused_without_echoing_it() -> None:
+    with pytest.raises(MigrationConfigurationError) as refused:
+        resolve_migration_url({"NARRE_MIGRATION_DATABASE_URL": "not a url with secret"})
+    message = str(refused.value)
+    assert "NARRE_MIGRATION_DATABASE_URL" in message
+    assert "secret" not in message

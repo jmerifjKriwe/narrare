@@ -1,10 +1,9 @@
 """The API suite reads the shared test database; its tables must exist.
 
 Other suites rebuild that schema from the models; this one only needs the
-tables to be there — the lifespan tests start the app for real, and the
-lifespan itself brings the database to the history's head (it bootstrap-stamps
-a models-built schema, design D4, or upgrades a versioned one; the session
-fixture runs the same ``init_schema`` first so every test starts from head).
+tables to be there and the migration history at head — the lifespan checks the
+head and never migrates or runs DDL itself, so the session fixture runs
+``init_schema`` once before any test starts.
 """
 
 import os
@@ -14,8 +13,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 # A test suite must not write backups; the backup path has its own tests
 # (app/kernel/db/tests/test_migrations.py).
@@ -74,16 +71,6 @@ def schema() -> None:
     run(init_schema(url_for(DATABASE)))
 
 
-async def _forget_the_history(database: str) -> None:
-    """Drop ``alembic_version`` but keep the tables — the models-built shape."""
-    engine = create_async_engine(database)
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
-    finally:
-        await engine.dispose()
-
-
 async def _empty_the_shared_pool() -> None:
     """Dispose the shared engine's pool on the session loop.
 
@@ -101,13 +88,12 @@ async def _empty_the_shared_pool() -> None:
 
 @pytest.fixture
 async def client() -> AsyncIterator[TestClient]:
-    """The started app on a models-created database: tables, no history row.
+    """The started app on the shared database at the history's head.
 
-    The drop runs before startup, so the lifespan's ``prepare_database`` —
-    not this suite's session fixture — is what puts the version row back.
-    The wrapped lifespan drains the pool on the portal loop at shutdown.
+    The lifespan verifies the head and runs no schema changes; the session
+    fixture already brought the database there. The wrapped lifespan drains
+    the pool on the portal loop at shutdown.
     """
-    await _forget_the_history(url_for(DATABASE))
     await _empty_the_shared_pool()
     with TestClient(app, base_url="http://localhost") as started:
         yield started
