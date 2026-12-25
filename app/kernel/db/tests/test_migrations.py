@@ -186,6 +186,8 @@ def test_alembic_cli_imports_the_app_from_any_working_directory(tmp_path: Path) 
     ``prepend_sys_path`` was ``.``, resolved against the working directory, so
     from anywhere else ``env.py`` could not import ``app``. The ini names the
     repo root instead (``%(here)s``), the same way ``script_location`` does.
+    The run reaches the head revision's explicit offline refusal, never an
+    import error.
     """
     result = subprocess.run(  # noqa: S603  fixed argv: the CLI under test, no shell
         [
@@ -211,7 +213,9 @@ def test_alembic_cli_imports_the_app_from_any_working_directory(tmp_path: Path) 
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode != 0, result.stdout
+    assert "is a data migration and requires an online connection" in result.stderr
+    assert "No module named 'app'" not in result.stderr
 
 
 async def test_empty_database_migrated_equals_the_models(url: str) -> None:
@@ -249,16 +253,16 @@ async def test_empty_database_migrated_equals_the_models(url: str) -> None:
     assert initially_deferred is True
 
 
-async def test_the_provider_fk_restricts_and_the_marks_index_sits(url: str) -> None:
-    """The replayed history carries the delete backstop and the marks' index.
+async def test_the_provider_fk_restricts_and_the_attempt_key_index_sits(url: str) -> None:
+    """The replayed history carries the delete backstop and the ledger's prune index.
 
     The models-vs-replay gate above compares names and columns; the FK's
     delete action and an index's presence are the properties a diff can
     miss, so the same gate pins them by catalog query — the
     deferrable-positions pin is the precedent. RESTRICT is the delete
     guard's atomic backstop (a cascade would silently drop a task's model
-    behind a 204), and the index is exactly the newest-row read behind the
-    settings page's failure mark: user, model, newest first.
+    behind a 204), and the ledger's created_at index serves the retention
+    prune and the per-attempt idempotency look.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
@@ -271,16 +275,20 @@ async def test_the_provider_fk_restricts_and_the_marks_index_sits(url: str) -> N
                     "WHERE conname = 'fk_provider_profiles_provider_id_llm_providers'"
                 )
             )
-            marks_indexes: int | None = await connection.scalar(
+            attempt_indexes: int | None = await connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_indexes "
-                    "WHERE indexname = 'ix_llm_calls_user_id_profile_id_created_at'"
+                    "WHERE indexname = 'ix_llm_attempt_keys_created_at'"
                 )
+            )
+            calls_table: str | None = await connection.scalar(
+                text("SELECT to_regclass('public.llm_calls')")
             )
     finally:
         await engine.dispose()
     assert delete_action == b"r"  # pg_constraint's code for RESTRICT (a bytea char)
-    assert marks_indexes == 1
+    assert attempt_indexes == 1
+    assert calls_table is None
 
 
 async def test_the_series_title_index_is_unique_per_user_and_case_insensitive(url: str) -> None:
@@ -321,37 +329,37 @@ async def test_the_series_title_index_is_unique_per_user_and_case_insensitive(ur
     assert single_column == 0
 
 
-async def test_the_redundant_single_column_index_is_gone(url: str) -> None:
-    """The replayed history leaves no ``ix_llm_calls_user_id`` behind (#749).
+async def test_the_legacy_llm_indexes_are_gone_with_the_table(url: str) -> None:
+    """The replayed history leaves no llm_calls indexes behind.
 
-    The marks' composite index (``ef142b5c359a``) opens with ``user_id``, so
-    the baseline's single-column index answers no read the composite does not
-    and costs its write on every call row. The models carry the same change
-    in the same commit — ``LlmCall`` overrides the inherited ``index=True``
-    — so neither schema path declares the index and the diff gate stays
-    equal; the pin is a catalog query, the provider-FK pin's precedent
-    above, reading the revision's effect straight from the catalog instead
-    of the diff's silence. The composite's own presence is asserted beside
-    it: a drop that took the wrong index with it must fail here too.
+    The anonymous-usage cut drops the whole per-call table and its indexes;
+    the models and history carry the same shape, so the models diff stays
+    empty. The ledger's user index stands in its place for cascade scoping.
     """
     await drop_every_table(url)
     await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
-            redundant: int | None = await connection.scalar(
-                text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_llm_calls_user_id'")
+            legacy: int | None = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_indexes WHERE indexname IN "
+                    "('ix_llm_calls_user_id',"
+                    " 'ix_llm_calls_user_id_profile_id_created_at',"
+                    " 'ix_llm_calls_user_id_run_id',"
+                    " 'ix_llm_calls_user_id_job_id')"
+                )
             )
-            marks_indexes: int | None = await connection.scalar(
+            ledger: int | None = await connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_indexes "
-                    "WHERE indexname = 'ix_llm_calls_user_id_profile_id_created_at'"
+                    "WHERE indexname = 'ix_llm_attempt_keys_user_id'"
                 )
             )
     finally:
         await engine.dispose()
-    assert redundant == 0
-    assert marks_indexes == 1
+    assert legacy == 0
+    assert ledger == 1
 
 
 async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> None:
@@ -374,13 +382,17 @@ async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> 
                 text('ALTER TABLE "daily_words" DROP CONSTRAINT "pk_daily_words"')
             )
             await connection.execute(text('ALTER TABLE "daily_words" ADD PRIMARY KEY ("novel_id")'))
-            # FK action: flip llm_calls.user_id ondelete from CASCADE to RESTRICT.
+            # FK action: flip llm_attempt_keys.user_id ondelete from CASCADE to RESTRICT.
             await connection.execute(
-                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+                text(
+                    'ALTER TABLE "llm_attempt_keys" DROP CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users"'
+                )
             )
             await connection.execute(
                 text(
-                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'ALTER TABLE "llm_attempt_keys" ADD CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users" '
                     'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
                 )
             )
@@ -412,7 +424,7 @@ async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> 
     rendered = " ".join(str(part) for op in diff for part in op if part is not None)
     assert "daily_words" in rendered
     assert "pk_daily_words" in rendered or "primary_key" in rendered
-    assert "fk_llm_calls_user_id_users" in rendered
+    assert "fk_llm_attempt_keys_user_id_users" in rendered
     assert "uq_chapters_novel_id_position" in rendered
     assert "novels" in rendered
     assert "title" in rendered
@@ -426,11 +438,15 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
     try:
         async with engine.begin() as connection:
             await connection.execute(
-                text('ALTER TABLE "llm_calls" DROP CONSTRAINT "fk_llm_calls_user_id_users"')
+                text(
+                    'ALTER TABLE "llm_attempt_keys" DROP CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users"'
+                )
             )
             await connection.execute(
                 text(
-                    'ALTER TABLE "llm_calls" ADD CONSTRAINT "fk_llm_calls_user_id_users" '
+                    'ALTER TABLE "llm_attempt_keys" ADD CONSTRAINT '
+                    '"fk_llm_attempt_keys_user_id_users" '
                     'FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE RESTRICT'
                 )
             )
@@ -441,8 +457,8 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
         await prepare_database(url)
 
     message = str(refused.value)
-    assert "fk_llm_calls_user_id_users" in message
-    assert "llm_calls" in message
+    assert "fk_llm_attempt_keys_user_id_users" in message
+    assert "llm_attempt_keys" in message
 
 
 async def test_catalog_check_constraints_compare_by_name_not_definition(url: str) -> None:
@@ -1852,6 +1868,13 @@ def test_scratch_database_name_is_derived_per_target() -> None:
     name_for = migrate_module._scratch_database_name  # pyright: ignore[reportPrivateUsage]
     assert name_for(one) == name_for(one)
     assert name_for(one) != name_for(two)
+    # A connection option such as TLS changes only how the target is reached,
+    # not which target the scratch belongs to.
+    assert name_for(f"{one}?ssl=require") == name_for(one)
+    assert name_for(f"{one}?sslmode=verify-full") == name_for(one)
+    # Different hosts still map to different assignments.
+    other_host = "postgresql+asyncpg://narrare:narrare@db.example:5433/one"
+    assert name_for(other_host) != name_for(one)
     for target in (one, two):
         name = name_for(target)
         assert len(name.encode()) <= 63
@@ -1957,11 +1980,13 @@ def test_percent_encoded_url_survives_the_config_parser_round_trip() -> None:
     the escape character, so the URL must be escaped on write — alembic
     unescapes on read. Unescaped, ``n%40rrare`` dies with a plain
     ``ValueError: invalid interpolation syntax`` the moment the option is
-    set. The offline upgrade runs ``env.py`` without a database.
+    set. The offline upgrade runs ``env.py`` without a database; the head data
+    revision then explicitly refuses offline mode.
     """
     encoded = "postgresql+asyncpg://narrare:n%40rrare@localhost:5433/narrare_v2_migrations"
     config = alembic_config(encoded)
-    command.upgrade(config, "head", sql=True)
+    with pytest.raises(RuntimeError, match="is a data migration and requires an online connection"):
+        command.upgrade(config, "head", sql=True)
     assert config.get_main_option("sqlalchemy.url") == encoded
 
 
@@ -3271,6 +3296,19 @@ async def test_malformed_backup_command_template_is_a_named_refusal(
             await dump_database(url, tmp_path)
 
 
+async def test_unparseable_or_databaseless_url_is_a_named_refusal(tmp_path: Path) -> None:
+    """A URL that cannot parse or names no database is BackupFailed, not a raw error."""
+    for malformed, reason in (
+        ("not a url", "does not parse"),  # ArgumentError from SQLAlchemy's parser
+        ("postgresql+asyncpg://host:5432", "names no database"),  # database is None
+        ("postgresql+asyncpg://host/", "names no database"),  # database is ""
+    ):
+        with pytest.raises(BackupFailed) as failed:
+            await dump_database(malformed, tmp_path)
+        assert reason in str(failed.value)
+        assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+
+
 async def test_stdout_that_is_not_a_dump_is_refused(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3307,6 +3345,47 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
 
 
+async def test_dump_names_ignore_url_query_options(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TLS and other URL options never enter dump names or the retention prefix.
+
+    The filename prefix is the database name alone: a URL with ``?ssl=...``
+    or ``?sslmode=...`` still yields ``<database>-<timestamp>.dump`` and shares
+    the retention group with dumps taken before the option was set. Reusing
+    the first dump's bytes keeps the test off the network for the option URLs.
+    """
+    database = make_url(url).database
+    assert database
+    first = await dump_database(url, tmp_path)
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(first.read_bytes())
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    with_ssl = await dump_database(f"{url}?ssl=require", tmp_path, keep=2)
+    # The first TLS run retains the plain-URL dump still under the same
+    # database prefix; only the second run's keep=2 evicts it.
+    assert first.exists()
+    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+        [first.name, with_ssl.name]
+    )
+    with_sslmode = await dump_database(f"{url}?sslmode=verify-full", tmp_path, keep=2)
+
+    for dump in (first, with_ssl, with_sslmode):
+        assert dump.name.startswith(f"{database}-")
+        assert dump.name.endswith(".dump")
+        assert "?" not in dump.name
+    # keep=2: each run kept itself and its predecessor, so the old dump under
+    # the plain URL was matched by the TLS runs' retention group and evicted
+    # only by the second run.
+    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+        [with_ssl.name, with_sslmode.name]
+    )
+
+
 def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
     """The helper's own contract: ``keep`` never drops below one (#758).
 
@@ -3315,8 +3394,8 @@ def test_retention_helper_clamps_keep_to_one(tmp_path: Path) -> None:
     "the dump just written", not ``dumps[-1:]`` — which evicts the wrong set.
     """
     database = "narrare_v2_migrations"
-    written = tmp_path / f"{database}-20260104T00000000000000.dump"
-    older = [tmp_path / f"{database}-2026010{day}T0000000000000{day}.dump" for day in range(1, 4)]
+    written = tmp_path / f"{database}-20260104T000000000000.dump"
+    older = [tmp_path / f"{database}-2026010{day}T00000000000{day}.dump" for day in range(1, 4)]
     for path in [written, *older]:
         path.write_bytes(b"a dump")
     for position, path in enumerate(older):
@@ -3341,7 +3420,7 @@ async def test_dump_reads_never_block_the_event_loop(
     dropped.
     """
     database = url.rsplit("/", 1)[-1]
-    stale = tmp_path / f"{database}-20200101T00000000000000.dump"
+    stale = tmp_path / f"{database}-20200101T000000000000.dump"
     stale.write_bytes(b"an older dump")
 
     loop_thread = threading.get_ident()
@@ -3376,8 +3455,8 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
     applying ``keep`` (CodeRabbit round 1, 2026-11-01).
     """
     database = url.rsplit("/", 1)[-1]
-    ours = [tmp_path / f"{database}-20260101T0000000{i}.dump" for i in range(3)]
-    theirs = [tmp_path / f"other_stack-20260101T0000000{i}.dump" for i in range(2)]
+    ours = [tmp_path / f"{database}-20260101T00000000000{i}.dump" for i in range(3)]
+    theirs = [tmp_path / f"other_stack-20260101T00000000000{i}.dump" for i in range(2)]
     for path in [*ours, *theirs]:
         path.write_bytes(b"an older dump")
     for position, path in enumerate([*ours, *theirs]):
@@ -3390,6 +3469,134 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
     assert ours[0].name not in kept  # our oldest was the one eviction
     for path in [*theirs, ours[1], ours[2]]:
         assert path.stat().st_mtime < fresh.stat().st_mtime  # untouched by this run
+
+
+def test_retention_matches_only_the_exact_database_name(tmp_path: Path) -> None:
+    """A hyphen inside another database's name never enters this retention group.
+
+    ``books-`` used to prefix-match ``books-staging-<timestamp>.dump``, so
+    enough backups of ``books`` could unlink every backup of the other
+    database sharing the directory (finding 36 / PR #1536).
+    """
+    database = "books"
+    written = tmp_path / "books-20260201T000000000001.dump"
+    own = [tmp_path / f"books-2026010{day}T00000000000{day}.dump" for day in range(1, 4)]
+    staging = [
+        tmp_path / f"books-staging-2026010{day}T00000000000{day}.dump" for day in range(1, 4)
+    ]
+    for path in [*staging, *own]:
+        path.write_bytes(b"a dump")
+    written.write_bytes(b"a dump")
+    for position, path in enumerate(staging):
+        utime(path, (900_000_000 + position, 900_000_000 + position))
+    for position, path in enumerate(own):
+        utime(path, (1_000_000_000 + position, 1_000_000_000 + position))
+    utime(written, (2_000_000_000, 2_000_000_000))
+
+    backup_module._retain_dumps(tmp_path, database, written, keep=2)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {written.name, own[2].name, *(path.name for path in staging)}
+    assert not own[0].exists()
+    assert not own[1].exists()
+
+
+def test_retention_includes_legacy_query_bearing_dumps(tmp_path: Path) -> None:
+    """Existing ``books?ssl=require-<ts>.dump`` dumps join the same retention group.
+
+    Installations that ran before query options left filenames still hold
+    legacy query-bearing dumps; they must count toward ``keep`` and age out
+    with the current dumps, while other databases' archives stay untouched
+    (finding 36 / PR #1536).
+    """
+    database = "books"
+    written = tmp_path / "books-20260106T000000000001.dump"
+    legacy_keep = tmp_path / "books?ssl=require-20260105T000000000001.dump"
+    legacy_old = tmp_path / "books?ssl=require-20260104T000000000001.dump"
+    plain_old = tmp_path / "books-20260103T000000000001.dump"
+    foreign = [
+        tmp_path / "books-staging?ssl=require-20260107T000000000001.dump",
+        tmp_path / "books-staging-20260107T000000000002.dump",
+        tmp_path / "other-20260107T000000000003.dump",
+    ]
+    stamps = {
+        legacy_old: 1_000_000_001,
+        legacy_keep: 1_000_000_003,
+        plain_old: 1_000_000_004,
+        **{path: 1_500_000_000 + position for position, path in enumerate(foreign)},
+        written: 2_000_000_000,
+    }
+    for path, stamp in stamps.items():
+        path.write_bytes(b"a dump")
+        utime(path, (stamp, stamp))
+
+    # keep=3: written plus the two newest group entries; the oldest legacy
+    # query-bearing dump ages out.
+    backup_module._retain_dumps(tmp_path, database, written, keep=3)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {
+        written.name,
+        legacy_keep.name,
+        plain_old.name,
+        *(path.name for path in foreign),
+    }
+
+    # keep=2: the remaining legacy query-bearing dump is evicted too.
+    backup_module._retain_dumps(tmp_path, database, written, keep=2)  # pyright: ignore[reportPrivateUsage]
+
+    kept = {path.name for path in tmp_path.iterdir()}
+    assert kept == {written.name, plain_old.name, *(path.name for path in foreign)}
+    assert not legacy_keep.exists()
+
+
+async def test_dump_name_encodes_database_into_one_safe_component(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Database names with separators never become subpaths or collide.
+
+    ``team/books`` and absolute-looking names are encoded into one
+    filesystem-safe component directly inside the backup directory, ordinary
+    names stay byte-identical, and names that would otherwise conflate stay
+    distinct (finding 36 / PR #1536).
+    """
+    seed = await dump_database(url, tmp_path / "seed")
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(seed.read_bytes())
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+    base_url = make_url(url)
+
+    def _url_for(database: str) -> str:
+        return base_url.set(database=database).render_as_string(hide_password=False)
+
+    target = tmp_path / "dumps"
+    escape_base = tmp_path / "outside"
+    escape_base.mkdir()
+    nested = await dump_database(_url_for("team/books"), target)
+    escaped = await dump_database(_url_for(str(escape_base / "escaped")), target)
+    ambiguous = await dump_database(_url_for("team%2Fbooks"), target)
+    normal = await dump_database(_url_for("narrare"), target)
+
+    assert [path for path in target.iterdir() if path.is_dir()] == []
+    assert list(escape_base.iterdir()) == []
+    for dump in (nested, escaped, ambiguous, normal):
+        assert dump.parent == target
+        assert dump.resolve().parent == target.resolve()
+    assert nested.name.startswith("team%2Fbooks-")
+    assert escaped.name.startswith("%2F")
+    assert "/" not in escaped.name
+    assert ambiguous.name.startswith("team%252Fbooks-")
+    assert normal.name.startswith("narrare-")
+    assert nested.name != ambiguous.name
+
+    # Retention uses the same encoded component: a keep=1 dump of team/books
+    # evicts only the earlier encoded dump of team/books.
+    fresh = await dump_database(_url_for("team/books"), target, keep=1)
+    kept = {path.name for path in target.iterdir()}
+    assert kept == {fresh.name, escaped.name, ambiguous.name, normal.name}
 
 
 async def test_concurrent_starts_migrate_once(url: str) -> None:

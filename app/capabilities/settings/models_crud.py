@@ -5,12 +5,10 @@ base.py.
 """
 
 from collections.abc import Sequence  # noqa: TC003
-from datetime import datetime  # noqa: TC003  the state's field annotation
 from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.settings.base import ModelServiceBase, output_limit_conflict
@@ -28,11 +26,11 @@ from app.kernel.configuration import fakes_allowed
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import effective_info
 from app.kernel.llm.contract import CompletionRequest
-from app.kernel.llm.models import ERROR, LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.resolution import assignment_output_profile, from_profile
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import ModelCreate, ModelUpdate
+    from app.kernel.llm.models import LLMProvider, ProviderProfile
 
 
 PROBE_PROMPT = "Reply with a single word: ok."
@@ -258,8 +256,8 @@ class ModelCrudMixin(ModelServiceBase):
 
         The outcome is data, not a status: a dead endpoint, a refused key or
         a key its tier can no longer produce is a failed test that names why
-        — one ``LlmCall`` row per provider call is the audit's identity, so
-        the probe's call lands there however it ends.
+        — the probe's attempt lands in the anonymous usage accounting and the
+        profile's slim failure mark however it ends.
         """
         profile = await self._profiles().get(model_id)
         if profile is None:
@@ -270,7 +268,7 @@ class ModelCrudMixin(ModelServiceBase):
             # A legacy fake row the cascade refuses must not report a green
             # connection: the probe is the model's own diagnostic, so it
             # names the same missing switch the create gate and resolution
-            # name. No provider call ran, so no audit row is written.
+            # name. No provider call ran, so no usage booking is written.
             return TestResult(
                 ok=False,
                 error=(
@@ -282,7 +280,7 @@ class ModelCrudMixin(ModelServiceBase):
             resolved = from_profile(profile, provider)
             async for _ in audited_stream(
                 resolved,
-                CompletionRequest.user(PROBE_PROMPT),
+                CompletionRequest.user(PROBE_PROMPT, max_tokens=resolved.resolved_output_tokens),
                 user_id=self.user_id,
                 task_key="settings.test",
             ):
@@ -300,13 +298,13 @@ class ModelCrudMixin(ModelServiceBase):
         with the same fields the list shows, so no read ever carries a
         half-filled row.
         """
-        last_error_code, last_error_at = await self._last_failure(profile.id)
+        last_error_code = profile.last_error_code
         info = self._catalog_info(profile, provider)
         return ModelState(
             in_catalog=info is not None,
             catalog_max_output_tokens=info.max_output_tokens if info is not None else None,
             last_error_code=last_error_code,
-            last_error_at=last_error_at,
+            last_error_at=profile.last_error_at if last_error_code is not None else None,
         )
 
     async def states(
@@ -314,48 +312,23 @@ class ModelCrudMixin(ModelServiceBase):
     ) -> dict[UUID, ModelState]:
         """Every listed model's marks, for the settings page's three marks.
 
-        The list is small, so the failure read is one newest-first query per
-        model instead of a window-function join — the same answer, at a
-        shape the catalog lookup can ride beside. Reads only: neither the
-        catalog tier nor the audit query writes, and the page's marks are
-        never stored anywhere.
+        The safe failure mark is read directly from the profile row's
+        ``last_error_code`` / ``last_error_at`` columns, updated in the
+        booking transaction under a timestamp guard; no per-call table is
+        scanned. A profile whose newest attempt was clean or code-less has
+        no visible mark (both fields absent).
         """
         states: dict[UUID, ModelState] = {}
         for profile, provider in pairs:
-            last_error_code, last_error_at = await self._last_failure(profile.id)
+            last_error_code = profile.last_error_code
             info = self._catalog_info(profile, provider)
             states[profile.id] = ModelState(
                 in_catalog=info is not None,
                 catalog_max_output_tokens=info.max_output_tokens if info is not None else None,
                 last_error_code=last_error_code,
-                last_error_at=last_error_at,
+                last_error_at=profile.last_error_at if last_error_code is not None else None,
             )
         return states
-
-    async def _last_failure(self, profile_id: UUID) -> tuple[str | None, datetime | None]:
-        """The newest audit row of the model, flattened only when it failed.
-
-        One newest-first query per model, user-scoped like every read here —
-        and three columns of it (``status``, ``error_code``, ``created_at``),
-        never the whole row: prompt and response are up to 64 KB each of
-        text no mark reads. The row speaks about the *last* call, so a
-        success after a failure is no mark: an ``ok`` row (and a model never
-        called) both answer with the empty pair. A code-less ``error`` row
-        is the consumer-interrupted stream — the reader walked away, and
-        that is not the model's failure — so it leaves the mark off too;
-        a coded failure still marks.
-        """
-        newest = (
-            await self.session.execute(
-                select(LlmCall.status, LlmCall.error_code, LlmCall.created_at)
-                .where(LlmCall.user_id == self.user_id, LlmCall.profile_id == profile_id)
-                .order_by(LlmCall.created_at.desc())
-                .limit(1)
-            )
-        ).first()
-        if newest is None or newest.status != ERROR or newest.error_code is None:
-            return None, None
-        return newest.error_code, newest.created_at
 
     async def _provider_of(self, provider_id: UUID) -> LLMProvider:
         """The user's provider a model write names, or the named refusal.

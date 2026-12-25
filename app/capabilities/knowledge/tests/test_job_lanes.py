@@ -120,6 +120,30 @@ async def _a_backend_waits_on_lane(lane: str) -> bool:
     return False
 
 
+async def _delete_waits_for_novel_lock(task: asyncio.Task[object]) -> bool:
+    """Whether a delete backend is parked on the novel-row lock right now."""
+    statement = text(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND pid <> pg_backend_pid()
+              AND wait_event_type = 'Lock'
+              AND query ILIKE '%FROM novels%'
+        )
+        """
+    )
+    for _ in range(300):
+        if task.done():
+            return False
+        async with Session() as probe:
+            waiting = await probe.scalar(statement)
+        if waiting:
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
 async def _mark(job: Job, status: str) -> None:
     """Move the lane's job to a state the test wants to meet."""
     async with Session() as session:
@@ -470,3 +494,39 @@ async def test_asking_again_for_the_same_chapter_answers_202_with_that_job() -> 
     assert adopted.status_code == 202
     assert adopted.json()["job_id"] == str(queued.id)
     assert [job.id for job in await _jobs()] == [queued.id]
+
+
+async def test_a_concurrent_delete_waits_for_enqueue_and_removes_its_committed_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enqueue holds the novel's FOR KEY SHARE lock through commit; a delete
+    starting meanwhile waits for it, then deletes the committed job with the
+    book, never leaving an orphan job for a deleted book."""
+    novel_id, _ = await _novel_with_chapters()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    real_enqueue = knowledge_enqueues.enqueue
+
+    async def paused_enqueue(
+        session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
+    ) -> Job:
+        entered.set()
+        await release.wait()
+        return await real_enqueue(session, user_id, kind, payload)
+
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
+
+    enqueue_task = asyncio.create_task(_check(novel_id))
+    await asyncio.wait_for(entered.wait(), timeout=10)
+    async with _client() as client:
+        delete_task = asyncio.create_task(client.delete(f"/api/writing/novels/{novel_id}"))
+        waiting = await _delete_waits_for_novel_lock(delete_task)
+        assert waiting is True, "delete must wait for the enqueue's novel key-share lock"
+        assert not delete_task.done()
+        release.set()
+        job = await asyncio.wait_for(enqueue_task, timeout=10)
+        response = await asyncio.wait_for(delete_task, timeout=10)
+
+    assert response.status_code == 204, response.text
+    assert job.payload["novel_id"] == str(novel_id)
+    assert await _jobs() == []
