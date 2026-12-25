@@ -150,7 +150,7 @@ def parse_request_path(request_path: str, root: str) -> tuple[str, ...]:
 def _open_directory_component(parent_fd: int, name: str) -> int:
     """Open one child directory without following a symlink."""
     try:
-        return os.open(
+        return os.open(  # NOSONAR S2083 fd-bound + O_NOFOLLOW, validated component, no traversal
             name,
             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
             dir_fd=parent_fd,
