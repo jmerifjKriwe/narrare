@@ -2,8 +2,10 @@
 
 Other suites rebuild that schema from the models; this one only needs the
 tables to be there and the migration history at head — the lifespan checks the
-head and never migrates or runs DDL itself, so the session fixture runs
-``init_schema`` once before any test starts.
+head and never migrates or runs DDL itself. A models-built suite on the same
+xdist worker leaves the shared database without ``alembic_version``, so the
+session fixture brings the database to head once and a cheap per-test check
+runs ``init_schema`` again whenever the head drifted.
 """
 
 import os
@@ -13,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 # A test suite must not write backups; the backup path has its own tests
 # (app/kernel/db/tests/test_migrations.py).
@@ -63,12 +67,61 @@ async def _drained_lifespan(app_instance: FastAPI) -> AsyncGenerator[None]:
 app.router.lifespan_context = _drained_lifespan
 
 
+async def _database_at_head(database_url: str) -> bool:
+    """Whether the worker database carries an Alembic head row.
+
+    One catalog probe plus one row read: a models-built suite rebuilds the same
+    per-worker database through `reset_schema` and leaves no `alembic_version`
+    behind, so the API suite must not trust the session fixture's earlier head.
+    """
+    from app.kernel.db.migrate import head_revision
+
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            present = await connection.scalar(
+                text("SELECT to_regclass('public.alembic_version') IS NOT NULL")
+            )
+            if not present:
+                return False
+            revisions = [
+                str(row[0])
+                for row in (
+                    await connection.execute(text("SELECT version_num FROM alembic_version"))
+                ).fetchall()
+            ]
+            return revisions == [head_revision()]
+    finally:
+        await engine.dispose()
+
+
+async def ensure_database_head() -> None:
+    """Bring the shared test database to the history's head when it drifted."""
+    database_url = url_for(DATABASE)
+    if await _database_at_head(database_url):
+        return
+    from app.kernel.db.init import init_schema
+
+    await init_schema(database_url)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def schema() -> None:
     """Bring the shared test database to the history's head."""
-    from app.kernel.db.init import init_schema
+    run(ensure_database_head())
 
-    run(init_schema(url_for(DATABASE)))
+
+@pytest.fixture(autouse=True)
+def _head_before_each_api_test() -> None:
+    """Start every API test at head, whatever suite this xdist worker ran before.
+
+    Capability and kernel suites rebuild the worker database from the models
+    (no `alembic_version`); under xdist an API test can land after such a
+    suite on the same worker. Re-checking cheaply here keeps the API suite
+    independent of the scheduler, and the hook/lane tests stub the readiness
+    check separately.
+    """
+    run(ensure_database_head())
 
 
 async def _empty_the_shared_pool() -> None:
