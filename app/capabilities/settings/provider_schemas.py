@@ -9,7 +9,7 @@ from uuid import UUID  # noqa: TC003
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.kernel.configuration import fakes_allowed
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.llm.models import PROVIDER_KINDS
 
 
