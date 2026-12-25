@@ -149,10 +149,14 @@ docker compose -f docker-compose.release.yml run --rm migrate
   the URL.
 - **The runtime role is privileged.** With
   `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1` (the release compose file sets it)
-  the app refuses a role that is superuser, has `CREATEDB`/`CREATEROLE`, or
-  may `CREATE` in `public` or the database. Point `NARRE_DB_USER` at the
+  the app refuses a role that is superuser, has `CREATEDB`/`CREATEROLE`,
+  may `CREATE` in `public` or the database, or is a member of an
+  administrative role — including an ADMIN-only membership (`INHERIT FALSE,
+  SET FALSE`) that can grant itself `SET ROLE`. Point `NARRE_DB_USER` at the
   dedicated runtime role (`narrare_app` by default) and let the migration
-  command provision it; do not hand the app the privileged owner role.
+  command provision it; do not hand the app the privileged owner role. If the
+  runtime role is a member of an administrative role, revoke that membership
+  or use a dedicated login.
 - **The runtime role cannot create tables or extensions.** That is expected:
   the migration command owns schema, extensions, roles and grants. If you need
   to create an extension on a prepared server, do it with the privileged role

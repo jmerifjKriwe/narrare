@@ -483,8 +483,19 @@ async def test_runtime_password_with_colon_tokens_survives_create_and_rotation()
             await _drop_role(role)
 
 
+def test_admin_membership_query_has_no_postgresql_16_only_columns() -> None:
+    """The recursive query reads only roleid/member so PostgreSQL 15 works too."""
+    from app.kernel.db.roles import _ADMIN_MEMBERSHIP_QUERY  # pyright: ignore[reportPrivateUsage]
+
+    assert "pg_auth_members" in _ADMIN_MEMBERSHIP_QUERY
+    assert "m.roleid" in _ADMIN_MEMBERSHIP_QUERY
+    assert "m.member" in _ADMIN_MEMBERSHIP_QUERY
+    for column in ("admin_option", "inherit_option", "set_option"):
+        assert column not in _ADMIN_MEMBERSHIP_QUERY
+
+
 async def test_runtime_role_with_non_inherited_admin_membership_is_refused() -> None:
-    """A SET ROLE membership to the privileged owner is admin even without INHERIT."""
+    """A membership in the privileged owner is admin even without INHERIT."""
     roles: list[str] = []
     runtime = _role_name("member_app")
     owner = _role_name("owner")
@@ -523,7 +534,69 @@ async def test_runtime_role_with_non_inherited_admin_membership_is_refused() -> 
                     runtime_url, env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"}
                 )
             assert owner in str(verify_refused.value)
-            assert "SET ROLE" in str(verify_refused.value)
+            assert "member of privileged role" in str(verify_refused.value)
+
+            with pytest.raises(RoleProvisioningRefused) as provision_refused:
+                await migrate_database(
+                    resolve_migration_settings(
+                        _migration_env(database_url, runtime, runtime_password)
+                    ),
+                    backup=False,
+                )
+            assert owner in str(provision_refused.value)
+            assert "administrative role memberships" in str(provision_refused.value)
+    finally:
+        for role in roles:
+            await _drop_role(role)
+
+
+async def test_runtime_role_with_admin_only_membership_is_refused() -> None:
+    """ADMIN-only membership (INHERIT FALSE, SET FALSE) is refused too.
+
+    Such a membership cannot SET ROLE directly, but PostgreSQL 16+ lets the
+    member grant itself SET ROLE (or INHERIT) on the role, so any membership
+    in an administrative role is administrative regardless of its options.
+    """
+    roles: list[str] = []
+    runtime = _role_name("admin_only_app")
+    owner = _role_name("owner")
+    owner_password = f"owner-{token_hex(6)}"
+    runtime_password = f"rt-{token_hex(6)}"
+    try:
+        roles.append(runtime)
+        roles.append(owner)
+        await _create_role(owner, password=owner_password)
+        async with _isolated_database(prefix="roles_admin_membership", owner=owner) as (
+            _database,
+            database_url,
+        ):
+            await migrate_database(
+                resolve_migration_settings(_migration_env(database_url, runtime, runtime_password)),
+                backup=False,
+            )
+            await _server_execute(
+                f'GRANT "{owner}" TO "{runtime}" WITH ADMIN TRUE, INHERIT FALSE, SET FALSE',
+                database=_database,
+            )
+            options = await _rows(
+                testsupport.admin_url(_database),
+                "SELECT m.admin_option, m.inherit_option, m.set_option"
+                " FROM pg_auth_members AS m"
+                " JOIN pg_roles AS granted ON granted.oid = m.roleid"
+                " JOIN pg_roles AS member ON member.oid = m.member"
+                " WHERE granted.rolname = :owner AND member.rolname = :runtime",
+                {"owner": owner, "runtime": runtime},
+            )
+            assert options == [(True, False, False)]
+
+            runtime_url = _with_credentials(database_url, user=runtime, password=runtime_password)
+            with pytest.raises(PrivilegedRuntimeRole) as verify_refused:
+                await verify_database_ready(
+                    runtime_url, env={"NARRE_REQUIRE_UNPRIVILEGED_RUNTIME": "1"}
+                )
+            message = str(verify_refused.value)
+            assert owner in message
+            assert "member of privileged role" in message
 
             with pytest.raises(RoleProvisioningRefused) as provision_refused:
                 await migrate_database(

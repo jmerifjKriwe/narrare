@@ -17,9 +17,11 @@ retired only after a successful probe.
   `verify_database_ready()` reads the Alembic head and, with
   `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1` (set by the release Compose file),
   refuses a role that is superuser, has CREATEDB/CREATEROLE, may CREATE in the
-  schema or database, or can inherit or `SET ROLE` to such an administrative
-  role through `pg_auth_members`. A missing/behind head is a named startup error,
-  not an automatic migration.
+  schema or database, or is a member of such an administrative role through
+  `pg_auth_members` — regardless of the membership's `INHERIT`, `SET` or
+  `ADMIN` options, including an ADMIN-only membership with `INHERIT FALSE,
+  SET FALSE`. A missing/behind head is a named startup error, not an automatic
+  migration.
 - **Privileged connection:** `NARRE_MIGRATION_DATABASE_URL`, a full SQLAlchemy
   async URL. It is read only by `python -m app.kernel.db.migrate` (and by
   `just db-init`, which honours an explicit value and otherwise derives the

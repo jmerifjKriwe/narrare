@@ -128,9 +128,11 @@ are unchanged.*
 > application objects, keeping system ownership), takes the pre-migration dump,
 > upgrades and checks the head; `retire --former <role>` sets a former role to
 > `NOLOGIN` only after a runtime probe and is reversible with
-> `ALTER ROLE <role> LOGIN PASSWORD ...`. Runtime roles with administrative
-> memberships are refused, and a fresh-host restore omits ACLs then runs the
-> migration command after promotion to provision the runtime role and grants.
+> `ALTER ROLE <role> LOGIN PASSWORD ...`. Runtime roles with any
+> administrative role membership are refused — regardless of `INHERIT`,
+> `SET` or `ADMIN` options, including ADMIN-only — and a fresh-host restore
+> omits ACLs then runs the migration command after promotion to provision the
+> runtime role and grants.
 > Where the text below says "applied on
 > startup" or that the lifespan calls `prepare_database`, this amendment
 > supersedes it; `prepare_database` remains the implementation entry point

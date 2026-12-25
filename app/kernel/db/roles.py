@@ -151,6 +151,10 @@ SELECT r.rolname,
  WHERE r.rolname = :role
 """
 
+# Read only roleid/member: PostgreSQL 15 has no inherit_option/set_option
+# columns on pg_auth_members (added in 16), and every membership in an
+# administrative role is refused — including an ADMIN-only membership with
+# INHERIT FALSE, SET FALSE, which can grant itself SET ROLE.
 _ADMIN_MEMBERSHIP_QUERY = """
 WITH RECURSIVE reachable(roleid) AS (
     SELECT oid FROM pg_roles WHERE rolname = :role
@@ -158,7 +162,6 @@ WITH RECURSIVE reachable(roleid) AS (
     SELECT m.roleid
       FROM pg_auth_members AS m
       JOIN reachable AS r ON m.member = r.roleid
-     WHERE m.inherit_option OR m.set_option
 )
 SELECT r.rolname,
        r.rolsuper,
@@ -214,16 +217,14 @@ def _describe_admin_privileges(row: Any) -> list[str]:
 
 
 async def _administrative_memberships(connection: AsyncConnection, role: str) -> list[str]:
-    """Administrative roles the runtime identity can inherit or SET ROLE to."""
+    """Administrative roles the runtime identity is a member of."""
     rows = (await connection.execute(text(_ADMIN_MEMBERSHIP_QUERY), {"role": role})).fetchall()
     findings: list[str] = []
     for row in rows:
         name = str(row[0])
         flags = _describe_admin_privileges(row)
         if flags:
-            findings.append(
-                f"member with SET ROLE to privileged role {name!r} ({', '.join(flags)})"
-            )
+            findings.append(f"member of privileged role {name!r} ({', '.join(flags)})")
     return findings
 
 

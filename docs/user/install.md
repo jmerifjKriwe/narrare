@@ -589,10 +589,12 @@ only through `python -m app.kernel.db.migrate` with
 gets CONNECT, schema USAGE, SELECT/INSERT/UPDATE/DELETE on application tables,
 read-only SELECT on `alembic_version`, sequence usage and function EXECUTE —
 no CREATE on database or schema, no CREATE EXTENSION, no
-CREATEDB/CREATEROLE/SUPERUSER. An existing runtime role that belongs to an
-administrative role — including a non-inherited membership that allows
-`SET ROLE` to an owner — is refused by the migration command and by the
-startup check; revoke that membership or use a dedicated login.
+CREATEDB/CREATEROLE/SUPERUSER. An existing runtime role that is a member of
+any administrative role — regardless of the membership's `INHERIT`, `SET`
+or `ADMIN` options, including an ADMIN-only membership (`INHERIT FALSE,
+SET FALSE`) that can grant itself `SET ROLE` — is refused by the migration
+command and by the startup check; revoke that membership or use a dedicated
+login.
 
 **Rotate the runtime password.** Put the new value in `NARRE_DB_PASSWORD`
 (`.env`, or both `migrate.env` and `narrare.env` for a single container), run
