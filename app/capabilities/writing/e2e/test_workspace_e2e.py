@@ -24,11 +24,14 @@ from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
+    chapter_ids,
     create_chapter,
     create_novel,
     patch_novel,
     patch_scene,
+    scene_ids,
     set_daily_goal,
+    set_locale,
     set_theme,
     word_body,
     write_scene,
@@ -218,6 +221,131 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     expect(active).not_to_have_attribute("aria-current", "true")
 
     assert_accessible(page)
+
+
+def test_the_tree_grips_describe_the_move_hint_and_reorder_by_keyboard(
+    page: Page, installed: Stack
+) -> None:
+    """The tree grips' positional names stand and the catalog move hint is
+    each grip's linked description — never a `title` tooltip — and the
+    ArrowUp/ArrowDown step persists at both levels, leaving focus on the
+    moved grip with its updated name and the hint in de, en and fr."""
+    novel = create_novel("Das Tastatur-Buch")
+    novel_id = str(novel["id"])
+    chapter1 = create_chapter(novel_id, "Erstes")
+    chapter2 = create_chapter(novel_id, "Zweites")
+    c1, c2 = str(chapter1["id"]), str(chapter2["id"])
+    alpha = write_scene(c1, word_body(3), title="Alpha")
+    beta = write_scene(c1, word_body(4), title="Beta")
+    alpha_id, beta_id = str(alpha["id"]), str(beta["id"])
+    _goto_workspace(page, novel_id)
+    hint_de = t("writing.workspace.tree.moveHint")
+
+    # The initial names and descriptions at both levels; no tooltip label.
+    scene_grip = page.locator(f'[data-tree-grip="scene:{alpha_id}"]')
+    expect(scene_grip).to_have_accessible_name("Szene 1 in Kapitel 1 verschieben")
+    expect(scene_grip).to_have_accessible_description(hint_de)
+    expect(scene_grip).not_to_have_attribute("title", re.compile(".+"))
+    chapter_grip = page.locator(f'[data-tree-grip="chapter:{c1}"]')
+    expect(chapter_grip).to_have_accessible_name("Kapitel 1 verschieben")
+    expect(chapter_grip).to_have_accessible_description(hint_de)
+    expect(chapter_grip).not_to_have_attribute("title", re.compile(".+"))
+
+    # Scene level: ArrowDown on Alpha's focused grip PUTs the whole order;
+    # the same grip keeps focus, reads its new position and stays described.
+    scene_grip.focus()
+    expect(scene_grip).to_be_focused()
+    with page.expect_response(
+        lambda r: f"/api/writing/chapters/{c1}/scene-order" in r.url and r.request.method == "PUT"
+    ) as moved_scenes:
+        page.keyboard.press("ArrowDown")
+    assert moved_scenes.value.status == 204
+    assert scene_ids(c1) == [beta_id, alpha_id]
+    expect(
+        page.get_by_test_id(f"tree-scene-{beta_id}").get_by_text("Szene 1 · Beta")
+    ).to_be_visible()
+    expect(
+        page.get_by_test_id(f"tree-scene-{alpha_id}").get_by_text("Szene 2 · Alpha")
+    ).to_be_visible()
+    moved_scene_grip = page.locator(f'[data-tree-grip="scene:{alpha_id}"]')
+    expect(moved_scene_grip).to_be_focused()
+    expect(moved_scene_grip).to_have_accessible_name("Szene 2 in Kapitel 1 verschieben")
+    expect(moved_scene_grip).to_have_accessible_description(hint_de)
+    expect(moved_scene_grip).not_to_have_attribute("title", re.compile(".+"))
+
+    # ArrowUp on the same still-focused grip restores the scene order; focus,
+    # positional name and description follow the step back.
+    with page.expect_response(
+        lambda r: f"/api/writing/chapters/{c1}/scene-order" in r.url and r.request.method == "PUT"
+    ) as restored_scenes:
+        page.keyboard.press("ArrowUp")
+    assert restored_scenes.value.status == 204
+    assert scene_ids(c1) == [alpha_id, beta_id]
+    expect(
+        page.get_by_test_id(f"tree-scene-{alpha_id}").get_by_text("Szene 1 · Alpha")
+    ).to_be_visible()
+    expect(
+        page.get_by_test_id(f"tree-scene-{beta_id}").get_by_text("Szene 2 · Beta")
+    ).to_be_visible()
+    restored_scene_grip = page.locator(f'[data-tree-grip="scene:{alpha_id}"]')
+    expect(restored_scene_grip).to_be_focused()
+    expect(restored_scene_grip).to_have_accessible_name("Szene 1 in Kapitel 1 verschieben")
+    expect(restored_scene_grip).to_have_accessible_description(hint_de)
+    expect(restored_scene_grip).not_to_have_attribute("title", re.compile(".+"))
+
+    # Chapter level: ArrowDown on Chapter 1's focused grip PUTs the rail;
+    # focus stays on the same grip with its new ordinal and the hint.
+    chapter_grip.focus()
+    expect(chapter_grip).to_be_focused()
+    with page.expect_response(
+        lambda r: (
+            f"/api/writing/novels/{novel_id}/chapter-order" in r.url and r.request.method == "PUT"
+        )
+    ) as moved_chapters:
+        page.keyboard.press("ArrowDown")
+    assert moved_chapters.value.status == 204
+    assert chapter_ids(novel_id) == [c2, c1]
+    expect(page.get_by_text("Kapitel 1 — Zweites")).to_be_visible()
+    expect(page.get_by_text("Kapitel 2 — Erstes")).to_be_visible()
+    moved_chapter_grip = page.locator(f'[data-tree-grip="chapter:{c1}"]')
+    expect(moved_chapter_grip).to_be_focused()
+    expect(moved_chapter_grip).to_have_accessible_name("Kapitel 2 verschieben")
+    expect(moved_chapter_grip).to_have_accessible_description(hint_de)
+    expect(moved_chapter_grip).not_to_have_attribute("title", re.compile(".+"))
+
+    # Both arrangements are the server's rows — the reload carries them.
+    page.reload()
+    expect(page.get_by_test_id("explorer-tree")).to_be_visible()
+    expect(page.get_by_text("Kapitel 1 — Zweites")).to_be_visible()
+    expect(page.get_by_text("Kapitel 2 — Erstes")).to_be_visible()
+    expect(page.get_by_test_id(f"tree-chapter-{c1}").get_by_text("Szene 1 · Alpha")).to_be_visible()
+    expect(page.get_by_test_id(f"tree-chapter-{c1}").get_by_text("Szene 2 · Beta")).to_be_visible()
+    assert chapter_ids(novel_id) == [c2, c1]
+    assert scene_ids(c1) == [alpha_id, beta_id]
+
+    # The linked description speaks each stored catalog separately.
+    expected_names = {
+        "de": ("Szene 1 in Kapitel 2 verschieben", "Kapitel 2 verschieben"),
+        "en": ("Move scene 1 in chapter 2", "Move chapter 2"),
+        "fr": ("Déplacer la scène 1 du chapitre 2", "Déplacer le chapitre 2"),
+    }
+    for locale, (scene_name, chapter_name) in expected_names.items():
+        set_locale(locale)
+        _goto_workspace(page, novel_id)
+        scene_grip = page.locator(f'[data-tree-grip="scene:{alpha_id}"]')
+        expect(scene_grip).to_have_accessible_name(scene_name)
+        expect(scene_grip).to_have_accessible_description(
+            t("writing.workspace.tree.moveHint", locale=locale)
+        )
+        expect(scene_grip).not_to_have_attribute("title", re.compile(".+"))
+        chapter_grip = page.locator(f'[data-tree-grip="chapter:{c1}"]')
+        expect(chapter_grip).to_have_accessible_name(chapter_name)
+        expect(chapter_grip).to_have_accessible_description(
+            t("writing.workspace.tree.moveHint", locale=locale)
+        )
+        expect(chapter_grip).not_to_have_attribute("title", re.compile(".+"))
+        assert_accessible(page)
+    set_locale("de")
 
 
 def _create_canon_entity(novel_id: str, name: str, entity_type: str) -> dict[str, Any]:

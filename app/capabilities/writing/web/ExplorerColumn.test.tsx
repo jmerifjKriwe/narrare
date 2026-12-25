@@ -19,6 +19,7 @@
  */
 import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -37,7 +38,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { catalogText, de } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 
 import { ExplorerColumn } from "./ExplorerColumn";
 import { orderedSceneEntries } from "./workspace";
@@ -46,6 +47,12 @@ import { orderedSceneEntries } from "./workspace";
  *  component's function props; the mock surface reads through the cast. */
 function mock(fn: unknown): ReturnType<typeof vi.fn> {
   return fn as ReturnType<typeof vi.fn>;
+}
+
+/** The element a grip's `aria-describedby` names — the linked move hint. */
+function describedHint(grip: Element): HTMLElement | null {
+  const id = grip.getAttribute("aria-describedby");
+  return id === null ? null : document.getElementById(id);
 }
 
 function novelRow(overrides: Partial<Novel> = {}): Novel {
@@ -218,8 +225,8 @@ function explorerProps(overrides: Partial<ExplorerProps> = {}): ExplorerProps {
     onDeleteChapter: vi.fn(),
     onDeleteScene: vi.fn(),
     onSplitScene: vi.fn(),
-    onReorderChapters: vi.fn(),
-    onReorderScenes: vi.fn(),
+    onReorderChapters: vi.fn(() => true),
+    onReorderScenes: vi.fn(() => true),
     reorderBusy: false,
     createBusy: false,
     notice: null,
@@ -251,6 +258,44 @@ async function renderExplorer(overrides: Partial<ExplorerProps> = {}) {
     </QueryClientProvider>,
   );
   return props;
+}
+
+const ExplorerPropsContext = createContext<ExplorerProps | null>(null);
+
+function ExplorerRouteProbe() {
+  const props = useContext(ExplorerPropsContext);
+  if (props === null) throw new Error("explorer probe rendered without props");
+  return <ExplorerColumn {...props} />;
+}
+
+/** The interactive harness: rerenders the same mounted column with new props
+ *  so the layout effects' state machine is exercised in place. */
+async function renderInteractiveExplorer(overrides: Partial<ExplorerProps> = {}) {
+  let props = explorerProps(overrides);
+  const harnessRoute = createRoute({
+    getParentRoute: () => harnessRoot,
+    path: "/explorer-test",
+    component: ExplorerRouteProbe,
+  });
+  const router = createRouter({
+    routeTree: harnessRoot.addChildren([harnessRoute]),
+    history: createMemoryHistory({ initialEntries: ["/explorer-test"] }),
+  });
+  await router.load();
+  const element = (value: ExplorerProps) => (
+    <QueryClientProvider client={queryClient}>
+      <ExplorerPropsContext.Provider value={value}>
+        <RouterProvider router={router} />
+      </ExplorerPropsContext.Provider>
+    </QueryClientProvider>
+  );
+  const view = render(element(props));
+  return {
+    rerender(next: Partial<ExplorerProps> = {}) {
+      props = { ...props, ...next };
+      view.rerender(element(props));
+    },
+  };
 }
 
 beforeEach(() => {
@@ -414,9 +459,13 @@ describe("the scene tree", () => {
     // D3: the tree's dense doors keep a 24px hit area, glyph aside.
     expect(chevron.className).toContain("h-6");
     expect(chevron.className).toContain("w-6");
-    for (const grip of screen.getAllByTitle(catalogText(de, "writing.workspace.tree.moveHint"))) {
+    for (const grip of screen.getAllByRole("button", { name: /verschieben$/ })) {
       expect(grip.className).toContain("h-6");
       expect(grip.className).toContain("w-6");
+      expect(grip.getAttribute("title")).toBeNull();
+      expect(describedHint(grip)?.textContent).toBe(
+        catalogText(de, "writing.workspace.tree.moveHint"),
+      );
     }
     fireEvent.click(chevron);
     expect(props.onToggleChapter).toHaveBeenCalledWith("c1");
@@ -615,10 +664,56 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     await renderExplorer();
     const sceneGrip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
     expect(sceneGrip.getAttribute("draggable")).toBe("true");
-    expect(sceneGrip.getAttribute("title")).toBe(catalogText(de, "writing.workspace.tree.moveHint"));
+    expect(sceneGrip.getAttribute("aria-label")).toBe("Szene 1 in Kapitel 1 verschieben");
+    expect(sceneGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(sceneGrip)?.className).toContain("sr-only");
+    expect(describedHint(sceneGrip)?.textContent).toBe(
+      catalogText(de, "writing.workspace.tree.moveHint"),
+    );
     expect(screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Kapitel 1 verschieben" })).toBeTruthy();
+    const chapterGrip = screen.getByRole("button", { name: "Kapitel 1 verschieben" });
+    expect(chapterGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(chapterGrip)?.className).toContain("sr-only");
+    expect(describedHint(chapterGrip)?.textContent).toBe(
+      catalogText(de, "writing.workspace.tree.moveHint"),
+    );
     expect(screen.getByRole("button", { name: "Kapitel 2 verschieben" })).toBeTruthy();
+    // Every grip links its own hint id — chapter and scene ids never collide.
+    const hintIds = screen
+      .getAllByRole("button", { name: /verschieben$/ })
+      .map((grip) => grip.getAttribute("aria-describedby"));
+    expect(hintIds.every((id) => id !== null && id !== "")).toBe(true);
+    expect(new Set(hintIds).size).toBe(hintIds.length);
+  });
+
+  it("the linked move hint speaks the active catalog — en", async () => {
+    applyLocale("en");
+    await renderExplorer();
+    const sceneGrip = screen.getByRole("button", { name: "Move scene 1 in chapter 1" });
+    expect(sceneGrip.getAttribute("aria-label")).toBe("Move scene 1 in chapter 1");
+    expect(sceneGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(sceneGrip)?.textContent).toBe(
+      catalogText(en, "writing.workspace.tree.moveHint"),
+    );
+    const chapterGrip = screen.getByRole("button", { name: "Move chapter 1" });
+    expect(describedHint(chapterGrip)?.textContent).toBe(
+      catalogText(en, "writing.workspace.tree.moveHint"),
+    );
+  });
+
+  it("the linked move hint speaks the active catalog — fr", async () => {
+    applyLocale("fr");
+    await renderExplorer();
+    const sceneGrip = screen.getByRole("button", { name: "Déplacer la scène 1 du chapitre 1" });
+    expect(sceneGrip.getAttribute("aria-label")).toBe("Déplacer la scène 1 du chapitre 1");
+    expect(sceneGrip.getAttribute("title")).toBeNull();
+    expect(describedHint(sceneGrip)?.textContent).toBe(
+      catalogText(fr, "writing.workspace.tree.moveHint"),
+    );
+    const chapterGrip = screen.getByRole("button", { name: "Déplacer le chapitre 1" });
+    expect(describedHint(chapterGrip)?.textContent).toBe(
+      catalogText(fr, "writing.workspace.tree.moveHint"),
+    );
   });
 
   it("a scene drag asks the whole chapter order — the permutation, nothing less", async () => {
@@ -703,6 +798,173 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     dragOverAt(target, 1);
     fireEvent.drop(target, { dataTransfer: dataTransfer() });
     expect(props.onReorderScenes).not.toHaveBeenCalled();
+  });
+
+  function movedSceneProps(): Partial<ExplorerProps> {
+    const s12First = { ...S12, position: 1 };
+    const s11Second = { ...S11, position: 2 };
+    return {
+      sceneResults: [queryOf([s12First, s11Second]), queryOf([S21])],
+      entries: orderedSceneEntries(
+        CHAPTERS,
+        new Map([["c1", [s12First, s11Second]], ["c2", [S21]]]),
+      ),
+    };
+  }
+
+  function renderedSceneRows(): (string | null)[] {
+    return Array.from(document.querySelectorAll('[data-testid^="tree-scene-"]')).map((row) =>
+      row.getAttribute("data-testid"),
+    );
+  }
+
+  it("keeps the keyboard focus watch armed through a same-order render and restores focus on reorder", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    expect(document.activeElement).toBe(grip);
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+
+    // The synchronous notice-clear render keeps the old arrangement — it
+    // must not consume the pending focus watch.
+    view.rerender({ notice: null });
+    expect(document.activeElement).toBe(grip);
+
+    grip.blur(); // the keyed DOM move drops focus to the body
+    expect(document.activeElement).toBe(document.body);
+    view.rerender({ ...movedSceneProps(), reorderBusy: true });
+    const movedGrip = screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" });
+    expect(movedGrip).toBe(grip);
+    expect(document.activeElement).toBe(movedGrip);
+  });
+
+  it("restores focus to the same grip when a rejected reorder reverts the order", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    grip.blur();
+    view.rerender({ ...movedSceneProps(), reorderBusy: true });
+    const movedGrip = screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" });
+    expect(document.activeElement).toBe(movedGrip);
+
+    movedGrip.blur();
+    expect(document.activeElement).toBe(document.body);
+    view.rerender({
+      sceneResults: sceneResults(),
+      entries: ENTRIES,
+      reorderBusy: false,
+      notice: { kind: "reorderFailed", level: "scenes", chapterId: "c1", ids: ["s12", "s11"] },
+    });
+    const revertedGrip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    expect(revertedGrip).toBe(grip);
+    expect(document.activeElement).toBe(revertedGrip);
+  });
+
+  it("restores focus to the same grip when a conflict or refetch settles a different order", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    grip.blur();
+    view.rerender({ ...movedSceneProps(), reorderBusy: true });
+    const movedGrip = screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" });
+    expect(document.activeElement).toBe(movedGrip);
+
+    // The 409/refetch truth carries another row: neither the revert nor the
+    // optimistic arrangement, while the moved grip still stands.
+    movedGrip.blur();
+    expect(document.activeElement).toBe(document.body);
+    const s13 = { ...S11, id: "s13", position: 3, title: "Dritte" };
+    view.rerender({
+      sceneResults: [queryOf([S11, S12, s13]), queryOf([S21])],
+      entries: orderedSceneEntries(CHAPTERS, new Map([["c1", [S11, S12, s13]], ["c2", [S21]]])),
+      reorderBusy: false,
+      notice: { kind: "reorderConflict" },
+    });
+    expect(renderedSceneRows()).toEqual([
+      "tree-scene-s11",
+      "tree-scene-s12",
+      "tree-scene-s13",
+      "tree-scene-s21",
+    ]);
+    const conflictedGrip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    expect(conflictedGrip).toBe(grip);
+    expect(document.activeElement).toBe(conflictedGrip);
+  });
+
+  it("disarms the matched watch when the write settles with the expected order", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    grip.blur();
+    view.rerender({ ...movedSceneProps(), reorderBusy: true });
+    const movedGrip = screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" });
+    expect(document.activeElement).toBe(movedGrip);
+
+    movedGrip.blur();
+    // The write settles with the expected order and the notice clear — the
+    // watch disarms instead of waiting forever for a revert.
+    view.rerender({ reorderBusy: false, notice: null });
+    expect(document.activeElement).toBe(document.body);
+    view.rerender({ sceneResults: sceneResults(), entries: ENTRIES });
+    expect(renderedSceneRows()).toEqual(["tree-scene-s11", "tree-scene-s12", "tree-scene-s21"]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("arms no focus watch when the page does not apply the reorder", async () => {
+    const onReorderScenes = vi.fn(() => false);
+    const view = await renderInteractiveExplorer({ onReorderScenes });
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    expect(onReorderScenes).toHaveBeenCalledWith("c1", ["s12", "s11"]);
+    grip.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    // No stale watch steals focus from a later same-order or reordered render.
+    view.rerender({ notice: null });
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(movedSceneProps());
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("restores a moved chapter grip after the rail reorder", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Kapitel 1 verschieben" });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    grip.blur();
+    const chapters = [{ ...CH2, position: 0 }, { ...CH1, position: 1 }];
+    view.rerender({
+      chapters,
+      sceneResults: [queryOf([S21]), queryOf([S11, S12])],
+      entries: orderedSceneEntries(chapters, new Map([["c1", [S11, S12]], ["c2", [S21]]])),
+      reorderBusy: true,
+    });
+    const movedGrip = screen.getByRole("button", { name: "Kapitel 2 verschieben" });
+    expect(movedGrip).toBe(grip);
+    expect(document.activeElement).toBe(movedGrip);
+  });
+
+  it("leaves unrelated renders alone and never steals focus from another element", async () => {
+    const view = await renderInteractiveExplorer();
+    const grip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
+    grip.focus();
+    view.rerender({ createBusy: true });
+    expect(document.activeElement).toBe(grip);
+    grip.blur();
+    view.rerender({ createBusy: false });
+    expect(document.activeElement).toBe(document.body);
+
+    // A reorder landing after the writer moved focus elsewhere leaves it be.
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    const other = screen.getByRole("button", { name: "Kapitel 1 verschieben" });
+    other.focus();
+    view.rerender({ ...movedSceneProps(), reorderBusy: true });
+    expect(document.activeElement).toBe(other);
   });
 });
 

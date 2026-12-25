@@ -1160,19 +1160,25 @@ export function WorkspacePage() {
    *  stored ids the server named — or refetches when they name a row the
    *  cache lacks (the second tab's addition); any other refusal restores
    *  the pre-drag order. Both leave the honest notice; the retry re-runs
-   *  the very ask (the conflict's retry asks the truth again). */
-  function commitReorder(level: "chapters" | "scenes", chapterId: string | null, ids: string[]) {
-    if (reorderBusy) return;
+   *  the very ask (the conflict's retry asks the truth again). Returns
+   *  whether the optimistic order was applied to the cache — false on every
+   *  early return, so the caller holds no focus watch for an unrendered ask. */
+  function commitReorder(
+    level: "chapters" | "scenes",
+    chapterId: string | null,
+    ids: string[],
+  ): boolean {
+    if (reorderBusy) return false;
     setNotice(null);
     const key = level === "chapters" ? ["chapters", novelId] : ["scenes", chapterId];
     const base = level === "chapters" ? 0 : 1;
     const snapshot = queryClient.getQueryData<(Chapter | Scene)[]>(key);
-    if (snapshot === undefined) return;
+    if (snapshot === undefined) return false;
     const snapshotIds = snapshot.map((row) => row.id);
     const optimistic = rowsInOrder(snapshot, ids, base);
     if (optimistic === null) {
       void queryClient.invalidateQueries({ queryKey: key });
-      return;
+      return false;
     }
     queryClient.setQueryData(key, optimistic);
     const write =
@@ -1197,6 +1203,7 @@ export function WorkspacePage() {
         setNotice({ kind: "reorderFailed", level, chapterId, ids });
       }
     });
+    return true;
   }
 
   function retryNotice() {
