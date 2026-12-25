@@ -2765,6 +2765,194 @@ describe("the plan preview and confirmation flow", () => {
     });
   });
 
+  it("a stale extraction retry refetches the confirmed chapter, never the active one", async () => {
+    const c2MultiPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    extractPlan = c2MultiPlan;
+    const freshPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      plan_digest: FRESH_DIGEST,
+      segments: c2MultiPlan.segments,
+    });
+    const previewedChapterIds: string[] = [];
+    let posts = 0;
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+        const chapterId = (
+          init as { params?: { query?: { chapter_id?: string } } } | undefined
+        )?.params?.query?.chapter_id;
+        previewedChapterIds.push(String(chapterId));
+      }
+      return baseGet(path, init);
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        posts += 1;
+        if (posts === 1) {
+          extractPlan = freshPlan;
+          return reply.post("/api/knowledge/extraction/{novel_id}", 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post("/api/knowledge/extraction/{novel_id}", 202, { job_id: "j-fresh" });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planExtractTitle"))).toBeTruthy();
+    chapters = [
+      chapterRow(),
+      CH2,
+      chapterRow({
+        id: "c3",
+        position: 2,
+        title: "Neues Kapitel",
+        updated_at: "2026-11-20T10:00:00Z",
+      }),
+    ];
+    void queryClient.invalidateQueries({ queryKey: ["chapters", NOVEL_ID] });
+    await waitFor(() =>
+      expect(
+        screen.getByText(t("knowledge.dock.extractTarget", { title: "Neues Kapitel" })),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(1));
+    await waitFor(() => expect(previewedChapterIds).toEqual(["c2", "c2"]));
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(2));
+    const extractionCalls = api.POST.mock.calls.filter(
+      ([path]) => path === "/api/knowledge/extraction/{novel_id}",
+    );
+    expect(extractionCalls).toHaveLength(2);
+    expect(extractionCalls[0]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: EXTRACT_DIGEST },
+    });
+    expect(extractionCalls[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: FRESH_DIGEST },
+    });
+    expect(previewedChapterIds).not.toContain("c3");
+  });
+
+  it("a stale extraction retry fails without switching when the confirmed chapter is gone", async () => {
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    const previewedChapterIds: string[] = [];
+    let posts = 0;
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
+      if (path === "/api/knowledge/extraction/{novel_id}/plan") {
+        const chapterId = (
+          init as { params?: { query?: { chapter_id?: string } } } | undefined
+        )?.params?.query?.chapter_id;
+        previewedChapterIds.push(String(chapterId));
+        if (chapterId === "c2" && posts === 1) {
+          return reply.get("/api/knowledge/extraction/{novel_id}/plan", 404, {
+            detail: "novel or chapter not found",
+          });
+        }
+      }
+      return baseGet(path, init);
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/extraction/{novel_id}") {
+        posts += 1;
+        return reply.post("/api/knowledge/extraction/{novel_id}", 409, {
+          detail: { code: "proposal-stale", detail: "scope changed" },
+        });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    chapters = [
+      chapterRow(),
+      CH2,
+      chapterRow({
+        id: "c3",
+        position: 2,
+        title: "Neues Kapitel",
+        updated_at: "2026-11-20T10:00:00Z",
+      }),
+    ];
+    void queryClient.invalidateQueries({ queryKey: ["chapters", NOVEL_ID] });
+    await waitFor(() =>
+      expect(
+        screen.getByText(t("knowledge.dock.extractTarget", { title: "Neues Kapitel" })),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(posts).toBe(1));
+    await waitFor(() => expect(previewedChapterIds).toEqual(["c2", "c2"]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
+    expect(posts).toBe(1);
+    expect(previewedChapterIds).not.toContain("c3");
+  });
+
   it("recurring proposal-stale stops after one automatic single-call retry", async () => {
     checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
     let posts = 0;

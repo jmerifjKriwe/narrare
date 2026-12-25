@@ -30,6 +30,7 @@ import { isModelChange, type Entity } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useDocumentsQuery, useEntitiesQuery } from "@shell/lib/query";
 import {
+  fetchExtractionPlan,
   useConsistencyPlanQuery,
   useCreateOverlay,
   useDeleteDocument,
@@ -404,6 +405,23 @@ describe("the analysis preview hooks and confirmed enqueue bodies", () => {
     expect(queryClient.getQueryData(["knowledge", "plan", "extraction", "n1", "c2"])).toEqual(
       extractionPlan,
     );
+  });
+
+  it("fetchExtractionPlan asks a specific chapter explicitly and forces a fresh read", async () => {
+    const extractionPlan: AnalysisPlan = {
+      ...PLAN,
+      analysis: "knowledge.extract-entities",
+      segments: [{ ...PLAN.segments[0]!, chapter_id: "c2", position: 1, title: "Nevada Echoes" }],
+    };
+    api.GET.mockResolvedValue(
+      reply.get("/api/knowledge/extraction/{novel_id}/plan", 200, extractionPlan),
+    );
+    await expect(fetchExtractionPlan("n1", "c2")).resolves.toEqual(extractionPlan);
+    await expect(fetchExtractionPlan("n1", "c2")).resolves.toEqual(extractionPlan);
+    expect(api.GET).toHaveBeenCalledTimes(2);
+    expect(api.GET).toHaveBeenNthCalledWith(1, "/api/knowledge/extraction/{novel_id}/plan", {
+      params: { path: { novel_id: "n1" }, query: { chapter_id: "c2" } },
+    });
   });
 
   it("sends the confirmation digest in both enqueue bodies", async () => {

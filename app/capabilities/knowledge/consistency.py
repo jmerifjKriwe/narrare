@@ -7,8 +7,8 @@ Chapters are packed into consistency calls by the profile-derived prompt
 budget: pure `plan_consistency_calls` covers every chapter gap-free (a long
 chapter is split across calls instead of skipped) and the same plan builder
 feeds the read-only preview. Findings merge across calls and dedupe by
-summary; quote resolution walks each call's unique chapters against the full
-materialised scene versions.
+summary; quote resolution stays inside the producing call's segment slices
+against the projected scene ranges, translating hits to full-scene offsets.
 """
 
 from hashlib import sha256
@@ -52,7 +52,7 @@ from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
-from app.kernel.context import BudgetImpossibleError, text_budget
+from app.kernel.context import BudgetImpossibleError, input_char_budget, text_budget
 from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.evidence import Resolved, resolve_quote
@@ -60,7 +60,11 @@ from app.kernel.jobs import JobFailed
 from app.kernel.jobs.worker import MAX_ATTEMPTS
 from app.kernel.llm.contract import SOURCE_PREFIX
 from app.kernel.llm.resolution import require_provider
-from app.kernel.llm.structured import AuditedCall, ask_structured
+from app.kernel.llm.structured import (
+    CORRECTION_MESSAGE_ALLOWANCE,
+    AuditedCall,
+    ask_structured,
+)
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:
@@ -214,10 +218,12 @@ async def build_consistency_plan(
     """Compute the consistency plan through the recorded prompt snapshot.
 
     The empty-chapters render measures the effective prompt overhead with the
-    grounding variable held at the conservative capped-grounding bound, so an
-    actual call never exceeds the profile's input room. The pure planner
-    covers every chapter; each call is rendered for its exact prompt characters
-    to price it. The digest covers every scope-moving fact, including canon.
+    grounding variable held at the conservative capped-grounding bound, and
+    reserves the bounded malformed-answer correction allowance; each call's
+    actual rendered prompt is then validated against the profile's input room
+    (a duplicated chapters variable refuses deterministically before
+    confirmation) and priced from its real length. The pure planner covers
+    every chapter. The digest covers every scope-moving fact, including canon.
     """
     grounding_bound = "x" * max(CANON_GROUNDING_LIMIT, len("None accepted yet."))
     variables = consistency_variables(entities=canon, chapters=[])
@@ -236,7 +242,12 @@ async def build_consistency_plan(
         prose,
         context_window=resolved.context_window,
         max_output_tokens=resolved.resolved_output_tokens,
-        base_overhead_chars=len(empty_prompt),
+        base_overhead_chars=len(empty_prompt) + CORRECTION_MESSAGE_ALLOWANCE,
+        model=resolved.model,
+    )
+    input_chars = input_char_budget(
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.resolved_output_tokens,
         model=resolved.model,
     )
     segments_list: list[PlanSegment] = []
@@ -270,6 +281,12 @@ async def build_consistency_plan(
             source=prompt_map[CONSISTENCY_KEY],
             sources=prompt_map,
         )
+        if len(rendered) + CORRECTION_MESSAGE_ALLOWANCE > input_chars:
+            raise BudgetImpossibleError(
+                f"a rendered prompt needs {len(rendered)} characters plus"
+                f" {CORRECTION_MESSAGE_ALLOWANCE} for a retry, over the"
+                f" {input_chars}-character input budget"
+            )
         prompt_chars.append(len(rendered))
     planned_calls = len(calls)
     digest_payload: dict[str, object] = {
@@ -315,55 +332,86 @@ async def build_consistency_plan(
     )
 
 
+class _SceneWindow(NamedTuple):
+    """One scene's normal form placed in its chapter's projected prose offsets."""
+
+    version: SourceVersion
+    start: int
+    normal: str
+
+
+_SCENE_SEPARATOR = "\n\n"
+"""The seam `projected_prose` joins a chapter's scene projections with."""
+
+
+def _scene_windows_by_chapter(
+    chapters: Sequence[Chapter],
+    sources_by_chapter: Mapping[UUID, list[SceneSource]],
+    version_by_scene: Mapping[UUID, SourceVersion],
+) -> dict[UUID, tuple[_SceneWindow, ...]]:
+    """Each chapter's scene versions with the chapter-prose offset they start at.
+
+    The offsets mirror `projected_prose`: projected scene normal forms joined
+    in position order by the blank-line seam. A scene not materialised in this
+    run is absent from the answer but still advances the cursor, so the
+    remaining scenes stay at their true prose offsets.
+    """
+    windows_by_chapter: dict[UUID, tuple[_SceneWindow, ...]] = {}
+    for chapter in chapters:
+        cursor = 0
+        windows: list[_SceneWindow] = []
+        for source in sources_by_chapter.get(chapter.id, []):
+            version = version_by_scene.get(source.scene_id)
+            normal = project_text(
+                version.text if version is not None else source.body, SCENE_PROFILE_ID
+            )
+            if version is not None:
+                windows.append(_SceneWindow(version, cursor, normal))
+            cursor += len(normal) + len(_SCENE_SEPARATOR)
+        windows_by_chapter[chapter.id] = tuple(windows)
+    return windows_by_chapter
+
+
 def _resolve_quotes(
     finding: ParsedFinding,
-    group: Sequence[Chapter],
-    version_by_scene: Mapping[UUID, SourceVersion],
-    sources_by_chapter: Mapping[UUID, list[SceneSource]],
+    call_segments: Sequence[PlanSegment],
+    windows_by_chapter: Mapping[UUID, tuple[_SceneWindow, ...]],
 ) -> tuple[ResolvedQuote, ...]:
-    """Each offered reading resolved against the group's scene versions, in
-    reading order — the chapters of the group, then their scenes by position.
-    The first scene whose normal form answers ``Resolved`` names the version;
-    a miss elsewhere does not stop the walk, and a quote that resolves
-    nowhere rides the finding unresolved."""
-    normal_by_scene: dict[UUID, str] = {}
+    """Each offered reading resolved inside the slices the call actually saw.
+
+    Every producing segment's chapter-prose interval is intersected with the
+    chapter's projected scene ranges; the quote is searched only in those
+    intersection slices (never in an earlier scene the model did not see),
+    and a hit translates back to the full scene's normal-form offsets before
+    evidence is attached. A quote resolving nowhere rides the finding
+    unresolved; a repeated quote resolves to the occurrence in the producing
+    slice.
+    """
     resolved: list[ResolvedQuote] = []
     for quote in finding.quotes:
         hit: ResolvedQuote | None = None
-        for chapter in group:
-            for source in sources_by_chapter.get(chapter.id, []):
-                version = version_by_scene.get(source.scene_id)
-                if version is None:  # a scene not materialised in this run
+        for segment in call_segments:
+            for window in windows_by_chapter.get(segment.chapter_id, ()):
+                scene_start = window.start
+                scene_end = scene_start + len(window.normal)
+                overlap_start = max(segment.start, scene_start)
+                overlap_end = min(segment.end, scene_end)
+                if overlap_start >= overlap_end:
                     continue
-                normal = normal_by_scene.get(source.scene_id)
-                if normal is None:
-                    normal = project_text(version.text, SCENE_PROFILE_ID)
-                    normal_by_scene[source.scene_id] = normal
-                found = resolve_quote(normal, quote)
+                local_start = overlap_start - scene_start
+                local_end = overlap_end - scene_start
+                found = resolve_quote(window.normal[local_start:local_end], quote)
                 if isinstance(found, Resolved):
-                    hit = ResolvedQuote(version, found)
+                    hit = ResolvedQuote(
+                        window.version,
+                        Resolved(found.start_n + local_start, found.end_n + local_start),
+                    )
                     break
             if hit is not None:
                 break
         if hit is not None:
             resolved.append(hit)
     return tuple(resolved)
-
-
-def _call_chapters(
-    call_segments: Sequence[PlanSegment], chapter_by_id: Mapping[UUID, Chapter]
-) -> list[Chapter]:
-    """The call's unique chapters in first-seen reading order for quote resolution."""
-    seen: set[UUID] = set()
-    group: list[Chapter] = []
-    for segment in call_segments:
-        if segment.chapter_id in seen:
-            continue
-        seen.add(segment.chapter_id)
-        chapter = chapter_by_id.get(segment.chapter_id)
-        if chapter is not None:
-            group.append(chapter)
-    return group
 
 
 async def check_consistency(
@@ -533,6 +581,7 @@ async def check_consistency(
     version_by_scene = dict(
         zip([source.scene_id for source in scene_sources], versions, strict=True)
     )
+    windows_by_chapter = _scene_windows_by_chapter(chapters, sources_by_chapter, version_by_scene)
     run = await start_run(
         session,
         owner(job),
@@ -572,7 +621,6 @@ async def check_consistency(
     for segment in plan.segments:
         calls_by_index.setdefault(segment.call, []).append(segment)
     planned_calls = [calls_by_index[index] for index in range(plan.planned_calls)]
-    chapter_by_id = {chapter.id: chapter for chapter in chapters}
     if plan.planned_calls:
         # A re-run must not inherit the previous run's percentage.
         await report(0)
@@ -613,14 +661,11 @@ async def check_consistency(
             )
             offered_quotes += sum(len(finding.quotes) for finding in found)
             dropped_quotes += sum(finding.dropped_quotes for finding in found)
-            group = _call_chapters(call_segments, chapter_by_id)
             for finding in found:
-                # Resolve against the producing call before dedup (design
-                # §9.2). A duplicate's resolutions are discarded; its quotes
-                # count toward deduplicated_quotes and write no spans.
-                resolved_quotes = _resolve_quotes(
-                    finding, group, version_by_scene, sources_by_chapter
-                )
+                # Resolve inside the producing call's segments before dedup
+                # (design §9.2). A duplicate's resolutions are discarded; its
+                # quotes count toward deduplicated_quotes and write no spans.
+                resolved_quotes = _resolve_quotes(finding, call_segments, windows_by_chapter)
                 if finding.summary in seen:
                     deduplicated_quotes += len(finding.quotes)
                     continue

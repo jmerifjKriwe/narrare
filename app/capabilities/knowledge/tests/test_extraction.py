@@ -2275,3 +2275,153 @@ async def test_a_changed_scope_replaces_the_queued_extractions_confirmation(
     assert done["error"] is None
     done["result"].pop("run_id")
     _assert_extraction_coverage(done["result"], body, provider.requests)
+
+
+async def test_a_repeated_source_override_is_budgeted_against_the_rendered_prompt() -> None:
+    """An override that renders the source twice plans and prices the real prompt."""
+    import math
+
+    from app.capabilities.knowledge.prompts import EXTRACTION_KEY
+    from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
+    from app.kernel.llm.catalog import compute_cost
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _RecordingProvider()
+    resolved = _priced_resolved(provider)
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+    override = (
+        "{{ purpose_line }}\n"
+        "Extract entities.\n"
+        "Chapter: {{ chapter_title }}\n"
+        "{{ sources }}\n"
+        "Once more:\n"
+        "{{ sources }}\n"
+    )
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            EXTRACTION_KEY, override, UUID(novel_id)
+        )
+        await session.commit()
+    plan, prompts = await _extraction_plan_for(chapter_id, resolved)
+
+    assert plan.planned_calls == len(prompts) == 1
+    assert prompts[0].count(CHAPTER_BODY) == 2
+    budget = input_char_budget(
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.resolved_output_tokens,
+        model=resolved.model,
+    )
+    assert len(prompts[0]) <= budget
+    cost = compute_cost(
+        resolved.info,
+        input_tokens=math.ceil(len(prompts[0]) / CHARS_PER_TOKEN),
+        output_tokens=resolved.resolved_output_tokens,
+        base_url=resolved.base_url,
+        kind=resolved.kind,
+    )
+    assert cost is not None
+    assert plan.estimated_cost_usd == round(cost, 6)
+
+
+async def test_a_repeated_source_override_refuses_a_prompt_over_the_input_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A duplicated source variable cannot smuggle a rendered prompt past the budget."""
+    from app.capabilities.knowledge.prompts import EXTRACTION_KEY
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    override = (
+        "{{ purpose_line }}\n"
+        "Extract entities.\n"
+        "Chapter: {{ chapter_title }}\n"
+        "{{ sources }}\n"
+        "Again:\n"
+        "{{ sources }}\n"
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, "x" * 20_000)
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                EXTRACTION_KEY, override, UUID(novel_id)
+            )
+            await session.commit()
+        preview = await client.get(
+            f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+        )
+        enqueue = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+
+    for refused in (preview, enqueue):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "budget-refused"
+    assert rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
+    assert provider.requests == []
+
+
+async def test_a_malformed_retry_fits_the_input_room_for_a_full_budget_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bounded correction message stays inside the room reserved for it."""
+    from app.kernel.context import input_char_budget
+
+    provider = _FlakyProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "x" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert done["status"] == "done"
+    assert len(provider.requests) >= 2
+    retry = provider.requests[1]
+    assert len(retry.messages) == 2
+    budget = input_char_budget(
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.resolved_output_tokens,
+    )
+    assert len(retry.messages[0].content) + len(retry.messages[1].content) <= budget
+
+
+async def test_duplicate_entities_across_segments_count_only_filed_suggestions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two segments naming the same entity file one row and report one suggestion."""
+    answer = (
+        '{"items": [{"name": "Mira", "type": "character",'
+        ' "description": "Die Heldin.", "relations": []}]}'
+    )
+    provider = _SequenceProvider([answer, answer])
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    body = "x" * 20_000
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        await _write_body(client, chapter_id, body)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        await _confirm_extraction_plan(job_id, chapter_id, resolved)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        pending = (await client.get(f"/api/knowledge/novels/{novel_id}/suggestions")).json()
+
+    assert len(provider.requests) >= 2
+    assert done["status"] == "done"
+    assert done["result"]["suggestions"] == 1
+    assert [suggestion["name"] for suggestion in pending] == ["Mira"]

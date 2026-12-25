@@ -2470,3 +2470,276 @@ async def test_a_changed_scope_replaces_the_queued_checks_confirmation(
     assert done["error"] is None
     assert len(provider.requests) == fresh["planned_calls"]
     _assert_consistency_coverage(done["result"], novel_id, bodies)
+
+
+class _MarkerFindingProvider:
+    """A provider whose answer names a finding only when the marker is in the prompt."""
+
+    def __init__(self, marker: str, answer: str) -> None:
+        self.marker = marker
+        self.answer = answer
+        self.requests: list[CompletionRequest] = []
+
+    def describe(self) -> str:
+        """Identify the provider that answers on a marker."""
+        return "marker"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Record the request and answer the scripted finding for the marker call."""
+        self.requests.append(request)
+        prompt = request.messages[0].content
+        yield Delta(text=self.answer if self.marker in prompt else '{"items": []}')
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+class _RetryingFindingsProvider:
+    """A provider whose first answer is malformed and whose retry succeeds."""
+
+    def __init__(self) -> None:
+        self.requests: list[CompletionRequest] = []
+
+    def describe(self) -> str:
+        """Identify the retrying double."""
+        return "retrying-findings"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Fail to parse once, then answer every call with an empty finding array."""
+        self.requests.append(request)
+        if len(self.requests) == 1:
+            yield Delta(text="kein JSON")
+        else:
+            yield Delta(text='{"items": []}')
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+async def _novel_with_scene_bodies(
+    client: AsyncClient, bodies: tuple[str, ...]
+) -> tuple[str, str, list[str]]:
+    """A novel with one chapter whose scenes carry the given stored bodies."""
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.contracts.models import Scene
+
+    novel = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
+    novel_id = novel.json()["id"]
+    chapter = await client.post(
+        f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ankunft"}
+    )
+    chapter_id = chapter.json()["id"]
+    scene_ids: list[str] = []
+    async with Session() as session:
+        for position, body in enumerate(bodies):
+            scene = Scene(
+                user_id=LOCAL_USER_ID,
+                chapter_id=UUID(chapter_id),
+                position=position,
+                title="",
+                body=body,
+            )
+            session.add(scene)
+            await session.flush()
+            scene_ids.append(str(scene.id))
+        await session.commit()
+    return novel_id, chapter_id, scene_ids
+
+
+async def test_a_repeated_chapters_override_is_budgeted_against_the_rendered_prompt() -> None:
+    """An override that renders the chapters twice plans and prices the real prompt."""
+    import math
+
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
+    from app.kernel.llm.catalog import compute_cost
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _ScriptedProvider(())
+    resolved = _priced_resolved(provider)
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+    override = "{{ purpose_line }}\n{{ grounding }}\n{{ chapters }}\nOnce more:\n{{ chapters }}\n"
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, override, UUID(novel_id)
+        )
+        await session.commit()
+    plan, prompts = await _consistency_plan_for(novel_id, resolved)
+
+    assert plan.planned_calls == len(prompts) == 1
+    assert prompts[0].count(CONTRADICTING_BODIES[0]) == 2
+    budget = input_char_budget(
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.resolved_output_tokens,
+        model=resolved.model,
+    )
+    assert len(prompts[0]) <= budget
+    cost = compute_cost(
+        resolved.info,
+        input_tokens=math.ceil(len(prompts[0]) / CHARS_PER_TOKEN),
+        output_tokens=resolved.resolved_output_tokens,
+        base_url=resolved.base_url,
+        kind=resolved.kind,
+    )
+    assert cost is not None
+    assert plan.estimated_cost_usd == round(cost, 6)
+
+
+async def test_a_repeated_chapters_override_refuses_a_prompt_over_the_input_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A duplicated chapters variable cannot smuggle a rendered prompt past the budget."""
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _ScriptedProvider(())
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    override = "{{ purpose_line }}\n{{ grounding }}\n{{ chapters }}\nAgain:\n{{ chapters }}\n"
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(CONSISTENCY_KEY, override, None)
+        await session.commit()
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, ("x" * 20_000,))
+        preview = await client.get(f"/api/knowledge/consistency/{novel_id}/plan")
+        enqueue = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    for refused in (preview, enqueue):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "budget-refused"
+    assert rows("SELECT count(*) FROM jobs") == [(0,)]
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_usage_daily") == [(0,)]
+    assert provider.requests == []
+
+
+async def test_a_malformed_retry_fits_the_input_room_for_a_full_budget_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bounded correction message stays inside the room reserved for it."""
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.context import input_char_budget
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    provider = _RetryingFindingsProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            CONSISTENCY_KEY, "{{ purpose_line }}\n{{ chapters }}", None
+        )
+        await session.commit()
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, ("x" * 20_000,))
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+
+    assert done["status"] == "done"
+    assert len(provider.requests) >= 2
+    retry = provider.requests[1]
+    assert len(retry.messages) == 2
+    budget = input_char_budget(
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.resolved_output_tokens,
+    )
+    assert len(retry.messages[0].content) + len(retry.messages[1].content) <= budget
+
+
+async def test_split_chapter_quote_resolves_only_in_the_producing_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A repeated phrase in an earlier scene never captures a later call's finding."""
+    first_scene = "Mira ist 34."
+    second_scene = "x" * 20_000 + "\n\nMira ist 34. Mira ist 35."
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "Mira: 34 vs. 35",
+                    "detail": "Mira ist 34 und 35.",
+                    "quotes": [{"quote": "Mira ist 34."}, {"quote": "Mira ist 35."}],
+                }
+            ]
+        }
+    )
+    provider = _MarkerFindingProvider("Mira ist 35.", answer)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, _chapter_id, scene_ids = await _novel_with_scene_bodies(
+            client, (first_scene, second_scene)
+        )
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["status"] == "done"
+    [finding] = findings
+    evidence = evidence_of(finding)
+    assert {entry["quote"] for entry in evidence} == {"Mira ist 34.", "Mira ist 35."}
+    assert all(entry["scene_id"] == scene_ids[1] for entry in evidence)
+    stored = {
+        row[0]: (str(row[1]), row[2])
+        for row in rows(
+            "SELECT es.quote, sv.scene_id, es.start_n FROM evidence_spans es"
+            " JOIN source_versions sv ON es.source_version_id = sv.id"
+        )
+    }
+    assert stored["Mira ist 34."][0] == scene_ids[1]
+    assert stored["Mira ist 34."][1] == second_scene.index("Mira ist 34.")
+    assert stored["Mira ist 35."][1] == second_scene.index("Mira ist 35.")
+
+
+async def test_a_quote_repeated_across_slices_resolves_to_the_producing_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A repeated phrase resolves at the producing slice's occurrence, not earlier."""
+    scene_body = "Mira ist 34.\n\n" + "x" * 20_000 + "\n\nMira ist 34. MARKER-REPEAT"
+    answer = dumps(
+        {
+            "items": [
+                {
+                    "summary": "Mira: doppelt",
+                    "detail": "Mira ist 34.",
+                    "quotes": [{"quote": "Mira ist 34."}],
+                }
+            ]
+        }
+    )
+    provider = _MarkerFindingProvider("MARKER-REPEAT", answer)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, _chapter_id, scene_ids = await _novel_with_scene_bodies(client, (scene_body,))
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        findings = await _pending_findings(client, novel_id)
+
+    assert done["status"] == "done"
+    [finding] = findings
+    evidence = evidence_of(finding)
+    assert [entry["quote"] for entry in evidence] == ["Mira ist 34."]
+    assert evidence[0]["scene_id"] == scene_ids[0]
+    [(start_n,)] = rows("SELECT start_n FROM evidence_spans")
+    assert start_n == scene_body.index("Mira ist 34.", len("Mira ist 34."))

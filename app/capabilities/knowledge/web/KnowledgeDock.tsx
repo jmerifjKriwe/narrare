@@ -79,7 +79,7 @@ import {
   useDismissFinding,
   useEnqueueCheck,
   useEnqueueExtraction,
-  useExtractionPlanQuery,
+  fetchExtractionPlan,
   useJobQuery,
   usePendingSuggestionsQuery,
   type AnalysisPlan,
@@ -799,10 +799,10 @@ export function KnowledgeDock() {
   const chapters = useChaptersQuery(novelId);
   const chapterId = activeChapterFallback(chapters.data ?? []);
   const chapter = chapters.data?.find((row) => row.id === chapterId) ?? null;
-  // Click-driven like the check preview: disabled here, refetched by the
-  // trigger, and target-disabled when no chapter is chosen.
-  const extractPlanQuery = useExtractionPlanQuery(novelId, chapterId, false);
+  // Click-driven like the check preview: fetched explicitly for the chapter
+  // the writer confirmed, so a later active-chapter change cannot move it.
   const [extractPlanError, setExtractPlanError] = useState<unknown>(null);
+  const [extractPlanFetching, setExtractPlanFetching] = useState(false);
   const [extractDialogPlan, setExtractDialogPlan] = useState<ExtractDialogPlan | null>(null);
 
   const suggestions = usePendingSuggestionsQuery(novelId);
@@ -863,7 +863,7 @@ export function KnowledgeDock() {
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
 
   const extractPollFailed = extractJob.isError;
-  const extractPlanBusy = extractPlanQuery.isFetching;
+  const extractPlanBusy = extractPlanFetching;
   const extractBusy =
     extractEnqueue.isPending || extractPlanBusy || (extractJobId !== null && !extractPollFailed);
   const extractFailed =
@@ -927,15 +927,21 @@ export function KnowledgeDock() {
     };
   }, [extractJobId, extractJob.data?.status, extractJob.data?.error, novelId]);
 
-  /** The extraction preview's fresh answer, or null after naming its refusal. */
-  async function fetchExtractPlan(): Promise<AnalysisPlan | null> {
-    const result = await extractPlanQuery.refetch();
-    if (result.isError || result.data === undefined) {
-      setExtractPlanError(result.error ?? new Error("no extraction plan"));
+  /** The extraction preview's fresh answer for one chapter, or null after
+   *  naming its refusal. The target is explicit so a stale confirmation's
+   *  replacement plan stays bound to the chapter the writer confirmed. */
+  async function fetchExtractPlan(targetChapterId: string): Promise<AnalysisPlan | null> {
+    setExtractPlanFetching(true);
+    try {
+      const plan = await fetchExtractionPlan(novelId, targetChapterId);
+      setExtractPlanError(null);
+      return plan;
+    } catch (error) {
+      setExtractPlanError(error);
       return null;
+    } finally {
+      setExtractPlanFetching(false);
     }
-    setExtractPlanError(null);
-    return result.data;
   }
 
   /** Confirm and enqueue the extraction for the chapter the dialog
@@ -965,21 +971,14 @@ export function KnowledgeDock() {
           setExtractPlanError(error);
           return;
         }
-        const fresh = await fetchExtractPlan();
+        const fresh = await fetchExtractPlan(targetChapterId);
         if (fresh === null) {
           setExtractDialogPlan(null);
         } else if (fresh.planned_calls >= 2) {
-          setExtractDialogPlan({
-            plan: fresh,
-            chapterId: fresh.segments[0]?.chapter_id ?? targetChapterId,
-          });
+          setExtractDialogPlan({ plan: fresh, chapterId: targetChapterId });
         } else {
           setExtractDialogPlan(null);
-          await submitExtract(
-            fresh.plan_digest,
-            fresh.segments[0]?.chapter_id ?? targetChapterId,
-            false,
-          );
+          await submitExtract(fresh.plan_digest, targetChapterId, false);
         }
         return;
       }
@@ -1014,14 +1013,13 @@ export function KnowledgeDock() {
     setExtractBlockedJobId(null);
     setExtractPlanError(null);
     extractEnqueue.reset();
-    const plan = await fetchExtractPlan();
+    const plan = await fetchExtractPlan(chapterId);
     if (plan === null) return;
-    const previewedChapter = plan.segments[0]?.chapter_id ?? chapterId;
     if (plan.planned_calls >= 2) {
-      setExtractDialogPlan({ plan, chapterId: previewedChapter });
+      setExtractDialogPlan({ plan, chapterId });
       return;
     }
-    await submitExtract(plan.plan_digest, previewedChapter);
+    await submitExtract(plan.plan_digest, chapterId);
   }
 
   /** The accept's answer: the skipped relations are announced once, in

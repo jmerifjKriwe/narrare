@@ -583,8 +583,9 @@ class EntitySuggestionRepository(ScopedRepository[EntitySuggestion]):
 
     async def create_many(
         self, novel_id: UUID, chapter_id: UUID, entities: Sequence[ParsedEntity]
-    ) -> None:
-        """File one suggestion per parsed entity, all pending review.
+    ) -> int:
+        """File one suggestion per parsed entity, all pending review; return
+        the number of rows actually filed after deduplication.
 
         The dedupe ruling: a parsed entity whose (chapter, name, type) is
         already pending files nothing — a re-run, the outage retry's shape,
@@ -604,11 +605,13 @@ class EntitySuggestionRepository(ScopedRepository[EntitySuggestion]):
         # joined by every key this run files — a provider answer naming the
         # same (name, type) twice is one suggestion, not two.
         filed = {(row.name, row.type) for row in result.all()}
+        filed_count = 0
         for entity in entities:
             key = (entity.name, entity.type)
             if key in filed:
                 continue
             filed.add(key)
+            filed_count += 1
             self.session.add(
                 EntitySuggestion(
                     user_id=self.user_id,
@@ -627,6 +630,7 @@ class EntitySuggestionRepository(ScopedRepository[EntitySuggestion]):
                 )
             )
         await self.session.flush()
+        return filed_count
 
     async def locked(self, suggestion_id: UUID) -> EntitySuggestion | None:
         """The suggestion with its row lock taken (SELECT ... FOR UPDATE).

@@ -45,7 +45,11 @@ from app.kernel.jobs import JobFailed
 from app.kernel.jobs.worker import MAX_ATTEMPTS
 from app.kernel.llm.catalog import compute_cost
 from app.kernel.llm.resolution import require_provider
-from app.kernel.llm.structured import AuditedCall, ask_structured
+from app.kernel.llm.structured import (
+    CORRECTION_MESSAGE_ALLOWANCE,
+    AuditedCall,
+    ask_structured,
+)
 from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
 
 if TYPE_CHECKING:
@@ -249,9 +253,13 @@ async def build_extraction_plan(
     """Compute the extraction plan through the recorded prompt snapshot.
 
     The empty-body render measures the exact effective prompt overhead (an
-    override is budgeted too); ``text_budget`` derives the text room and
-    refuses when overhead leaves none. Each span is one call, rendered with its
-    exact slice to price the call. The digest covers every scope-moving fact.
+    override is budgeted too); ``text_budget`` derives the text room, reserving
+    the bounded malformed-answer correction allowance, and refuses when
+    overhead leaves none. Each span is one call, rendered with its exact slice:
+    a rendered prompt over the profile's input room (a duplicated source
+    variable, for instance) refuses deterministically before confirmation, and
+    the call is priced from its real rendered length. The digest covers every
+    scope-moving fact.
     """
     empty_prompt = await render(
         session,
@@ -266,7 +274,7 @@ async def build_extraction_plan(
     budget = text_budget(
         context_window=resolved.context_window,
         max_output_tokens=resolved.resolved_output_tokens,
-        overhead_chars=len(empty_prompt),
+        overhead_chars=len(empty_prompt) + CORRECTION_MESSAGE_ALLOWANCE,
         model=resolved.model,
     )
     spans = segment_text(prose, budget.text_chars)
@@ -296,6 +304,12 @@ async def build_extraction_plan(
             source=prompt_map[EXTRACTION_KEY],
             sources=prompt_map,
         )
+        if len(rendered) + CORRECTION_MESSAGE_ALLOWANCE > budget.input_chars:
+            raise BudgetImpossibleError(
+                f"a rendered prompt needs {len(rendered)} characters plus"
+                f" {CORRECTION_MESSAGE_ALLOWANCE} for a retry, over the"
+                f" {budget.input_chars}-character input budget"
+            )
         prompt_chars.append(len(rendered))
     planned_calls = len(segments)
     digest_payload: dict[str, object] = {
@@ -533,9 +547,9 @@ async def extract_entities(
         await report(round(completed_calls / plan.planned_calls * 100))
 
     suggestions = EntitySuggestionRepository(session, owner(job))
-    await suggestions.create_many(chapter.novel_id, chapter_id, collected)
+    filed_suggestions = await suggestions.create_many(chapter.novel_id, chapter_id, collected)
     outcome: dict[str, object] = {
-        "suggestions": len(collected),
+        "suggestions": filed_suggestions,
         "run_id": str(run.id),
         "calls": plan.planned_calls,
         "segments": _segment_payload(plan),

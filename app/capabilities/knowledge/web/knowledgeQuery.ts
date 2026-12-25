@@ -244,6 +244,38 @@ export function useConsistencyPlanQuery(
   });
 }
 
+function extractionPlanKey(novelId: string, chapterId: string) {
+  return ["knowledge", "plan", "extraction", novelId, chapterId] as const;
+}
+
+async function requestExtractionPlan(novelId: string, chapterId: string): Promise<AnalysisPlan> {
+  const { data, error, response } = await client.GET(
+    "/api/knowledge/extraction/{novel_id}/plan",
+    {
+      params: { path: { novel_id: novelId }, query: { chapter_id: chapterId } },
+    },
+  );
+  if (!response.ok || !data) throw refused("extraction plan unavailable", response, error);
+  return data;
+}
+
+/**
+ * One chapter's explicit fresh extraction preview: the stale-confirmation
+ * retry's replacement plan is bound to the chapter the writer confirmed, not
+ * whatever chapter happens to be active now. `staleTime: 0` forces the read
+ * instead of replaying a cached plan.
+ */
+export async function fetchExtractionPlan(
+  novelId: string,
+  chapterId: string,
+): Promise<AnalysisPlan> {
+  return queryClient.fetchQuery({
+    queryKey: extractionPlanKey(novelId, chapterId),
+    queryFn: () => requestExtractionPlan(novelId, chapterId),
+    staleTime: 0,
+  });
+}
+
 /**
  * One chapter's read-only extraction preview; disabled until both targets
  * exist (the chapter absent is the dock's no-trigger state). The dock calls
@@ -261,14 +293,7 @@ export function useExtractionPlanQuery(
       if (novelId === null || chapterId === null) {
         throw new ApiError("no chapter selected");
       }
-      const { data, error, response } = await client.GET(
-        "/api/knowledge/extraction/{novel_id}/plan",
-        {
-          params: { path: { novel_id: novelId }, query: { chapter_id: chapterId } },
-        },
-      );
-      if (!response.ok || !data) throw refused("extraction plan unavailable", response, error);
-      return data;
+      return requestExtractionPlan(novelId, chapterId);
     },
   });
 }

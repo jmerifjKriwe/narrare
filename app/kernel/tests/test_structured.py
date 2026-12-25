@@ -16,6 +16,7 @@ from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.contract import Delta, Usage
 from app.kernel.llm.structured import (
+    CORRECTION_MESSAGE_ALLOWANCE,
     AuditedCall,
     MalformedAnswerError,
     ask_structured,
@@ -245,6 +246,31 @@ async def test_every_structured_attempt_has_its_own_attempt_identifier() -> None
 
     assert len(calls) == 2
     assert len({call.attempt_id for call in calls}) == 2
+
+
+async def test_a_long_parse_reason_is_bounded_in_the_retry_correction() -> None:
+    """The retry correction is bounded so the budget can reserve it deterministically."""
+    long_reason = "x" * 5_000
+
+    def parse(answer: str) -> list[str]:
+        if answer == "fix":
+            return ["fixed"]
+        raise ValueError(long_reason)
+
+    provider = StubProvider(["bad", "fix"])
+    calls: list[AuditedCall] = []
+
+    assert await ask_structured(
+        provider,
+        "prompt",
+        schema=SCHEMA,
+        parse=parse,
+        audit=_audit_into(calls),
+    ) == ["fixed"]
+
+    correction = provider.requests[1].messages[1].content
+    assert len(correction) <= CORRECTION_MESSAGE_ALLOWANCE
+    assert "x" * 500 not in correction
 
 
 class _RaisingProvider(StubProvider):
