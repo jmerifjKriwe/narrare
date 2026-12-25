@@ -26,11 +26,11 @@ docker run --rm --entrypoint /app/.venv/bin/python \
 ```
 
 AI is optional, and the first start asks about it itself: the setup wizard's
-connection step („Verbindung") takes a language model — a preset or your own
+**Connection** step takes a language model — a preset or your own
 endpoint entry — and an embedding model for source search: either a catalogue
 download that unlocks behind the Gemma licence checkbox, or your own endpoint.
 Both connections are tested before the wizard continues. The explicit way
-past is „Ohne KI fortfahren":
+past is **Continue without AI**:
 after a confirmation it sets the instance up without AI, and normal AI actions
 stay switched off until you turn AI back on under **Settings → AI rules**;
 connection tests in Settings can still probe a configured provider. A
@@ -89,8 +89,8 @@ another provider.
 **Where the app shows it.** Under **Settings → AI rules**, the tasks section
 resolves each task row through the same cascade and shows its effective chip (a
 stored model's name on hover, the offline fake mark, or not configured);
-**Einbettung** shows the active profile, that the environment serves, or that
-none is set up; **System-Diagnose** reports the driver state (configured,
+**Embedding** shows the active profile, that the environment serves, or that
+none is set up; **System diagnostics** reports the driver state (configured,
 fake/offline, unconfigured or AI disabled) and failed model tests. A task row
 that falls through to an environment-backed real text model has no stored
 profile name, so its chip shows only the effective token allowance (the balanced
@@ -239,7 +239,7 @@ and one hour as their defaults.
 Document search and chat citations are ranked by an embedding model. It is
 optional: without one Narrare starts, and search, upload and chat citations say
 that no embedding model is configured and link to **Settings → AI rules**. The
-normal path is a profile in the app: **Settings → AI rules → Einbettung** lists
+normal path is a profile in the app: **Settings → AI rules → Embedding** lists
 the catalogue, downloads an entry into the model directory — each card names
 its RAM and disk minimum first, and the download refuses a disk that cannot
 hold it — and activates the profile. The environment variables below are the
@@ -288,13 +288,13 @@ profile marks every document of the old one stale — excluded from search and
 chat, counted in the section's stale count — and the background re-embed job
 moves them into the new generation, one document at a time, each moved
 document searchable again immediately. The job starts in the app, from the
-sources page's **Re-embed (n)** button or the Einbettung section itself;
+sources page's **Re-embed (n)** button or the Embedding section itself;
 nothing is re-uploaded.
 
 *(2026-12-06: a changed environment model is the installation's own swap.)*
 The app does not manage a model set through `NARRE_EMBEDDING_*` — no profile
 covers it and no job follows a change. The repair path is still the app:
-activate a profile under **Settings → AI rules → Einbettung**, every
+activate a profile under **Settings → AI rules → Embedding**, every
 environment document counts stale, and the background job moves the corpus
 into that profile's generation. Left at the environment tier, the old rules
 hold: a width change refuses search and upload outright, and two models of the
@@ -309,7 +309,7 @@ environment tier is an alternative for a headless install: it reads
 `NARRE_LLM_PROVIDER` and, when it names `openai-compatible`, the endpoint below
 it. With neither, the instance starts unconfigured and every AI action says that
 no model is configured and links to **Settings → AI rules**. The user's own
-switch reads before this tier: an instance set up with „Ohne KI fortfahren"
+switch reads before this tier: an instance set up with **Continue without AI**
 keeps every model off — an environment-configured one included — until AI is
 switched back on under **Settings → AI rules**.
 
