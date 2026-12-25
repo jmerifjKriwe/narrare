@@ -836,3 +836,296 @@ def test_slug_assignment_stable_for_duplicate_keys() -> None:
         k: v for k, v in reordered_files.items() if k.startswith("chapters/")
     }
     assert chapter_files_first == chapter_files_reordered
+
+
+def _write_rooted_archive(directory: Path, title: str = "Rooted") -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    files = serialize_archive(
+        NovelArchive(
+            title=title,
+            chapters=[ChapterFile(title="Eins", position=0, body="Text.\n")],
+            entities=[],
+        )
+    )
+    for relpath, data in files.items():
+        target = directory / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def test_rooted_root_and_request_path_parsing() -> None:
+    """The root validates at startup; request paths normalize lexically only."""
+    from app.kernel.interchange import rooted
+
+    assert rooted.parse_interchange_root("") is None
+    assert rooted.parse_interchange_root("   ") is None
+    assert rooted.parse_interchange_root("/srv/archives") == "/srv/archives"
+    assert rooted.parse_interchange_root("/srv//archives/./") == "/srv/archives"
+    for bad in ("archives", "/srv/../archives", "/srv/\x00/x", "/", "///", "/./"):
+        with pytest.raises(ValueError):
+            rooted.parse_interchange_root(bad)
+
+    root = "/srv/narrare/archives"
+    assert rooted.parse_request_path("/srv/narrare/archives/a/./b//c", root) == (
+        "a",
+        "b",
+        "c",
+    )
+    assert rooted.parse_request_path("a/./b//c", root) == ("a", "b", "c")
+    for bad in (
+        "",
+        "/",
+        root,
+        f"{root}/",
+        "/srv/narrare/archives2/a",
+        "/srv/narrare/other/a",
+        f"{root}/../x",
+        "../x",
+        "a/../b",
+        ".",
+        "./",
+        "a\x00b",
+    ):
+        with pytest.raises(rooted.InterchangePathError) as raised:
+            rooted.parse_request_path(bad, root)
+        assert str(raised.value) == rooted.PATH_REFUSED_MESSAGE
+
+
+def test_rooted_open_refuses_disabled_missing_and_non_directory_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from app.kernel.interchange import rooted
+
+    monkeypatch.delenv(rooted.INTERCHANGE_ROOT_ENV, raising=False)
+    with pytest.raises(rooted.InterchangePathError) as disabled, rooted.open_interchange_root():
+        pass
+    assert str(disabled.value) == rooted.PATH_MODE_DISABLED_MESSAGE
+    assert rooted.INTERCHANGE_ROOT_ENV in str(disabled.value)
+
+    missing = tmp_path / "missing-root"
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(missing))
+    with (
+        pytest.raises(rooted.InterchangePathError) as missing_refusal,
+        rooted.open_interchange_root(),
+    ):
+        pass
+    assert str(missing_refusal.value) == rooted.PATH_REFUSED_MESSAGE
+    assert str(tmp_path) not in str(missing_refusal.value)
+
+    file_root = tmp_path / "file-root"
+    file_root.write_bytes(b"not a dir")
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(file_root))
+    with pytest.raises(rooted.InterchangePathError) as file_refusal, rooted.open_interchange_root():
+        pass
+    assert str(file_refusal.value) == rooted.PATH_REFUSED_MESSAGE
+
+    real = tmp_path / "real-root"
+    real.mkdir()
+    link = tmp_path / "linked-root"
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(link))
+    with rooted.open_interchange_root() as (root_fd, root):
+        assert root == str(link)
+        assert os.fstat(root_fd).st_ino == os.stat(real).st_ino
+
+
+def test_rooted_read_directory_reads_surface_refuses_symlinks_and_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.interchange import rooted
+
+    root = tmp_path / "archives"
+    root.mkdir()
+    archive = root / "novel"
+    _write_rooted_archive(archive, "Rooted")
+    (archive / "chapters" / "notes.txt").write_text("ignored")
+    (archive / "foreign.txt").write_text("ignored")
+    (archive / "chapters" / "drafts").mkdir()
+    (archive / "chapters" / "drafts" / "nested.md").write_text("ignored")
+
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(root))
+    with rooted.open_interchange_root() as (root_fd, root_text):
+        tree = rooted.read_rooted_directory(root_fd, root_text, "novel")
+        parsed = parse_archive(tree)
+        assert parsed.title == "Rooted"
+        assert [chapter.title for chapter in parsed.chapters] == ["Eins"]
+        assert tree.chapter_names() == ["chapters/00-eins.md"]
+
+        with pytest.raises(FileNotFoundError):
+            rooted.read_rooted_directory(root_fd, root_text, "missing")
+
+        outside = tmp_path / "outside"
+        _write_rooted_archive(outside, "Outside")
+        link = root / "linked"
+        link.symlink_to(outside, target_is_directory=True)
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.read_rooted_directory(root_fd, root_text, "linked")
+
+        sym_archive = root / "sym-metadata"
+        _write_rooted_archive(sym_archive, "Sym")
+        external_meta = tmp_path / "external.json"
+        external_meta.write_bytes(b'{"title":"External"}')
+        metadata = sym_archive / "metadata.json"
+        metadata.unlink()
+        metadata.symlink_to(external_meta)
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.read_rooted_directory(root_fd, root_text, "sym-metadata")
+        assert external_meta.read_bytes() == b'{"title":"External"}'
+
+        sym_chapters = root / "sym-chapters"
+        _write_rooted_archive(sym_chapters, "SymChapters")
+        chapters = sym_chapters / "chapters"
+        for child in chapters.iterdir():
+            child.unlink()
+        chapters.rmdir()
+        external_chapters = tmp_path / "external-chapters"
+        external_chapters.mkdir()
+        chapters.symlink_to(external_chapters, target_is_directory=True)
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.read_rooted_directory(root_fd, root_text, "sym-chapters")
+
+        big = root / "big"
+        _write_rooted_archive(big, "Big")
+        huge = big / "chapters" / "01-huge.md"
+        with huge.open("wb") as handle:
+            handle.truncate(MAX_UNCOMPRESSED_BYTES + 1)
+        with pytest.raises(ArchiveError) as raised:
+            rooted.read_rooted_directory(root_fd, root_text, "big")
+        assert "expands to more than" in str(raised.value)
+
+
+def test_rooted_write_writes_replaces_refuses_and_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.interchange import rooted
+
+    root = tmp_path / "archives"
+    root.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    sentinel = external / "sentinel.txt"
+    sentinel.write_bytes(b"keep")
+    files = {"metadata.json": b'{"title": "X"}', "chapters/00-a.md": b"Body.\n"}
+
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(root))
+    with rooted.open_interchange_root() as (root_fd, root_text):
+        written = rooted.write_rooted_directory(root_fd, root_text, "nested/export", files)
+        assert written.receipt_path == str(root / "nested" / "export")
+        assert written.components == ("nested", "export")
+        assert written.pre_existed is False
+        assert (root / "nested" / "export" / "metadata.json").read_bytes() == b'{"title": "X"}'
+        assert (root / "nested" / "export" / "chapters" / "00-a.md").read_bytes() == b"Body.\n"
+
+        with pytest.raises(ArchiveError) as not_empty:
+            rooted.write_rooted_directory(root_fd, root_text, "nested/export", files)
+        assert "target not empty" in str(not_empty.value)
+
+        empty = root / "empty"
+        empty.mkdir()
+        replaced = rooted.write_rooted_directory(root_fd, root_text, "empty", files)
+        assert replaced.pre_existed is True
+        assert (empty / "metadata.json").read_bytes() == b'{"title": "X"}'
+
+        file_target = root / "file"
+        file_target.write_bytes(b"file")
+        with pytest.raises(rooted.RootedTargetIsFileError):
+            rooted.write_rooted_directory(root_fd, root_text, "file", files)
+        assert file_target.read_bytes() == b"file"
+
+        link = root / "link"
+        link.symlink_to(external, target_is_directory=True)
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.write_rooted_directory(root_fd, root_text, "link", files)
+        parent_link = root / "parent-link"
+        parent_link.symlink_to(external, target_is_directory=True)
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.write_rooted_directory(root_fd, root_text, "parent-link/export", files)
+        assert sentinel.read_bytes() == b"keep"
+        assert sorted(entry.name for entry in external.iterdir()) == ["sentinel.txt"]
+
+        with pytest.raises(ArchiveError):
+            rooted.write_rooted_directory(root_fd, root_text, "bad", {"../escape": b"x"})
+        assert not (root / "bad").exists()
+
+        real_write = rooted._write_relative_file  # pyright: ignore[reportPrivateUsage]
+        calls = 0
+
+        def fail_on_second(staging_fd: int, parts: tuple[str, ...], data: bytes) -> None:
+            nonlocal calls
+            calls += 1
+            real_write(staging_fd, parts, data)
+            if calls == 2:
+                raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(  # pyright: ignore[reportPrivateUsage]
+            rooted, "_write_relative_file", fail_on_second
+        )
+        with pytest.raises(OSError):
+            rooted.write_rooted_directory(
+                root_fd,
+                root_text,
+                "failing",
+                {"metadata.json": b"{}", "chapters/00-a.md": b"x"},
+            )
+        monkeypatch.setattr(  # pyright: ignore[reportPrivateUsage]
+            rooted, "_write_relative_file", real_write
+        )
+        assert not (root / "failing").exists()
+        assert not any(entry.name.startswith(".failing.tmp-") for entry in root.iterdir())
+
+        removable = root / "removable"
+        rooted.write_rooted_directory(root_fd, root_text, "removable", files)
+        rooted.remove_rooted_target(root_fd, ("removable",))
+        assert not removable.exists()
+
+
+def test_a_component_swapped_to_a_symlink_after_parsing_cannot_redirect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Binding happens at open time from the root fd: a swap after the lexical
+    parse is met as a symlink and refused, never followed."""
+    from app.kernel.interchange import rooted
+
+    root = tmp_path / "archives"
+    root.mkdir()
+    inside = root / "inside"
+    _write_rooted_archive(inside, "Inside")
+    outside = tmp_path / "outside"
+    _write_rooted_archive(outside, "Outside")
+    external_snapshot = {
+        path.relative_to(outside).as_posix(): path.read_bytes()
+        for path in outside.rglob("*")
+        if path.is_file()
+    }
+    monkeypatch.setenv(rooted.INTERCHANGE_ROOT_ENV, str(root))
+
+    real_parse = rooted.parse_request_path
+    swapped: list[str] = []
+
+    def swap_after_parse(request_path: str, root_text: str) -> tuple[str, ...]:
+        parts = real_parse(request_path, root_text)
+        if request_path not in swapped:
+            swapped.append(request_path)
+            target = root / "swap"
+            moved = root / "swap-moved"
+            if (target.exists() or target.is_symlink()) and not moved.exists():
+                target.rename(moved)
+            target.symlink_to(outside, target_is_directory=True)
+        return parts
+
+    monkeypatch.setattr(rooted, "parse_request_path", swap_after_parse)
+    with rooted.open_interchange_root() as (root_fd, root_text):
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.read_rooted_directory(root_fd, root_text, "swap")
+
+        with pytest.raises(rooted.InterchangePathError):
+            rooted.write_rooted_directory(
+                root_fd, root_text, "swap/export", {"metadata.json": b"{}"}
+            )
+    assert {
+        path.relative_to(outside).as_posix(): path.read_bytes()
+        for path in outside.rglob("*")
+        if path.is_file()
+    } == external_snapshot

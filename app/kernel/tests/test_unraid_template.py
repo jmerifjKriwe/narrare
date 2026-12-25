@@ -29,6 +29,7 @@ VARIABLES = frozenset(
         "NARRE_DB_PORT",
         "NARRE_DB_SSLMODE",
         "NARRE_SECRET_KEY",
+        "NARRE_INTERCHANGE_ROOT",
         "NARRE_ALLOWED_ORIGINS",
         "NARRE_EMBEDDING_PROVIDER",
         "NARRE_EMBEDDING_BASE_URL",
@@ -153,6 +154,25 @@ def test_the_model_directory_is_a_named_volume_and_a_path_field() -> None:
     assert "models" in compose["volumes"]
     models = _configs()["/var/lib/narrare/models"]
     assert (models.get("Type"), models.get("Required")) == ("Path", "false")
+
+
+def test_the_archives_volume_and_root_are_shipped_and_pinned() -> None:
+    """The named archives volume carries server-side path interchange, and the
+    template's Archives path plus NARRE_INTERCHANGE_ROOT point at it."""
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert "archives:/archives" in compose["services"]["app"]["volumes"]
+    assert "archives" in compose["volumes"]
+    assert compose["services"]["app"]["environment"]["NARRE_INTERCHANGE_ROOT"] == (
+        "${NARRE_INTERCHANGE_ROOT-/archives}"
+    )
+    configs = _configs()
+    archives = configs["/archives"]
+    assert archives.get("Mode") == "rw"
+    assert archives.get("Type") == "Path"
+    assert archives.get("Default", "").startswith("/mnt/user/")
+    root = configs["NARRE_INTERCHANGE_ROOT"]
+    assert root.get("Default") == "/archives"
+    assert root.get("Required") == "false"
 
 
 def test_the_container_reaches_a_host_endpoint_by_name() -> None:
