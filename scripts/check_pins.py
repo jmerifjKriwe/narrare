@@ -119,9 +119,9 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/demo-videos.yml", 1),
             # The measurement pilot records against its own service block.
             (".github/workflows/e2e-map-pilot.yml", 1),
-            # One ref in the shared gates file: the other carries the
-            # `# pg18` marker and belongs to the pin below.
-            (".github/workflows/_container-gates.yml", 1),
+            # Two pg17 refs in the shared gates file (e2e and readiness): the
+            # other carries the `# pg18` marker and belongs to the pin below.
+            (".github/workflows/_container-gates.yml", 2),
             (".github/actions/container-smoke/action.yml", 1),
             (".github/actions/container-upgrade/action.yml", 1),
             ("docker-compose.dev.yml", 2),

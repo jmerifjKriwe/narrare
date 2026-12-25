@@ -293,7 +293,7 @@ def test_a_marker_less_ref_would_enter_the_pg17_pin(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(check_pins.PinError, match="expected 1 match"):
+    with pytest.raises(check_pins.PinError, match="expected 2 match"):
         check_pins.read_pins(tmp_path, pins=(pin,))
 
 

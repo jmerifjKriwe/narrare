@@ -36,12 +36,33 @@ CONTAINER_GATES = WORKFLOWS / "_container-gates.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 # The caller-side gate jobs: the build/smoke job and the one reusable
-# call that runs the three artefact gates defined in _container-gates.yml.
+# call that runs the four artefact gates defined in _container-gates.yml.
 GATE_JOBS = ("container", "container-gates")
-INNER_GATE_JOBS = ("container-e2e", "container-upgrade", "container-external")
-DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
+INNER_GATE_JOBS = (
+    "container-e2e",
+    "container-upgrade",
+    "container-external",
+    "container-readiness",
+)
+DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest=false'
+SIGN_STEP = "Sign the tested digest (keyless, Sigstore)"
+SBOM_STEP = "Generate the SBOM for the tested digest (Syft)"
+SBOM_CHECK_STEP = "Check the SBOM is non-empty"
+SBOM_ATTEST_STEP = "Attest the SBOM for the tested digest"
+PROVENANCE_ATTEST_STEP = "Attest the build provenance of the tested digest"
+VERIFY_SIGNATURE_STEP = "Verify the tested digest signature"
+VERIFY_SBOM_STEP = "Verify the SBOM attestation of the tested digest"
+VERIFY_PROVENANCE_STEP = "Verify the build provenance attestation of the tested digest"
+PROMOTE_STEP = "Promote the tested digest to the version tag"
+PUBLISH_STEP = "Publish the draft"
+SHARED_DECIDE_STEP = "Choose the shared tags to move"
+SHARED_MOVE_STEP = "Move the shared tags and mark the newest release Latest"
+SHARED_IMAGE = "ghcr.io/owner/repo"
 HEAD_SHA = "a" * 40
 NEXT_HEAD_SHA = "b" * 40
+CANDIDATE_DIGEST = "sha256:" + "c" * 64
+OTHER_DIGEST = "sha256:" + "d" * 64
+INDEX_WRAPPED_DIGEST = "sha256:" + "e" * 64
 
 
 @pytest.fixture(autouse=True)
@@ -609,7 +630,7 @@ def test_draft_visibility_write_stays_out_of_the_build_job() -> None:
     assert jobs["container"]["permissions"]["packages"] == "write"
 
 
-def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
+def test_every_gate_pulls_the_one_candidate_digest() -> None:
     workflow = _load_yaml(PUBLISH)
     jobs = workflow["jobs"]
 
@@ -625,9 +646,10 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     push = _step(container, "Push the tested image under its commit")
     assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
     assert container["outputs"]["source"] == "${{ needs.resolve.outputs.source }}"
+    assert container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
 
-    # The three artefact gates live in the one reusable definition; both
-    # callers feed them the candidate their own `container` job pushed.
+    # The four artefact gates live in the one reusable definition; both
+    # callers feed them the digest their own `container` job pushed.
     gates = _load_yaml(CONTAINER_GATES)["jobs"]
     for job in INNER_GATE_JOBS:
         steps = _steps(gates[job])
@@ -644,24 +666,491 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
         assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
     publish_gates = jobs["container-gates"]
     assert str(publish_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
-    assert publish_gates["with"]["image"] == "${{ needs.resolve.outputs.source }}"
+    assert publish_gates["with"]["image"] == (
+        "${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}"
+    )
     assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.commit }}"
     assert publish_gates["with"]["previous-mode"] == "walk"
     assert publish_gates["with"]["image-base"] == "${{ needs.resolve.outputs.image }}"
     release_gates = _load_yaml(RELEASE_GATES)["jobs"]["container-gates"]
     assert str(release_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
-    assert release_gates["with"]["image"] == "${{ needs.container.outputs.image }}"
+    assert release_gates["with"]["image"] == (
+        "${{ needs.container.outputs.repository }}@${{ needs.container.outputs.digest }}"
+    )
     assert release_gates["with"]["previous-mode"] == "latest"
     release_container = _load_yaml(RELEASE_GATES)["jobs"]["container"]
-    assert release_container["outputs"]["image"] == "${{ steps.push.outputs.image }}"
-    push_step = _step(release_container, "Push the tested image under its commit")
-    assert push_step.get("id") == "push"
-    assert 'echo "image=$image:sha-$SHA" >> "$GITHUB_OUTPUT"' in str(push_step["run"])
+    assert release_container["outputs"]["repository"] == ("${{ steps.push.outputs.repository }}")
+    assert release_container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
+    release_push = str(_step(release_container, "Push the tested image under its commit")["run"])
+    assert 'echo "repository=$image" >> "$GITHUB_OUTPUT"' in release_push
+    assert 'echo "source=$image:sha-$SHA" >> "$GITHUB_OUTPUT"' in release_push
 
-    promote = _step(jobs["publish"], "Promote the tested digest to the version tags")
-    assert promote["env"]["SOURCE"] == "${{ needs.container.outputs.source }}"
+    promote = _step(jobs["publish"], PROMOTE_STEP)
+    assert promote["env"]["DIGEST"] == "${{ needs.container.outputs.digest }}"
+    assert "SOURCE" not in promote["env"]
 
     assert "pull_request" not in PUBLISH.read_text(encoding="utf-8")
+
+
+def _digest_fakes(
+    tmp_path: Path,
+    *,
+    manifest_digest: str = "",
+    digest_status: int = 0,
+    repo_digests: list[str] | None = None,
+    repo_digest_status: int = 0,
+) -> tuple[Path, Path, Path]:
+    """A PATH holding a ``docker`` that answers pushes, pulls and inspections."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    log = tmp_path / "docker-log"
+    log.write_text("", encoding="utf-8")
+    digests = tmp_path / "repo-digests"
+    digests.write_text("".join(f"{digest}\n" for digest in repo_digests or []), encoding="utf-8")
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        'case "${1:-}" in\n'
+        "  login)\n"
+        "    cat >/dev/null\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "  tag|push|pull)\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "  buildx)\n"
+        '    if [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
+        '      if [ "${FAKE_DIGEST_STATUS:-0}" != 0 ]; then\n'
+        "        printf 'registry unavailable\\n' >&2\n"
+        '        exit "${FAKE_DIGEST_STATUS}"\n'
+        "      fi\n"
+        "      printf '%s\\n' \"${FAKE_MANIFEST_DIGEST:-}\"\n"
+        "      exit 0\n"
+        "    fi\n"
+        "    exit 1\n"
+        "    ;;\n"
+        "  image)\n"
+        '    if [ "${2:-}" = inspect ]; then\n'
+        '      if [ "${FAKE_REPO_DIGEST_STATUS:-0}" != 0 ]; then\n'
+        "        printf 'image inspect failed\\n' >&2\n"
+        '        exit "${FAKE_REPO_DIGEST_STATUS}"\n'
+        "      fi\n"
+        '      cat "${FAKE_REPO_DIGESTS:?}"\n'
+        "      exit 0\n"
+        "    fi\n"
+        "    exit 1\n"
+        "    ;;\n"
+        "esac\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    return bin_dir, log, digests
+
+
+def _digest_env(
+    bin_dir: Path,
+    log: Path,
+    digests: Path,
+    output: Path,
+    **extra: str,
+) -> dict[str, str]:
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_OUTPUT": str(output),
+        "FAKE_DOCKER_LOG": str(log),
+        "FAKE_REPO_DIGESTS": str(digests),
+        "TOKEN": "token-123",
+        "ACTOR": "tester",
+        **extra,
+    }
+
+
+def _run_workflow_script(
+    tmp_path: Path, run: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+
+
+@pytest.mark.parametrize(
+    ("workflow_path", "push_source"),
+    [
+        (PUBLISH, f"ghcr.io/owner/repo:sha-{HEAD_SHA}"),
+        (RELEASE_GATES, None),
+    ],
+    ids=["publish", "release-gates"],
+)
+def test_the_container_job_reads_and_emits_the_pushed_digest(
+    tmp_path: Path,
+    workflow_path: Path,
+    push_source: str | None,
+) -> None:
+    container = _load_yaml(workflow_path)["jobs"]["container"]
+    assert container["outputs"]["digest"] == "${{ steps.digest.outputs.digest }}"
+    names = [str(step.get("name", "")) for step in _steps(container)]
+    assert names.index("Push the tested image under its commit") < names.index(
+        "Read the pushed digest"
+    )
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    assert read.get("id") == "digest"
+    script = str(read.get("run", ""))
+    assert (
+        "docker image inspect \"$SOURCE\" --format '{{range .RepoDigests}}{{println .}}{{end}}'"
+        in script
+    )
+    assert "buildx imagetools inspect" not in script, (
+        "the digest must not be read back from the shared mutable tag"
+    )
+    assert "=~ ^sha256:[0-9a-f]{64}$" in script
+    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in script
+    if workflow_path == PUBLISH:
+        assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+        assert read["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+    else:
+        assert push.get("id") == "push"
+        assert read["env"]["SOURCE"] == "${{ steps.push.outputs.source }}"
+
+    bin_dir, log, digests = _digest_fakes(
+        tmp_path, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=HEAD_SHA,
+    )
+    push_env = dict(env)
+    if push_source is not None:
+        push_env["SOURCE"] = push_source
+    pushed = _run_workflow_script(tmp_path, str(push["run"]), push_env)
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    pushed_outputs = _outputs(output)
+    source = push_source or pushed_outputs["source"]
+    assert source == f"ghcr.io/owner/repo:sha-{HEAD_SHA}"
+    if push_source is None:
+        assert pushed_outputs["repository"] == "ghcr.io/owner/repo"
+    read_result = _run_workflow_script(tmp_path, script, {**env, "SOURCE": source})
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    assert _outputs(output)["digest"] == CANDIDATE_DIGEST
+    calls = log.read_text(encoding="utf-8").splitlines()
+    push_index = next(index for index, call in enumerate(calls) if call.startswith("push "))
+    inspect_index = next(
+        index for index, call in enumerate(calls) if call.startswith("image inspect ")
+    )
+    assert push_index < inspect_index, calls
+
+
+@pytest.mark.parametrize(
+    ("repo_digests", "digest_status"),
+    [
+        ([], 0),
+        (["ghcr.io/owner/repo@sha256:abc"], 0),
+        ([f"ghcr.io/owner/repo@sha256:{'A' * 64}"], 0),
+        ([f"ghcr.io/owner/repo@sha512:{'a' * 128}"], 0),
+        ([f"ghcr.io/other/repo@{CANDIDATE_DIGEST}"], 0),
+        (
+            [
+                f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}",
+                f"ghcr.io/owner/repo@{OTHER_DIGEST}",
+            ],
+            0,
+        ),
+        ([], 1),
+    ],
+    ids=[
+        "empty",
+        "short",
+        "uppercase",
+        "other-algorithm",
+        "other-repository",
+        "multiple",
+        "inspect-error",
+    ],
+)
+def test_the_container_digest_must_be_the_one_sha256_of_64_hex_this_push_recorded(
+    tmp_path: Path, repo_digests: list[str], digest_status: int
+) -> None:
+    for workflow_path in (PUBLISH, RELEASE_GATES):
+        case_tmp = tmp_path / workflow_path.stem
+        case_tmp.mkdir(parents=True)
+        read = _step(_load_yaml(workflow_path)["jobs"]["container"], "Read the pushed digest")
+        bin_dir, log, digests = _digest_fakes(
+            case_tmp, repo_digests=repo_digests, repo_digest_status=digest_status
+        )
+        output = case_tmp / "github-output"
+        output.write_text("", encoding="utf-8")
+        completed = _run_workflow_script(
+            case_tmp,
+            str(read.get("run", "")),
+            _digest_env(
+                bin_dir,
+                log,
+                digests,
+                output,
+                SOURCE=f"ghcr.io/owner/repo:sha-{HEAD_SHA}",
+                FAKE_REPO_DIGEST_STATUS=str(digest_status),
+            ),
+        )
+        assert completed.returncode != 0, (workflow_path.name, repo_digests)
+        assert _outputs(output) == {}, workflow_path.name
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+@pytest.mark.parametrize(
+    "image",
+    [
+        f"ghcr.io/owner/repo:sha-{HEAD_SHA}",
+        "ghcr.io/owner/repo",
+        "ghcr.io/owner/repo@sha256:abc",
+        "ghcr.io/owner/repo@sha256:" + "A" * 64,
+        f"ghcr.io/owner/repo:1.2.3@{CANDIDATE_DIGEST}",
+        "",
+    ],
+    ids=[
+        "tag-only",
+        "repository-only",
+        "short-digest",
+        "uppercase-digest",
+        "tag-and-digest",
+        "empty",
+    ],
+)
+def test_the_gate_refuses_an_image_that_is_not_digest_pinned(
+    tmp_path: Path, job: str, image: str
+) -> None:
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
+    bin_dir, log, digests = _digest_fakes(tmp_path)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=image),
+    )
+    assert completed.returncode != 0, job
+    assert log.read_text(encoding="utf-8") == "", "the gate touched docker before validating"
+    assert "digest" in completed.stdout + completed.stderr
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+def test_the_gate_verifies_the_pulled_repo_digest(tmp_path: Path, job: str) -> None:
+    source = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    bin_dir, log, digests = _digest_fakes(
+        tmp_path,
+        repo_digests=[f"ghcr.io/other/repo@{OTHER_DIGEST}", source],
+    )
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=source),
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert calls[0] == "login ghcr.io -u tester --password-stdin"
+    assert calls[1] == f"pull {source}"
+    assert calls[2].startswith(f"image inspect {source} --format ")
+    assert calls[3] == f"tag {source} narrare:candidate"
+
+
+@pytest.mark.parametrize("job", INNER_GATE_JOBS)
+@pytest.mark.parametrize(
+    "repo_digests",
+    [
+        [],
+        [f"ghcr.io/owner/repo@{OTHER_DIGEST}"],
+        [f"ghcr.io/other/repo@{CANDIDATE_DIGEST}"],
+    ],
+    ids=["no-repo-digest", "other-digest", "other-repository"],
+)
+def test_the_gate_refuses_an_image_whose_pulled_digest_differs(
+    tmp_path: Path, job: str, repo_digests: list[str]
+) -> None:
+    source = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+    bin_dir, log, digests = _digest_fakes(tmp_path, repo_digests=repo_digests)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_script(
+        tmp_path,
+        str(pull.get("run", "")),
+        _digest_env(bin_dir, log, digests, output, SOURCE=source),
+    )
+    assert completed.returncode != 0, job
+    assert "does not match" in completed.stdout + completed.stderr
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert any(call == f"pull {source}" for call in calls)
+    assert not any(call.startswith("tag ") for call in calls), "retagged an unverified image"
+
+
+_WORKFLOW_EXPRESSION = re.compile(r"\$\{\{\s*([^}]+?)\s*\}\}")
+
+
+def _expand_expression(
+    expression: str,
+    *,
+    needs: dict[str, dict[str, str]] | None = None,
+    steps: dict[str, dict[str, str]] | None = None,
+    outcomes: dict[str, str] | None = None,
+) -> str:
+    def resolve(match: re.Match[str]) -> str:
+        body = match.group(1).strip()
+        needs_match = re.fullmatch(r"needs\.([^.]+)\.outputs\.([^.]+)", body)
+        if needs_match is not None:
+            job, key = needs_match.groups()
+            assert needs is not None and job in needs and key in needs[job], body
+            return needs[job][key]
+        outcome_match = re.fullmatch(r"steps\.([^.]+)\.outcome", body)
+        if outcome_match is not None:
+            step = outcome_match.group(1)
+            assert outcomes is not None and step in outcomes, body
+            return outcomes[step]
+        step_match = re.fullmatch(r"steps\.([^.]+)\.outputs\.([^.]+)", body)
+        assert step_match is not None, f"unhandled expression {body!r}"
+        step, key = step_match.groups()
+        assert steps is not None and step in steps and key in steps[step], body
+        return steps[step][key]
+
+    expanded = _WORKFLOW_EXPRESSION.sub(resolve, expression)
+    assert "${{" not in expanded, f"unresolved expression in {expression!r}"
+    return expanded
+
+
+def _job_output(
+    workflow: dict[str, Any], job: str, key: str, steps: dict[str, dict[str, str]]
+) -> str:
+    expression = str(workflow["jobs"][job]["outputs"][key])
+    return _expand_expression(expression, steps=steps)
+
+
+def test_both_callers_compose_a_digest_pinned_gate_image(tmp_path: Path) -> None:
+    publish = _load_yaml(PUBLISH)
+    resolve_tmp = tmp_path / "publish" / "resolve"
+    resolve_tmp.mkdir(parents=True)
+    resolved, resolve_out, resolve_sha = _run_resolve(resolve_tmp)
+    assert resolved.returncode == 0, resolved.stdout + resolved.stderr
+    resolve_outputs = _outputs(resolve_out)
+    publish_container_tmp = tmp_path / "publish" / "container"
+    container = publish["jobs"]["container"]
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    bin_dir, log, digests = _digest_fakes(
+        publish_container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
+    output = publish_container_tmp / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=resolve_sha,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    push_source = _expand_expression(str(push["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    pushed = _run_workflow_script(
+        publish_container_tmp, str(push["run"]), {**env, "SOURCE": push_source}
+    )
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    output.write_text("", encoding="utf-8")
+    read_source = _expand_expression(str(read["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    read_result = _run_workflow_script(
+        publish_container_tmp,
+        str(read.get("run", "")),
+        {**env, "SOURCE": read_source},
+    )
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    publish_steps = {"digest": _outputs(output)}
+    publish_expr = str(publish["jobs"]["container-gates"]["with"]["image"])
+    publish_needs: dict[str, dict[str, str]] = {"resolve": resolve_outputs}
+    for key in re.findall(r"needs\.container\.outputs\.([^.}\s]+)", publish_expr):
+        publish_needs.setdefault("container", {})[key] = _job_output(
+            publish, "container", key, publish_steps
+        )
+    publish_image = _expand_expression(publish_expr, needs=publish_needs)
+
+    release = _load_yaml(RELEASE_GATES)
+    release_container_tmp = tmp_path / "release" / "container"
+    container = release["jobs"]["container"]
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    bin_dir, log, digests = _digest_fakes(
+        release_container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
+    output = release_container_tmp / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=HEAD_SHA,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    pushed = _run_workflow_script(release_container_tmp, str(push["run"]), env)
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    push_outputs = _outputs(output)
+    output.write_text("", encoding="utf-8")
+    read_source = _expand_expression(str(read["env"]["SOURCE"]), steps={"push": push_outputs})
+    read_result = _run_workflow_script(
+        release_container_tmp,
+        str(read.get("run", "")),
+        {**env, "SOURCE": read_source},
+    )
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    release_steps = {"push": push_outputs, "digest": _outputs(output)}
+    release_expr = str(release["jobs"]["container-gates"]["with"]["image"])
+    release_needs: dict[str, dict[str, str]] = {}
+    for key in re.findall(r"needs\.container\.outputs\.([^.}\s]+)", release_expr):
+        release_needs.setdefault("container", {})[key] = _job_output(
+            release, "container", key, release_steps
+        )
+    release_image = _expand_expression(release_expr, needs=release_needs)
+
+    expected = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+    assert publish_image == expected, publish_image
+    assert release_image == expected, release_image
+
+    for job in INNER_GATE_JOBS:
+        pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+        for label, image in (("publish", publish_image), ("release-gates", release_image)):
+            case_tmp = tmp_path / "gates" / label / job
+            bin_dir, log, digests = _digest_fakes(case_tmp, repo_digests=[image])
+            output = case_tmp / "github-output"
+            output.write_text("", encoding="utf-8")
+            completed = _run_workflow_script(
+                case_tmp,
+                str(pull.get("run", "")),
+                _digest_env(bin_dir, log, digests, output, SOURCE=image),
+            )
+            assert completed.returncode == 0, (
+                label,
+                job,
+                completed.stdout + completed.stderr,
+            )
 
 
 # A gate starts the app image to prove the release boots. A run that names the
@@ -715,7 +1204,12 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         command.split("--name ", 1)[1].split()[0] for _, command in app_runs if "--name " in command
     }
     expected = {
-        CONTAINER_GATES: {"e2e-app", "ext-user", "ext-incomplete"},
+        CONTAINER_GATES: {
+            "e2e-app",
+            "readiness-app",
+            "ext-user",
+            "ext-incomplete",
+        },
         CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
         # The upgrade action names both containers per run from its token.
         CONTAINER_UPGRADE: {'"$app"', '"$pg"'},
@@ -1168,6 +1662,18 @@ def test_resolve_waits_for_the_draft_and_exports_the_tag_identity(tmp_path: Path
     }
 
 
+@pytest.mark.parametrize("tag", ["v1.2", "v1.2.3-rc.1", "v01.2.3", "v1.2.3.4"])
+def test_resolve_refuses_a_version_that_is_not_strict_semver(tmp_path: Path, tag: str) -> None:
+    # A prerelease or malformed version must fail before the build and before
+    # any tag moves or the draft becomes public; shared-tags keeps its own
+    # check as a safeguard.
+    completed, output, _sha = _run_resolve(tmp_path, ref_name=tag)
+
+    assert completed.returncode != 0
+    assert "not strict MAJOR.MINOR.PATCH" in completed.stdout + completed.stderr
+    assert _outputs(output) == {}
+
+
 def test_resolve_refuses_an_already_published_release(tmp_path: Path) -> None:
     completed, output, _sha = _run_resolve(tmp_path, draft="false")
 
@@ -1196,51 +1702,228 @@ def test_publish_keeps_the_release_security_envelope() -> None:
     assert publish["permissions"]["attestations"] == "write"
 
 
-def test_publish_attests_the_promoted_digest() -> None:
+def test_publish_signs_attests_and_verifies_the_tested_digest() -> None:
     publish = _load_yaml(PUBLISH)["jobs"]["publish"]
     steps = _steps(publish)
     names = [str(step.get("name", "")) for step in steps]
 
-    sign = _step(publish, "Sign the promoted image (keyless, Sigstore)")
-    assert sign.get("id") == "sign"
-    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in str(sign.get("run", ""))
+    login = _step(publish, "Log in to GHCR")
+    assert login["env"]["TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    install = _step(publish, "Install Cosign (keyless signing)")
+    assert str(install.get("uses", "")).startswith("sigstore/cosign-installer@")
+    installer_pin = str(install["uses"]).split("@", 1)[1]
+    assert re.fullmatch(r"[0-9a-f]{40}", installer_pin), "cosign installer is not SHA-pinned"
 
-    syft = _step(publish, "Generate the SBOM for the promoted digest (Syft)")
+    sign = _step(publish, SIGN_STEP)
+    assert sign.get("id") == "sign"
+    assert sign["env"] == {
+        "IMAGE": "${{ needs.resolve.outputs.image }}",
+        "DIGEST": "${{ needs.container.outputs.digest }}",
+    }
+    sign_run = str(sign.get("run", ""))
+    assert 'cosign sign --yes "$IMAGE@$DIGEST"' in sign_run
+    assert "imagetools inspect" not in sign_run, "signing must not resolve the version tag"
+    assert "GITHUB_OUTPUT" not in sign_run, "the digest is not re-resolved"
+
+    syft = _step(publish, SBOM_STEP)
     assert str(syft.get("uses", "")).startswith("anchore/sbom-action@")
     syft_pinned = str(syft["uses"]).split("@", 1)[1]
     assert re.fullmatch(r"[0-9a-f]{40}", syft_pinned), "syft action is not SHA-pinned"
     syft_with = syft["with"]
     assert syft_with["image"] == (
-        "${{ needs.resolve.outputs.image }}@${{ steps.sign.outputs.digest }}"
+        "${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}"
     )
     assert str(syft_with["syft-version"]).startswith("v"), "Syft must be version-pinned"
     assert syft_with["upload-artifact"] == "false"
     assert syft_with["upload-release-assets"] == "false"
     assert syft_with["output-file"] == "sbom.spdx.json"
 
+    guard = _step(publish, SBOM_CHECK_STEP)
+    guard_run = str(guard.get("run", ""))
+    assert "[ ! -s sbom.spdx.json ]" in guard_run
+    assert "exit 1" in guard_run
+
     for name, prefix in (
-        ("Attest the SBOM for the promoted digest", "actions/attest@"),
-        ("Attest the build provenance of the promoted digest", "actions/attest-build-provenance@"),
+        (SBOM_ATTEST_STEP, "actions/attest@"),
+        (PROVENANCE_ATTEST_STEP, "actions/attest-build-provenance@"),
     ):
         step = _step(publish, name)
         assert str(step.get("uses", "")).startswith(prefix), name
         pinned = str(step["uses"]).split("@", 1)[1]
         assert re.fullmatch(r"[0-9a-f]{40}", pinned), f"{name}: action is not SHA-pinned"
         assert step["with"]["subject-name"] == "${{ needs.resolve.outputs.image }}"
-        assert step["with"]["subject-digest"] == "${{ steps.sign.outputs.digest }}"
+        assert step["with"]["subject-digest"] == "${{ needs.container.outputs.digest }}"
         assert step["with"]["push-to-registry"] == "true"
 
-    sbom_attest = _step(publish, "Attest the SBOM for the promoted digest")
-    assert sbom_attest["with"]["sbom-path"] == "sbom.spdx.json"
+    assert _step(publish, SBOM_ATTEST_STEP)["with"]["sbom-path"] == "sbom.spdx.json"
 
-    order = [
-        names.index("Sign the promoted image (keyless, Sigstore)"),
-        names.index("Generate the SBOM for the promoted digest (Syft)"),
-        names.index("Attest the SBOM for the promoted digest"),
-        names.index("Attest the build provenance of the promoted digest"),
-        names.index("Remove stale workflow blocks from the draft notes"),
+    verify_specs = (
+        (VERIFY_SIGNATURE_STEP, "cosign verify \\", None),
+        (VERIFY_SBOM_STEP, "cosign verify-attestation \\", "https://spdx.dev/Document/v2.3"),
+        (
+            VERIFY_PROVENANCE_STEP,
+            "cosign verify-attestation \\",
+            "https://slsa.dev/provenance/v1",
+        ),
+    )
+    for name, command, predicate_type in verify_specs:
+        step = _step(publish, name)
+        assert step["env"] == {
+            "IMAGE": "${{ needs.resolve.outputs.image }}",
+            "DIGEST": "${{ needs.container.outputs.digest }}",
+        }
+        run = str(step.get("run", ""))
+        assert command in run, name
+        assert '--certificate-identity-regexp "$identity_regexp"' in run, name
+        assert '--certificate-oidc-issuer "https://token.actions.githubusercontent.com"' in run, (
+            name
+        )
+        assert '"$IMAGE@$DIGEST"' in run, name
+        if predicate_type is None:
+            assert "--type" not in run, name
+        else:
+            assert f"--type {predicate_type}" in run, name
+
+    expected = [
+        "Log in to GHCR",
+        "Install Cosign (keyless signing)",
+        SIGN_STEP,
+        SBOM_STEP,
+        SBOM_CHECK_STEP,
+        SBOM_ATTEST_STEP,
+        PROVENANCE_ATTEST_STEP,
+        VERIFY_SIGNATURE_STEP,
+        VERIFY_SBOM_STEP,
+        VERIFY_PROVENANCE_STEP,
+        PROMOTE_STEP,
+        "Remove stale workflow blocks from the draft notes",
+        "Record the digest and the size in the draft notes",
+        "Record the internal-commit count in the draft notes",
+        "Say so when the promotion did not happen",
+        PUBLISH_STEP,
     ]
-    assert order == sorted(order), "attestations must sit between signing and the notes"
+    assert names == expected, "the publish job steps are out of order"
+
+
+def test_publish_uses_only_the_tested_digest_and_never_resolves_a_candidate_tag() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    text = json.dumps(publish)
+
+    for forbidden in (
+        "needs.container.outputs.source",
+        "needs.resolve.outputs.source",
+        "steps.sign.outputs.digest",
+        "SOURCE",
+        'imagetools inspect "$IMAGE:$VERSION"',
+    ):
+        assert forbidden not in text, forbidden
+
+    promote = _step(publish, PROMOTE_STEP)
+    assert promote.get("id") == "promote"
+    assert (
+        'docker buildx imagetools create --prefer-index=false --tag "$target" "$source_ref"'
+        in str(promote.get("run", ""))
+    ), "promotion must preserve the single manifest digest instead of wrapping it in an index"
+    assert promote["env"] == {
+        "IMAGE": "${{ needs.resolve.outputs.image }}",
+        "DIGEST": "${{ needs.container.outputs.digest }}",
+        "VERSION": "${{ needs.resolve.outputs.version }}",
+    }
+    warning = _step(publish, "Say so when the promotion did not happen")
+    assert warning["env"]["PROMOTED"] == "${{ steps.promote.outcome }}"
+    record = _step(publish, "Record the digest and the size in the draft notes")
+    assert record["env"]["DIGEST"] == "${{ needs.container.outputs.digest }}"
+    assert "imagetools" not in str(record["run"])
+
+    final = _step(publish, PUBLISH_STEP)
+    assert "LATEST" not in final["env"]
+    assert DRAFT_PUBLISH in str(final.get("run", ""))
+
+
+def test_publish_does_not_decide_or_move_shared_tags() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    text = json.dumps(publish)
+
+    assert "Choose the shared tags this release may move" not in text
+    assert SHARED_DECIDE_STEP not in text
+    assert SHARED_MOVE_STEP not in text
+    assert "steps.shared" not in text
+    assert "MAJOR_MINOR" not in text
+    assert "PROMOTE_MINOR" not in text
+    assert "PROMOTE_LATEST" not in text
+    assert "$IMAGE:latest" not in text
+    assert "$IMAGE:$MAJOR_MINOR" not in text
+    assert "latest=true" not in text
+
+
+def test_shared_tags_job_owns_the_global_serialized_lane() -> None:
+    workflow = _load_yaml(PUBLISH)
+    jobs = workflow["jobs"]
+
+    assert "shared-tags" in jobs, "publish.yml is missing the shared-tags job"
+    shared = jobs["shared-tags"]
+    assert set(_needs(shared)) == {"publish"}
+    assert shared["concurrency"] == {
+        "group": "publish-promote",
+        "cancel-in-progress": "false",
+    }
+    # The immutable publication and the draft must not wait behind another
+    # release's shared tags; only shared-tags owns the global lane.
+    assert "concurrency" not in jobs["publish"]
+    for name, job in jobs.items():
+        if name == "shared-tags":
+            continue
+        assert "publish-promote" not in json.dumps(job), name
+    assert shared["permissions"] == {"contents": "write", "packages": "write"}
+
+
+def test_shared_tags_job_chooses_moves_and_marks_the_latest_release() -> None:
+    shared = _load_yaml(PUBLISH)["jobs"]["shared-tags"]
+
+    assert shared["env"]["TAG"] == "${{ inputs.tag || github.ref_name }}"
+    names = [str(step.get("name", "")) for step in _steps(shared)]
+    assert names == ["Log in to GHCR", SHARED_DECIDE_STEP, SHARED_MOVE_STEP]
+
+    decide = _step(shared, SHARED_DECIDE_STEP)
+    assert decide.get("id") == "shared"
+    assert decide["env"] == {
+        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+        "GH_REPO": "${{ github.repository }}",
+    }
+    decide_run = str(decide.get("run", ""))
+    assert "--paginate" in decide_run
+    assert '"$scope/$owner/packages/container/$package/versions$filter"' in decide_run
+    assert "scope=orgs" in decide_run
+    assert "scope=users" in decide_run
+    assert "latest_version=" in decide_run
+    assert "latest_release_version=" in decide_run
+    assert "line_tags=" in decide_run
+    assert "gh release list --exclude-drafts --limit 100 --json tagName" in decide_run
+
+    move = _step(shared, SHARED_MOVE_STEP)
+    assert move.get("id") == "move"
+    assert move["env"] == {
+        "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+        "GH_REPO": "${{ github.repository }}",
+        "IMAGE": "${{ steps.shared.outputs.image }}",
+        "LATEST_VERSION": "${{ steps.shared.outputs.latest_version }}",
+        "LATEST_RELEASE_VERSION": "${{ steps.shared.outputs.latest_release_version }}",
+        "LINE_TAGS": "${{ steps.shared.outputs.line_tags }}",
+    }
+    move_run = str(move.get("run", ""))
+    assert "docker buildx imagetools create --prefer-index=false" in move_run
+    assert '--tag "$target" "$IMAGE@$digest"' in move_run
+    assert 'gh release edit "v$LATEST_RELEASE_VERSION" --latest=true' in move_run
+
+
+def test_notify_failure_reports_shared_tags_failures() -> None:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+    notify = jobs["notify-failure"]
+
+    assert "shared-tags" in _needs(notify)
+    collect = _step(notify, "Collect publish result")
+    assert collect["env"]["SHARED_TAGS_RESULT"] == "${{ needs.shared-tags.result }}"
+    assert 'note "shared-tags" "$SHARED_TAGS_RESULT"' in str(collect.get("run", ""))
 
 
 def test_resolve_refuses_an_event_commit_that_is_not_the_tag_commit() -> None:
@@ -1644,354 +2327,1511 @@ def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
     assert "no stale workflow block" in completed.stdout
 
 
-SHARED_TAG_STEP = "Choose the shared tags this release may move"
-PROMOTE_STEP = "Promote the tested digest to the version tags"
-PUBLISH_STEP = "Publish the draft"
-
-
-def _publish_steps() -> list[dict[str, Any]]:
-    return _steps(_load_yaml(PUBLISH)["jobs"]["publish"])
-
-
-def _run_shared_tags(
+def _install_publish_fakes(
     tmp_path: Path,
-    active: list[str],
     *,
-    version: str = "0.6.2",
+    tags: dict[str, str] | None = None,
+    body: str = "## What's Changed\n\n* a real change by @someone in #1\n",
+    active_tags: list[str] | None = None,
+    published_releases: list[str] | None = None,
     owner_type: str = "Organization",
-    owner_status: int = 0,
-    tags_status: int = 0,
-    repository: str = "Owner/Repo",
-) -> tuple[subprocess.CompletedProcess[str], dict[str, str], str]:
-    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], SHARED_TAG_STEP)
-    run = step.get("run")
-    assert isinstance(run, str), "the shared-tag step has no shell script"
-
-    bin_dir, gh_log, _docker_log = _fake_tools(
-        tmp_path, [], set(), owner_type=owner_type, active_tags=active
+) -> Path:
+    """Stub docker, cosign and gh with a local fake registry; no network."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docker-log").write_text("", encoding="utf-8")
+    (tmp_path / "cosign-log").write_text("", encoding="utf-8")
+    (tmp_path / "gh-log").write_text("", encoding="utf-8")
+    (tmp_path / "registry").write_text(
+        "".join(f"{ref} {digest}\n" for ref, digest in (tags or {}).items()),
+        encoding="utf-8",
     )
-    output = tmp_path / "github-output"
-    output.write_text("", encoding="utf-8")
+    (tmp_path / "active-tags").write_text(
+        "".join(f"{tag}\n" for tag in (active_tags or [])),
+        encoding="utf-8",
+    )
+    if published_releases is None:
+        published_releases = [
+            f"v{tag}"
+            for tag in (active_tags or [])
+            if re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag)
+        ]
+    (tmp_path / "releases").write_text(
+        "".join(f"{tag}\n" for tag in published_releases),
+        encoding="utf-8",
+    )
+    (tmp_path / "owner-type").write_text(f"{owner_type}\n", encoding="utf-8")
+    (tmp_path / "draft-body").write_text(body, encoding="utf-8")
+    docker = bin_dir / "docker"
+    docker.write_text(
+        r"""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
+if [ "${1:-}" = login ]; then
+  cat >/dev/null
+  exit 0
+fi
+if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ]; then
+  if [ "${3:-}" = inspect ]; then
+    ref="${4:-}"
+    digest=$(awk -v ref="$ref" '$1 == ref { print $2; exit }' "$FAKE_REGISTRY")
+    if [ -n "$digest" ]; then
+      printf '%s\n' "$digest"
+      exit 0
+    fi
+    if [ -n "${FAKE_INSPECT_ERROR:-}" ]; then
+      printf '%s\n' "$FAKE_INSPECT_ERROR" >&2
+    else
+      printf 'ERROR: %s: not found\n' "$ref" >&2
+    fi
+    exit 1
+  fi
+  if [ "${3:-}" = create ]; then
+    if [ "${FAKE_CREATE_FAIL:-0}" = 1 ]; then
+      printf 'create failed\n' >&2
+      exit 1
+    fi
+    target=""
+    prefer_index=true
+    shift 3
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --prefer-index=false) prefer_index=false; shift ;;
+        --prefer-index=true|--prefer-index) prefer_index=true; shift ;;
+        --tag) target="$2"; shift 2 ;;
+        --*) printf 'unsupported imagetools create flag %s\n' "$1" >&2; exit 2 ;;
+        *) source="$1"; shift ;;
+      esac
+    done
+    digest="${source#*@}"
+    if [ -n "${FAKE_CREATE_STORE_DIGEST:-}" ]; then
+      stored="$FAKE_CREATE_STORE_DIGEST"
+    elif [ "$prefer_index" = false ]; then
+      # --prefer-index=false copies a single manifest byte-for-byte, keeping
+      # the digest. The default wraps it in a new manifest list with a new
+      # digest, exactly as buildx does for a single non-index source.
+      stored="$digest"
+    else
+      stored="$FAKE_INDEX_WRAPPED_DIGEST"
+    fi
+    awk -v ref="$target" -v d="$stored" '$1 != ref { print } END { print ref, d }' \
+      "$FAKE_REGISTRY" > "$FAKE_REGISTRY.tmp"
+    mv "$FAKE_REGISTRY.tmp" "$FAKE_REGISTRY"
+    exit 0
+  fi
+fi
+exit 1
+""",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    cosign = bin_dir / "cosign"
+    cosign.write_text(
+        r"""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_COSIGN_LOG"
+fail="${FAKE_COSIGN_FAIL:-}"
+if [ "${1:-}" = sign ] && [ "$fail" = sign ]; then
+  echo "cosign sign failed" >&2
+  exit 1
+fi
+if [ "${1:-}" = verify ] && [ "$fail" = verify-signature ]; then
+  echo "signature verify failed" >&2
+  exit 1
+fi
+if [ "${1:-}" = verify-attestation ]; then
+  if [ "$fail" = verify-sbom ] \
+    && [[ " $* " == *" --type https://spdx.dev/Document/v2.3 "* ]]; then
+    echo "sbom verify failed" >&2
+    exit 1
+  fi
+  if [ "$fail" = verify-provenance ] \
+    && [[ " $* " == *" --type https://slsa.dev/provenance/v1 "* ]]; then
+    echo "provenance verify failed" >&2
+    exit 1
+  fi
+fi
+exit 0
+""",
+        encoding="utf-8",
+    )
+    cosign.chmod(0o755)
+    gh = bin_dir / "gh"
+    gh.write_text(
+        r"""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+if [ "${1:-}" = api ]; then
+  case "$*" in
+    *" --paginate "*)
+      if [ "${FAKE_TAGS_STATUS:-0}" != 0 ]; then exit "${FAKE_TAGS_STATUS}"; fi
+      cat "$FAKE_ACTIVE_TAGS"
+      exit 0
+      ;;
+    *" --jq .owner.type"*)
+      if [ "${FAKE_OWNER_STATUS:-0}" != 0 ]; then exit "${FAKE_OWNER_STATUS}"; fi
+      cat "$FAKE_OWNER_TYPE"
+      exit 0
+      ;;
+  esac
+  exit 1
+fi
+if [ "${1:-}" = release ] && [ "${2:-}" = view ]; then
+  case " $* " in
+    *" --json body "*) cat "$FAKE_BODY"; exit 0 ;;
+  esac
+  printf 'true\n'
+  exit 0
+fi
+if [ "${1:-}" = release ] && [ "${2:-}" = edit ]; then
+  previous=""
+  for argument in "$@"; do
+    if [ "$previous" = --notes-file ]; then
+      cp "$argument" "$FAKE_NOTES_OUT"
+    fi
+    previous="$argument"
+  done
+  exit 0
+fi
+if [ "${1:-}" = release ] && [ "${2:-}" = list ]; then
+  cat "$FAKE_RELEASES"
+  exit 0
+fi
+exit 1
+""",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    return bin_dir
+
+
+def _workflow_fake_env(
+    tmp_path: Path,
+    bin_dir: Path,
+    output: Path,
+    extra: dict[str, str] | None,
+) -> dict[str, str]:
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "Owner/Repo",
+        "GH_TOKEN": "token-123",
+        "GH_REPO": "Owner/Repo",
+        "FAKE_DOCKER_LOG": str(tmp_path / "docker-log"),
+        "FAKE_COSIGN_LOG": str(tmp_path / "cosign-log"),
+        "FAKE_GH_LOG": str(tmp_path / "gh-log"),
+        "FAKE_REGISTRY": str(tmp_path / "registry"),
+        "FAKE_RELEASES": str(tmp_path / "releases"),
+        "FAKE_BODY": str(tmp_path / "draft-body"),
+        "FAKE_NOTES_OUT": str(tmp_path / "edited-notes"),
+        "FAKE_ACTIVE_TAGS": str(tmp_path / "active-tags"),
+        "FAKE_OWNER_TYPE": str(tmp_path / "owner-type"),
+        "FAKE_COSIGN_FAIL": "",
+        "FAKE_CREATE_FAIL": "0",
+        "FAKE_INSPECT_ERROR": "",
+        "FAKE_CREATE_STORE_DIGEST": "",
+        "FAKE_INDEX_WRAPPED_DIGEST": INDEX_WRAPPED_DIGEST,
+        "FAKE_TAGS_STATUS": "0",
+        "FAKE_OWNER_STATUS": "0",
+        **(extra or {}),
+    }
+
+
+def _run_workflow_step(
+    tmp_path: Path,
+    job_name: str,
+    step_name: str,
+    bin_dir: Path,
+    output: Path,
+    extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+    assert job_name in jobs, f"publish.yml is missing the {job_name!r} job"
+    step = _step(jobs[job_name], step_name)
+    run = step.get("run")
+    assert isinstance(run, str), f"{step_name!r} has no shell script"
     bash = shutil.which("bash")
     assert bash is not None, "bash is required to run the workflow step"
-
-    env = {
-        **_base_env(bin_dir, tmp_path, output),
-        "VERSION": version,
-        "GITHUB_REPOSITORY": repository,
-        "FAKE_OWNER_STATUS": str(owner_status),
-        "FAKE_TAGS_STATUS": str(tags_status),
-    }
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
+        cwd=tmp_path,
         check=False,
         capture_output=True,
         text=True,
         encoding="utf-8",
-        env=env,
+        env=_workflow_fake_env(tmp_path, bin_dir, output, extra),
     )
-    return completed, _outputs(output), gh_log.read_text(encoding="utf-8")
 
 
-def test_the_shared_tags_decision_wiring_is_exact() -> None:
-    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
-    decision = _step(publish, SHARED_TAG_STEP)
-    promote = _step(publish, PROMOTE_STEP)
-    final = _step(publish, PUBLISH_STEP)
-
-    assert decision["id"] == "shared"
-    assert decision["env"]["VERSION"] == "${{ needs.resolve.outputs.version }}"
-    assert promote["env"]["PROMOTE_MINOR"] == "${{ steps.shared.outputs.promote_minor }}"
-    assert promote["env"]["PROMOTE_LATEST"] == "${{ steps.shared.outputs.promote_latest }}"
-    assert final["env"]["LATEST"] == "${{ steps.shared.outputs.promote_latest }}"
-
-
-@pytest.mark.parametrize(
-    ("active", "version", "promote_minor", "promote_latest"),
-    [
-        # Nothing promoted yet: both shared tags may move.
-        ([], "0.6.2", "true", "true"),
-        # The candidate is newer than its line and overall.
-        (["0.6.1"], "0.6.2", "true", "true"),
-        # A newer promotion is already active, even if its Release is a draft.
-        (["0.6.3"], "0.6.2", "false", "false"),
-        # A newer line blocks only latest; the candidate tops its own line.
-        (["0.7.0", "0.6.1"], "0.6.2", "true", "false"),
-        # A newer version in both the line and overall blocks both.
-        (["0.6.3", "0.7.0"], "0.6.2", "false", "false"),
-        # Equality is not backward: a re-run may republish its own version.
-        (["0.6.2"], "0.6.2", "true", "true"),
-        # Patch numbers compare as numbers, not strings: 10 is newer than 9.
-        (["0.6.9"], "0.6.10", "true", "true"),
-        # Only strict MAJOR.MINOR.PATCH images count; aliases and sha tags do not.
-        (
-            ["latest", "0.6", "sha-abc123", "0.6.3-rc1", "nightly", "0.6.1"],
-            "0.6.2",
-            "true",
-            "true",
-        ),
-    ],
-)
-def test_shared_tags_move_only_forward(
+def _run_publish_step(
     tmp_path: Path,
-    active: list[str],
-    version: str,
-    promote_minor: str,
-    promote_latest: str,
-) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, active, version=version)
+    step_name: str,
+    *,
+    tags: dict[str, str] | None = None,
+    body: str = "## What's Changed\n\n* a real change by @someone in #1\n",
+    extra: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    bin_dir = _install_publish_fakes(tmp_path, tags=tags, body=body)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    completed = _run_workflow_step(tmp_path, "publish", step_name, bin_dir, output, extra)
+    return completed, _outputs(output)
 
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert outputs == {
-        "promote_minor": promote_minor,
-        "promote_latest": promote_latest,
+
+def _run_shared_tags_in_place(
+    tmp_path: Path,
+    bin_dir: Path,
+    *,
+    tag: str,
+    extra: dict[str, str] | None = None,
+) -> tuple[
+    subprocess.CompletedProcess[str],
+    subprocess.CompletedProcess[str] | None,
+    dict[str, str],
+]:
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    base_extra = {"TAG": tag, **(extra or {})}
+    decision = _run_workflow_step(
+        tmp_path, "shared-tags", SHARED_DECIDE_STEP, bin_dir, output, base_extra
+    )
+    outputs = _outputs(output)
+    if decision.returncode != 0:
+        return decision, None, outputs
+    output.write_text("", encoding="utf-8")
+    move = _run_workflow_step(
+        tmp_path,
+        "shared-tags",
+        SHARED_MOVE_STEP,
+        bin_dir,
+        output,
+        {
+            **base_extra,
+            "IMAGE": outputs["image"],
+            "LATEST_VERSION": outputs["latest_version"],
+            "LATEST_RELEASE_VERSION": outputs["latest_release_version"],
+            "LINE_TAGS": outputs["line_tags"],
+        },
+    )
+    return decision, move, outputs
+
+
+def _run_shared_tags(
+    tmp_path: Path,
+    *,
+    tag: str,
+    tags: dict[str, str],
+    active_tags: list[str],
+    published_releases: list[str] | None = None,
+    owner_type: str = "Organization",
+    extra: dict[str, str] | None = None,
+) -> tuple[
+    subprocess.CompletedProcess[str],
+    subprocess.CompletedProcess[str] | None,
+    dict[str, str],
+]:
+    bin_dir = _install_publish_fakes(
+        tmp_path,
+        tags=tags,
+        active_tags=active_tags,
+        published_releases=published_releases,
+        owner_type=owner_type,
+    )
+    return _run_shared_tags_in_place(tmp_path, bin_dir, tag=tag, extra=extra)
+
+
+def _tool_lines(path: Path) -> list[list[str]]:
+    return [line.split() for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def _registry_tags(tmp_path: Path) -> dict[str, str]:
+    registry = tmp_path / "registry"
+    return {
+        ref: digest
+        for line in registry.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+        for ref, digest in [line.split()]
     }
 
 
-def test_a_promoted_newer_draft_blocks_an_older_release(tmp_path: Path) -> None:
-    # Its Release may still be a draft, but its promotion already moved tags.
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.3"], version="0.6.2")
-
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert outputs == {"promote_minor": "false", "promote_latest": "false"}
-
-
-def test_an_unpromoted_newer_draft_does_not_block_an_older_release(tmp_path: Path) -> None:
-    # Its promotion never ran, so the package carries no 0.6.3 tag yet.
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], version="0.6.2")
-
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert outputs == {"promote_minor": "true", "promote_latest": "true"}
+def _docker_creates(tmp_path: Path) -> list[list[str]]:
+    return [
+        line
+        for line in _tool_lines(tmp_path / "docker-log")
+        if line[:3] == ["buildx", "imagetools", "create"]
+    ]
 
 
-def test_the_decision_reads_active_package_tags(tmp_path: Path) -> None:
-    completed, _decision_outputs, gh_log = _run_shared_tags(tmp_path, ["0.6.1"])
+class _ConcurrencyGroup:
+    """GitHub Actions concurrency: one running and one pending run at most.
 
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    calls = [line.split() for line in gh_log.splitlines()]
-    assert ["api", "repos/Owner/Repo", "--jq", ".owner.type"] in calls
-    assert [
-        "api",
-        "--paginate",
-        "orgs/Owner/packages/container/repo/versions?per_page=100&state=active",
-        "--jq",
-        ".[].metadata.container.tags[]?",
-    ] in calls
-    # The active package tags are the only version source: the draft-release
-    # list is no longer consulted, under either spelling (`list`/`ls`).
-    assert "release list" not in gh_log
-    assert "release ls" not in gh_log
-    assert not any(call[:2] in (["release", "list"], ["release", "ls"]) for call in calls)
+    A new run queued while another is pending cancels that pending run; the
+    running run completes unaffected (cancel-in-progress: false).
+    """
 
+    def __init__(self) -> None:
+        self.running: str | None = None
+        self.pending: str | None = None
+        self.cancelled: list[str] = []
+        self.executed: list[str] = []
 
-def test_a_user_owner_reads_the_public_user_package_scope(tmp_path: Path) -> None:
-    completed, _decision_outputs, gh_log = _run_shared_tags(tmp_path, ["0.6.1"], owner_type="User")
+    def submit(self, name: str) -> None:
+        if self.running is None:
+            self.running = name
+            return
+        if self.pending is not None:
+            self.cancelled.append(self.pending)
+        self.pending = name
 
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    calls = [line.split() for line in gh_log.splitlines()]
-    assert [
-        "api",
-        "--paginate",
-        "users/Owner/packages/container/repo/versions",
-        "--jq",
-        ".[].metadata.container.tags[]?",
-    ] in calls
-    # The user endpoint documents no query at all: `--paginate` discovers the
-    # pages, and the listing is public packages only.
-    assert "users/Owner/packages/container/repo/versions?" not in gh_log
+    def finish(self) -> str:
+        assert self.running is not None, "no run is active"
+        finished = self.running
+        self.executed.append(finished)
+        self.running = self.pending
+        self.pending = None
+        return finished
 
 
-def test_an_unknown_owner_type_fails_closed(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, [], owner_type="Enterprise")
-
-    assert completed.returncode != 0
-    assert outputs == {}, "an unknown owner type must not promote anything"
-
-
-def test_an_empty_owner_type_fails_closed(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, [], owner_type="")
-
-    assert completed.returncode != 0
-    assert outputs == {}, "an empty owner type must not promote anything"
+def _sync_active_tags(tmp_path: Path) -> None:
+    """Make the fake package listing name every tag now in the fake registry."""
+    tags = sorted(ref.rsplit(":", 1)[1] for ref in _registry_tags(tmp_path))
+    (tmp_path / "active-tags").write_text("".join(f"{tag}\n" for tag in tags), encoding="utf-8")
 
 
-def test_a_failed_owner_lookup_decides_nothing(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], owner_status=1)
-
-    assert completed.returncode != 0
-    assert outputs == {}, "a failed owner lookup must not promote anything"
-
-
-def test_a_failed_package_listing_decides_nothing(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], tags_status=1)
-
-    assert completed.returncode != 0
-    assert outputs == {}, "a failed package listing must not promote anything"
-
-
-def test_an_invalid_candidate_version_fails_closed(tmp_path: Path) -> None:
-    completed, outputs, _gh_log = _run_shared_tags(tmp_path, ["0.6.1"], version="0.6.2-rc1")
-
-    assert completed.returncode != 0
-    assert outputs == {}, "a failed decision must not promote anything"
-    assert "MAJOR.MINOR.PATCH" in completed.stdout + completed.stderr
-
-
-def test_the_shared_tag_decision_runs_before_promotion() -> None:
-    names = [step.get("name") for step in _publish_steps()]
-
-    assert names.index(SHARED_TAG_STEP) < names.index(PROMOTE_STEP)
-    assert names.index(SHARED_TAG_STEP) < names.index(PUBLISH_STEP)
+def _publish_needs(version: str, digest: str, *, sha: str = HEAD_SHA) -> dict[str, dict[str, str]]:
+    source = f"{SHARED_IMAGE}:sha-{sha}"
+    return {
+        "resolve": {
+            "tag": f"v{version}",
+            "version": version,
+            "commit": sha,
+            "image": SHARED_IMAGE,
+            "major_minor": version.rsplit(".", 1)[0],
+            "source": source,
+            "internal_commits": "",
+            "previous_tag": "",
+        },
+        "container": {
+            "source": source,
+            "size": "300000000",
+            "digest": digest,
+        },
+    }
 
 
-def test_the_final_publish_job_serializes_every_tag_globally() -> None:
+def _expand_step_value(
+    value: str,
+    *,
+    needs: dict[str, dict[str, str]],
+    steps: dict[str, dict[str, str]],
+    outcomes: dict[str, str],
+) -> str:
+    for literal, replacement in (
+        ("${{ secrets.GITHUB_TOKEN }}", "token-123"),
+        ("${{ github.repository }}", "Owner/Repo"),
+        ("${{ github.actor }}", "tester"),
+    ):
+        value = value.replace(literal, replacement)
+    return _expand_expression(value, needs=needs, steps=steps, outcomes=outcomes)
+
+
+def _run_publish_job(
+    tmp_path: Path,
+    bin_dir: Path,
+    *,
+    needs: dict[str, dict[str, str]],
+    extra_env: dict[str, str] | None = None,
+) -> tuple[
+    bool,
+    dict[str, subprocess.CompletedProcess[str]],
+    dict[str, str],
+]:
+    """Run the publish job's shell steps with Actions' step conditions.
+
+    Steps that use an action have no shell and are treated as succeeded; the
+    structure tests pin their inputs and order. Every shell step runs against
+    the shared fake tools in ``tmp_path``.
+    """
+    steps = _steps(_load_yaml(PUBLISH)["jobs"]["publish"])
+    output = tmp_path / "github-output"
+    failed = False
+    results: dict[str, subprocess.CompletedProcess[str]] = {}
+    outcomes: dict[str, str] = {}
+    step_outputs: dict[str, dict[str, str]] = {}
+    for step in steps:
+        name = str(step.get("name", ""))
+        step_id = str(step["id"]) if step.get("id") is not None else ""
+        condition = step.get("if")
+        assert condition in (None, "failure()"), (
+            f"{name!r} has unsupported if condition {condition!r}; extend the simulator"
+        )
+        if condition == "failure()":
+            if not failed:
+                if step_id:
+                    outcomes[step_id] = "skipped"
+                continue
+        elif failed:
+            if step_id:
+                outcomes[step_id] = "skipped"
+            continue
+        if "run" not in step:
+            if step_id:
+                outcomes[step_id] = "success"
+            continue
+        raw_env = cast("dict[str, Any]", step.get("env") or {})
+        env = {
+            str(key): _expand_step_value(
+                str(value), needs=needs, steps=step_outputs, outcomes=outcomes
+            )
+            for key, value in raw_env.items()
+        }
+        output.write_text("", encoding="utf-8")
+        completed = _run_workflow_step(
+            tmp_path,
+            "publish",
+            name,
+            bin_dir,
+            output,
+            {**env, **(extra_env or {})},
+        )
+        results[name] = completed
+        produced = _outputs(output)
+        if step_id and produced:
+            step_outputs[step_id] = produced
+        if completed.returncode != 0:
+            failed = True
+            if step_id:
+                outcomes[step_id] = "failure"
+        elif step_id:
+            outcomes[step_id] = "success"
+    return not failed, results, outcomes
+
+
+def test_the_shared_tags_job_serializes_every_tag_globally() -> None:
+    shared = _load_yaml(PUBLISH)["jobs"]["shared-tags"]
+    concurrency = shared["concurrency"]
     publish = _load_yaml(PUBLISH)["jobs"]["publish"]
-    concurrency = publish["concurrency"]
 
     group = str(concurrency["group"])
     assert group.strip(), "the promotion lane needs a name"
     assert "${{" not in group, "the promotion lane must be a constant shared by every tag"
     assert concurrency["cancel-in-progress"] == "false"
+    assert "concurrency" not in publish, "publication must not wait behind shared tags"
 
 
-def _run_promotion(
+def test_shared_tags_moves_latest_and_every_line_tag_to_the_newest_digests(
     tmp_path: Path,
-    promote_minor: str,
-    promote_latest: str,
-    *,
-    fail_on: int = 0,
-) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
-    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PROMOTE_STEP)
-    run = step.get("run")
-    assert isinstance(run, str), "the promotion step has no shell script"
-
-    bin_dir, _gh_log, docker_log = _fake_tools(tmp_path, [], set())
-    output = tmp_path / "github-output"
-    output.write_text("", encoding="utf-8")
-    bash = shutil.which("bash")
-    assert bash is not None, "bash is required to run the workflow step"
-
-    env = {
-        **_base_env(bin_dir, tmp_path, output),
-        "IMAGE": "ghcr.io/owner/repo",
-        "SOURCE": "ghcr.io/owner/repo:sha-abc123",
-        "VERSION": "0.6.2",
-        "MAJOR_MINOR": "0.6",
-        "PROMOTE_MINOR": promote_minor,
-        "PROMOTE_LATEST": promote_latest,
-        "FAKE_CREATE_FAIL_ON": str(fail_on),
+) -> None:
+    tags = {
+        f"{SHARED_IMAGE}:2.0.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:1.2.1": INDEX_WRAPPED_DIGEST,
     }
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
-        [bash, "-c", run],
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
+
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.2.3",
+        tags=tags,
+        active_tags=[
+            "2.0.0",
+            "1.2.1",
+            "1.2.3",
+            "latest",
+            "1.2",
+            "sha-deadbeef",
+            "1.2.3-rc.1",
+            "01.2.3",
+            "1.2.3.4",
+        ],
     )
-    calls = [line.split() for line in docker_log.read_text(encoding="utf-8").splitlines()]
-    return completed, calls
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs == {
+        "image": SHARED_IMAGE,
+        "latest_version": "2.0.0",
+        "latest_release_version": "2.0.0",
+        "line_tags": "1.2=1.2.3 2.0=2.0.0",
+    }
+    assert _registry_tags(tmp_path) == {
+        f"{SHARED_IMAGE}:2.0.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:1.2.1": INDEX_WRAPPED_DIGEST,
+        f"{SHARED_IMAGE}:latest": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:2.0": CANDIDATE_DIGEST,
+    }
+    assert _docker_creates(tmp_path) == [
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            f"{SHARED_IMAGE}:latest",
+            f"{SHARED_IMAGE}@{CANDIDATE_DIGEST}",
+        ],
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            f"{SHARED_IMAGE}:1.2",
+            f"{SHARED_IMAGE}@{OTHER_DIGEST}",
+        ],
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            f"{SHARED_IMAGE}:2.0",
+            f"{SHARED_IMAGE}@{CANDIDATE_DIGEST}",
+        ],
+    ]
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert (
+        "api --paginate orgs/Owner/packages/container/repo/versions?per_page=100&state=active"
+        in gh_log
+    )
+    assert "release edit v2.0.0 --latest=true" in gh_log
+    assert "release edit v1.2.3" not in gh_log
+
+
+def test_shared_tags_skips_moves_when_the_shared_tags_already_match(tmp_path: Path) -> None:
+    tags = {
+        f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.0": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:latest": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.3": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2": OTHER_DIGEST,
+    }
+
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags=tags,
+        active_tags=["1.3.0", "1.2.0"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs["latest_version"] == "1.3.0"
+    assert outputs["line_tags"] == "1.2=1.2.0 1.3=1.3.0"
+    assert _docker_creates(tmp_path) == [], "a matching shared tag must not be re-created"
+    assert _registry_tags(tmp_path) == tags
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release edit v1.3.0 --latest=true" in gh_log
+
+
+def test_an_older_run_never_downgrades_latest(tmp_path: Path) -> None:
+    tags = {
+        f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:latest": CANDIDATE_DIGEST,
+    }
+
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.2.3",
+        tags=tags,
+        active_tags=["1.3.0", "1.2.3"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs["latest_version"] == "1.3.0"
+    assert outputs["line_tags"] == "1.2=1.2.3 1.3=1.3.0"
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == CANDIDATE_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.2"] == OTHER_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.3"] == CANDIDATE_DIGEST
+    assert _docker_creates(tmp_path) == [
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            f"{SHARED_IMAGE}:1.2",
+            f"{SHARED_IMAGE}@{OTHER_DIGEST}",
+        ],
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            f"{SHARED_IMAGE}:1.3",
+            f"{SHARED_IMAGE}@{CANDIDATE_DIGEST}",
+        ],
+    ]
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release edit v1.3.0 --latest=true" in gh_log
+    assert "release edit v1.2.3" not in gh_log
+
+
+def test_github_latest_ignores_a_newer_draft_release(tmp_path: Path) -> None:
+    # v1.3.0 moved its version tag before recording draft notes failed, so the
+    # package has 1.3.0 active while its Release is still a draft. An older job
+    # still moves the registry aliases to 1.3.0 (anti-downgrade) but must not
+    # request GitHub Latest on the draft: Latest goes to the newest PUBLISHED
+    # release instead.
+    tags = {
+        f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": OTHER_DIGEST,
+    }
+
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.2.3",
+        tags=tags,
+        active_tags=["1.3.0", "1.2.3"],
+        published_releases=["v1.2.3"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs["latest_version"] == "1.3.0"
+    assert outputs["latest_release_version"] == "1.2.3"
+    assert outputs["line_tags"] == "1.2=1.2.3 1.3=1.3.0"
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == CANDIDATE_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.2"] == OTHER_DIGEST
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.3"] == CANDIDATE_DIGEST
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release list --exclude-drafts --limit 100 --json tagName" in gh_log
+    assert "release edit v1.2.3 --latest=true" in gh_log
+    assert "release edit v1.3.0" not in gh_log
+
+
+def test_a_shared_tag_read_back_mismatch_fails_the_job(tmp_path: Path) -> None:
+    tags = {f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST}
+
+    decision, move, _outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags=tags,
+        active_tags=["1.3.0"],
+        extra={"FAKE_CREATE_STORE_DIGEST": OTHER_DIGEST},
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode != 0
+    combined = move.stdout + move.stderr
+    assert "after the move" in combined
+    assert CANDIDATE_DIGEST in combined
+    assert OTHER_DIGEST in combined
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == OTHER_DIGEST
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release edit" not in gh_log
+
+
+@pytest.mark.parametrize("tag", ["v1.2", "v1.2.3-rc.1", "v01.2.3", "v1.2.3.4"])
+def test_a_malformed_candidate_version_fails_closed(tmp_path: Path, tag: str) -> None:
+    decision, move, outputs = _run_shared_tags(tmp_path, tag=tag, tags={}, active_tags=["1.2.3"])
+
+    assert decision.returncode != 0
+    assert move is None
+    assert outputs == {}
+    combined = decision.stdout + decision.stderr
+    assert "not strict MAJOR.MINOR.PATCH" in combined
+    assert (tmp_path / "docker-log").read_text(encoding="utf-8") == ""
+
+
+def test_shared_tags_fails_closed_when_the_package_api_fails(tmp_path: Path) -> None:
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags={f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST},
+        active_tags=["1.3.0"],
+        extra={"FAKE_TAGS_STATUS": "1"},
+    )
+
+    assert decision.returncode != 0
+    assert move is None
+    assert outputs == {}
+    assert "release edit" not in (tmp_path / "gh-log").read_text(encoding="utf-8")
+
+
+def test_shared_tags_fails_closed_on_an_unknown_owner_type(tmp_path: Path) -> None:
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags={f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST},
+        active_tags=["1.3.0"],
+        owner_type="Enterprise",
+    )
+
+    assert decision.returncode != 0
+    assert move is None
+    assert outputs == {}
+    assert "neither User nor Organization" in decision.stdout + decision.stderr
+
+
+def test_shared_tags_uses_the_user_package_endpoint_for_a_user_owner(tmp_path: Path) -> None:
+    decision, move, outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags={f"{SHARED_IMAGE}:1.3.0": CANDIDATE_DIGEST},
+        active_tags=["1.3.0"],
+        owner_type="User",
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs["latest_version"] == "1.3.0"
+    assert outputs["line_tags"] == "1.3=1.3.0"
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "api --paginate users/Owner/packages/container/repo/versions --jq" in gh_log
+    assert "state=active" not in gh_log
+    assert "release edit v1.3.0 --latest=true" in gh_log
+
+
+def test_shared_tags_fails_closed_when_a_newest_digest_cannot_be_resolved(tmp_path: Path) -> None:
+    decision, move, _outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags={},
+        active_tags=["1.3.0"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode != 0
+    assert "could not read version tag" in move.stdout + move.stderr
+    assert _docker_creates(tmp_path) == []
+    assert "release edit" not in (tmp_path / "gh-log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("digest", ["not-a-digest", "sha256:short"])
+def test_shared_tags_fails_closed_on_an_invalid_version_digest(tmp_path: Path, digest: str) -> None:
+    decision, move, _outputs = _run_shared_tags(
+        tmp_path,
+        tag="v1.3.0",
+        tags={f"{SHARED_IMAGE}:1.3.0": digest},
+        active_tags=["1.3.0"],
+    )
+
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode != 0
+    assert "invalid digest" in move.stdout + move.stderr
+    assert _docker_creates(tmp_path) == []
+    assert "release edit" not in (tmp_path / "gh-log").read_text(encoding="utf-8")
+
+
+def test_sign_step_signs_the_digest_without_resolving_a_tag(tmp_path: Path) -> None:
+    completed, outputs = _run_publish_step(
+        tmp_path,
+        SIGN_STEP,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+        },
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert outputs == {}, "signing must not re-export a resolved digest"
+    assert _tool_lines(tmp_path / "cosign-log") == [
+        ["sign", "--yes", f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    ]
+    assert (tmp_path / "docker-log").read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize(
-    ("promote_minor", "promote_latest", "shared"),
+    ("step_name", "command", "predicate_type"),
     [
-        ("false", "false", []),
-        ("true", "false", ["ghcr.io/owner/repo:0.6"]),
-        ("false", "true", ["ghcr.io/owner/repo:latest"]),
+        (VERIFY_SIGNATURE_STEP, "verify", None),
+        (VERIFY_SBOM_STEP, "verify-attestation", "https://spdx.dev/Document/v2.3"),
+        (VERIFY_PROVENANCE_STEP, "verify-attestation", "https://slsa.dev/provenance/v1"),
+    ],
+    ids=["signature", "sbom", "provenance"],
+)
+@pytest.mark.parametrize(
+    ("repository", "identity"),
+    [
+        ("Owner/Repo", r"^https://github\.com/Owner/Repo/\.github/workflows/publish\.yml@"),
         (
-            "true",
-            "true",
-            ["ghcr.io/owner/repo:0.6", "ghcr.io/owner/repo:latest"],
+            "Owner/Repo.name",
+            r"^https://github\.com/Owner/Repo\.name/\.github/workflows/publish\.yml@",
         ),
     ],
+    ids=["plain", "dotted-repo"],
 )
-def test_promotion_creates_the_version_tag_then_the_allowed_shared_tags(
+def test_cosign_verify_pins_the_workflow_identity_and_predicate_type(
     tmp_path: Path,
-    promote_minor: str,
-    promote_latest: str,
-    shared: list[str],
+    step_name: str,
+    command: str,
+    predicate_type: str | None,
+    repository: str,
+    identity: str,
 ) -> None:
-    completed, calls = _run_promotion(tmp_path, promote_minor, promote_latest)
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        step_name,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "GITHUB_REPOSITORY": repository,
+        },
+    )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert calls[0] == [
-        "buildx",
-        "imagetools",
-        "create",
-        "--tag",
-        "ghcr.io/owner/repo:0.6.2",
-        "ghcr.io/owner/repo:sha-abc123",
-    ], "the release's own version tag always moves, first, from the candidate"
-    if not shared:
-        assert len(calls) == 1, "no shared tag was allowed, so there is no second call"
-        return
-    assert len(calls) == 2, "the shared tags move in one call after the version tag"
-    expected_arguments = [value for tag in shared for value in ("--tag", tag)]
+    calls = _tool_lines(tmp_path / "cosign-log")
+    assert len(calls) == 1, calls
+    arguments = calls[0]
+    assert arguments[0] == command
+    if predicate_type is None:
+        assert "--type" not in arguments
+    else:
+        assert arguments[arguments.index("--type") + 1] == predicate_type
+    assert arguments[arguments.index("--certificate-identity-regexp") + 1] == identity
+    assert (
+        arguments[arguments.index("--certificate-oidc-issuer") + 1]
+        == "https://token.actions.githubusercontent.com"
+    )
+    assert arguments[-1] == f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+
+
+@pytest.mark.parametrize(
+    "failed_step",
+    [
+        SIGN_STEP,
+        SBOM_STEP,
+        SBOM_CHECK_STEP,
+        SBOM_ATTEST_STEP,
+        PROVENANCE_ATTEST_STEP,
+        VERIFY_SIGNATURE_STEP,
+        VERIFY_SBOM_STEP,
+        VERIFY_PROVENANCE_STEP,
+    ],
+)
+def test_a_failure_before_promotion_leaves_the_version_tag_untouched(failed_step: str) -> None:
+    steps = _steps(_load_yaml(PUBLISH)["jobs"]["publish"])
+    names = [str(step.get("name", "")) for step in steps]
+    failure_index = names.index(failed_step)
+    promote_index = names.index(PROMOTE_STEP)
+    assert failure_index < promote_index
+
+    promote = steps[promote_index]
+    assert "if" not in promote, "promotion must keep the default success condition"
+    assert "continue-on-error" not in promote
+    for step in steps[failure_index:promote_index]:
+        assert not step.get("if"), f"{step.get('name')} can run after {failed_step} failed"
+        assert not step.get("continue-on-error"), f"{step.get('name')} ignores failure"
+
+
+@pytest.mark.parametrize(
+    ("step_name", "cosign_fail"),
+    [
+        (SIGN_STEP, "sign"),
+        (VERIFY_SIGNATURE_STEP, "verify-signature"),
+        (VERIFY_SBOM_STEP, "verify-sbom"),
+        (VERIFY_PROVENANCE_STEP, "verify-provenance"),
+    ],
+    ids=["sign", "verify-signature", "verify-sbom", "verify-provenance"],
+)
+def test_a_failed_cosign_step_stops_before_any_promotion(
+    tmp_path: Path, step_name: str, cosign_fail: str
+) -> None:
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        step_name,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+            "FAKE_COSIGN_FAIL": cosign_fail,
+        },
+    )
+
+    assert completed.returncode != 0
+    assert (tmp_path / "docker-log").read_text(encoding="utf-8") == ""
+
+
+def test_the_sbom_must_be_present_and_non_empty(tmp_path: Path) -> None:
+    for name, content in (("missing", None), ("empty", "")):
+        case = tmp_path / name
+        case.mkdir()
+        if content is not None:
+            (case / "sbom.spdx.json").write_text(content, encoding="utf-8")
+        completed, _outputs = _run_publish_step(case, SBOM_CHECK_STEP)
+        assert completed.returncode != 0, name
+        assert "sbom.spdx.json" in completed.stdout + completed.stderr
+        assert (case / "docker-log").read_text(encoding="utf-8") == ""
+
+    present = tmp_path / "present"
+    present.mkdir()
+    (present / "sbom.spdx.json").write_text('{"spdxVersion": "SPDX-2.3"}\n', encoding="utf-8")
+    completed, _outputs = _run_publish_step(present, SBOM_CHECK_STEP)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_promotion_creates_the_version_tag_from_the_digest_and_reads_it_back(
+    tmp_path: Path,
+) -> None:
+    version_ref = "ghcr.io/owner/repo:1.2.3"
+    digest_ref = f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"
+
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+        },
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    inspect = ["buildx", "imagetools", "inspect", version_ref, "--format", "{{.Manifest.Digest}}"]
+    assert _tool_lines(tmp_path / "docker-log") == [
+        inspect,
+        [
+            "buildx",
+            "imagetools",
+            "create",
+            "--prefer-index=false",
+            "--tag",
+            version_ref,
+            digest_ref,
+        ],
+        inspect,
+    ]
+    assert (tmp_path / "registry").read_text(encoding="utf-8") == (
+        f"{version_ref} {CANDIDATE_DIGEST}\n"
+    )
+
+
+def test_an_existing_version_tag_with_the_same_digest_resumes_idempotently(
+    tmp_path: Path,
+) -> None:
+    version_ref = "ghcr.io/owner/repo:1.2.3"
+
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        tags={version_ref: CANDIDATE_DIGEST},
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+        },
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "already names" in completed.stdout + completed.stderr
+    calls = _tool_lines(tmp_path / "docker-log")
+    assert not any("create" in call for call in calls), calls
+    assert (tmp_path / "registry").read_text(encoding="utf-8") == (
+        f"{version_ref} {CANDIDATE_DIGEST}\n"
+    )
+
+
+def test_an_existing_version_tag_with_another_digest_is_refused_not_overwritten(
+    tmp_path: Path,
+) -> None:
+    version_ref = "ghcr.io/owner/repo:1.2.3"
+
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        tags={version_ref: OTHER_DIGEST},
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+        },
+    )
+
+    assert completed.returncode != 0
+    output = completed.stdout + completed.stderr
+    assert OTHER_DIGEST in output
+    assert CANDIDATE_DIGEST in output
+    calls = _tool_lines(tmp_path / "docker-log")
+    assert calls == [
+        ["buildx", "imagetools", "inspect", version_ref, "--format", "{{.Manifest.Digest}}"]
+    ]
+    assert (tmp_path / "registry").read_text(encoding="utf-8") == (
+        f"{version_ref} {OTHER_DIGEST}\n"
+    )
+
+
+def test_a_version_tag_read_back_mismatch_fails_the_promotion(tmp_path: Path) -> None:
+    version_ref = "ghcr.io/owner/repo:1.2.3"
+
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+            "FAKE_CREATE_STORE_DIGEST": OTHER_DIGEST,
+        },
+    )
+
+    assert completed.returncode != 0
+    output = completed.stdout + completed.stderr
+    assert OTHER_DIGEST in output
+    assert CANDIDATE_DIGEST in output
+    calls = _tool_lines(tmp_path / "docker-log")
+    assert len(calls) == 3, calls
     assert calls[1] == [
         "buildx",
         "imagetools",
         "create",
-        *expected_arguments,
-        "ghcr.io/owner/repo:0.6.2",
-    ], "the shared tags copy the version tag, so the version marker must already exist"
+        "--prefer-index=false",
+        "--tag",
+        version_ref,
+        f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}",
+    ]
+    assert calls[2] == [
+        "buildx",
+        "imagetools",
+        "inspect",
+        version_ref,
+        "--format",
+        "{{.Manifest.Digest}}",
+    ]
 
 
-def test_a_failed_version_promotion_stops_before_any_shared_tag(tmp_path: Path) -> None:
-    completed, calls = _run_promotion(tmp_path, "true", "true", fail_on=1)
-
-    assert completed.returncode != 0
-    assert len(calls) == 1, "a failed version tag must not start the shared-tag call"
-
-
-def test_a_failed_shared_promotion_fails_the_step(tmp_path: Path) -> None:
-    completed, calls = _run_promotion(tmp_path, "true", "false", fail_on=2)
-
-    assert completed.returncode != 0
-    assert len(calls) == 2
-
-
-def _run_publish(tmp_path: Path, latest: str) -> tuple[subprocess.CompletedProcess[str], str]:
-    step = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PUBLISH_STEP)
-    run = step.get("run")
-    assert isinstance(run, str), "the publish step has no shell script"
-
-    bin_dir, gh_log, _docker_log = _fake_tools(tmp_path, [], set())
-    output = tmp_path / "github-output"
-    output.write_text("", encoding="utf-8")
-    bash = shutil.which("bash")
-    assert bash is not None, "bash is required to run the workflow step"
-
-    env = {
-        **_base_env(bin_dir, tmp_path, output),
-        "TAG": "v0.6.2",
-        "LATEST": latest,
-    }
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
-        [bash, "-c", run],
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
+def test_a_version_tag_inspect_error_fails_closed_without_moving(tmp_path: Path) -> None:
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+            "FAKE_INSPECT_ERROR": "unauthorized: authentication required",
+        },
     )
-    return completed, gh_log.read_text(encoding="utf-8")
+
+    assert completed.returncode != 0
+    assert "unauthorized" in completed.stdout + completed.stderr
+    calls = _tool_lines(tmp_path / "docker-log")
+    assert len(calls) == 1 and "create" not in calls[0], calls
 
 
-@pytest.mark.parametrize("latest", ["true", "false"])
-def test_publish_uses_the_computed_latest_flag(tmp_path: Path, latest: str) -> None:
-    completed, gh_log = _run_publish(tmp_path, latest)
+def test_a_failed_version_tag_create_does_not_read_back(tmp_path: Path) -> None:
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        PROMOTE_STEP,
+        extra={
+            "IMAGE": "ghcr.io/owner/repo",
+            "DIGEST": CANDIDATE_DIGEST,
+            "VERSION": "1.2.3",
+            "FAKE_CREATE_FAIL": "1",
+        },
+    )
+
+    assert completed.returncode != 0
+    calls = _tool_lines(tmp_path / "docker-log")
+    assert len(calls) == 2 and calls[1][2] == "create", calls
+
+
+def test_the_digest_block_is_written_from_the_tested_digest(tmp_path: Path) -> None:
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        "Record the digest and the size in the draft notes",
+        extra={
+            "TAG": "v1.2.3",
+            "IMAGE": "ghcr.io/owner/repo",
+            "VERSION": "1.2.3",
+            "DIGEST": CANDIDATE_DIGEST,
+            "SIZE": "300000000",
+        },
+    )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert f"release edit v0.6.2 --draft=false --latest={latest}" in gh_log
+    assert (tmp_path / "docker-log").read_text(encoding="utf-8") == ""
+    notes = (tmp_path / "edited-notes").read_text(encoding="utf-8")
+    assert "**Image:** `ghcr.io/owner/repo:1.2.3`" in notes
+    assert f"digest `{CANDIDATE_DIGEST}`" in notes
+    assert "candidate size 300000000 bytes" in notes
 
 
-def test_publish_refuses_an_undecided_latest_flag(tmp_path: Path) -> None:
-    completed, gh_log = _run_publish(tmp_path, "")
+def test_publish_publishes_the_draft_with_latest_false(tmp_path: Path) -> None:
+    completed, _outputs = _run_publish_step(tmp_path, PUBLISH_STEP, extra={"TAG": "v1.2.3"})
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release edit v1.2.3 --draft=false --latest=false" in gh_log
+    assert "latest=true" not in gh_log
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected", "forbidden"),
+    [
+        ("skipped", "No image was published", "moved"),
+        ("failure", "The image promotion did not complete", "No image was published"),
+        ("success", "The version tag moved", "No image was published"),
+    ],
+    ids=["before-promotion", "during-promotion", "after-version-tag"],
+)
+def test_the_failure_warning_matches_the_promotion_outcome(
+    tmp_path: Path, outcome: str, expected: str, forbidden: str
+) -> None:
+    completed, _outputs = _run_publish_step(
+        tmp_path,
+        "Say so when the promotion did not happen",
+        extra={
+            "TAG": "v1.2.3",
+            "IMAGE": "ghcr.io/owner/repo",
+            "PROMOTED": outcome,
+        },
+    )
 
     assert completed.returncode != 0
-    assert "did not decide" in completed.stdout + completed.stderr
-    assert "release edit" not in gh_log, "an undecided release must never publish"
+    notes = (tmp_path / "edited-notes").read_text(encoding="utf-8")
+    assert expected in notes
+    assert forbidden not in notes
+
+
+def test_three_overlapping_releases_keep_every_version_and_never_downgrade_latest(
+    tmp_path: Path,
+) -> None:
+    digests = {
+        "1.2.0": "sha256:" + "1" * 64,
+        "1.3.0": "sha256:" + "2" * 64,
+        "1.2.1": "sha256:" + "3" * 64,
+    }
+    bin_dir = _install_publish_fakes(tmp_path, tags={}, active_tags=[])
+    (tmp_path / "sbom.spdx.json").write_text('{"spdxVersion": "SPDX-2.3"}\n', encoding="utf-8")
+    group = _ConcurrencyGroup()
+
+    def publish_release(version: str) -> None:
+        succeeded, results, _outcomes = _run_publish_job(
+            tmp_path, bin_dir, needs=_publish_needs(version, digests[version])
+        )
+        assert succeeded, {
+            name: result.stdout + result.stderr
+            for name, result in results.items()
+            if result.returncode != 0
+        }
+        assert results[PUBLISH_STEP].returncode == 0
+        _sync_active_tags(tmp_path)
+        with (tmp_path / "releases").open("a", encoding="utf-8") as handle:
+            handle.write(f"v{version}\n")
+
+    def run_shared(version: str) -> dict[str, str]:
+        _sync_active_tags(tmp_path)
+        decision, move, outputs = _run_shared_tags_in_place(tmp_path, bin_dir, tag=f"v{version}")
+        assert decision.returncode == 0, decision.stdout + decision.stderr
+        assert move is not None, decision.stdout + decision.stderr
+        assert move.returncode == 0, move.stdout + move.stderr
+        return outputs
+
+    # Release 1.2.0 publishes and its shared-tags job takes the lane.
+    publish_release("1.2.0")
+    group.submit("1.2.0")
+    assert run_shared("1.2.0") == {
+        "image": SHARED_IMAGE,
+        "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
+        "line_tags": "1.2=1.2.0",
+    }
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == digests["1.2.0"]
+
+    # While that job runs, 1.3.0 and 1.2.1 complete their immutable
+    # publications independently and queue for the shared-tags lane. 1.3.0
+    # becomes pending; 1.2.1 then cancels the pending 1.3.0 and takes its slot.
+    publish_release("1.3.0")
+    group.submit("1.3.0")
+    publish_release("1.2.1")
+    group.submit("1.2.1")
+    assert group.running == "1.2.0"
+    assert group.pending == "1.2.1"
+    assert group.cancelled == ["1.3.0"]
+
+    # The running job finishes; the cancelled pending run never executes.
+    assert group.finish() == "1.2.0"
+    assert group.running == "1.2.1"
+    assert run_shared("1.2.1") == {
+        "image": SHARED_IMAGE,
+        "latest_version": "1.3.0",
+        "latest_release_version": "1.3.0",
+        "line_tags": "1.2=1.2.1 1.3=1.3.0",
+    }
+    assert group.finish() == "1.2.1"
+    assert group.executed == ["1.2.0", "1.2.1"]
+    assert "1.3.0" not in group.executed
+
+    versions = {f"{SHARED_IMAGE}:{version}": digest for version, digest in digests.items()}
+    expected_registry = {
+        **versions,
+        f"{SHARED_IMAGE}:latest": digests["1.3.0"],
+        f"{SHARED_IMAGE}:1.2": digests["1.2.1"],
+        f"{SHARED_IMAGE}:1.3": digests["1.3.0"],
+    }
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:latest"] == digests["1.3.0"]
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.2"] == digests["1.2.1"]
+    assert _registry_tags(tmp_path)[f"{SHARED_IMAGE}:1.3"] == digests["1.3.0"]
+    assert _registry_tags(tmp_path) == expected_registry
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "release edit v1.3.0 --latest=true" in gh_log
+    for version in digests:
+        assert f"release edit v{version} --draft=false --latest=false" in gh_log
+    cosign_calls = _tool_lines(tmp_path / "cosign-log")
+    assert len(cosign_calls) == 4 * len(digests)
+    for digest in digests.values():
+        assert sum(1 for call in cosign_calls if call[-1] == f"{SHARED_IMAGE}@{digest}") == 4
+    assert not any(":sha-" in call for call in cosign_calls)
+
+    # Late retry of the older release's shared-tags job recomputes from all
+    # active version tags: :latest and every line tag stay on their winners.
+    creates = _docker_creates(tmp_path)
+    assert run_shared("1.2.0") == {
+        "image": SHARED_IMAGE,
+        "latest_version": "1.3.0",
+        "latest_release_version": "1.3.0",
+        "line_tags": "1.2=1.2.1 1.3=1.3.0",
+    }
+    assert _docker_creates(tmp_path) == creates, "the late run moved a shared tag"
+    assert _registry_tags(tmp_path) == expected_registry
+
+
+def test_an_interruption_between_version_tag_and_shared_tags_resumes_idempotently(
+    tmp_path: Path,
+) -> None:
+    version = "1.2.0"
+    version_ref = f"{SHARED_IMAGE}:{version}"
+    bin_dir = _install_publish_fakes(tmp_path, tags={}, active_tags=[])
+    (tmp_path / "sbom.spdx.json").write_text('{"spdxVersion": "SPDX-2.3"}\n', encoding="utf-8")
+    needs = _publish_needs(version, CANDIDATE_DIGEST)
+
+    # First attempt stops after the version tag moved: the draft is not
+    # recorded/published and shared-tags never ran.
+    promote_output = tmp_path / "github-output"
+    promote_output.write_text("", encoding="utf-8")
+    promote = _step(_load_yaml(PUBLISH)["jobs"]["publish"], PROMOTE_STEP)
+    raw_env = cast("dict[str, Any]", promote.get("env") or {})
+    env = {
+        str(key): _expand_step_value(str(value), needs=needs, steps={}, outcomes={})
+        for key, value in raw_env.items()
+    }
+    interrupted = _run_workflow_step(
+        tmp_path, "publish", PROMOTE_STEP, bin_dir, promote_output, env
+    )
+    assert interrupted.returncode == 0, interrupted.stdout + interrupted.stderr
+    assert _registry_tags(tmp_path) == {version_ref: CANDIDATE_DIGEST}
+    assert f"{SHARED_IMAGE}:latest" not in _registry_tags(tmp_path)
+    assert f"{SHARED_IMAGE}:1.2" not in _registry_tags(tmp_path)
+
+    # Retry of the publish job with the same digest resumes idempotently: the
+    # existing version tag names the tested digest, so it is not re-created.
+    succeeded, results, _outcomes = _run_publish_job(tmp_path, bin_dir, needs=needs)
+    assert succeeded, {
+        name: result.stdout + result.stderr
+        for name, result in results.items()
+        if result.returncode != 0
+    }
+    assert PROMOTE_STEP in results
+    assert "already names" in results[PROMOTE_STEP].stdout + results[PROMOTE_STEP].stderr
+    created_targets = [line[5] for line in _docker_creates(tmp_path)]
+    assert created_targets.count(version_ref) == 1, created_targets
+    assert _registry_tags(tmp_path) == {version_ref: CANDIDATE_DIGEST}
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert f"release edit v{version} --draft=false --latest=false" in gh_log
+
+    # shared-tags runs after the retry and lands the shared tags.
+    _sync_active_tags(tmp_path)
+    (tmp_path / "releases").write_text(f"v{version}\n", encoding="utf-8")
+    decision, move, outputs = _run_shared_tags_in_place(tmp_path, bin_dir, tag=f"v{version}")
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs == {
+        "image": SHARED_IMAGE,
+        "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
+        "line_tags": "1.2=1.2.0",
+    }
+    shared_registry = {
+        version_ref: CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:latest": CANDIDATE_DIGEST,
+        f"{SHARED_IMAGE}:1.2": CANDIDATE_DIGEST,
+    }
+    assert _registry_tags(tmp_path) == shared_registry
+    creates_after_first_shared = _docker_creates(tmp_path)
+
+    # Re-running shared-tags recomputes the same decision and moves nothing.
+    _sync_active_tags(tmp_path)
+    decision, move, outputs = _run_shared_tags_in_place(tmp_path, bin_dir, tag=f"v{version}")
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    assert move is not None, decision.stdout + decision.stderr
+    assert move.returncode == 0, move.stdout + move.stderr
+    assert outputs == {
+        "image": SHARED_IMAGE,
+        "latest_version": "1.2.0",
+        "latest_release_version": "1.2.0",
+        "line_tags": "1.2=1.2.0",
+    }
+    assert _docker_creates(tmp_path) == creates_after_first_shared
+    assert _registry_tags(tmp_path) == shared_registry
+
+
+def test_a_tampered_candidate_tag_after_the_build_is_never_used(tmp_path: Path) -> None:
+    publish = _load_yaml(PUBLISH)
+    resolve_tmp = tmp_path / "resolve"
+    resolve_tmp.mkdir()
+    resolved, resolve_out, resolve_sha = _run_resolve(resolve_tmp)
+    assert resolved.returncode == 0, resolved.stdout + resolved.stderr
+    resolve_outputs = _outputs(resolve_out)
+    candidate_source = resolve_outputs["source"]
+    assert candidate_source == f"{SHARED_IMAGE}:sha-{resolve_sha}"
+
+    container_tmp = tmp_path / "container"
+    container_tmp.mkdir()
+    container = publish["jobs"]["container"]
+    push = _step(container, "Push the tested image under its commit")
+    read = _step(container, "Read the pushed digest")
+    bin_dir, log, digests = _digest_fakes(
+        container_tmp, repo_digests=[f"ghcr.io/owner/repo@{CANDIDATE_DIGEST}"]
+    )
+    output = container_tmp / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = _digest_env(
+        bin_dir,
+        log,
+        digests,
+        output,
+        GITHUB_REPOSITORY="Owner/Repo",
+        SHA=resolve_sha,
+        FAKE_MANIFEST_DIGEST=CANDIDATE_DIGEST,
+    )
+    push_source = _expand_expression(str(push["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    pushed = _run_workflow_script(container_tmp, str(push["run"]), {**env, "SOURCE": push_source})
+    assert pushed.returncode == 0, pushed.stdout + pushed.stderr
+    output.write_text("", encoding="utf-8")
+    read_source = _expand_expression(str(read["env"]["SOURCE"]), needs={"resolve": resolve_outputs})
+    read_result = _run_workflow_script(
+        container_tmp, str(read.get("run", "")), {**env, "SOURCE": read_source}
+    )
+    assert read_result.returncode == 0, read_result.stdout + read_result.stderr
+    container_outputs = {
+        "source": push_source,
+        "size": "300000000",
+        "digest": _outputs(output)["digest"],
+    }
+    assert container_outputs["digest"] == CANDIDATE_DIGEST
+
+    # After the build, the mutable candidate tag is tampered to name other
+    # bytes. The gate image composed from the job outputs names the digest.
+    tampered_candidate = {candidate_source: OTHER_DIGEST}
+    gate_image = _expand_expression(
+        str(publish["jobs"]["container-gates"]["with"]["image"]),
+        needs={"resolve": resolve_outputs, "container": container_outputs},
+    )
+    assert gate_image == f"{SHARED_IMAGE}@{CANDIDATE_DIGEST}"
+    for job in INNER_GATE_JOBS:
+        case_tmp = tmp_path / "gates" / job
+        pull = _step(_load_yaml(CONTAINER_GATES)["jobs"][job], "Pull the image the smoke passed")
+        gate_bin, gate_log, gate_digests = _digest_fakes(case_tmp, repo_digests=[gate_image])
+        gate_output = case_tmp / "github-output"
+        gate_output.write_text("", encoding="utf-8")
+        completed = _run_workflow_script(
+            case_tmp,
+            str(pull.get("run", "")),
+            _digest_env(gate_bin, gate_log, gate_digests, gate_output, SOURCE=gate_image),
+        )
+        assert completed.returncode == 0, (job, completed.stdout + completed.stderr)
+        calls = gate_log.read_text(encoding="utf-8").splitlines()
+        assert f"pull {gate_image}" in calls
+        assert not any(candidate_source in call for call in calls), (job, calls)
+
+    # The publish job receives the same digest output; its sign, attestation
+    # and promotion references name the digest, never the moved sha tag.
+    publish_tmp = tmp_path / "publish"
+    publish_tmp.mkdir()
+    publish_bin = _install_publish_fakes(publish_tmp, tags=tampered_candidate, active_tags=[])
+    (publish_tmp / "sbom.spdx.json").write_text('{"spdxVersion": "SPDX-2.3"}\n', encoding="utf-8")
+    publish_needs = {
+        "resolve": {**resolve_outputs, "internal_commits": "", "previous_tag": ""},
+        "container": container_outputs,
+    }
+    succeeded, results, _outcomes = _run_publish_job(publish_tmp, publish_bin, needs=publish_needs)
+    assert succeeded, {
+        name: result.stdout + result.stderr
+        for name, result in results.items()
+        if result.returncode != 0
+    }
+    assert _registry_tags(publish_tmp) == {
+        candidate_source: OTHER_DIGEST,
+        f"{SHARED_IMAGE}:1.2.3": CANDIDATE_DIGEST,
+    }
+    docker_log = (publish_tmp / "docker-log").read_text(encoding="utf-8")
+    assert candidate_source not in docker_log
+    cosign_calls = _tool_lines(publish_tmp / "cosign-log")
+    assert len(cosign_calls) == 4
+    for call in cosign_calls:
+        assert call[-1] == f"{SHARED_IMAGE}@{CANDIDATE_DIGEST}"
+    publish_job = publish["jobs"]["publish"]
+    sbom_image = _step(publish_job, SBOM_STEP)["with"]["image"]
+    assert _expand_expression(str(sbom_image), needs=publish_needs) == gate_image
+    for step_name in (SBOM_ATTEST_STEP, PROVENANCE_ATTEST_STEP):
+        subject = _step(publish_job, step_name)["with"]["subject-digest"]
+        assert _expand_expression(str(subject), needs=publish_needs) == CANDIDATE_DIGEST
+
+
+@pytest.mark.parametrize(
+    ("case", "extra_env", "sbom"),
+    [
+        ("sign-error", {"FAKE_COSIGN_FAIL": "sign"}, "present"),
+        ("signature", {"FAKE_COSIGN_FAIL": "verify-signature"}, "present"),
+        ("sbom-verify", {"FAKE_COSIGN_FAIL": "verify-sbom"}, "present"),
+        ("sbom-missing", {}, "missing"),
+        ("provenance", {"FAKE_COSIGN_FAIL": "verify-provenance"}, "present"),
+    ],
+    ids=["sign-error", "signature", "sbom-verify", "sbom-missing", "provenance"],
+)
+def test_a_signature_sbom_or_provenance_failure_leaves_every_tag_and_the_draft_unchanged(
+    tmp_path: Path, case: str, extra_env: dict[str, str], sbom: str
+) -> None:
+    pre_existing = {
+        f"{SHARED_IMAGE}:1.2.0": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:latest": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:1.2": OTHER_DIGEST,
+        f"{SHARED_IMAGE}:sha-{HEAD_SHA}": INDEX_WRAPPED_DIGEST,
+    }
+    bin_dir = _install_publish_fakes(
+        tmp_path,
+        tags=pre_existing,
+        active_tags=["1.2.0", "latest", "1.2", f"sha-{HEAD_SHA}"],
+    )
+    if sbom == "present":
+        (tmp_path / "sbom.spdx.json").write_text('{"spdxVersion": "SPDX-2.3"}\n', encoding="utf-8")
+    before = _registry_tags(tmp_path)
+    succeeded, results, _outcomes = _run_publish_job(
+        tmp_path,
+        bin_dir,
+        needs=_publish_needs("1.2.3", CANDIDATE_DIGEST),
+        extra_env=extra_env,
+    )
+
+    assert not succeeded, case
+    assert PROMOTE_STEP not in results, case
+    assert PUBLISH_STEP not in results, case
+    assert "Say so when the promotion did not happen" in results, case
+    assert any(result.returncode != 0 for result in results.values()), case
+    assert _registry_tags(tmp_path) == before, case
+    assert f"{SHARED_IMAGE}:1.2.3" not in _registry_tags(tmp_path), case
+    docker_log = (tmp_path / "docker-log").read_text(encoding="utf-8")
+    assert "imagetools" not in docker_log, (case, docker_log)
+    gh_log = (tmp_path / "gh-log").read_text(encoding="utf-8")
+    assert "--draft=false" not in gh_log, case
+    assert "latest=true" not in gh_log, case
+    notes = (tmp_path / "edited-notes").read_text(encoding="utf-8")
+    assert "No image was published" in notes, (case, notes)
 
 
 FIRST_BOOT_STEP = "Assert the first boot"
