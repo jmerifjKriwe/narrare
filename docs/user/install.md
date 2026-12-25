@@ -108,9 +108,27 @@ directory, and write a `.env` beside it:
 
 ```dotenv
 NARRE_SECRET_KEY=<the key you generated above>
-# Optional: change the port, or the database credentials.
+# Required database credentials — there are no shared defaults. POSTGRES_USER
+# and POSTGRES_PASSWORD own the bundled PostgreSQL server; the migration URL
+# uses that privileged owner connection, and the app uses the separate,
+# unprivileged runtime role (NARRE_DB_USER, narrare_app by default).
+POSTGRES_USER=narrare
+POSTGRES_PASSWORD=<a unique database owner password>
+NARRE_DB_USER=narrare_app
+NARRE_DB_PASSWORD=<a unique runtime role password>
+# Privileged owner connection, read only by the one-shot migrate service.
+# The host is the compose service name `postgres`, the user and password are
+# POSTGRES_USER and POSTGRES_PASSWORD, and reserved characters in the password
+# must be percent-encoded (for example @ → %40, : → %3A, / → %2F, # → %23).
+NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:<POSTGRES_PASSWORD, percent-encoded>@postgres:5432/narrare
+# Optional: change the port or database name.
 # NARRE_PORT=8000
-# NARRE_DB_PASSWORD=narrare
+# NARRE_DB_NAME=narrare
+# NARRE_DB_SSLMODE=prefer
+# Optional: an existing volume's former single role to reassign (see Upgrading).
+# On this compose installation that is the bundled server's owner, so it is a
+# no-op: there is nothing to reassign and the role is never retired.
+# NARRE_FORMER_DB_USER=narrare
 # AI is optional. The setup wizard asks for the models on the first start;
 # these variables configure one headlessly instead. Leave them unset and
 # configure a model in Settings → AI rules after the first start.
@@ -119,6 +137,10 @@ NARRE_SECRET_KEY=<the key you generated above>
 # NARRE_EMBEDDING_MODEL=...
 ```
 
+When you change `POSTGRES_USER` or `NARRE_DB_NAME`, use the same role and
+database name in `NARRE_MIGRATION_DATABASE_URL` (and keep the same
+percent-encoded `POSTGRES_PASSWORD`).
+
 With `NARRE_BIND_IP` unset or empty, only the host's `127.0.0.1` gets the
 published port. For access from another device, read
 [Trusted LAN access](#trusted-lan-access) before starting.
@@ -126,6 +148,14 @@ published port. For access from another device, read
 ```bash
 docker compose -f docker-compose.release.yml up -d
 ```
+
+Compose starts the services in order: `postgres` becomes healthy, the
+one-shot `migrate` service provisions the runtime role, creates the
+extensions and brings the schema to head (writing the pre-upgrade dump into
+the `backups` volume), and only after it succeeds does `app` start. The app
+connects with `NARRE_DB_USER`/`NARRE_DB_PASSWORD` only and verifies the
+schema head — it never runs schema DDL itself and never sees
+`NARRE_MIGRATION_DATABASE_URL`.
 
 When `NARRE_ALLOWED_ORIGINS` is unset, the compose file derives it from
 `NARRE_PORT` for both loopback spellings, so a changed port keeps local browser
@@ -172,19 +202,32 @@ them; it does not open another port or restrict network access.
 
 ## Your own database
 
-One container. Narrare speaks to the database through six variables, of which
-three are required:
+The app connects with a dedicated, unprivileged runtime login; schema setup,
+role provisioning and migrations run through a separate privileged command.
+The runtime connection reads six variables, of which host, database and user
+are required:
 
 | Variable | Meaning |
 | --- | --- |
 | `NARRE_DB_HOST` | the server's hostname or IP, as seen from the container |
-| `NARRE_DB_NAME` | an existing, empty database |
-| `NARRE_DB_USER` | a user that may create tables **and extensions** in it |
-| `NARRE_DB_PASSWORD` | optional; a server with trust authentication needs none |
+| `NARRE_DB_NAME` | an existing database |
+| `NARRE_DB_USER` | the dedicated runtime login (for example `narrare_app`) |
+| `NARRE_DB_PASSWORD` | the runtime role's password; required by the migration command |
 | `NARRE_DB_PORT` | optional, defaults to `5432` |
 | `NARRE_DB_SSLMODE` | optional: `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` |
 
 `NARRE_DATABASE_URL` (a full URL) overrides all six if you prefer one value.
+
+The privileged migration command reads `NARRE_MIGRATION_DATABASE_URL` only (a
+full SQLAlchemy async URL with the privileged owner's role and password, in
+the `postgresql+asyncpg://` shape shown in `.env.example`; there is no
+fallback to the runtime URL). It provisions `NARRE_DB_USER` with the required
+`NARRE_DB_PASSWORD`, applies exact runtime grants and brings the database to
+head. On an existing volume, optional `NARRE_FORMER_DB_USER` names a former
+single runtime role whose objects are reassigned to the privileged owner.
+`NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1` makes the app refuse a runtime role
+that is superuser, has `CREATEDB`/`CREATEROLE`, or may `CREATE` in the
+schema or database; the compose installation sets it.
 
 **The database must be able to provide `vector`, `pg_trgm` and `unaccent`.** A
 plain `postgres:17` image cannot: it ships no pgvector. Check before you start:
@@ -193,20 +236,31 @@ plain `postgres:17` image cannot: it ships no pgvector. Check before you start:
 SELECT name FROM pg_available_extensions WHERE name IN ('vector', 'pg_trgm', 'unaccent');
 ```
 
-Three rows means Narrare can start. If Narrare is told to start against a
-server that cannot provide them, it refuses at startup and names the missing
-extension; it does not run half-configured.
+Three rows means the migration command can create the extensions. If it runs
+against a server that cannot provide them, it refuses by name and names the
+missing extension; it does not run half-configured. On a prepared server where
+the platform creates extensions, the runtime role needs no `CREATE` right.
 
-Put the database password and original secret key in the protected
-[env file](#upgrading) shown below, using the same database settings.
+Put both connections, the runtime role's password and the original secret key
+in the protected [env file](#upgrading) shown below. Run the migration command
+once before the first app start (and before starting a new image on upgrade):
 
 ```bash
+docker run --rm --env-file /srv/narrare/narrare.env \
+  -v /srv/narrare/backups:/backups \
+  --entrypoint .venv/bin/python \
+  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
+
+The app container receives the same env file but ignores
+`NARRE_MIGRATION_DATABASE_URL`; add the same `--network`/`--add-host` and
+backup mount on the migration command when the database is not reachable from
+the host.
 
 For [trusted LAN access](#trusted-lan-access), apply the firewall restrictions
 above, replace the publish flag with `-p 192.168.1.50:8000:8000` and add
@@ -350,12 +404,30 @@ IP literal, and from the environment tier on any host as long as a key is set.
 
 The template lives in the repository at `deploy/unraid/narrare.xml`. Add it
 through **Docker → Add Container**, or paste its address into the template
-field. It asks for the six database variables above, plus `NARRE_SECRET_KEY`, a
+field. It asks for the six runtime database variables above, the privileged
+`NARRE_MIGRATION_DATABASE_URL`, the runtime role `NARRE_DB_USER` (default
+`narrare_app`) and its required `NARRE_DB_PASSWORD`, plus `NARRE_SECRET_KEY`, a
 host path for `/backups` (for example
 `/mnt/user/appdata/narrare/backups`), and the required `NARRE_ALLOWED_ORIGINS`
 (the optional `openai-compatible` fields for embeddings and the environment chat
-tier sit under **advanced**). AI stays optional: an instance with no provider
-starts and says that no model is configured.
+tier sit under **advanced**; `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME` defaults to
+`1`, and optional `NARRE_FORMER_DB_USER` names a former single role on an
+existing volume). AI stays optional: an instance with no provider starts and
+says that no model is configured.
+
+The Unraid template starts one container, so the migration command runs
+separately once before the first start and again on every upgrade, with the
+same variables in a private env file (mode 600):
+
+```bash
+docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env \
+  -v /mnt/user/appdata/narrare/backups:/backups \
+  --entrypoint .venv/bin/python \
+  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
+```
+
+Without that run the app refuses the missing or behind schema head with
+`DatabaseNotReady`; it never migrates on its own.
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
 cover. On a new install, enter the exact origin you browse, for example
@@ -386,31 +458,67 @@ Pulling a new image alone leaves older Compose files and their all-interface
 bindings in place. Download the updated `docker-compose.release.yml` and
 reapply any [proxy changes](reverse-proxy.md) before running the commands below.
 
-Take a [backup](#backups) first. At startup Narrare migrates its schema.
-With pending revisions and existing tables it first dumps to `/backups`:
+Take a [backup](#backups) first. The release compose file runs the one-shot
+`migrate` service before `app`: it takes the pre-migration dump into the
+`backups` volume when revisions are pending and the database holds tables,
+upgrades the schema, and only then does `app` start:
 
 ```bash
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
 ```
 
+On an **existing volume** from the earlier single-role releases, the old
+`.env` named the server's single superuser in `NARRE_DB_USER` and
+`NARRE_DB_PASSWORD` (both defaulted to `narrare`), and that role owns the
+database already in `pgdata`. Before upgrading, map those old values to the
+bundled server's owner credentials and use the same role and password in the
+migration URL; give the app new runtime credentials:
+
+```dotenv
+# Previously NARRE_DB_USER / NARRE_DB_PASSWORD (default narrare / narrare):
+POSTGRES_USER=narrare
+POSTGRES_PASSWORD=<the existing role's password>
+NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:<same password, percent-encoded>@postgres:5432/narrare
+# New runtime credentials; the migration creates this role.
+NARRE_DB_USER=narrare_app
+NARRE_DB_PASSWORD=<a new runtime role password>
+```
+
+`NARRE_FORMER_DB_USER` is optional here. When it names the same role as the
+migration URL's owner (the usual case, `narrare`), there is nothing to
+reassign and the migration leaves ownership with that owner. On the compose
+installation that owner is also the bundled server's superuser and the
+privileged migration role, so the installation never retires it: `retire`
+refuses a role that is the privileged migration role, and the role stays the
+database owner. Keep `POSTGRES_PASSWORD` and the migration URL's password in
+step with the existing role. The existing `pgdata` volume is upgraded in
+place — prose and stored keys stay, no volume is reset.
+
 A single container is **recreated, not restarted**: `docker restart` keeps the
-old image and its environment, so it does not upgrade. Pull, remove and run it
-again with your settings in a private env file (mode 600). Keep a protected
-[backup](#backups) of these settings. This example publishes only on loopback:
+old image and its environment, so it does not upgrade. Pull, run the migration
+command, remove the old container and run the new image with your settings in
+a private env file (mode 600). Keep a protected [backup](#backups) of these
+settings. This example publishes only on loopback:
 
 ```dotenv
 # /srv/narrare/narrare.env — docker run --env-file takes each line literally:
 # KEY=value, no quotes around values, no shell expansion.
 NARRE_DB_HOST=192.168.1.10
 NARRE_DB_NAME=narrare
-NARRE_DB_USER=narrare
+NARRE_DB_USER=narrare_app
 NARRE_DB_PASSWORD=…
+NARRE_MIGRATION_DATABASE_URL=<privileged owner async URL for 192.168.1.10>
+# Existing single-role volume only: NARRE_FORMER_DB_USER=narrare
 NARRE_SECRET_KEY=…
 ```
 
 ```bash
 docker pull ghcr.io/jmerifjkriwe/narrare:latest
+docker run --rm --env-file /srv/narrare/narrare.env \
+  -v /srv/narrare/backups:/backups \
+  --entrypoint .venv/bin/python \
+  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate
 docker rm -f narrare
 docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
@@ -435,9 +543,63 @@ Two things to know:
   tied to upgrades. Months without migrations mean months without a new
   automatic dump.
 - **A failed dump stops the upgrade.** If `pg_dump` cannot write (a wrong
-  owner on `/backups`, a full disk), Narrare refuses to migrate and says which
-  path failed. That is deliberate: an upgrade without a restorable copy is the
-  one thing this application will not do silently.
+  owner on `/backups`, a full disk), the migration command refuses to migrate
+  and says which path failed. That is deliberate: an upgrade without a
+  restorable copy is the one thing this application will not do silently.
+
+## Database roles, rotation and rollback
+
+The app connects with the unprivileged runtime role (`NARRE_DB_USER`,
+`narrare_app` by default); schema setup, role provisioning and migrations run
+only through `python -m app.kernel.db.migrate` with
+`NARRE_MIGRATION_DATABASE_URL`, which the app never reads. The runtime role
+gets CONNECT, schema USAGE, SELECT/INSERT/UPDATE/DELETE on application tables,
+sequence usage and function EXECUTE — no CREATE on database or schema, no
+CREATE EXTENSION, no CREATEDB/CREATEROLE/SUPERUSER.
+
+**Rotate the runtime password.** Put the new value in `NARRE_DB_PASSWORD`
+(`.env` or the protected env file), run the migration command again so it
+updates the role, then recreate the app container so it reads the new value:
+
+```bash
+# compose installation, after editing .env:
+docker compose -f docker-compose.release.yml run --rm migrate
+docker compose -f docker-compose.release.yml up -d app
+```
+
+The command is idempotent: it changes only the role's password and grants and
+does not touch the schema or prose. The old password stops working immediately.
+**Rollback** is the same step with the previous password: put it back in
+`NARRE_DB_PASSWORD`, run the migration command again, and recreate the app.
+Keep the old value until the new one is verified.
+
+**Retire a former single role** only after the app is ready and serving
+(prose reads and writes work). The command proves the runtime connection and
+schema head before setting the former role to `NOLOGIN`. It applies when the
+former role is distinct from the privileged migration role — your own database
+or the single container below. The compose installation's former single role
+is the bundled server's owner and its privileged migration role, so it is
+never retired: `retire` refuses it and there is no compose retire step.
+
+For a single container run the command with the same env file:
+
+```bash
+docker run --rm --env-file /srv/narrare/narrare.env \
+  --entrypoint .venv/bin/python \
+  ghcr.io/jmerifjkriwe/narrare:latest -m app.kernel.db.migrate retire --former narrare
+```
+
+If the probe fails (wrong runtime credentials or a schema behind head), the
+former role is left unchanged. **Rollback** is the documented one-liner, run
+with the privileged connection while keeping the former role's retained
+password:
+
+```sql
+ALTER ROLE narrare LOGIN PASSWORD '<retained former password>';
+```
+
+Retiring is refused when the named role is the active runtime role or the
+privileged migration role.
 
 ## Backups
 
@@ -459,9 +621,11 @@ survive. `pgdata` alone is not a backup. Keep these separately:
 
 ### Daily copy
 
-This Linux example uses the release Compose project, its default database
-and user (`narrare`), and the local socket inside its PostgreSQL 17
-container. Schedule this Bash script daily from the installation directory.
+This Linux example uses the release Compose project and the local socket
+inside its PostgreSQL 17 container, reading the project's `POSTGRES_USER` and
+`NARRE_DB_NAME` from the container environment (the sample `.env` above uses
+`narrare` for both; substitute your names if you changed them). Schedule this
+Bash script daily from the installation directory.
 Create a private `/srv/narrare/daily` directory first and mount a protected
 off-host share at `/mnt/narrare-backup`. Check that it is the intended
 share and monitor the job's exit status and free space.
@@ -476,7 +640,8 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 localdir=$(mktemp -d /srv/narrare/daily/"$stamp".XXXXXXXX)
 remote=$(mktemp -d "$medium/$stamp".XXXXXXXX)
 docker compose -f docker-compose.release.yml exec -T postgres \
-  pg_dump --format=custom --no-owner -U narrare -d narrare > "$localdir/book.dump"
+  sh -c 'exec pg_dump --format=custom --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  > "$localdir/book.dump"
 cp "$localdir/book.dump" "$remote/book.partial"
 cmp "$localdir/book.dump" "$remote/book.partial"
 mv "$remote/book.partial" "$remote/book.dump"
@@ -594,7 +759,11 @@ another empty database before switching.
 Both renames run in one transaction. If the connection breaks during the
 switch, check the printed names in `pg_database` before doing anything
 else. After confirmed success, keep the previous database and run
-`docker compose -f docker-compose.release.yml up -d app`. On a confirmed
+`docker compose -f docker-compose.release.yml run --rm migrate` to bring the
+restored database to this image's head and provision the runtime role, then
+`docker compose -f docker-compose.release.yml up -d app`. (The script uses the
+sample role `narrare` and database name `narrare`; substitute the
+`POSTGRES_USER` and `NARRE_DB_NAME` you set in `.env`.) On a confirmed
 pre-switch failure you can restart the unchanged app on the original
 database; on a fresh host leave it stopped. Never switch back blindly
 after new writes: take a fresh dump of the database now in use and
