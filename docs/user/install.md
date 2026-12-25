@@ -228,8 +228,9 @@ curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8000/api/ready
 
 The compose app healthcheck calls `/api/ready` with `interval: 10s`,
 `timeout: 5s`, `retries: 6` and a `start_period` of `60s` for the first start
-and its migrations; the request itself gives up after 4 seconds, below the
-Compose timeout. The database has its own `pg_isready` healthcheck.
+of the app process; the app itself never migrates, the `migrate` service runs
+beforehand. The request itself gives up after 4 seconds, below the Compose
+timeout. The database has its own `pg_isready` healthcheck.
 
 While the database is unreachable, `/api/health` and the app process stay up,
 the app becomes `unhealthy` in Compose

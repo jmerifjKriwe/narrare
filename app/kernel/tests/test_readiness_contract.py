@@ -122,6 +122,14 @@ def test_container_gate_proves_a_database_outage_without_restarting_the_app() ->
     assert '--env-file "$work/app.env"' in app_run
     assert "NARRE_UPDATE_CHECK_URL=off" in combined
     assert "NARRE_MIGRATION_DATABASE_URL" not in app_run
+    app_env = re.search(
+        r'cat > "\$work/app\.env" <<EOF\n(.*?)\n\s*EOF\n',
+        next(text for text in runs.values() if 'cat > "$work/app.env"' in text),
+        re.DOTALL,
+    )
+    assert app_env is not None
+    assert "NARRE_MIGRATION_DATABASE_URL" not in app_env.group(1)
+    assert "NARRE_DB_USER=narrare_app" in app_env.group(1)
 
     cleanup = next(step for step in steps if step.get("name") == "Clean up")
     assert cleanup.get("if") == "always()"
