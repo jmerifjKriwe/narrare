@@ -19,6 +19,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     DATABASE,
+    api_client,
     create_novel,
     set_theme,
     upload_document,
@@ -124,6 +125,24 @@ def test_the_size_and_type_refusals_never_send(page: Page, installed: Stack) -> 
     )
     expect(page.get_by_test_id("sources-document")).to_have_count(1)
     assert len(posts) == 1
+
+
+def test_the_server_refuses_an_oversized_upload_past_the_client_filter(
+    installed: Stack,
+) -> None:
+    """The picker's client-side bound is not the server's only door. A direct
+    POST past the filter (1_000_001 bytes) meets the existing 413 contract
+    with its plain detail, and nothing lands in the archive."""
+    body = b"x" * 1_000_001
+    with api_client() as client:
+        response = client.post(
+            "/api/knowledge/documents",
+            files={"file": ("Riesig.txt", body, "text/plain")},
+        )
+    assert response.status_code == 413
+    assert response.json() == {"detail": "document too large"}
+    assert rows(DATABASE, "SELECT count(*) FROM documents") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM chunks") == [(0,)]
 
 
 def test_the_delete_confirm_and_the_honest_list(page: Page, installed: Stack) -> None:

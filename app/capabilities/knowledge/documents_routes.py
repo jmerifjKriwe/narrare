@@ -26,6 +26,7 @@ from app.capabilities.knowledge.schemas import (
     SearchRefusalBody,
     SearchRequest,
 )
+from app.capabilities.knowledge.service import MAX_UPLOAD_BYTES, DocumentTooLargeError
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -60,6 +61,10 @@ async def list_documents(service: ServiceDep) -> list[DocumentRead]:
     ]
 
 
+def _decode(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace")
+
+
 @router.post(
     "/documents",
     response_model=DocumentRead,
@@ -82,11 +87,24 @@ async def upload_document(
     file: Annotated[UploadFile, File()],
     title: Annotated[str | None, Form()] = None,
 ) -> DocumentRead:
-    """Ingest a text file. Plain text only; the body is decoded as UTF-8."""
-    text = (await file.read()).decode("utf-8", errors="replace")
+    """Ingest a text file. Plain text only; the body is decoded as UTF-8.
+
+    Read at most MAX_UPLOAD_BYTES + 1 bytes: enough to know the body is too
+    large without holding or decoding the rest. An oversized upload raises
+    DocumentTooLargeError (HTTP 413) before any decoding or ingestion.
+    """
+    raw = bytearray()
+    while len(raw) <= MAX_UPLOAD_BYTES:
+        chunk = await file.read(MAX_UPLOAD_BYTES + 1 - len(raw))
+        if not chunk:
+            break
+        raw.extend(chunk)
     resolved = (title or "").strip() or file.filename
     if not resolved:
         raise HTTPException(status_code=422, detail="document needs a title or a filename")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise DocumentTooLargeError
+    text = _decode(bytes(raw))
     document = await service.ingest(resolved, text)
     # A document is born inside its generation: ingest stamped it with the
     # generation that embedded it, so the fresh row is never stale.
