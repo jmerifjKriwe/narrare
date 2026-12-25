@@ -36,9 +36,14 @@ CONTAINER_GATES = WORKFLOWS / "_container-gates.yml"
 CONFIG = ROOT / "release-please-config.json"
 
 # The caller-side gate jobs: the build/smoke job and the one reusable
-# call that runs the three artefact gates defined in _container-gates.yml.
+# call that runs the four artefact gates defined in _container-gates.yml.
 GATE_JOBS = ("container", "container-gates")
-INNER_GATE_JOBS = ("container-e2e", "container-upgrade", "container-external")
+INNER_GATE_JOBS = (
+    "container-e2e",
+    "container-upgrade",
+    "container-external",
+    "container-readiness",
+)
 DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
 HEAD_SHA = "a" * 40
 NEXT_HEAD_SHA = "b" * 40
@@ -626,7 +631,7 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
     assert container["outputs"]["source"] == "${{ needs.resolve.outputs.source }}"
 
-    # The three artefact gates live in the one reusable definition; both
+    # The four artefact gates live in the one reusable definition; both
     # callers feed them the candidate their own `container` job pushed.
     gates = _load_yaml(CONTAINER_GATES)["jobs"]
     for job in INNER_GATE_JOBS:
@@ -715,7 +720,13 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         command.split("--name ", 1)[1].split()[0] for _, command in app_runs if "--name " in command
     }
     expected = {
-        CONTAINER_GATES: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
+        CONTAINER_GATES: {
+            "e2e-app",
+            "readiness-app",
+            "ext-app",
+            "ext-user",
+            "ext-incomplete",
+        },
         CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
         # The upgrade action names both containers per run from its token.
         CONTAINER_UPGRADE: {'"$app"', '"$pg"'},

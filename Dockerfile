@@ -117,8 +117,8 @@ LABEL org.opencontainers.image.title="Narrare" \
 USER 99:100
 EXPOSE 8000
 
-# No HEALTHCHECK in the image: no route proves the database, and a check that
-# passes while the database is unreachable is worse than none. The compose file
-# adds one anyway, and that is a different question — there it tells the operator
-# when the process is up, not whether the product works.
+# No HEALTHCHECK in the image: the compose file owns the probe. /api/ready
+# proves database readiness (200 ready, 503 unreachable) and /api/health stays
+# process-only; the compose healthcheck uses /api/ready, so a database outage
+# marks the container unhealthy without restarting it.
 CMD [".venv/bin/python", "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

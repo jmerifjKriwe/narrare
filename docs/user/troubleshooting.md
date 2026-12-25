@@ -70,6 +70,37 @@ log for the named cause:
 - **The backups directory is not writable.** Fix the owner or the mount; an
   upgrade cannot take its pre-upgrade dump without it.
 
+## The container is unhealthy or readiness answers 503
+
+`/api/ready` answers `503 {"status":"not ready"}` while the process itself is
+alive: `/api/health` still answers `200 {"status":"ok",...}`. In Compose the app
+container then shows `unhealthy` in `docker compose -f docker-compose.release.yml ps`.
+That is the database link failing, timing out or refusing the query, not the app
+process exiting: the readiness probe returns within its 2-second bound and
+carries no host, database name or error detail. The app container was not
+restarted and does not need to be; `restart: unless-stopped` restarts only an
+exited process, and Compose does not restart a container merely for being
+`unhealthy`. There is no autoheal.
+
+Check the two endpoints and the database:
+
+```bash
+curl -sS http://127.0.0.1:8000/api/health
+curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8000/api/ready
+docker compose -f docker-compose.release.yml ps
+docker compose -f docker-compose.release.yml logs --tail=100 postgres
+```
+
+A `200` from `/api/health` with `503` from `/api/ready` points at the
+database: confirm PostgreSQL is running and reachable on the container network,
+then its credentials and that the database holds the required extensions. Fix
+that cause; `/api/ready` returns `200` again and the container becomes
+`healthy` without restarting the app. If `/api/health` itself does not answer,
+the app process or its port is down, not only the database; see the log and the
+[Narrare does not start](#narrare-does-not-start) section above. A first start
+with an unreachable database still refuses to run half configured and names the
+failure in the log.
+
 ## Every browser write is refused with 403
 
 A state-changing browser request must carry an allowed `Origin`, and every
