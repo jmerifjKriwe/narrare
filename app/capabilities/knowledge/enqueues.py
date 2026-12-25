@@ -11,8 +11,6 @@ enqueue. The request only enqueues (D14); the worker does the provider calls.
 
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import select
-
 from app.capabilities.knowledge.base import KnowledgeServiceBase
 from app.capabilities.knowledge.consistency import build_consistency_plan
 from app.capabilities.knowledge.errors import (
@@ -28,11 +26,16 @@ from app.capabilities.knowledge.prompts import (
     EXTRACTION_KEY,
 )
 from app.capabilities.knowledge.prose import projected_prose
-from app.capabilities.knowledge.repository import scenes_for_chapter
+from app.capabilities.knowledge.repository import (
+    chapters_for_novel,
+    owned_chapter,
+    scenes_for_chapter,
+    scenes_for_chapters,
+)
 from app.kernel.auth import SetupRequiredError
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.context import BudgetImpossibleError
-from app.kernel.contracts.models import Chapter, Novel, Scene, User
+from app.kernel.contracts.models import Chapter, Novel, User
 from app.kernel.jobs import Job, JobLaneBusyError, active_job, enqueue, lock_enqueue_lane
 from app.kernel.jobs.models import RUNNING
 from app.kernel.llm.resolution import ResolvedProvider, require_provider
@@ -47,13 +50,7 @@ def job_lane(user_id: UUID, kind: str, novel_id: UUID) -> str:
 class EnqueueMixin(KnowledgeServiceBase):
     async def _owned_chapter(self, novel_id: UUID, chapter_id: UUID) -> Chapter:
         """The chapter inside the owned novel, or the shared 404 sentence."""
-        chapter = await self.session.scalar(
-            select(Chapter).where(
-                Chapter.id == chapter_id,
-                Chapter.novel_id == novel_id,
-                Chapter.user_id == self.user_id,
-            )
-        )
+        chapter = await owned_chapter(self.session, self.user_id, novel_id, chapter_id)
         if chapter is None:
             raise NotFoundError("novel or chapter not found")
         return chapter
@@ -102,23 +99,10 @@ class EnqueueMixin(KnowledgeServiceBase):
 
     async def _consistency_plan(self, novel: Novel, resolved: ResolvedProvider) -> AnalysisPlan:
         """Compute a novel's whole-novel consistency plan through its snapshot."""
-        chapters = (
-            await self.session.scalars(
-                select(Chapter)
-                .where(Chapter.novel_id == novel.id, Chapter.user_id == self.user_id)
-                .order_by(Chapter.position)
-            )
-        ).all()
-        scenes = (
-            await self.session.scalars(
-                select(Scene)
-                .where(
-                    Scene.chapter_id.in_([chapter.id for chapter in chapters]),
-                    Scene.user_id == self.user_id,
-                )
-                .order_by(Scene.chapter_id, Scene.position)
-            )
-        ).all()
+        chapters = await chapters_for_novel(self.session, self.user_id, novel.id)
+        scenes = await scenes_for_chapters(
+            self.session, self.user_id, [chapter.id for chapter in chapters]
+        )
         prose = projected_prose(scenes)
         effective = await EffectiveCanonRepository(self.session, self.user_id).list_for_novel(
             novel.id

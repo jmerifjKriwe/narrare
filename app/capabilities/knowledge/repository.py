@@ -15,6 +15,7 @@ from app.capabilities.knowledge.models import (
     SourceVersion,
 )
 from app.kernel.contracts.models import (
+    Chapter,
     Chunk,
     ConsistencyFinding,
     Document,
@@ -60,6 +61,31 @@ def entity_search_text(name: str, aliases: Sequence[str], tags: Sequence[str]) -
     return " ".join([name, *aliases, *tags])
 
 
+async def owned_chapter(
+    session: AsyncSession, user_id: UUID, novel_id: UUID, chapter_id: UUID
+) -> Chapter | None:
+    """One chapter inside the owned novel, owner-scoped, or None when absent."""
+    return await session.scalar(
+        select(Chapter).where(
+            Chapter.id == chapter_id,
+            Chapter.novel_id == novel_id,
+            Chapter.user_id == user_id,
+        )
+    )
+
+
+async def chapters_for_novel(
+    session: AsyncSession, user_id: UUID, novel_id: UUID
+) -> Sequence[Chapter]:
+    """One novel's chapters in position order, owner-scoped."""
+    result = await session.scalars(
+        select(Chapter)
+        .where(Chapter.novel_id == novel_id, Chapter.user_id == user_id)
+        .order_by(Chapter.position)
+    )
+    return result.all()
+
+
 async def scenes_for_chapter(
     session: AsyncSession, user_id: UUID, chapter_id: UUID
 ) -> Sequence[Scene]:
@@ -73,6 +99,20 @@ async def scenes_for_chapter(
         select(Scene)
         .where(Scene.chapter_id == chapter_id, Scene.user_id == user_id)
         .order_by(Scene.position)
+    )
+    return result.all()
+
+
+async def scenes_for_chapters(
+    session: AsyncSession, user_id: UUID, chapter_ids: Sequence[UUID]
+) -> Sequence[Scene]:
+    """The chapters' scenes in chapter and position order, owner-scoped."""
+    if not chapter_ids:
+        return []
+    result = await session.scalars(
+        select(Scene)
+        .where(Scene.chapter_id.in_(list(chapter_ids)), Scene.user_id == user_id)
+        .order_by(Scene.chapter_id, Scene.position)
     )
     return result.all()
 
