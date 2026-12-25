@@ -28,7 +28,7 @@ prose stays where it is.
 
 A fresh instance lands on the welcome screen. You do not have to configure a
 model first: the setup wizard's connection step can connect one, and its
-„Ohne KI fortfahren" (continue without AI) way sets Narrare up without one —
+**Continue without AI** way sets Narrare up without one —
 normal AI actions then report that AI is switched off and link to
 **Settings → AI rules**, while explicitly clicked connection tests there can
 still probe a configured provider with a short fixed diagnostic text. Connect a
@@ -75,16 +75,16 @@ The wizard's steps:
    (zero tolerance). These are project defaults; the same answers are editable
    later in the atelier defaults on **Settings** and per book in the book
    settings.
-4. **Connection („Verbindung").** This step asks which models Narrare uses.
+4. **Connection.** This step asks which models Narrare uses.
    The **Language model** half takes a preset — its base URL arrives
-   prefilled — or your own endpoint entry („Benutzerdefiniert") with base
+   prefilled — or your own endpoint entry (**Custom**) with base
    URL, API key and model id; **Check connection** asks the endpoint
    and reports the latency or the failure. The **Embedding** half powers the
    source search: pick an entry from the catalogue and download it — the Gemma
    entry unlocks once you accept its licence terms — or switch the half to
    your own endpoint. The step's gate is honest: **Continue to step 5** unlocks
    only once both checks are green. The explicit way past is the **Continue
-   without AI** link. It opens a confirmation („Ohne KI fortfahren?") that
+   without AI** link. It opens a **Continue without AI?** confirmation that
    names what stays off — continuation, extraction, the consistency check, the
    interview and the source search — and its acknowledged **Continue** sets
    the instance up without AI. Nothing is lost by it: AI can be turned back on
@@ -161,8 +161,8 @@ are sent again. A failed save also guards a scene switch or a route change —
 **Stay** keeps you in place, **Discard and leave** drops the unsaved draft. The
 browser's unload prompt covers a tab close.
 
-Emphasis works two ways — select words and press **Fett** or **Kursiv** (or
-`Strg+B` / `Strg+I`, `Cmd` on macOS), or type `*Wort*` / `**Wort**` and the
+Emphasis works two ways — select words and press **Bold** or **Italic** (or
+`Ctrl+B` / `Ctrl+I`, `Cmd` on macOS), or type `*word*` / `**word**` and the
 pair converts as it is typed. A single `*` in a sentence is plain text; a
 literal asterisk is written `\*` when it would otherwise pair. `---` on its
 own line makes the house divider; a typed `***` joins in as soon as a space
@@ -200,7 +200,7 @@ actually holds. If that save fails, the ask stays home until the save succeeds.
 
 A failed continuation says that the assistant could not continue and offers a
 retry; the existing prose is untouched. When AI is switched off, the notice
-wears the „KI ist ausgeschaltet" chip (AI is switched off) — the cause is the
+wears the **AI is switched off** chip — the cause is the
 switch, not a broken configuration — and its **Open AI rules** link leads to
 **Settings → AI rules**. The task is served by the model bound
 to **Continue text** under **Settings → AI rules**.
@@ -232,8 +232,8 @@ does not survive leaving the room.
 | `Enter` | Send an instruction in the prompt bar, or an answer in the entity interview |
 | `Shift` + `Enter` | Add a new line instead of sending |
 | `↑` / `↓` | Move a focused chapter or scene grip one row |
-| `Strg` + `B` | Toggle bold on the selection in the editor (`Cmd` on macOS) |
-| `Strg` + `I` | Toggle italic on the selection in the editor (`Cmd` on macOS) |
+| `Ctrl` + `B` | Toggle bold on the selection in the editor (`Cmd` on macOS) |
+| `Ctrl` + `I` | Toggle italic on the selection in the editor (`Cmd` on macOS) |
 
 `Esc` is staged: an open confirm answers first, then the menu behind it, then
 the surface that holds them. In the shelf search, the first `Esc` clears the
@@ -325,17 +325,16 @@ model output. A remote provider receives the text it is asked to work on; a
 local endpoint keeps it on the machine.
 
 The driver card also carries the master switch for AI itself. **Turn AI off**
-(„KI ausschalten") goes through the same confirmation as the project setup:
-the „Ohne KI fortfahren?" dialog names what stays off — continuation,
-extraction, the consistency check, the interview and the source search — and
-only its acknowledged **Continue** switches off. While AI is off, the card
-wears the warning face „KI ist ausgeschaltet" (AI is switched off), normal AI
-actions report that AI is switched off, and the card's switch reads **Turn AI
-back on** („KI wieder einschalten"). The explicit model and embedding
-connection tests in this page are not gated by the switch: they still send a
-short fixed probe text to the configured provider. Switching on needs no
-confirmation; without a configured provider the card then shows **No model
-configured** („Kein Modell eingerichtet") and links to the provider section.
+goes through the same confirmation as the project setup: the **Continue
+without AI?** dialog names what stays off — continuation, extraction, the
+consistency check, the interview and the source search — and only its
+acknowledged **Continue** switches off. While AI is off, the card wears the
+warning face **AI is switched off**, normal AI actions report that AI is
+switched off, and the card's switch reads **Turn AI back on**. The explicit
+model and embedding connection tests in this page are not gated by the switch:
+they still send a short fixed probe text to the configured provider. Switching
+on needs no confirmation; without a configured provider the card then shows
+**No model configured** and links to the provider section.
 
 Narrare's AI usage accounting stores no prompts, answers or per-call logs.
 Usage shows only anonymous per-day totals, and deleting a book removes its AI
@@ -417,7 +416,7 @@ a scene.
 **Settings** holds the atelier-wide choices: interface language (English,
 Deutsch, français, or follow the browser), appearance (light, dark, or system),
 the author name and email used in manuscript heads and meta notes, the optional
-daily word goal, and the interval for the release check. Its **Atelier-Standard**
+daily word goal, and the interval for the release check. Its **Atelier standard**
 section holds the four answers a new book inherits — author typology, dramatic
 form, AI role and canon strictness. Changing them applies to books created
 afterwards, never retroactively; per-book overrides stay in the book settings.

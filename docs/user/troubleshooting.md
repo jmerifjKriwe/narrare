@@ -226,25 +226,25 @@ provider, not the manuscript.
 ## AI is switched off
 
 **"AI is switched off for this account. The way back runs through Settings →
-AI rules."** The continuation chip reads „KI ist ausgeschaltet" (AI is
-switched off); the AI rules card carries the same title. This is the user's
-own switch, not a broken configuration: normal AI actions refuse with the same
+AI rules."** The continuation chip reads **AI is switched off**; the AI rules
+card carries the same title. This is the user's own switch, not a broken
+configuration: normal AI actions refuse with the same
 message — continuation, extraction, the consistency check, the interview and
 the source search are switched off until you turn them back on. Explicitly
 clicked connection tests under **Settings → AI rules** are not blocked by the
 switch and can still send a short fixed probe text to a configured provider.
 
 The fix is the switch itself. Open **Settings → AI rules**; the driver card in
-the **System diagnostics** section reads **Turn AI back on**
-(„KI wieder einschalten"). Switching on needs no confirmation. If no provider
-is configured yet, the card then reads **No model configured** and links to
+the **System diagnostics** section reads **Turn AI back on**. Switching on
+needs no confirmation. If no provider is configured yet, the card then reads
+**No model configured** and links to
 the provider section, where a provider and a model are added. Switching AI off
 again goes through the same confirmation as the project setup
-(„Ohne KI fortfahren?").
+(**Continue without AI?**).
 
 A fresh install reaches this state deliberately: the setup wizard's
-**Continue without AI** link („Ohne KI fortfahren") sets the instance up
-without AI after a confirmation, and the same switch is its way back.
+**Continue without AI** link sets the instance up without AI after a
+confirmation, and the same switch is its way back.
 
 ## A model or task is not configured
 
@@ -284,7 +284,7 @@ documents and their texts are still there, and upload keeps working.
 
 When the switch was a profile activated in the app, the fix is the app's own:
 press **Re-embed (n)** on the sources page — or **Start again** in the
-Einbettung section after a stop — and the background job re-embeds the stale
+Embedding section after a stop — and the background job re-embeds the stale
 documents into the active profile's generation, one at a time, each moved
 document searchable again immediately. Nothing is re-uploaded.
 
@@ -292,7 +292,7 @@ A changed environment model is the exception. *(2026-12-06: the installation
 makes that swap on its own.)* The app does not manage a model set through
 `NARRE_EMBEDDING_*` — changing it marks no document and starts no job. The
 repair path is still the app: activate a profile under **Settings → AI rules →
-Einbettung** — every environment document then counts stale, and the
+Embedding** — every environment document then counts stale, and the
 background job moves the corpus into that profile's generation. Left at the
 environment tier, the old rules hold: a width change refuses search and upload
 outright, and a same-width change mixes two models silently. The rest of the
