@@ -300,8 +300,8 @@ class ProviderService:
             erase_key(provider.id)
         except NoKeyStoreError:
             raise
-        except Exception as failure:
-            raise NoKeyStoreError(f"the key store failed while erasing: {failure}") from failure
+        except Exception:
+            raise NoKeyStoreError("the key store failed while erasing") from None
         await self.session.commit()
 
     async def discover(self, provider_id: UUID) -> list[str]:
@@ -362,10 +362,10 @@ class ProviderService:
             )
             return await adapter.list_models()
         except ModelDiscoveryError:
-            logger.exception("model discovery failed for provider %s", provider_id)
+            logger.error("model discovery failed for provider %s", provider_id)
             raise
         except DomainError:
             raise
-        except Exception as failure:
-            logger.exception("model discovery failed for provider %s", provider_id)
-            raise ModelDiscoveryError("model discovery failed") from failure
+        except Exception:
+            logger.error("model discovery failed for provider %s", provider_id)
+            raise ModelDiscoveryError("model discovery failed") from None

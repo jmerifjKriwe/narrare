@@ -118,7 +118,7 @@ class _GarbageProvider:
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
         """Yield non-JSON prose followed by DONE to exercise answer validation."""
-        yield Delta(text="Der Nebel hob sich — aber kein JSON.")
+        yield Delta(text="sk-SENTINEL-KEY-18 SENTINEL-PROSE-18 — aber kein JSON.")
         yield DONE
 
     async def list_models(self) -> list[str]:
@@ -435,10 +435,13 @@ async def test_a_malformed_answer_fails_the_job_but_books_all_four_attempts(
         assert await _run_lane_once() is True
         assert await _run_lane_once() is False  # nothing queued anymore
 
-        job = (await client.get(f"/api/jobs/{job_id}")).json()
+        job_response = await client.get(f"/api/jobs/{job_id}")
+        job = job_response.json()
         assert job["status"] == "failed"
         assert job["error"] is not None
         assert "JSON" in job["error"] or "json" in job["error"]
+        assert "sk-SENTINEL-KEY-18" not in job_response.text
+        assert "SENTINEL-PROSE-18" not in job_response.text
         assert job["result"] is None
 
     async with Session() as session:
@@ -533,6 +536,9 @@ async def test_the_parse_refuses_answers_that_are_not_the_contracted_shape() -> 
     assert entity.description == "Die Erzählerin."
     assert entity.relations == []
 
+    with pytest.raises(MalformedAnswerError) as refused:
+        parse_entities("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")
+    assert "sk-SENTINEL-KEY-18" not in str(refused.value)
     with pytest.raises(MalformedAnswerError) as not_json:
         parse_entities("REJECTED ANSWER MARKER — aber kein JSON.")
     assert "REJECTED ANSWER MARKER" not in str(not_json.value)

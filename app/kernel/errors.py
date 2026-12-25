@@ -59,7 +59,22 @@ class ErrorCode(StrEnum):
     UNKNOWN = "unknown"
 
 
-class DomainError(Exception):
+class SafeError:
+    """Marker mixin: the exception's message is our own safe text, never raw foreign text."""
+
+
+class SafeRuntimeError(SafeError, RuntimeError):
+    """A RuntimeError whose fixed sentence is safe to show, store and log."""
+
+
+def safe_error_text(failure: BaseException, *, fallback: str = "") -> str:
+    """The failure's own sentence when it is marked safe, else ``fallback``."""
+    if isinstance(failure, SafeError):
+        return str(failure)
+    return fallback
+
+
+class DomainError(SafeError, Exception):
     """Base class for domain failures that map directly to an HTTP response.
 
     Subclasses declare ``status`` as an int class attribute (or override it as

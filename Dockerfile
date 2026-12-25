@@ -114,16 +114,20 @@ PY
 
 # There is no OS keychain in a container, so the Fernet tier is the only one:
 # without NARRE_SECRET_KEY, storing a provider key is refused by name
-# (`app/kernel/secrets.py`). Backups and the model directory are the two
-# writable paths, and both must survive the container that wrote them: the
-# dump before a migration, and the download the settings screen started.
+# (`app/kernel/secrets.py`). Backups, the model directory and the interchange
+# archives directory are the writable paths, and all must survive the
+# container that wrote them: the dump before a migration, the download the
+# settings screen started, and server-side interchange exports and imports.
 ENV NARRE_KEYRING=off \
     NARRE_BACKUP_DIR=/backups \
-    NARRE_MODEL_DIR=/var/lib/narrare/models
+    NARRE_MODEL_DIR=/var/lib/narrare/models \
+    NARRE_INTERCHANGE_ROOT=/archives
 RUN install -d -o 99 -g 100 /backups \
- && install -d -o 99 -g 100 /var/lib/narrare/models
+ && install -d -o 99 -g 100 /var/lib/narrare/models \
+ && install -d -o 99 -g 100 /archives
 VOLUME /backups
 VOLUME /var/lib/narrare/models
+VOLUME /archives
 
 # No version label: the release promotes this digest by re-tagging it, and a
 # label baked while the release PR was still open would outlive the version it
@@ -137,7 +141,8 @@ LABEL org.opencontainers.image.title="Narrare" \
       org.opencontainers.image.revision="${REVISION}"
 
 # Unraid's convention, and harmless everywhere else: the app writes only below
-# /backups and /var/lib/narrare/models, which the mount's owner decides.
+# /backups, /var/lib/narrare/models and /archives, which the mount's owner
+# decides.
 USER 99:100
 EXPOSE 8000
 

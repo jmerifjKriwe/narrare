@@ -3,9 +3,13 @@ name: Publish
 # The release tag is the only source of the released image. release-please
 # creates the tag and leaves the GitHub Release as a draft, so the public page
 # cannot name an image that does not exist yet: this workflow checks out the
-# tag, builds one candidate, gates it four ways, promotes that single digest,
-# signs and attests it, records it in the draft notes, and only then
-# publishes the draft.
+# tag, builds one candidate, gates it four ways, signs, attests and verifies
+# the tested digest before promoting the immutable version tag, records it in
+# the draft notes, and only then publishes the draft. The shared tags
+# (`:latest`, `:<major.minor>`) and the GitHub Latest designation are
+# recomputed in a separate serialized `shared-tags` job after the draft is
+# public, so an immutable publication never waits behind another release's
+# shared-tags move.
 # Any earlier failure leaves the Release private.
 #
 # Ordinary pull-request CI keeps a separate approval-triggered pre-merge
@@ -13,7 +17,7 @@ name: Publish
 # release image, so a missing PR-head artefact cannot block publication.
 #
 # Actions are pinned by commit SHA with a release comment; a mutable major tag
-# would let its owner run any commit with this workflow's token. The promoted
+# would let its owner run any commit with this workflow's token. The tested
 # digest is signed keyless, SBOM-attested (Syft) and provenance-attested in
 # the publish job — against that digest, never a rebuilt image.
 
@@ -77,6 +81,13 @@ jobs:
             *) echo "::error::release tag '$tag' does not start with v"; exit 1 ;;
           esac
           version="${tag#v}"
+          # Validate the version before anything is built or published: a tag
+          # the shared-tags job would reject later must fail here, before the
+          # version tag moves and the draft becomes public.
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::release tag '$tag' is not strict MAJOR.MINOR.PATCH"
+            exit 1
+          fi
           commit=$(git rev-parse HEAD)
           # The event commit must be the tag's commit: on a tag push it is
           # the sha the tag pointed at when the push landed, and on a manual
@@ -162,9 +173,10 @@ jobs:
       # gates tested even though the tag identity came from `resolve`.
       source: ${{ needs.resolve.outputs.source }}
       size: ${{ steps.size.outputs.bytes }}
-      # The registry digest of the exact candidate this job pushed, so the
-      # rendered compose asset pins the bytes that passed the gates.
-      digest: ${{ steps.push.outputs.digest }}
+      # Registry digest of that pushed candidate: the gates and the publish job
+      # name these bytes by digest, never by resolving the candidate tag again.
+      # The rendered compose asset pins the bytes that passed the gates.
+      digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,12 +227,35 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker tag narrare:candidate "$SOURCE"
           docker push "$SOURCE"
-          # Read the digest the registry recorded for the pushed bytes from the
-          # local image metadata, never by resolving a tag.
-          repo_digest=$(docker image inspect "$SOURCE" --format '{{index .RepoDigests 0}}')
-          digest="${repo_digest#*@}"
+
+      # Read the digest this run's push recorded on the local image: the gates
+      # name these bytes by digest, never by re-resolving the mutable
+      # `sha-<commit>` candidate tag another run on the same commit can move.
+      - name: Read the pushed digest
+        id: digest
+        env:
+          SOURCE: ${{ needs.resolve.outputs.source }}
+        run: |
+          set -euo pipefail
+          repository="${SOURCE%:*}"
+          pushed=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          digest=""
+          matches=0
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            case "$ref" in
+              "$repository@"*)
+                digest="${ref#*@}"
+                matches=$((matches + 1))
+                ;;
+            esac
+          done <<< "$pushed"
+          if [ "$matches" -ne 1 ]; then
+            echo "::error::expected one pushed digest for $SOURCE under $repository, found $matches"
+            exit 1
+          fi
           if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::docker did not report a sha256 digest for $SOURCE: $repo_digest"
+            echo "::error::registry returned an invalid digest '$digest' for $SOURCE"
             exit 1
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -236,16 +271,17 @@ jobs:
       packages: read
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
-      image: ${{ needs.resolve.outputs.source }}
+      image: ${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}
       checkout-ref: ${{ needs.resolve.outputs.commit }}
       previous-mode: walk
       image-base: ${{ needs.resolve.outputs.image }}
 
-  # The container gates are the only path to a promotion. The job's default
+  # The container gates are the only path to a publication. The job's default
   # `success()` condition means a failed gate skips it: the draft stays
-  # private and nothing is promoted. A failure inside this job appends a
-  # warning to the still-draft notes, exits non-zero, and leaves the final
-  # publish step unrun.
+  # private and nothing is promoted. The publish job signs, attests and verifies
+  # the tested digest before moving the version tag; a failure inside this job
+  # appends a warning to the still-draft notes, exits non-zero, and leaves the
+  # final publish step unrun.
   publish:
     needs: [resolve, container, container-gates]
     runs-on: ubuntu-latest
@@ -262,15 +298,10 @@ jobs:
     # never a reviewer here. Adding required reviewers later is a repository
     # settings change, not a workflow change.
     environment: release
-    # Every release shares one promotion lane. The workflow-level group above
-    # is per tag, so without this an older draft (v0.6.2) finishing after a
-    # newer release (v0.6.3) could read the active package tags, move the
-    # shared tags, and then lose a race the newer run had already won. The
-    # lane is global and non-cancelling: a queued release must not cancel a
-    # promotion that is already moving tags.
-    concurrency:
-      group: publish-promote
-      cancel-in-progress: false
+    # No job-level lane here: a version's immutable publication (version tag,
+    # signature, attestations, draft) completes without waiting behind another
+    # release's shared tags. The shared-tags job below owns the global
+    # non-cancelling publish-promote lane.
     timeout-minutes: 20
     steps:
       - name: Log in to GHCR
@@ -279,150 +310,33 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      # Read the package's active version tags before anything moves, and decide
-      # which shared tags this release may touch. The published Releases are the
-      # wrong source: a newer draft can have promoted its image and then failed
-      # before its Release page went public, while an unpromoted newer draft
-      # leaves no tag behind. GHCR records exactly what was promoted. The
-      # version tag is always safe: it names this release's own image.
-      # `:<major.minor>` may move only when the candidate is at least the newest
-      # active version tag in that same line, and `:latest` only when it is at
-      # least the newest active version tag overall. Organization packages list
-      # with the documented `per_page`/`state=active` query; the user-package
-      # endpoint takes no query and lists public packages only, so a private
-      # user package fails closed.
-      # Alias, `sha-*`, prerelease and malformed tags are ignored; a candidate
-      # that is not strict MAJOR.MINOR.PATCH is a failure, never a guess. The
-      # job's concurrency group makes this read atomic with the moves.
-      - name: Choose the shared tags this release may move
-        id: shared
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-        run: |
-          set -euo pipefail
-          owner_type=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.type)
-          owner="${GITHUB_REPOSITORY%%/*}"
-          package="${GITHUB_REPOSITORY#*/}"
-          package="${package,,}"
-          case "$owner_type" in
-            Organization)
-              # Organization packages expose the active filter directly.
-              scope=orgs
-              filter="?per_page=100&state=active"
-              ;;
-            User)
-              # The user-package endpoint documents no query parameters and no
-              # state filter: `--paginate` discovers the public listing, and a
-              # private user package makes this request fail, which fails the
-              # step closed.
-              scope=users
-              filter=""
-              ;;
-            *)
-              echo "::error::repository owner type '$owner_type' is neither User nor Organization"
-              exit 1
-              ;;
-          esac
-          tags_file=$(mktemp)
-          trap 'rm -f "$tags_file"' EXIT
-          gh api --paginate \
-            "$scope/$owner/packages/container/$package/versions$filter" \
-            --jq '.[].metadata.container.tags[]?' > "$tags_file"
-          python3 - "$tags_file" "$VERSION" <<'PY' >> "$GITHUB_OUTPUT"
-          import re
-          import sys
-
-          VERSION_TAG = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-
-
-          def parse(raw):
-              match = VERSION_TAG.match(raw.strip())
-              if match is None:
-                  return None
-              return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-
-
-          path, version = sys.argv[1], sys.argv[2]
-          candidate = parse(version)
-          if candidate is None:
-              print(
-                  "candidate version %r is not strict MAJOR.MINOR.PATCH" % version,
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          with open(path, encoding="utf-8") as handle:
-              active = [parsed for raw in handle if (parsed := parse(raw)) is not None]
-
-          same_line = [entry for entry in active if entry[:2] == candidate[:2]]
-          newest_line = max(same_line) if same_line else None
-          newest_overall = max(active) if active else None
-          promote_minor = newest_line is None or candidate >= newest_line
-          promote_latest = newest_overall is None or candidate >= newest_overall
-          print(
-              "candidate=%s newest-in-line=%s newest-overall=%s"
-              % (candidate, newest_line, newest_overall),
-              file=sys.stderr,
-          )
-          print("promote_minor=%s" % ("true" if promote_minor else "false"))
-          print("promote_latest=%s" % ("true" if promote_latest else "false"))
-          PY
-
-      - name: Promote the tested digest to the version tags
-        id: promote
-        env:
-          IMAGE: ${{ needs.resolve.outputs.image }}
-          # The candidate `container` pushed, not a separately resolved name.
-          SOURCE: ${{ needs.container.outputs.source }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          MAJOR_MINOR: ${{ needs.resolve.outputs.major_minor }}
-          PROMOTE_MINOR: ${{ steps.shared.outputs.promote_minor }}
-          PROMOTE_LATEST: ${{ steps.shared.outputs.promote_latest }}
-        run: |
-          set -euo pipefail
-          # Stage one: the release's own version tag always moves, directly from
-          # the tested candidate. It is the strict marker the shared tags need.
-          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$SOURCE"
-          # Stage two: shared tags are copied from the version tag, never from
-          # the candidate, so any shared-tag move implies the version marker
-          # already exists. No allowed shared tag means no second call.
-          tags=()
-          if [ "$PROMOTE_MINOR" = true ]; then
-            tags+=(--tag "$IMAGE:$MAJOR_MINOR")
-          fi
-          if [ "$PROMOTE_LATEST" = true ]; then
-            tags+=(--tag "$IMAGE:latest")
-          fi
-          if [ "${#tags[@]}" -gt 0 ]; then
-            docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION"
-          fi
-
       - name: Install Cosign (keyless signing)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Sign the promoted image (keyless, Sigstore)
+      # The tested digest is the only source identity in this job: the
+      # `container` job emitted the digest it pushed, and every signature,
+      # attestation and verification below names `$IMAGE@$DIGEST`, never the
+      # mutable candidate or version tag. Promotion copies that digest into the
+      # immutable `$IMAGE:$VERSION` target, and the notes display that target
+      # with this digest.
+      - name: Sign the tested digest (keyless, Sigstore)
         id: sign
         env:
           IMAGE: ${{ needs.resolve.outputs.image }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          DIGEST: ${{ needs.container.outputs.digest }}
         run: |
           set -euo pipefail
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
-          cosign sign --yes "$IMAGE@$digest"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          cosign sign --yes "$IMAGE@$DIGEST"
 
-      # The SBOM and the provenance attest the promoted digest — the same
-      # digest cosign just signed, resolved from the version tag — pushed
-      # to the registry beside it. Syft scans the digest itself, so the
-      # SBOM covers the shipped layers rather than a rebuild. Syft's version
-      # is pinned explicitly here (not left to the action's bundled default)
-      # so a Dependabot bump of the action cannot silently move the scanner.
-      - name: Generate the SBOM for the promoted digest (Syft)
+      # Syft scans the digest itself, so the SBOM covers the shipped layers
+      # rather than a rebuild. Syft's version is pinned explicitly here (not
+      # left to the action's bundled default) so a Dependabot bump of the
+      # action cannot silently move the scanner. The guard below refuses to
+      # attest a missing or empty SBOM.
+      - name: Generate the SBOM for the tested digest (Syft)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: ${{ needs.resolve.outputs.image }}@${{ steps.sign.outputs.digest }}
+          image: ${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}
           format: spdx-json
           output-file: sbom.spdx.json
           syft-version: v1.57.2
@@ -431,20 +345,114 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Attest the SBOM for the promoted digest
+      - name: Check the SBOM is non-empty
+        run: |
+          set -euo pipefail
+          if [ ! -s sbom.spdx.json ]; then
+            echo "::error::sbom.spdx.json is missing or empty; refusing to attest the tested digest without an SBOM"
+            exit 1
+          fi
+
+      - name: Attest the SBOM for the tested digest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ needs.resolve.outputs.image }}
-          subject-digest: ${{ steps.sign.outputs.digest }}
+          subject-digest: ${{ needs.container.outputs.digest }}
           sbom-path: sbom.spdx.json
           push-to-registry: true
 
-      - name: Attest the build provenance of the promoted digest
+      - name: Attest the build provenance of the tested digest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.resolve.outputs.image }}
-          subject-digest: ${{ steps.sign.outputs.digest }}
+          subject-digest: ${{ needs.container.outputs.digest }}
           push-to-registry: true
+
+      # Verify all three against the workflow that is allowed to publish this
+      # repository's releases before any tag moves. A failure leaves every tag
+      # untouched and the Release private.
+      - name: Verify the tested digest signature
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          DIGEST: ${{ needs.container.outputs.digest }}
+        run: |
+          set -euo pipefail
+          repository_regexp=${GITHUB_REPOSITORY//./\\.}
+          identity_regexp="^https://github\\.com/${repository_regexp}/\\.github/workflows/publish\\.yml@"
+          cosign verify \
+            --certificate-identity-regexp "$identity_regexp" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$DIGEST"
+
+      - name: Verify the SBOM attestation of the tested digest
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          DIGEST: ${{ needs.container.outputs.digest }}
+        run: |
+          set -euo pipefail
+          repository_regexp=${GITHUB_REPOSITORY//./\\.}
+          identity_regexp="^https://github\\.com/${repository_regexp}/\\.github/workflows/publish\\.yml@"
+          cosign verify-attestation \
+            --type https://spdx.dev/Document/v2.3 \
+            --certificate-identity-regexp "$identity_regexp" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$DIGEST"
+
+      - name: Verify the build provenance attestation of the tested digest
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          DIGEST: ${{ needs.container.outputs.digest }}
+        run: |
+          set -euo pipefail
+          repository_regexp=${GITHUB_REPOSITORY//./\\.}
+          identity_regexp="^https://github\\.com/${repository_regexp}/\\.github/workflows/publish\\.yml@"
+          cosign verify-attestation \
+            --type https://slsa.dev/provenance/v1 \
+            --certificate-identity-regexp "$identity_regexp" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$DIGEST"
+
+      # The version tag is immutable once it names bytes: an existing tag with
+      # another digest is refused, an existing tag with this digest resumes
+      # idempotently, and every move is read back and compared.
+      - name: Promote the tested digest to the version tag
+        id: promote
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          DIGEST: ${{ needs.container.outputs.digest }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          target="$IMAGE:$VERSION"
+          source_ref="$IMAGE@$DIGEST"
+          error_file=$(mktemp)
+          trap 'rm -f "$error_file"' EXIT
+          if existing=$(docker buildx imagetools inspect "$target" --format '{{.Manifest.Digest}}' 2>"$error_file"); then
+            if [ -z "$existing" ]; then
+              echo "::error::version tag $target returned an empty digest"
+              exit 1
+            fi
+            if [ "$existing" = "$DIGEST" ]; then
+              echo "version tag $target already names $DIGEST; continuing"
+            else
+              echo "::error::version tag $target already names $existing, refusing to overwrite it with $DIGEST"
+              exit 1
+            fi
+          else
+            if ! grep -Eqi 'not found|manifest unknown' "$error_file"; then
+              echo "::error::could not read version tag $target: $(cat "$error_file")"
+              exit 1
+            fi
+            # --prefer-index=false preserves the single manifest (and its
+            # digest); the default would wrap it in a new manifest list whose
+            # digest differs from the tested one.
+            docker buildx imagetools create --prefer-index=false --tag "$target" "$source_ref"
+          fi
+          moved=$(docker buildx imagetools inspect "$target" --format '{{.Manifest.Digest}}')
+          if [ "$moved" != "$DIGEST" ]; then
+            echo "::error::version tag $target names $moved after promotion, expected $DIGEST"
+            exit 1
+          fi
 
       - name: Remove stale workflow blocks from the draft notes
         # An earlier attempt can leave three kinds of block in the still-draft
@@ -508,10 +516,10 @@ jobs:
           TAG: ${{ needs.resolve.outputs.tag }}
           IMAGE: ${{ needs.resolve.outputs.image }}
           VERSION: ${{ needs.resolve.outputs.version }}
+          DIGEST: ${{ needs.container.outputs.digest }}
           SIZE: ${{ needs.container.outputs.size }}
         run: |
           set -euo pipefail
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
           body_file=$(mktemp)
           trap 'rm -f "$body_file"' EXIT
           # A failed read fails the step here, before any edit is attempted.
@@ -519,7 +527,7 @@ jobs:
           cat >> "$body_file" <<EOF
 
           ---
-          **Image:** \`$IMAGE:$VERSION\` · digest \`$digest\` · candidate size $SIZE bytes · pull by digest for production.
+          **Image:** \`$IMAGE:$VERSION\` · digest \`$DIGEST\` · candidate size $SIZE bytes · pull by digest for production.
           The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
           The attached \`docker-compose.release.yml\` pins this digest as the default image; \`NARRE_IMAGE\` still overrides it.
           EOF
@@ -608,14 +616,15 @@ jobs:
           gh release view "$TAG" --json body --jq .body > "$body_file"
           case "$PROMOTED" in
             success)
-              # The tags moved; a step after promotion failed, whether recording
-              # the digest, attesting it or attaching the compose file.
-              printf '\n---\n**⚠ The image tags moved, but this release did not finish.** The Release stays a draft. See the Publish workflow run for the failing step.\n' >> "$body_file"
+              # The version tag moved; a step after promotion failed, whether
+              # recording the digest, the internal-commit footnote, the SBOM
+              # attestations or attaching the compose file.
+              printf '\n---\n**⚠ The version tag moved, but this release did not finish.** The Release stays a draft. See the Publish workflow run for the failing step.\n' >> "$body_file"
               ;;
             failure)
-              # `imagetools create` may have moved some tags before failing, so
-              # this must not claim that no image was published.
-              printf '\n---\n**⚠ The image promotion did not complete.** Some tags for %s may have moved; the Release stays a draft. See the Publish workflow run for the failing step.\n' "$IMAGE" >> "$body_file"
+              # Promotion failed after the pre-checks; the tag move itself may
+              # have landed, so this must not claim that no image was published.
+              printf '\n---\n**⚠ The image promotion did not complete.** The version tag for %s may have moved; the Release stays a draft. See the Publish workflow run for the failing step.\n' "$IMAGE" >> "$body_file"
               ;;
             *)
               printf '\n---\n**⚠ No image was published.** %s was not promoted; the Release stays a draft. See the Publish workflow run for the failing step.\n' "$IMAGE" >> "$body_file"
@@ -629,20 +638,237 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve.outputs.tag }}
-          # The same verdict that guarded `:latest`: only a release at least as
-          # new as every published one takes GitHub's Latest designation, and
-          # an older one explicitly says it does not.
-          LATEST: ${{ steps.shared.outputs.promote_latest }}
         run: |
           set -euo pipefail
-          case "$LATEST" in
-            true|false) ;;
+          gh release edit "$TAG" --draft=false --latest=false
+
+  # Shared tags are recomputed inside one global lane from the active version
+  # tags, after the version's immutable publication finished in `publish`. A
+  # late or older run therefore never downgrades `:latest`, and a queued run
+  # cancelled from the pending slot is harmless when the executing run lists
+  # the displaced release's published tag; a running job that listed tags
+  # before that release published leaves the line tag for a retry or a later
+  # release. GitHub Latest is chosen separately from the newest published
+  # release so a newer draft is never selected. The lane is global and
+  # non-cancelling: a queued release must not cancel a shared-tag move already
+  # in progress.
+  shared-tags:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: publish-promote
+      cancel-in-progress: false
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      # Decide inside the critical section from the active version tags: :latest
+      # goes to the newest version overall, and every active MAJOR.MINOR line
+      # (the candidate's own included) gets its newest version's tag. Aliases,
+      # sha-* tags, prereleases and malformed tags are ignored; a malformed
+      # candidate fails closed. The candidate's own published version is always
+      # included so a lagging package listing cannot resolve an older newest.
+      # GitHub Latest is chosen separately from the published (non-draft)
+      # releases: a newer version tag whose draft publication failed must keep
+      # the registry alias placement without being selected as Latest.
+      - name: Choose the shared tags to move
+        id: shared
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$TAG"
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::release tag '$tag' does not start with v"; exit 1 ;;
+          esac
+          version="${tag#v}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          owner_type=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.type)
+          owner="${GITHUB_REPOSITORY%%/*}"
+          package="${GITHUB_REPOSITORY#*/}"
+          package="${package,,}"
+          case "$owner_type" in
+            Organization)
+              # Organization packages expose the active filter directly.
+              scope=orgs
+              filter="?per_page=100&state=active"
+              ;;
+            User)
+              # The user-package endpoint documents no query parameters and no
+              # state filter: `--paginate` discovers the public listing, and a
+              # private user package makes this request fail, which fails the
+              # step closed.
+              scope=users
+              filter=""
+              ;;
             *)
-              echo "::error::the shared-tag decision did not decide whether this release is latest"
+              echo "::error::repository owner type '$owner_type' is neither User nor Organization"
               exit 1
               ;;
           esac
-          gh release edit "$TAG" --draft=false --latest="$LATEST"
+          tags_file=$(mktemp)
+          releases_file=$(mktemp)
+          trap 'rm -f "$tags_file" "$releases_file"' EXIT
+          gh api --paginate \
+            "$scope/$owner/packages/container/$package/versions$filter" \
+            --jq '.[].metadata.container.tags[]?' > "$tags_file"
+          gh release list --exclude-drafts --limit 100 --json tagName \
+            --jq '.[].tagName' > "$releases_file"
+          python3 - "$tags_file" "$releases_file" "$version" "$image" <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          import sys
+
+          VERSION_TAG = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+          def parse(raw):
+              match = VERSION_TAG.match(raw.strip())
+              if match is None:
+                  return None
+              return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+          path, releases_path, version, image = sys.argv[1:5]
+          candidate = parse(version)
+          if candidate is None:
+              print(
+                  "candidate version %r is not strict MAJOR.MINOR.PATCH" % version,
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          with open(path, encoding="utf-8") as handle:
+              active = [parsed for raw in handle if (parsed := parse(raw)) is not None]
+          versions = set(active) | {candidate}
+          newest_by_line = {}
+          for entry in versions:
+              line = entry[:2]
+              if line not in newest_by_line or entry > newest_by_line[line]:
+                  newest_by_line[line] = entry
+          newest_overall = max(versions)
+          latest_version = "%d.%d.%d" % newest_overall
+          line_tags = " ".join(
+              "%d.%d=%d.%d.%d" % (line[0], line[1], entry[0], entry[1], entry[2])
+              for line, entry in sorted(newest_by_line.items())
+          )
+          with open(releases_path, encoding="utf-8") as handle:
+              published = []
+              for raw in handle:
+                  tag = raw.strip()
+                  if not tag.startswith("v"):
+                      continue
+                  parsed = parse(tag[1:])
+                  if parsed is not None:
+                      published.append(parsed)
+          if not published:
+              print(
+                  "no published release with a strict MAJOR.MINOR.PATCH tag",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          latest_release_version = "%d.%d.%d" % max(published)
+          print(
+              "candidate=%s newest-overall=%s latest-release=%s lines=%s"
+              % (candidate, newest_overall, latest_release_version, line_tags),
+              file=sys.stderr,
+          )
+          print("image=%s" % image)
+          print("latest_version=%s" % latest_version)
+          print("latest_release_version=%s" % latest_release_version)
+          print("line_tags=%s" % line_tags)
+          PY
+
+      # Move :latest to the digest of the newest version overall and every
+      # active :<major.minor> line to that line's newest version, copying each
+      # version's digest with --prefer-index=false so the single manifest (and
+      # its digest) is preserved. A target already naming the same digest is
+      # left alone; every move is read back and compared. The newest published
+      # (non-draft) release is marked Latest: publish already published this
+      # candidate with --latest=false, and GitHub's latest=true moves the
+      # designation atomically, so re-running is idempotent.
+      - name: Move the shared tags and mark the newest release Latest
+        id: move
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ${{ steps.shared.outputs.image }}
+          LATEST_VERSION: ${{ steps.shared.outputs.latest_version }}
+          LATEST_RELEASE_VERSION: ${{ steps.shared.outputs.latest_release_version }}
+          LINE_TAGS: ${{ steps.shared.outputs.line_tags }}
+        run: |
+          set -euo pipefail
+          error_file=$(mktemp)
+          trap 'rm -f "$error_file"' EXIT
+          move_tag() {
+            local tag="$1" version="$2"
+            local source_ref="$IMAGE:$version"
+            local target="$IMAGE:$tag"
+            local digest existing=""
+            if ! digest=$(docker buildx imagetools inspect "$source_ref" \
+              --format '{{.Manifest.Digest}}' 2>"$error_file"); then
+              echo "::error::could not read version tag $source_ref: $(cat "$error_file")"
+              return 1
+            fi
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::registry returned an invalid digest '$digest' for $source_ref"
+              return 1
+            fi
+            if existing=$(docker buildx imagetools inspect "$target" \
+              --format '{{.Manifest.Digest}}' 2>"$error_file"); then
+              if [ -z "$existing" ]; then
+                echo "::error::shared tag $target returned an empty digest"
+                return 1
+              fi
+              if [ "$existing" = "$digest" ]; then
+                echo "shared tag $target already names $digest; skipping"
+                return 0
+              fi
+            else
+              if ! grep -Eqi 'not found|manifest unknown' "$error_file"; then
+                echo "::error::could not read shared tag $target: $(cat "$error_file")"
+                return 1
+              fi
+            fi
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$target" "$IMAGE@$digest"
+            moved=$(docker buildx imagetools inspect "$target" \
+              --format '{{.Manifest.Digest}}')
+            if [ "$moved" != "$digest" ]; then
+              echo "::error::shared tag $target names $moved after the move, expected $digest"
+              return 1
+            fi
+          }
+          move_tag latest "$LATEST_VERSION"
+          if [ -z "$LINE_TAGS" ]; then
+            echo "::error::no shared MAJOR.MINOR lines were resolved"
+            exit 1
+          fi
+          read -ra line_tags <<< "$LINE_TAGS"
+          for pair in "${line_tags[@]}"; do
+            if [[ "$pair" != *=* ]]; then
+              echo "::error::malformed shared-tag entry '$pair'"
+              exit 1
+            fi
+            line="${pair%%=*}"
+            version="${pair#*=}"
+            move_tag "$line" "$version"
+          done
+          if [ -z "$LATEST_RELEASE_VERSION" ]; then
+            echo "::error::no published release version was selected for GitHub Latest"
+            exit 1
+          fi
+          gh release edit "v$LATEST_RELEASE_VERSION" --latest=true
 
   # A failed publish must not be discoverable only by scrolling through
   # Actions: one open issue per tag, labeled `ci/publish`, carries the failed
@@ -651,7 +877,7 @@ jobs:
   # green. Cancelled runs are not reported: a manual cancellation is deliberate,
   # not a release failure.
   notify-failure:
-    needs: [resolve, container, container-gates, publish]
+    needs: [resolve, container, container-gates, publish, shared-tags]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     permissions:
@@ -671,6 +897,7 @@ jobs:
           CONTAINER_RESULT: ${{ needs.container.result }}
           CONTAINER_GATES_RESULT: ${{ needs.container-gates.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
+          SHARED_TAGS_RESULT: ${{ needs.shared-tags.result }}
         run: |
           set -euo pipefail
           failed=""
@@ -683,6 +910,7 @@ jobs:
           note "container" "$CONTAINER_RESULT"
           note "container-gates" "$CONTAINER_GATES_RESULT"
           note "publish" "$PUBLISH_RESULT"
+          note "shared-tags" "$SHARED_TAGS_RESULT"
           echo "title=Publish failed: $TAG" >> "$GITHUB_OUTPUT"
           if [ -n "$failed" ]; then
             echo "failed=true" >> "$GITHUB_OUTPUT"

@@ -22,50 +22,71 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
 | `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
 | `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (collect the films and push them straight to `main` with the App token), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, attach the digest-pinned compose asset, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate, emit its digest), `container-gates` (calls `_container-gates.yml` on the tested digest), `publish` (sign, attest and verify the tested digest, promote the immutable version tag, record the digest, attach the digest-pinned compose asset, publish the draft last), `shared-tags` (recompute `:latest` and every active `:<major.minor>` line and set the Latest designation on the newest published release in the global lane), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
 and candidate from the tag; `container` builds, enforces the 450 MB ceiling,
-smoke-starts it and pushes the candidate as `:sha-<commit>`; the other three
-gates pull that same `:sha-<commit>` candidate. The final `publish` job reads
-the package's active GHCR version tags and decides which shared tags may move:
-`:<version>` is always promoted first from the tested candidate; in a second
-call, `:<major.minor>` is copied from `:<version>` only when the candidate is at
-least the newest active version in that line, and `:latest` only when it is at
-least the newest active version overall. Active tags are what was
-actually promoted: a newer draft that moved shared tags and then failed before
-its Release went public still blocks an older release, while a newer draft whose
-promotion never ran leaves no tag and does not block. Because shared tags copy
-`:<version>`, a shared-tag move proves the strict version marker already exists.
-The read uses the organization package endpoint with `state=active`; a
-user-owned repository uses the bare user endpoint, which takes no query
-parameters and lists public packages only, so a private user package fails the
-job closed. It writes
-the digest into the draft notes, renders `docker-compose.release.yml` with
-`scripts/release_compose.py` from the candidate's digest (never by resolving a
-tag), uploads it to the still-draft Release as the `docker-compose.release.yml`
-asset with `--clobber`, and publishes the draft with `--latest=true` or
-`--latest=false` from the same verdict, as its last step. An older draft can
-therefore publish its own version image and its Release page, but never moves a
-shared tag or the Latest designation backward.
-The job carries its own non-cancelling concurrency group (`publish-promote`), so
-the read and the tag moves cannot interleave with another release. GitHub keeps
-one running and one queued job per group, so a third publish can displace the
-queued one; that Release stays a draft and can be dispatched again, and
-displacement can never move a shared tag backward. A failure before the final
-step leaves the Release a draft. Within `publish.yml`, no release image is built
-before the tag or a second time after it. The approval-triggered
-`release-gates.yml` candidate remains a separate pre-merge gate and is not the
-image this workflow promotes. The promoted digest carries a keyless cosign
-signature, a Syft SBOM attestation and a build-provenance attestation, all
-pushed to the registry beside it. The final
-job runs in the `release` environment; that environment currently has no
-protection rules, so publication is automatic once every gate succeeds — the
-human gate is the release-PR approval and the tag push, not a reviewer here.
-`notify-failure` reports the result per tag: a run that does not go green opens
-or comments on a `ci/publish` issue titled with the tag, a green run for that
-same tag closes it, and a cancelled run is silent.
+smoke-starts it, pushes the candidate as `:sha-<commit>` and emits the pushed
+registry digest. `container-gates` receives `image@digest` and the three gates
+pull that digest-pinned image, never the mutable candidate tag. The `publish`
+job works on the tested digest only: it signs it keyless with cosign, attests
+the Syft SBOM and build provenance with that subject digest, verifies all three
+against the workflow identity before any tag moves, then promotes
+`:<version>` from the digest. An existing version tag naming other bytes is
+refused; one already naming the digest resumes idempotently, and every move is
+read back and compared. It records the digest in the draft notes, renders
+`docker-compose.release.yml` with `scripts/release_compose.py` from the tested
+digest (never by resolving a tag), uploads it to the still-draft Release as
+the `docker-compose.release.yml` asset with `--clobber`, and publishes the
+draft as its last step with `--draft=false --latest=false`. `publish`
+carries no job-level concurrency lane and runs in the `release` environment;
+that environment currently has no protection rules, so publication is automatic
+once every gate succeeds — the human gate is the release-PR approval and the tag
+push, not a reviewer here.
+
+`shared-tags` runs after `publish` and owns the global, non-cancelling
+concurrency group `publish-promote`. Inside that lane it lists the package's
+active GHCR version tags and recomputes the shared tags from them: strict
+`MAJOR.MINOR.PATCH` tags only (aliases, `sha-*`, prereleases and malformed tags
+are ignored; a malformed candidate fails closed), with the candidate's own
+published version included. For the newest version overall it resolves the
+digest from that version tag and moves `:latest` to it; for every active
+`MAJOR.MINOR` line (including the candidate's own) it resolves the digest of
+that line's newest version from its version tag and moves `:<major.minor>` to
+it. Every move uses `imagetools create --prefer-index=false`, skips a target
+that already names the digest, and is read back and compared. GitHub Latest is
+chosen separately from the active package tags: the newest published
+(non-draft) release from `gh release list --exclude-drafts` is marked Latest
+with `gh release edit v<newest-published> --latest=true`, so a newer version
+tag whose draft publication failed is never selected (other releases were
+already published with `--latest=false`). The package read uses
+the organization package endpoint with `state=active`; a user-owned repository
+uses the bare user endpoint, which takes no query parameters and lists public
+packages only, so a private user package fails the job closed. Because the
+decision is recomputed from active version tags inside the lane, a late or older
+run never downgrades a shared tag or the Latest designation. A displaced
+waiting run that GitHub cancels from the pending slot is harmless when the
+executing run lists the displaced release's published version tag and places
+`:latest` and every active line's shared tag accordingly, so the displaced
+release's `:<major.minor>` line is moved too. A running job can list tags
+before the displaced release publishes, and the replacement pending job may
+fail before selection; the running job then cannot update the displaced
+release's line tag, so operators should check the shared tags and rerun the
+failed `shared-tags` job when needed. A failure in `shared-tags` leaves the version tags and
+published Releases as they are (shared tags may be partially updated when a
+failure follows earlier moves) and is reported by `notify-failure`; rerun the
+failed `shared-tags` job rather than the whole workflow, because a whole rerun
+reaches `resolve`, which rejects an already-public Release. A retry or a later
+release recomputes the shared tags and skips any already matching. A
+failure before the final publish step of `publish` leaves the Release a draft.
+Within `publish.yml`, no release image is built before the tag or a second time
+after it. The approval-triggered `release-gates.yml` candidate remains a
+separate pre-merge gate and is not the image this workflow promotes.
+`notify-failure` reports the result per tag, covering `shared-tags` as well as
+the earlier jobs: a run that does not go green opens or comments on a
+`ci/publish` issue titled with the tag, a green run for that same tag closes
+it, and a cancelled run is silent.
 
 `screenshots.yml` and `demo-videos.yml` publish by direct push, not through a
 pull request (2026-12-20, [media direct-push design](../superpowers/specs/2026-12-20-media-direct-push-design.md),

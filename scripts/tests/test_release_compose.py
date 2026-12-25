@@ -60,7 +60,10 @@ def test_every_other_byte_matches_the_template() -> None:
     after = rendered.splitlines(keepends=True)
     assert len(after) == len(before)
     changed = [(old, new) for old, new in zip(before, after, strict=True) if old != new]
-    assert changed == [(f"    image: {OLD_DEFAULT}\n", f"    image: {NEW_DEFAULT}\n")]
+    assert changed == [
+        (f"    image: {OLD_DEFAULT}\n", f"    image: {NEW_DEFAULT}\n"),
+        (f"    image: {OLD_DEFAULT}\n", f"    image: {NEW_DEFAULT}\n"),
+    ]
     # The pgvector pin stays an exact, untouched digest line.
     assert any(line.strip().startswith(f"image: {PYDIGEST}") for line in after)
     assert any(PYDIGEST in line for line in after)
@@ -111,10 +114,11 @@ def test_template_with_an_already_pinned_default_is_refused() -> None:
         release_compose.render(template, DIGEST)
 
 
-def test_template_with_two_app_image_defaults_is_refused() -> None:
+def test_template_with_two_app_image_defaults_pins_every_one() -> None:
     template = f"services:\n  app:\n    image: {OLD_DEFAULT}\n  worker:\n    image: {OLD_DEFAULT}\n"
-    with pytest.raises(release_compose.RefusalError, match="exactly one"):
-        release_compose.render(template, DIGEST)
+    rendered = release_compose.render(template, DIGEST)
+    assert OLD_DEFAULT not in rendered
+    assert rendered.count(NEW_DEFAULT) == 2
 
 
 def test_template_with_a_second_narrare_image_reference_is_refused() -> None:
@@ -152,9 +156,10 @@ def test_rendered_app_image_resolves_to_the_digest_and_override_wins() -> None:
 def test_rendered_compose_keeps_the_template_services_and_volumes() -> None:
     rendered = release_compose.render(TEMPLATE.read_text(encoding="utf-8"), DIGEST)
     document = yaml.safe_load(rendered)
-    assert set(document["services"]) == {"app", "postgres"}
+    assert set(document["services"]) == {"app", "migrate", "postgres"}
+    assert document["services"]["migrate"]["image"] == document["services"]["app"]["image"]
     assert document["services"]["postgres"]["image"] == PYDIGEST
-    assert set(document["volumes"]) == {"pgdata", "backups", "models"}
+    assert set(document["volumes"]) == {"pgdata", "backups", "models", "archives"}
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:

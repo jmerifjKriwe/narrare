@@ -295,7 +295,7 @@ class _DyingProvider:
     [
         (
             RuntimeError("the provider died"),
-            'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n',
+            'event: error\ndata: {"code": "unknown"}\n\n',
         ),
         (
             ModelNotFoundError("acme/turbo-3"),
@@ -307,7 +307,7 @@ class _DyingProvider:
             ProviderAuthError("the endpoint refused the credential (401): bad key"),
             "event: error\ndata: "
             '{"code": "provider-auth",'
-            ' "detail": "the endpoint refused the credential (401): bad key"}\n\n',
+            ' "detail": "the endpoint refused the credential (401)"}\n\n',
         ),
     ],
 )
@@ -1966,9 +1966,7 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     assert _deltas(response.text) == ["Halb"]
     names = event_names(response.text)
     assert names.count("error") == 1
-    assert response.text.endswith(
-        'event: error\ndata: {"code": "unknown", "detail": "the provider died"}\n\n'
-    )
+    assert response.text.endswith('event: error\ndata: {"code": "unknown"}\n\n')
     assert "done" not in names
 
 

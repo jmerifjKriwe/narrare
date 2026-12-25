@@ -37,6 +37,7 @@ from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
+from app.kernel.tests.vendor_server import vendor_server
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -381,7 +382,9 @@ async def test_a_refused_delete_never_touches_the_keychain(
 
 
 async def test_a_failed_erase_stops_the_delete_and_the_row_stays_listed(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A key-store failure at the erase aborts the delete: 503, row intact.
 
@@ -394,16 +397,20 @@ async def test_a_failed_erase_stops_the_delete_and_the_row_stays_listed(
     guard-before-erase rests on the sibling test that refuses a delete
     whose provider still has models.
     """
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
 
     def broken_erase(provider_id: UUID) -> None:
-        raise KeyringError("the backend died at the erase")
+        raise KeyringError(marker)
 
     monkeypatch.setattr(providers_service, "erase_key", broken_erase)
     provider = await _create(client)
 
     refused = await client.delete(f"/api/settings/providers/{provider['id']}")
     assert refused.status_code == 503
-    assert "key store" in refused.json()["detail"]
+    assert refused.json()["detail"] == "the key store failed while erasing"
+    assert marker_key not in refused.text + caplog.text
+    assert marker_prose not in refused.text + caplog.text
 
     listed = (await client.get("/api/settings/providers")).json()
     assert [entry["name"] for entry in listed] == [provider["name"]]
@@ -1814,6 +1821,64 @@ def test_the_probe_route_rides_the_user_dependency() -> None:
     )
     calls = [dependency.call for dependency in route.dependant.dependencies]
     assert current_user_id in calls
+
+
+async def test_settings_http_audit_and_logs_hide_sentinels(
+    client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    key, prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    with chat_vendor() as vendor:
+        url = vendor.base_url
+        provider = await _create(client, base_url=url)
+        model = await client.post(
+            "/api/settings/models",
+            json={"name": "M", "provider_id": str(provider["id"]), "model": "m"},
+        )
+        vendor.refuse_requests(401, {"error": {"message": f"{key} {prose}", "type": "auth"}})
+        probe = await client.post(
+            "/api/settings/providers/probe",
+            json={"kind": "openai-chat", "base_url": url, "api_key": SECRET, "model": "m"},
+        )
+        tested = await client.post(f"/api/settings/models/{model.json()['id']}/test")
+        discovery = await client.get(f"/api/settings/providers/{provider['id']}/models")
+    for response in (probe, tested):
+        assert response.status_code == 200 and response.json()["ok"] is False
+        assert response.json()["error"] == "the endpoint refused the credential (401)"
+        assert key not in response.text and prose not in response.text
+    assert discovery.status_code == 502 and "model discovery failed" in discovery.text
+    assert key not in discovery.text + caplog.text and prose not in discovery.text + caplog.text
+    assert "model discovery failed for provider" in caplog.text
+    async with Session() as session:
+        bucket = (
+            await session.execute(
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'settings.test'")
+            )
+        ).one()
+        assert (bucket.calls, bucket.errors) == (1, 1)
+        profile = await session.get(ProviderProfile, UUID(model.json()["id"]))
+        assert profile is not None
+        assert profile.last_error_code == "provider-auth"
+        stored = (
+            await session.execute(
+                text(
+                    "SELECT coalesce("
+                    "(SELECT string_agg(row_to_json(t)::text, ' ') FROM llm_usage_daily t), ''"
+                    ") || ' ' || coalesce("
+                    "(SELECT string_agg(row_to_json(k)::text, ' ') FROM llm_attempt_keys k), ''"
+                    ")"
+                )
+            )
+        ).scalar_one()
+        assert key not in str(stored) and prose not in str(stored)
+    refusal = f'{{"error": {{"message": "{key} {prose}"}}}}'
+    with vendor_server(body=refusal, status=401) as vendor:
+        e_probe = await client.post(
+            "/api/settings/embedding-profiles/probe",
+            json={"name": "Form", "base_url": vendor.base_url, "model": "m"},
+        )
+    assert e_probe.status_code == 200 and e_probe.json()["ok"] is False
+    assert e_probe.json()["error"] == "the embedding endpoint answered 401"
+    assert key not in e_probe.text and prose not in e_probe.text
 
 
 class _MemoryKeyring(KeyringBackend):

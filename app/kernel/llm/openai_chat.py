@@ -25,8 +25,10 @@ from collections.abc import AsyncIterator, Mapping  # noqa: TC003
 from os import environ
 from typing import TYPE_CHECKING, cast
 
+import openai
 from openai import AsyncOpenAI, AuthenticationError, NotFoundError, Omit, Timeout, omit  # nosemgrep
 
+from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
     DONE,
     CompletionEvent,
@@ -60,6 +62,14 @@ at construction because it cannot know this endpoint does not want one."""
 
 _KEYLESS_HEADERS: Mapping[str, Omit] = {"Authorization": Omit()}
 """Per-request headers that drop the placeholder's Authorization header."""
+
+
+def _sdk_failure(failure: Exception) -> SafeRuntimeError:
+    if isinstance(failure, openai.APITimeoutError):
+        return SafeRuntimeError("the provider call timed out")
+    if isinstance(failure, openai.APIConnectionError):
+        return SafeRuntimeError("the provider could not be reached")
+    return SafeRuntimeError("the provider call failed")
 
 
 def client_for(
@@ -194,17 +204,12 @@ class OpenAIChatProvider:
                     response_format=response_format if response_format is not None else omit,
                     extra_headers=keyless_headers(self.api_key),
                 )
-            except NotFoundError as failure:
-                # The two refusals a user can act on become the contract's
-                # typed failures — the same two the anthropic adapter raises
-                # from the wire's status codes, so the surfaces above name the
-                # mistake without knowing the vendor. Everything else stays
-                # unclassified; the error frames (plan Task 8) translate codes.
-                raise ModelNotFoundError(self.model) from failure
-            except AuthenticationError as failure:
-                raise ProviderAuthError(
-                    f"the endpoint refused the credential (401): {failure.message}"
-                ) from failure
+            except NotFoundError:
+                raise ModelNotFoundError(self.model) from None
+            except AuthenticationError:
+                raise ProviderAuthError("the endpoint refused the credential (401)") from None
+            except openai.OpenAIError as failure:
+                raise _sdk_failure(failure) from None
             async for chunk in completion:
                 if chunk.usage is not None:
                     # A usage frame yields its counts; the same frame's text
@@ -218,6 +223,8 @@ class OpenAIChatProvider:
                     content = choice.delta.content
                     if isinstance(content, str):
                         yield Delta(text=content)
+        except openai.OpenAIError as failure:
+            raise _sdk_failure(failure) from None
         finally:
             await client.close()
         # Exactly one terminal event, whether or not the server sent its own

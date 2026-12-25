@@ -121,6 +121,24 @@ async def _count(table: str) -> int:
         return int(await session.scalar(text(f"SELECT count(*) FROM {table}")))  # noqa: S608
 
 
+async def _stored_usage_text() -> str:
+    """Every value stored in both anonymous accounting tables, as one string."""
+    async with Session() as session:
+        return str(
+            (
+                await session.execute(
+                    text(
+                        "SELECT coalesce("
+                        "(SELECT string_agg(row_to_json(t)::text, ' ') FROM llm_usage_daily t), ''"
+                        ") || ' ' || coalesce("
+                        "(SELECT string_agg(row_to_json(k)::text, ' ') FROM llm_attempt_keys k), ''"
+                        ")"
+                    )
+                )
+            ).scalar_one()
+        )
+
+
 @pytest.fixture
 async def a_user(empty_tables: None) -> None:
     await seed_user(OWNER)
@@ -536,6 +554,8 @@ async def test_audited_stream_books_a_drained_call_as_ok_without_texts() -> None
     assert bucket.output_tokens == 2
     assert bucket.priced_calls == 1
     assert bucket.cost_usd == 0.0
+    assert "SECRET PROMPT" not in await _stored_usage_text()
+    assert "part " not in await _stored_usage_text()
 
 
 @pytest.mark.usefixtures("a_user")
@@ -557,7 +577,10 @@ async def test_audited_stream_records_ok_when_consumer_stops_at_done() -> None:
 
 @pytest.mark.usefixtures("a_user")
 async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
-    provider = _ScriptedProvider((), fail=ValueError("reported usage field prompt_tokens"))
+    provider = _ScriptedProvider(
+        (),
+        fail=ValueError("reported usage field prompt_tokens sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"),
+    )
     stream = audited_stream(
         _resolved(provider),
         CompletionRequest.user("SECRET PROMPT"),
@@ -569,6 +592,10 @@ async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
             pass
     bucket = await _bucket(task_key="test.stream")
     assert bucket.calls == 1 and bucket.errors == 1
+    stored = await _stored_usage_text()
+    assert "sk-SENTINEL-KEY-18" not in stored
+    assert "SENTINEL-PROSE-18" not in stored
+    assert "prompt_tokens" not in stored
 
 
 @pytest.mark.usefixtures("a_user")
@@ -576,7 +603,10 @@ async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
     ("failure", "expected_code"),
     [
         (ModelNotFoundError("glm-5.3"), "model-not-found"),
-        (ProviderAuthError("the endpoint refused the credential (401)"), "provider-auth"),
+        (
+            ProviderAuthError("the endpoint refused the credential (401): sk-SENTINEL-KEY-18"),
+            "provider-auth",
+        ),
     ],
 )
 async def test_a_typed_stream_failure_marks_the_profile_with_its_wire_code(
@@ -598,6 +628,7 @@ async def test_a_typed_stream_failure_marks_the_profile_with_its_wire_code(
         assert profile is not None
         assert profile.last_error_code == expected_code
         assert profile.last_error_at is not None
+    assert "sk-SENTINEL-KEY-18" not in await _stored_usage_text()
 
 
 @pytest.mark.usefixtures("a_user")
@@ -606,7 +637,7 @@ async def test_a_raise_after_done_is_an_error_not_a_contradiction() -> None:
         async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
             yield Delta(text="part ")
             yield DONE
-            raise RuntimeError("vendor died after its terminal frame")
+            raise RuntimeError("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")
 
     stream = audited_stream(
         _resolved(RaisingAfterDone((), fail=None)),
@@ -619,6 +650,9 @@ async def test_a_raise_after_done_is_an_error_not_a_contradiction() -> None:
             pass
     bucket = await _bucket(task_key="test.stream")
     assert bucket.calls == 1 and bucket.errors == 1
+    stored = await _stored_usage_text()
+    assert "sk-SENTINEL-KEY-18" not in stored
+    assert "SENTINEL-PROSE-18" not in stored
 
 
 @pytest.mark.usefixtures("a_user")

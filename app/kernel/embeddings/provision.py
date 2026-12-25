@@ -50,7 +50,7 @@ from app.kernel.embeddings.openai_compat import (
     OpenAIEmbeddingSettings,
 )
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE as CLEARTEXT_REFUSAL_TYPE
-from app.kernel.errors import DomainError, FieldRefusalError
+from app.kernel.errors import DomainError, FieldRefusalError, safe_error_text
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
     PROBE_KEY_STORE_REMEDY,
@@ -320,7 +320,7 @@ class EmbeddingModelNotReadyError(DomainError, RuntimeError):
 
 
 class EmbeddingProbeFailedError(DomainError, RuntimeError):
-    """The activation's probe failed: the provider's own sentence is the answer."""
+    """The activation's probe failed: a fixed safe sentence is the answer."""
 
     status = 422
 
@@ -408,15 +408,20 @@ async def _load_and_embed(entry: CatalogEntry, directory: Path) -> None:
     """The probe's own act: load the model and embed one short text.
 
     A file that cannot load, a missing file or a wrong graph output is
-    the provider's own sentence as the refusal; the caller has written
-    nothing yet, so the previously active profile stays exactly as it
-    was.
+    a safe refusal — our own marked sentence or the fixed fallback, never
+    raw library text; the caller has written nothing yet, so the
+    previously active profile stays exactly as it was.
     """
     provider = OnnxEmbeddingProvider(entry, directory)
+    failure: Exception | None = None
     try:
         await provider.embed([PROBE_TEXT])
-    except Exception as failure:
-        raise EmbeddingProbeFailedError(str(failure)) from failure
+    except Exception as caught:
+        failure = caught
+    if failure is not None:
+        raise EmbeddingProbeFailedError(
+            safe_error_text(failure, fallback="the embedding model could not be probed")
+        ) from None
 
 
 async def probe_catalog_entry(entry_id: str) -> CatalogEntry:
@@ -427,8 +432,8 @@ async def probe_catalog_entry(entry_id: str) -> CatalogEntry:
     nothing is stored: no row, no stamp, no keyring write. The answer is
     the verified entry, whose ``dimensions`` the by-value answer carries
     beside the latency. A failed check raises the activation's own
-    refusals and :class:`EmbeddingProbeFailedError` with the provider's
-    own sentence.
+    refusals and :class:`EmbeddingProbeFailedError` with a fixed safe
+    sentence.
     """
     entry, directory, _accepted = _refused_entry(entry_id)
     await _load_and_embed(entry, directory)
@@ -448,7 +453,8 @@ async def probe_endpoint(
     error the setup surface maps to its 503 (call 14: provisioning keeps
     the store as the race guard); the settings probe door answers its own
     200 ``{ok: false, error: remedy}`` and never runs through here. A red
-    endpoint is the answer's sentence, carried as data.
+    endpoint is a safe sentence, carried as data: our own marked sentence
+    or the fixed fallback, never raw transport or parse text.
     """
     resolved = base_url.rstrip("/") if base_url else None
     gate_endpoint(base_url=resolved, has_key=bool(api_key))
@@ -463,10 +469,13 @@ async def probe_endpoint(
             batch_size=DEFAULT_BATCH_SIZE,
         )
     )
+    failure: Exception | None = None
     try:
         await provider.embed([PROBE_TEXT])
-    except Exception as failure:
-        return str(failure)
+    except Exception as caught:
+        failure = caught
+    if failure is not None:
+        return safe_error_text(failure, fallback="the embedding endpoint failed the probe")
     return None
 
 

@@ -24,6 +24,7 @@ from app.kernel.embeddings.provision import (
     gate_endpoint,
     provision_catalog_profile,
 )
+from app.kernel.errors import safe_error_text
 from app.kernel.secrets import PROBE_KEY_STORE_REMEDY, can_store_key
 
 if TYPE_CHECKING:
@@ -98,7 +99,7 @@ class EmbeddingProbeMixin(EmbeddingServiceBase):
                 ok=False,
                 dimension=None,
                 latency_ms=round((monotonic() - started) * 1000),
-                error=str(failure),
+                error=safe_error_text(failure, fallback="the embedding call failed"),
             )
         return TestOutcome(
             ok=True,
@@ -159,7 +160,7 @@ class EmbeddingProbeMixin(EmbeddingServiceBase):
                 ok=False,
                 dimension=None,
                 latency_ms=round((monotonic() - started) * 1000),
-                error=str(failure),
+                error=safe_error_text(failure, fallback="the embedding call failed"),
             )
         return TestOutcome(
             ok=True,

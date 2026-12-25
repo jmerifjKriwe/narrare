@@ -20,9 +20,11 @@ Refusal rules (non-zero exit, nothing written):
    hexadecimal digits. A tag, uppercase hex, a shorter or longer digest, another
    algorithm, surrounding whitespace or a trailing newline is refused.
 2. The template must contain the exact app-image default token
-   ``${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}`` exactly once.
-   A template without it, or with an already digest-pinned default, is refused.
-3. Apart from that one token, the template must not mention the narrare image
+   ``${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}`` at least once.
+   Every occurrence is replaced with the same digest-pinned default (the app
+   and the one-shot migrate service share it); a template without it, or with
+   an already digest-pinned default, is refused.
+3. Apart from those tokens, the template must not mention the narrare image
    repository ``ghcr.io/jmerifjkriwe/narrare`` anywhere (case-insensitive):
    a second image tag, another digest pin, or even a comment naming the image is
    refused as another app image reference.
@@ -64,15 +66,15 @@ def validate_digest(digest: str) -> str:
 
 
 def render(template_text: str, digest: str) -> str:
-    """Replace the single app-image default with the digest-pinned one."""
+    """Replace every shared app-image default with the digest-pinned one."""
     validate_digest(digest)
     occurrences = template_text.count(APP_IMAGE_DEFAULT)
-    if occurrences != 1:
+    if occurrences < 1:
         raise RefusalError(
-            f"template must contain exactly one app-image default {APP_IMAGE_DEFAULT!r}, "
+            f"template must contain at least one app-image default {APP_IMAGE_DEFAULT!r}, "
             f"found {occurrences}"
         )
-    remainder = template_text.replace(APP_IMAGE_DEFAULT, "", 1)
+    remainder = template_text.replace(APP_IMAGE_DEFAULT, "")
     index = remainder.lower().find(APP_IMAGE_REPOSITORY.lower())
     if index != -1:
         line_number = remainder.count("\n", 0, index) + 1
@@ -81,7 +83,7 @@ def render(template_text: str, digest: str) -> str:
             f"({APP_IMAGE_REPOSITORY!r}, near line {line_number} after the app-image default)"
         )
     replacement = f"${{NARRE_IMAGE:-{APP_IMAGE_REPOSITORY}@{digest}}}"
-    return template_text.replace(APP_IMAGE_DEFAULT, replacement, 1)
+    return template_text.replace(APP_IMAGE_DEFAULT, replacement)
 
 
 def _build_parser() -> argparse.ArgumentParser:

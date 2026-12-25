@@ -267,6 +267,6 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
             erase_key(profile.id)
         except NoKeyStoreError:
             raise
-        except Exception as failure:
-            raise NoKeyStoreError(f"the key store failed while erasing: {failure}") from failure
+        except Exception:
+            raise NoKeyStoreError("the key store failed while erasing") from None
         await self.session.commit()

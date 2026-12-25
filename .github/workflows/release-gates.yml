@@ -135,9 +135,11 @@ jobs:
       packages: write
     timeout-minutes: 30
     outputs:
-      # The exact candidate this job pushed, so the gates pull the bytes
-      # the smoke passed by name rather than reconstructing the `:sha-` ref.
-      image: ${{ steps.push.outputs.image }}
+      # The repository and registry digest of the candidate this job pushed:
+      # the gates pull the smoke-passed bytes pinned by digest, never by
+      # resolving the mutable `:sha-` tag again.
+      repository: ${{ steps.push.outputs.repository }}
+      digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -180,12 +182,44 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker tag narrare:candidate "$image:sha-$SHA"
           docker push "$image:sha-$SHA"
-          echo "image=$image:sha-$SHA" >> "$GITHUB_OUTPUT"
+          echo "repository=$image" >> "$GITHUB_OUTPUT"
+          echo "source=$image:sha-$SHA" >> "$GITHUB_OUTPUT"
+
+      # Read the digest this run's push recorded on the local image, not the
+      # mutable `sha-<commit>` tag another run could move.
+      - name: Read the pushed digest
+        id: digest
+        env:
+          SOURCE: ${{ steps.push.outputs.source }}
+        run: |
+          set -euo pipefail
+          repository="${SOURCE%:*}"
+          pushed=$(docker image inspect "$SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          digest=""
+          matches=0
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            case "$ref" in
+              "$repository@"*)
+                digest="${ref#*@}"
+                matches=$((matches + 1))
+                ;;
+            esac
+          done <<< "$pushed"
+          if [ "$matches" -ne 1 ]; then
+            echo "::error::expected one pushed digest for $SOURCE under $repository, found $matches"
+            exit 1
+          fi
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::registry returned an invalid digest '$digest' for $SOURCE"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   # The three artefact gates are one reusable definition shared with
   # publish.yml; only the candidate source and the previous-image lookup
   # differ, and both are inputs there. Sequenced behind `container`, whose
-  # pushed `:sha-` image is the input: every gate starts the same bytes
+  # pushed digest is the input: every gate starts the same bytes
   # the smoke passed.
   container-gates:
     needs: [changes, container]
@@ -199,7 +233,7 @@ jobs:
       packages: read
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
-      image: ${{ needs.container.outputs.image }}
+      image: ${{ needs.container.outputs.repository }}@${{ needs.container.outputs.digest }}
       checkout-ref: ${{ needs.changes.outputs.head_sha }}
       previous-mode: latest
 
