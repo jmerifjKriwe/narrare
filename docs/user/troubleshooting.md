@@ -183,9 +183,11 @@ provider, not the manuscript.
 **"AI is switched off for this account. The way back runs through Settings →
 AI rules."** The continuation chip reads „KI ist ausgeschaltet" (AI is
 switched off); the AI rules card carries the same title. This is the user's
-own switch, not a broken configuration: every AI action refuses with the same
+own switch, not a broken configuration: normal AI actions refuse with the same
 message — continuation, extraction, the consistency check, the interview and
-the source search are switched off until you turn them back on.
+the source search are switched off until you turn them back on. Explicitly
+clicked connection tests under **Settings → AI rules** are not blocked by the
+switch and can still send a short fixed probe text to a configured provider.
 
 The fix is the switch itself. Open **Settings → AI rules**; the driver card in
 the **System diagnostics** section reads **Turn AI back on**

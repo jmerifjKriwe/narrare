@@ -115,26 +115,29 @@ async def _stored_turns(client: AsyncClient, session_id: UUID) -> list[dict[str,
 
 
 async def _audit_rows() -> list[dict[str, Any]]:
-    """Every audit row: task, prompt key, novel, status and error, in insertion order."""
+    """Every booked attempt expanded from the anonymous buckets, in table order."""
     async with Session() as session:
         rows = (
             await session.execute(
                 text(
-                    "SELECT task_key, prompt_key, novel_id::text AS novel_id, status, error"
-                    " FROM llm_calls ORDER BY id"
+                    "SELECT task_key, calls, errors FROM llm_usage_daily"
+                    " ORDER BY day, task_key, provider_kind, model"
                 )
             )
         ).all()
-    return [
-        {
-            "task_key": row.task_key,
-            "prompt_key": row.prompt_key,
-            "novel_id": row.novel_id,
-            "status": row.status,
-            "error": row.error,
-        }
-        for row in rows
-    ]
+    expanded: list[dict[str, Any]] = []
+    for row in rows:
+        for index in range(row.calls):
+            expanded.append(
+                {
+                    "task_key": row.task_key,
+                    "prompt_key": None,
+                    "novel_id": None,
+                    "status": "error" if index < row.errors else "ok",
+                    "error": None,
+                }
+            )
+    return expanded
 
 
 def _resolved(provider: Any) -> ResolvedProvider:
@@ -165,6 +168,9 @@ def _resolving(provider: Any) -> Any:
 class _DyingProvider:
     """Answers nothing and dies: the dead-provider mid-stream path."""
 
+    def __init__(self) -> None:
+        self.request: CompletionRequest | None = None
+
     def describe(self) -> str:
         """Identify the dying provider."""
         return "dying"
@@ -174,7 +180,8 @@ class _DyingProvider:
         return []
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Raise before a single event."""
+        """Record the request and raise before a single event."""
+        self.request = request
         raise RuntimeError("the provider died")
         yield Delta("")  # pragma: no cover — the raise above makes this unreachable
 
@@ -486,10 +493,7 @@ async def test_a_send_streams_sources_deltas_done_and_stores_the_pair() -> None:
         ]
         assert len(at_done_rows) == 1
         assert at_done_rows[0]["task_key"] == "chat.ask"
-        assert at_done_rows[0]["prompt_key"] == "chat.free-chat"
-        assert at_done_rows[0]["novel_id"] == str(novel.id)
         assert at_done_rows[0]["status"] == "ok"
-        assert at_done_rows[0]["error"] is None
         await iterator.aclose()
 
     body = "".join(frames)
@@ -534,9 +538,9 @@ async def test_regenerate_appends_one_assistant_turn_and_audits_again() -> None:
     assert [turn["text"] for turn in turns].count(QUESTION) == 1
     assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 
@@ -572,7 +576,7 @@ async def test_regenerate_answers_the_stored_question_past_the_prompt_window() -
     assert turns[-1]["role"] == "assistant"
     assert turns[-1]["text"] == PASSAGE
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [("chat.free-chat", "ok")]
+    assert [(row["task_key"], row["status"]) for row in rows] == [("chat.ask", "ok")]
 
 
 async def test_a_disconnect_mid_stream_writes_no_turns() -> None:
@@ -594,10 +598,7 @@ async def test_a_disconnect_mid_stream_writes_no_turns() -> None:
     rows = await _audit_rows()
     assert len(rows) == 1
     assert rows[0]["task_key"] == "chat.ask"
-    assert rows[0]["prompt_key"] == "chat.free-chat"
-    assert rows[0]["novel_id"] == str(novel.id)
     assert rows[0]["status"] == "error"
-    assert rows[0]["error"] == "stream interrupted"
 
 
 async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
@@ -606,7 +607,8 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     """(d) A provider that dies mid-stream: one provider-error frame, no turns."""
     await _seed_passage()
     novel = await _seed_novel()
-    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_DyingProvider()))
+    provider = _DyingProvider()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(provider))
     async with _client() as client:
         session_id = await _open_free(client, novel.id)
         response = await client.post(
@@ -623,6 +625,8 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     rows = await _audit_rows()
     assert len(rows) == 1
     assert rows[0]["status"] == "error"
+    assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
 
 
 async def test_a_closed_session_answers_409_json_before_any_stream() -> None:
@@ -896,9 +900,9 @@ async def test_two_racing_streams_land_distinct_seqs(
     )
     assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 
@@ -982,9 +986,9 @@ async def test_regenerate_superseded_by_a_newer_question_writes_nothing_and_erro
         (4, "assistant", second_answer),
     ]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 

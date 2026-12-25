@@ -293,14 +293,16 @@ def _scratch_database_name(database_url: str) -> str:
     Advisory locks are per-database: two bootstraps against different
     databases of one server do not serialise against each other, so a
     shared fixed scratch name would race its own drop/create. The name
-    derives from the target's URL — same target, same name (a crashed
-    run's leftover is found and pre-dropped again); different targets,
-    different names — and stays far under Postgres's 63-byte identifier
-    limit.
+    derives from the target's URL with its query options removed — same
+    target, same name (a crashed run's leftover is found and pre-dropped
+    again), and a changed connection option such as TLS does not move the
+    scratch to a different name; different targets, different names — and
+    it stays far under Postgres's 63-byte identifier limit.
     """
+    target = make_url(database_url).set(query={}).render_as_string(hide_password=False)
     # sha1 names a scratch database — no security property is claimed.
     # nosemgrep
-    digest = hashlib.sha1(database_url.encode(), usedforsecurity=False).hexdigest()
+    digest = hashlib.sha1(target.encode(), usedforsecurity=False).hexdigest()
     return f"narrare_baseline_{digest[:8]}"
 
 

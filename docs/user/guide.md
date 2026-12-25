@@ -29,9 +29,10 @@ prose stays where it is.
 A fresh instance lands on the welcome screen. You do not have to configure a
 model first: the setup wizard's connection step can connect one, and its
 „Ohne KI fortfahren" (continue without AI) way sets Narrare up without one —
-every AI action then reports that AI is switched off and links to
-**Settings → AI rules**. Connect a real provider there when you want the model
-to write with you;
+normal AI actions then report that AI is switched off and link to
+**Settings → AI rules**, while explicitly clicked connection tests there can
+still probe a configured provider with a short fixed diagnostic text. Connect a
+real provider there when you want the model to write with you;
 that is described under [Providers, models, and output profiles](#providers-models-and-output-profiles).
 
 Some controls are visible but disabled and carry a "Not available yet" note.
@@ -298,8 +299,9 @@ diagnostics panel:
    **Extract entities**, and **Check consistency**. **Chat & research** is
    listed because the entity interview uses the chat task, but its own
    inspector dock is not available in this build. A task with no assignment
-   follows the cascade, ending at the default model; when nothing is configured,
-   the task reads as not configured and links to **Settings → AI rules**. The
+   follows the cascade, ending at the default model, or at the environment tier
+   on a headless install; when nothing serves, the task reads as not configured
+   and links to **Settings → AI rules**. The
    audit row below them is the connection test and is not assignable.
 
 An **output profile** sets how many tokens the answer may reserve:
@@ -327,11 +329,21 @@ The driver card also carries the master switch for AI itself. **Turn AI off**
 the „Ohne KI fortfahren?" dialog names what stays off — continuation,
 extraction, the consistency check, the interview and the source search — and
 only its acknowledged **Continue** switches off. While AI is off, the card
-wears the warning face „KI ist ausgeschaltet" (AI is switched off), every AI
-action reports that AI is switched off, and the card's switch reads **Turn AI
-back on** („KI wieder einschalten"). Switching on needs no confirmation;
-without a configured provider the card then shows **No model configured**
-(„Kein Modell eingerichtet") and links to the provider section.
+wears the warning face „KI ist ausgeschaltet" (AI is switched off), normal AI
+actions report that AI is switched off, and the card's switch reads **Turn AI
+back on** („KI wieder einschalten"). The explicit model and embedding
+connection tests in this page are not gated by the switch: they still send a
+short fixed probe text to the configured provider. Switching on needs no
+confirmation; without a configured provider the card then shows **No model
+configured** („Kein Modell eingerichtet") and links to the provider section.
+
+Narrare's AI usage accounting stores no prompts, answers or per-call logs.
+Usage shows only anonymous per-day totals, and deleting a book removes its AI
+data and jobs from the database. Saved conversations, proposals, scenes and
+other generated book content stay as book or session content until you delete
+them or their book/session; backups and logs outside the app are yours to
+expire. See
+[retention, deletion, and the limits of backups](install.md#retention-deletion-and-the-limits-of-backups).
 
 ## Knowledge, planning, settings, and prompts
 

@@ -8,7 +8,6 @@ from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.writing.base import WritingServiceBase
@@ -463,19 +462,28 @@ class NovelShelfMixin(WritingServiceBase):
         await self.session.commit()
 
     async def delete_novel(self, novel_id: UUID) -> None:
-        """Delete a novel: the row goes, and everything it carried goes with it.
+        """Delete a novel and its AI job rows in one transaction.
 
-        The novel-scoped foreign keys cascade in the database — chapters,
-        entities, suggestions, findings, and the entities' relations ride
-        their ends — so one delete of the root row is the whole book, and
-        the export is the safety net. Documents are the library's, not the
-        novel's, and survive. Commit the deletion; raise NotFoundError for
-        an absent or unowned novel.
+        Lock order is the reliability contract with the worker and enqueues:
+        first take the owned novel row FOR UPDATE (an absent or foreign novel
+        answers 404 with no side effects). That lock waits for any active
+        handler's foreign-key KEY SHARE lock on the novel to commit before any
+        job row is touched, so a handler reporting progress on its own session
+        is never blocked by this delete. Only then capture the chapter ids,
+        delete the user's ``jobs`` rows whose payload names this novel or only
+        one of its chapters (including a job an enqueue committed just before
+        this lock), and delete the novel row. The novel-scoped foreign keys
+        cascade the rest of the book — chapters, entities, suggestions,
+        findings, runs, spans and the entities' relations — while documents
+        survive as library rows. The anonymous usage totals carry no book link
+        and stay intact.
         """
-        result = await self.session.execute(
-            delete(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
-        )
-        if getattr(result, "rowcount", 0) == 0:
+        if await self.novels.lock_for_delete(novel_id) is None:
+            raise NotFoundError("novel not found")
+        chapter_ids = await self.novels.chapter_ids(novel_id)
+        await self.novels.delete_jobs_for_novel(novel_id, chapter_ids)
+        if not await self.novels.delete_by_id(novel_id):
+            await self.session.rollback()
             raise NotFoundError("novel not found")
         await self.session.commit()
 

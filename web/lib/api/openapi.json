@@ -4029,7 +4029,7 @@
         "type": "object"
       },
       "ModelRead": {
-        "description": "A model as every read shows it: its provider named, no key anywhere.\n\nThe key and its mask live on the provider; the model carries none. The\nfour state fields are the settings row's marks, read-only facts:\n``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`\nwith the provider's vendor — no second lookup path), and the\n``last_error_*`` pair is the model's newest audit row, kept only when that\ncall failed, so a later success clears the mark. ``catalog_max_output_tokens``\nis that same lookup's own output ceiling for the model string — beside,\nnever merged into, the model's stored ``max_output_tokens``, whose column\nkeeps its own meaning (the one ceiling a custom choice is bounded by).",
+        "description": "A model as every read shows it: its provider named, no key anywhere.\n\nThe key and its mask live on the provider; the model carries none. The\nfour state fields are the settings row's marks, read-only facts:\n``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`\nwith the provider's vendor — no second lookup path), and the\n``last_error_*`` pair is the profile's slim safe failure mark, kept only\nwhen the newest attempt was a coded failure, so a later clean call clears\nthe mark. ``catalog_max_output_tokens``\nis that same lookup's own output ceiling for the model string — beside,\nnever merged into, the model's stored ``max_output_tokens``, whose column\nkeeps its own meaning (the one ceiling a custom choice is bounded by).",
         "properties": {
           "catalog_max_output_tokens": {
             "anyOf": [
@@ -7169,119 +7169,12 @@
         "title": "RemapRequest",
         "type": "object"
       },
-      "RunCallRead": {
-        "description": "One audited provider call's identification: never its prompt or\nresponse text (decision D6).",
-        "properties": {
-          "cost_usd": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cost Usd"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "latency_ms": {
-            "title": "Latency Ms",
-            "type": "integer"
-          },
-          "model": {
-            "title": "Model",
-            "type": "string"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "prompt_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt Key"
-          },
-          "provider_kind": {
-            "title": "Provider Kind",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "task_key": {
-            "title": "Task Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task_key",
-          "prompt_key",
-          "provider_kind",
-          "model",
-          "status",
-          "error_code",
-          "input_tokens",
-          "output_tokens",
-          "cost_usd",
-          "latency_ms",
-          "created_at"
-        ],
-        "title": "RunCallRead",
-        "type": "object"
-      },
       "RunDetailRead": {
-        "description": "One run in full: source metadata, per-call identification and the\nfindings it filed (empty for extraction runs — suggestions carry no\nrun link in 2.1).",
+        "description": "One run in full: source metadata and the findings it filed (empty for\nextraction runs — suggestions carry no run link in 2.1). No per-call\nlist exists after the anonymous-usage cut.",
         "properties": {
           "analysis": {
             "title": "Analysis",
             "type": "string"
-          },
-          "calls": {
-            "items": {
-              "$ref": "#/components/schemas/RunCallRead"
-            },
-            "title": "Calls",
-            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -7450,7 +7343,6 @@
           "usage",
           "created_at",
           "sources",
-          "calls",
           "findings"
         ],
         "title": "RunDetailRead",
@@ -11176,7 +11068,7 @@
         "type": "object"
       },
       "UsageRead": {
-        "description": "One run's usage record, derived from the `llm_calls` audit at read\ntime (contract 2.1, design section 6.3). A figure is NULL when any\ncounted call did not report it — unknown is never read as zero. A\ndeterministic run (no provider call) reads calls/errors 0 with every\nfigure NULL.",
+        "description": "One run's usage record, read from the run's aggregated snapshot\ncolumns (contract 2.1, design section 6.3). A figure is NULL when any\ncounted attempt did not report it — unknown is never read as zero. A\ndeterministic run (no provider call) reads calls/errors 0 with every\nfigure NULL.",
         "properties": {
           "calls": {
             "title": "Calls",
@@ -11243,7 +11135,7 @@
         "type": "object"
       },
       "UsageSummary": {
-        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise (never by a second read racing a committing call).",
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise.",
         "properties": {
           "by_model": {
             "items": {
@@ -16615,7 +16507,7 @@
     },
     "/api/prompts/{key}/live-test": {
       "post": {
-        "description": "Test the draft against the live wire over the capability's real context.\n\nAbsent body (or content) tests the saved effective. The draft passes the\nsave gate before any provider call and is never persisted; the call\nrides the key's task assignment and its own real context assembly; the\nanswer streams and lands only in the audit row the task's calls share.",
+        "description": "Test the draft against the live wire over the capability's real context.\n\nAbsent body (or content) tests the saved effective. The draft passes the\nsave gate before any provider call and is never persisted; the call\nrides the key's task assignment and its own real context assembly; the\nanswer streams and only anonymous usage totals plus the profile's safe\nfailure mark are booked.",
         "operationId": "live_test_prompt_api_prompts__key__live_test_post",
         "parameters": [
           {
@@ -18254,7 +18146,7 @@
     },
     "/api/settings/providers/probe": {
       "post": {
-        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no audit row,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
+        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no usage booking,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
         "operationId": "probe_provider_endpoint_api_settings_providers_probe_post",
         "requestBody": {
           "content": {
@@ -18534,7 +18426,7 @@
     },
     "/api/settings/tasks": {
       "get": {
-        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
+        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never a usage booking. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
         "operationId": "list_tasks_api_settings_tasks_get",
         "responses": {
           "200": {

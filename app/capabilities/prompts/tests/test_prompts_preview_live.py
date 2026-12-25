@@ -28,6 +28,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
+from app.capabilities.prompts import router as prompts_router
 from app.capabilities.prompts import service as prompts_service
 from app.capabilities.prompts.router import live_test_prompt
 from app.kernel.auth import LOCAL_USER_ID
@@ -35,6 +36,7 @@ from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel,
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
+from app.kernel.llm import audit as audit_module
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
@@ -44,7 +46,7 @@ from app.kernel.secrets import KeyUnavailableError
 from app.kernel.testing.streams import StreamProbeProvider, interrupt_response
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,10 +67,45 @@ SAMPLE_TAIL = "The fog came in from the lake."
 PASSAGE = "The lighthouse on the horizon had been dark for years."
 
 
+_CAPTURED_BOOKINGS: list[dict[str, Any]] = []
+_CAPTURED_PROMPTS: list[str] = []
+
+
 @pytest.fixture(autouse=True)
 def _clear_live_test_ledger() -> None:
     """The rate limit is process memory: every test starts with an empty ledger."""
     prompts_service._LIVE_TEST_LAST.clear()  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.fixture(autouse=True)
+def _capture_attempts(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Capture the provider boundary: the prompt sent and the anonymous booking.
+
+    The database stores no prompt text; these tests still prove what reached
+    the provider by recording the boundary call and its anonymous booking.
+    """
+    _CAPTURED_BOOKINGS.clear()
+    _CAPTURED_PROMPTS.clear()
+    real_book = audit_module.book_attempt
+
+    async def recording_book_attempt(**kwargs: Any) -> None:
+        _CAPTURED_BOOKINGS.append(dict(kwargs))
+        await real_book(**kwargs)
+
+    monkeypatch.setattr(audit_module, "book_attempt", recording_book_attempt)
+    real_stream = audit_module.audited_stream
+
+    async def recording_stream(
+        resolved: Any, request: Any, *, user_id: UUID, task_key: str
+    ) -> AsyncIterator[Any]:
+        _CAPTURED_PROMPTS.append("\n".join(message.content for message in request.messages))
+        async for event in real_stream(resolved, request, user_id=user_id, task_key=task_key):
+            yield event
+
+    monkeypatch.setattr(prompts_router, "audited_stream", recording_stream)
+    yield
+    _CAPTURED_BOOKINGS.clear()
+    _CAPTURED_PROMPTS.clear()
 
 
 def _client() -> AsyncClient:
@@ -152,27 +189,31 @@ async def _passage(title: str, passage: str, *, width: int | None = None) -> Non
 
 
 async def _audit_rows() -> list[dict[str, Any]]:
-    """Every audit row, as a dict — task_key, prompt_key, novel, status, texts."""
-    async with Session() as session:
-        found = (
-            await session.execute(
-                text(
-                    "SELECT task_key, prompt_key, novel_id, status, prompt_text,"
-                    " response_text, profile_id, model FROM llm_calls"
-                )
-            )
-        ).all()
-    keys = (
-        "task_key",
-        "prompt_key",
-        "novel_id",
-        "status",
-        "prompt_text",
-        "response_text",
-        "profile_id",
-        "model",
-    )
-    return [dict(zip(keys, row, strict=True)) for row in found]
+    """Captured provider attempts, with the prompt that reached the provider.
+
+    No prompt or response text is stored by the accounting; the booking facts
+    come from the real anonymous booking and the prompt text from the provider
+    boundary capture.
+    """
+    rows: list[dict[str, Any]] = []
+    for index, booking in enumerate(_CAPTURED_BOOKINGS):
+        prompt = _CAPTURED_PROMPTS[index] if index < len(_CAPTURED_PROMPTS) else ""
+        rows.append(
+            {
+                "task_key": booking["task_key"],
+                "prompt_key": None,
+                "novel_id": None,
+                "status": booking["status"],
+                "error_code": booking.get("error_code"),
+                "prompt_text": prompt,
+                "response_text": "",
+                "profile_id": booking.get("profile_id"),
+                "model": booking.get("model"),
+                "input_tokens": booking.get("input_tokens"),
+                "output_tokens": booking.get("output_tokens"),
+            }
+        )
+    return rows
 
 
 def _frames(body: str) -> list[dict[str, Any]]:
@@ -344,7 +385,6 @@ async def test_the_live_test_streams_the_fakes_answer_with_its_honest_mark() -> 
     assert len(rows) == 1
     row = rows[0]
     assert row["task_key"] == CONTINUATION
-    assert row["prompt_key"] == CONTINUATION
     assert row["status"] == "ok"
     assert row["novel_id"] is None
 
@@ -382,19 +422,26 @@ async def test_a_walkaway_at_the_context_frame_audits_the_primed_call(
             response, spec_version="2.0", frame="context", disconnected=Event()
         )
 
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["task_key"] == CONTINUATION
+    assert row["status"] == "error"
+    assert row["error_code"] is None
     async with Session() as session:
-        found = (
-            await session.execute(
-                text("SELECT task_key, prompt_key, status, error, response_text FROM llm_calls")
+        tables = set(
+            (
+                await session.execute(
+                    text(
+                        "SELECT table_name FROM information_schema.tables "
+                        "WHERE table_schema = 'public'"
+                    )
+                )
             )
-        ).all()
-    assert len(found) == 1
-    task_key, prompt_key, status, error, response_text = found[0]
-    assert task_key == CONTINUATION
-    assert prompt_key == CONTINUATION
-    assert status == "error"
-    assert error == "stream interrupted"
-    assert response_text == "partial"
+            .scalars()
+            .all()
+        )
+    assert "llm_calls" not in tables
 
 
 async def test_the_live_test_assembles_the_real_manuscript_not_the_samples() -> None:
@@ -506,11 +553,9 @@ async def test_interview_live_test_resolves_and_audits_chat_ask() -> None:
 
     [row] = await _audit_rows()
     assert row["task_key"] == CHAT
-    assert row["prompt_key"] == INTERVIEW
     assert "PURPOSE: entity-interview" in row["prompt_text"]
     assert "Mira (character; none)" in row["prompt_text"]
     assert 'novel "The Fog" in the genre Mystery' in row["prompt_text"]
-    assert '"reply"' in row["response_text"]
 
 
 async def test_the_interview_live_roster_is_cut_at_the_turn_bound() -> None:
@@ -653,11 +698,10 @@ async def test_the_live_budget_is_the_task_s_reservation_not_the_model_ceiling()
         live = await client.post(f"/api/prompts/{CONTINUATION}/live-test")
         assert live.status_code == 200, live.text
 
-    # Both calls audited under the key: the prompts they carried are one
-    # prompt. The ceiling budget would have refused the live call (422).
-    texts = {row["prompt_text"] for row in await _audit_rows()}
-    assert len(texts) == 1
-    [prompt] = texts
+    # Both calls booked anonymously; the live test's prompt carries the
+    # manuscript, and the ceiling budget would have refused the live call (422).
+    assert len(_CAPTURED_BOOKINGS) == 2
+    [prompt] = [text for text in _CAPTURED_PROMPTS if text]
     assert "Der Hafen lag im Dunkel." in prompt
 
 
@@ -714,10 +758,11 @@ async def test_a_test_s_includes_resolve_at_the_request_s_scope() -> None:
         )
         assert novel_run.status_code == 200, novel_run.text
 
-    rows = {row["novel_id"]: row for row in await _audit_rows()}
-    assert "GLOBAL-INCLUDE" in rows[None]["prompt_text"]
-    assert "NOVEL-INCLUDE" not in rows[None]["prompt_text"]
-    assert "NOVEL-INCLUDE" in rows[novel_id]["prompt_text"]
+    rows = await _audit_rows()
+    prompts = [row["prompt_text"] for row in rows]
+    assert len(prompts) == 2
+    assert any("GLOBAL-INCLUDE" in prompt and "NOVEL-INCLUDE" not in prompt for prompt in prompts)
+    assert any("NOVEL-INCLUDE" in prompt for prompt in prompts)
 
 
 # --- the live test: the gated paths ----------------------------------------

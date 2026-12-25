@@ -5,10 +5,7 @@ a turn (prompt, ask, write-back, call recording) over the shared base.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
-from time import monotonic
-from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003
 
 from app.capabilities.chat.errors import (
@@ -58,53 +55,12 @@ from app.kernel.llm import (
     USER_PREFIX,
     AuditedCall,
     MalformedAnswerError,
-    TextProvider,
     ask_structured,
     single_line,
 )
-from app.kernel.llm.audit import record_call
+from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import PromptRenderError, render
-
-if TYPE_CHECKING:
-    from app.kernel.llm.contract import CompletionEvent, CompletionRequest
-
-
-class _PromptRecorder:
-    """The provider view that remembers the prompt of the attempt in flight.
-
-    ``ask_structured`` audits a call only after it returns; a provider that
-    raises never reaches that callback, so the failure's own row needs the
-    prompt of the attempt that died. Recording the request before delegating
-    keeps that row exact, the retry correction included.
-    """
-
-    def __init__(self, provider: TextProvider) -> None:
-        self.provider = provider
-        self.prompt = ""
-        self.latency_ms = 0
-
-    def describe(self) -> str:
-        """The wrapped provider's one-line description."""
-        return self.provider.describe()
-
-    def configuration_problems(self) -> list[str]:
-        """The wrapped provider's readiness."""
-        return self.provider.configuration_problems()
-
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Record the request and its elapsed time, then yield the provider's events."""
-        self.prompt = "\n".join(message.content for message in request.messages)
-        started = monotonic()
-        try:
-            async for event in self.provider.stream(request):
-                yield event
-        finally:
-            self.latency_ms = round((monotonic() - started) * 1000)
-
-    async def list_models(self) -> list[str]:
-        """The wrapped provider's model list."""
-        return await self.provider.list_models()
 
 
 @dataclass(frozen=True)
@@ -174,7 +130,7 @@ class TurnMixin(InterviewServiceBase):
             # The prompt's override read and resolution end here: nothing
             # reads the database while the provider is answering.
             await self.session.commit()
-            answer = await self._ask(prompt, state.novel_id, calls, resolved)
+            answer = await self._ask(prompt, calls, resolved)
         return await self._write_turn(state, payload, text, answer, calls, resolved, pending_seq)
 
     async def _read_turn_state(self, session_id: UUID, *, with_prompt: bool) -> _TurnState:
@@ -239,7 +195,6 @@ class TurnMixin(InterviewServiceBase):
     async def _ask(
         self,
         prompt: str,
-        novel_id: UUID,
         calls: list[AuditedCall],
         resolved: ResolvedProvider,
     ) -> InterviewAnswer:
@@ -248,40 +203,26 @@ class TurnMixin(InterviewServiceBase):
         async def audit(call: AuditedCall) -> None:
             calls.append(call)
 
-        recorder = _PromptRecorder(resolved.provider)
         try:
             return await ask_structured(
-                recorder,
+                resolved.provider,
                 prompt,
                 schema=INTERVIEW_SCHEMA,
                 parse=parse_answer,
                 audit=audit,
+                max_tokens=resolved.resolved_output_tokens,
             )
         except MalformedAnswerError as error:
             reason = str(error) or "the answer is not the contracted JSON"
             # Each completed attempt's own read decides its row: both failed
             # here, and each carries the reason its own answer gave.
-            await self._write_calls(calls, resolved, novel_id)
+            await self._write_calls(calls, resolved)
             raise ExtractionFailedError(reason) from None
         except Exception as error:
-            # The attempt that raised never reached the audit callback; its row
-            # is written here, with the prompt the recorder kept for it. A
-            # completed attempt before it keeps its own outcome: a malformed
-            # first answer stays extraction-failed beside this provider error.
-            failed = AuditedCall(
-                prompt=recorder.prompt or prompt,
-                answer="",
-                latency_ms=recorder.latency_ms,
-                usage=None,
-            )
-            await self._write_calls(
-                calls,
-                resolved,
-                novel_id,
-                failed=failed,
-                error=failure_name(error),
-                error_code=ErrorCode.PROVIDER_ERROR,
-            )
+            # The raising attempt was audited by ask_structured too; its row
+            # carries the provider error and the earlier malformed attempt
+            # keeps its own extraction-failed outcome.
+            await self._write_calls(calls, resolved)
             raise ProviderCallError(failure_name(error)) from None
 
     async def _write_turn(
@@ -308,10 +249,8 @@ class TurnMixin(InterviewServiceBase):
                 await self._write_calls(
                     calls,
                     resolved,
-                    state.novel_id,
                     status="error",
                     error_code=ErrorCode.NOT_FOUND,
-                    error="the session is absent or not yours",
                 )
             raise InterviewNotFoundError("the session is absent or not yours")
         if locked.closed_at is not None:
@@ -322,10 +261,8 @@ class TurnMixin(InterviewServiceBase):
                 await self._write_calls(
                     calls,
                     resolved,
-                    state.novel_id,
                     status="error",
                     error_code=ErrorCode.SESSION_CLOSED,
-                    error=f"session {state.session_id} was closed",
                 )
             raise SessionClosedError(f"session {state.session_id} was closed")
 
@@ -339,10 +276,8 @@ class TurnMixin(InterviewServiceBase):
                     await self._write_calls(
                         calls,
                         resolved,
-                        state.novel_id,
                         status="error",
                         error_code=ErrorCode.SUGGESTION_MISMATCH,
-                        error=reason,
                     )
                 raise InterviewValidationError(ErrorCode.SUGGESTION_MISMATCH, reason)
             try:
@@ -353,10 +288,8 @@ class TurnMixin(InterviewServiceBase):
                     await self._write_calls(
                         calls,
                         resolved,
-                        state.novel_id,
                         status="error",
                         error_code=error.code,
-                        error=str(error),
                     )
                 raise
 
@@ -413,7 +346,7 @@ class TurnMixin(InterviewServiceBase):
         else:
             proposal = merge_proposal(locked.proposal, state.proposal, answer, payload.act)
             await self.sessions.set_proposal(locked, proposal)
-        await self._record_calls(calls, resolved, locked.novel_id)
+        await self._record_calls(calls, resolved)
         await self.session.commit()
         return TurnReadback(
             reply=answer.reply,
@@ -440,65 +373,64 @@ class TurnMixin(InterviewServiceBase):
         self,
         calls: list[AuditedCall],
         resolved: ResolvedProvider,
-        novel_id: UUID,
         *,
         status: str = "ok",
-        error: str | None = None,
         error_code: ErrorCode | None = None,
-        failed: AuditedCall | None = None,
     ) -> None:
-        """A failed turn's audit rows, alone in their own short transaction.
+        """A failed turn's attempted calls, each booked in its own short session.
 
-        ``calls`` are the attempts that returned; a row whose attempt's answer
-        did not parse is its own ``extraction-failed`` row with that attempt's
-        reason, the rest take ``status``/``error_code``. ``failed`` is the
-        attempt that raised, always an error row with the turn's reason.
+        ``calls`` are the attempts the structured ask made; a raising attempt
+        is an error with ``provider-error``, a parse-failed attempt its own
+        ``extraction-failed`` row, and the rest take ``status``/``error_code``.
+        ``book_attempt`` commits each attempt on its own so a turn that cannot
+        commit cannot erase a call that ran.
         """
-        if not calls and failed is None:
+        if not calls:
             return
         await self._record_calls(
-            calls, resolved, novel_id, status=status, error=error, error_code=error_code
+            calls,
+            resolved,
+            status=status,
+            error_code=error_code,
         )
-        if failed is not None:
-            await self._record_calls(
-                [failed], resolved, novel_id, status="error", error=error, error_code=error_code
-            )
-        await self.session.commit()
 
     async def _record_calls(
         self,
         calls: list[AuditedCall],
         resolved: ResolvedProvider,
-        novel_id: UUID,
         *,
         status: str = "ok",
-        error: str | None = None,
         error_code: ErrorCode | None = None,
     ) -> None:
-        """One audit row per provider attempt in the caller's transaction.
+        """One anonymous booking per provider attempt, keyed by its attempt id.
 
         A completed attempt whose answer did not parse tells its own outcome:
-        ``error``/``extraction-failed`` and the parse reason, whatever the
-        turn's later fate was. Every other row takes the caller's status.
+        ``error``/``extraction-failed``; a raising attempt is
+        ``error``/``provider-error``; every other row takes the caller's
+        status. Every booking runs durably in its own short transaction under
+        the attempt UUID; no prompt, answer or error text is stored.
         """
         for call in calls:
-            parsed = call.parse_error is None
-            await record_call(
-                self.session,
+            if call.failure is not None:
+                row_status = "error"
+                row_code: ErrorCode | None = ErrorCode.PROVIDER_ERROR
+            elif call.parse_error is not None:
+                row_status = "error"
+                row_code = ErrorCode.EXTRACTION_FAILED
+            else:
+                row_status = status
+                row_code = error_code
+            await book_attempt(
+                attempt_id=call.attempt_id,
                 user_id=self.user_id,
                 task_key=CHAT_KEY,
-                prompt_key=INTERVIEW_KEY,
                 provider_kind=resolved.kind,
                 model=resolved.model,
                 latency_ms=call.latency_ms,
-                status=status if parsed else "error",
-                prompt_text=call.prompt,
-                response_text=call.answer,
-                error=error if parsed else call.parse_error,
-                error_code=error_code if parsed else ErrorCode.EXTRACTION_FAILED,
+                status=row_status,
+                error_code=str(row_code) if row_code is not None else None,
                 input_tokens=call.usage.input_tokens if call.usage else None,
                 output_tokens=call.usage.output_tokens if call.usage else None,
-                novel_id=novel_id,
                 profile_id=resolved.profile_id,
                 base_url=resolved.base_url,
                 kind=resolved.kind,
