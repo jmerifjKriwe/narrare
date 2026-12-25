@@ -6,20 +6,32 @@ the JSON deltas, the refusal path. The same shape serves OpenAI, OpenRouter,
 DeepSeek, Groq and local servers (Ollama, llama.cpp, vLLM).
 """
 
+from collections.abc import Generator  # noqa: TC003
+from contextlib import contextmanager
+from time import monotonic
 from uuid import uuid4
 
+import httpx2
+import openai
 import pytest
 
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import ErrorCode
+from app.kernel.llm import openai_chat, streaming
 from app.kernel.llm.contract import (
     DONE,
+    CompletionReason,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     Message,
     ModelNotFoundError,
     ProviderAuthError,
+    ProviderTimeoutError,
+    StreamTimeBudgetError,
     Usage,
+    error_code,
 )
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
@@ -34,11 +46,31 @@ EXPECTED_EVENTS = [
 ]
 
 
+@contextmanager
+def _instant_fail_after(seconds: float) -> Generator[None]:
+    """Controlled timing seam for the budget guard's fail_after."""
+    assert seconds > 0
+    yield
+
+
+class _RisingClock:
+    """Returns 0 for the first guard, then the deadline onwards."""
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return 0.0 if self.calls == 1 else self.deadline
+
+
 def _provider(
     base_url: str,
     model: str = "vendor-mini",
     api_key: str = "test-key",
     temperature_default: float | None = None,
+    request_timeout: float | None = None,
 ) -> OpenAIChatProvider:
     """Build a provider for the test endpoint with optional overrides."""
     return OpenAIChatProvider(
@@ -46,6 +78,7 @@ def _provider(
         model=model,
         api_key=api_key,
         temperature_default=temperature_default,
+        request_timeout=request_timeout,
     )
 
 
@@ -118,14 +151,24 @@ async def test_the_stored_request_timeout_reaches_the_socket_through_resolution(
             assert vendor.completions == 0  # the answer never arrived
 
 
-async def test_done_is_last_without_the_wires_done_line_too() -> None:
-    """A local server closing without ``[DONE]`` still yields exactly one DONE."""
+async def test_a_stream_closing_without_the_wires_done_line_is_incomplete() -> None:
+    """A local server closing without ``[DONE]`` keeps its deltas, but raises.
+
+    The wire marker is the completion proof: EOF alone is not. Deltas and the
+    reported usage stay readable; no DONE follows and the typed failure maps
+    to the closed provider-error code (the same code the surfaces draw).
+    """
     with chat_vendor() as vendor:
         vendor.omit_done_marker()
-        events = [
-            event async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
-        ]
-    assert events == EXPECTED_EVENTS
+        events: list[object] = []
+        with pytest.raises(IncompleteStreamError) as raised:
+            async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi")):
+                events.append(event)
+        assert len(vendor.received) == 1
+    assert events == EXPECTED_EVENTS[:-1]
+    assert raised.value.reason is CompletionReason.EOF
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert "the provider stream ended before its completion marker" in str(raised.value)
 
 
 async def test_a_vendor_answers_with_the_prose_the_caller_chose() -> None:
@@ -245,6 +288,116 @@ async def test_unset_optionals_are_absent_from_the_body() -> None:
     assert "temperature" not in body
     assert "max_tokens" not in body
     assert "response_format" not in body
+
+
+async def test_a_paced_stream_inside_the_total_budget_completes() -> None:
+    """A stream that keeps sending chunks but finishes before the budget completes.
+
+    The budget covers the whole attempt, not a single gap: the paced frames
+    and the initial delay stay under the one-second total, so the stream ends
+    with its marker and DONE.
+    """
+    budget = 1.0
+    with chat_vendor() as vendor:
+        vendor.delay_completions(0.15)
+        vendor.pace_chunks(0.05)
+        provider = _provider(vendor.base_url, request_timeout=budget)
+        started = monotonic()
+        events = [event async for event in provider.stream(CompletionRequest.user("Hi"))]
+        elapsed = monotonic() - started
+    assert events == EXPECTED_EVENTS
+    assert elapsed < budget
+
+
+def test_an_sdk_timeout_maps_to_the_general_timeout_failure() -> None:
+    """An SDK per-operation timeout uses the general sentence before the budget."""
+    request = httpx2.Request("POST", "http://vendor.example/v1/chat/completions")
+    failure = openai_chat._sdk_failure(  # pyright: ignore[reportPrivateUsage]
+        openai.APITimeoutError(request=request)
+    )
+    assert isinstance(failure, ProviderTimeoutError)
+    assert str(failure) == "the provider call timed out"
+
+
+async def test_a_stream_finishing_just_inside_the_budget_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: a positive remaining budget lets the marker stream finish."""
+    budget = 10.0
+    with chat_vendor() as vendor:
+        monkeypatch.setattr(openai_chat, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", lambda: budget - 0.001)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events = [
+            event
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    assert events == EXPECTED_EVENTS
+
+
+async def test_a_stream_at_the_budget_boundary_stops_with_the_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: remaining zero stops the stream with StreamTimeBudgetError."""
+    budget = 10.0
+    clock = _RisingClock(budget)
+    with chat_vendor() as vendor:
+        monkeypatch.setattr(openai_chat, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            ):
+                events.append(event)
+    assert clock.calls > 1
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert DONE not in events
+
+
+async def test_an_endless_stream_exhausts_the_total_budget_and_closes_the_transport() -> None:
+    """Chunks arriving forever hit the total budget: typed failure, transport closed.
+
+    The vendor keeps writing deltas past the budget; the adapter must stop at
+    the deadline with the typed budget error, keep the deltas received before
+    it, emit no DONE and close the client so the stand-in observes the
+    disconnect.
+    """
+    budget = 0.4
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        provider = _provider(vendor.base_url, request_timeout=budget)
+        started = monotonic()
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in provider.stream(CompletionRequest.user("Hi")):
+                events.append(event)
+        elapsed = monotonic() - started
+        assert vendor.client_closed.wait(timeout=3.0)
+        assert len(vendor.received) == 1
+    assert elapsed >= budget * 0.75
+    assert elapsed < budget + 1.5
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert any(isinstance(event, Delta) for event in events)
+    assert DONE not in events
+
+
+async def test_closing_the_stream_early_closes_the_transport_promptly() -> None:
+    """A consumer abort closes the connection without yielding DONE."""
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        stream = _provider(vendor.base_url, request_timeout=5.0).stream(
+            CompletionRequest.user("Hi")
+        )
+        first = await anext(stream)
+        assert isinstance(first, Delta)
+        await stream.aclose()  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+        assert vendor.client_closed.wait(timeout=3.0)
+        assert len(vendor.received) == 1
 
 
 async def test_the_temperature_default_applies_only_when_the_request_sets_none() -> None:

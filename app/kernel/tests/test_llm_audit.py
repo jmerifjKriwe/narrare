@@ -6,6 +6,7 @@ and booking time so a duplicate booking is a no-op. No prompt/answer text or
 book/run/job/profile/prompt-key link is stored.
 """
 
+import asyncio
 from collections.abc import AsyncIterator  # noqa: TC003
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,12 +25,17 @@ from app.kernel.llm.contract import (
     CompletionEvent,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     ModelNotFoundError,
     ProviderAuthError,
+    StreamTimeBudgetError,
     Usage,
 )
 from app.kernel.llm.models import LlmAttemptKey, LLMProvider, ProviderProfile
+from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.streaming import answer_events
+from app.kernel.testing.vendor import chat_vendor
 
 BUCKET_COLUMNS = {
     "user_id",
@@ -533,7 +539,10 @@ def _resolved(
 
 
 @pytest.mark.usefixtures("a_user")
-async def test_audited_stream_books_a_drained_call_as_ok_without_texts() -> None:
+async def test_audited_stream_books_a_drained_call_as_ok_without_texts(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG", logger="narrare")
     provider = _ScriptedProvider(
         (Delta(text="part "), Usage(input_tokens=3, output_tokens=2), DONE)
     )
@@ -556,6 +565,7 @@ async def test_audited_stream_books_a_drained_call_as_ok_without_texts() -> None
     assert bucket.cost_usd == 0.0
     assert "SECRET PROMPT" not in await _stored_usage_text()
     assert "part " not in await _stored_usage_text()
+    assert "test.stream: stream attempt ended (marker)" in caplog.messages
 
 
 @pytest.mark.usefixtures("a_user")
@@ -576,7 +586,10 @@ async def test_audited_stream_records_ok_when_consumer_stops_at_done() -> None:
 
 
 @pytest.mark.usefixtures("a_user")
-async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
+async def test_audited_stream_books_a_raising_call_by_closed_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG", logger="narrare")
     provider = _ScriptedProvider(
         (),
         fail=ValueError("reported usage field prompt_tokens sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"),
@@ -596,6 +609,8 @@ async def test_audited_stream_books_a_raising_call_by_closed_code() -> None:
     assert "sk-SENTINEL-KEY-18" not in stored
     assert "SENTINEL-PROSE-18" not in stored
     assert "prompt_tokens" not in stored
+    assert "test.stream: stream attempt failed (unknown)" in caplog.messages
+    assert not any("(aborted)" in message for message in caplog.messages)
 
 
 @pytest.mark.usefixtures("a_user")
@@ -629,6 +644,190 @@ async def test_a_typed_stream_failure_marks_the_profile_with_its_wire_code(
         assert profile.last_error_code == expected_code
         assert profile.last_error_at is not None
     assert "sk-SENTINEL-KEY-18" not in await _stored_usage_text()
+
+
+class _EndingWithoutDoneProvider(_ScriptedProvider):
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        yield Delta(text="part ")
+        yield Usage(input_tokens=3, output_tokens=2)
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_an_incomplete_stream_books_once_with_a_code_and_marks_the_profile() -> None:
+    """EOF without Done is a coded failure, booked once, with usage kept."""
+    profile_id, _ = await _make_profile()
+    provider = _EndingWithoutDoneProvider(())
+    stream = audited_stream(
+        _resolved(provider, profile_id=profile_id),
+        CompletionRequest.user("SECRET PROMPT"),
+        user_id=OWNER,
+        task_key="test.stream",
+    )
+    with pytest.raises(IncompleteStreamError):
+        async for _ in stream:
+            pass
+    bucket = await _bucket(task_key="test.stream")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert (bucket.input_tokens, bucket.output_tokens) == (3, 2)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+        assert profile.last_error_at is not None
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_a_time_budget_failure_books_once_with_its_usage_and_marks_the_profile() -> None:
+    """A mid-stream budget expiry is booked once, with the usage already reported."""
+    profile_id, _ = await _make_profile()
+
+    class _BudgetAfterUsage(_ScriptedProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            for event in self.events:
+                yield event
+            raise StreamTimeBudgetError()
+
+    provider = _BudgetAfterUsage((Delta(text="part "), Usage(input_tokens=3, output_tokens=2)))
+    stream = audited_stream(
+        _resolved(provider, profile_id=profile_id),
+        CompletionRequest.user("SECRET PROMPT"),
+        user_id=OWNER,
+        task_key="test.stream",
+    )
+    with pytest.raises(StreamTimeBudgetError):
+        async for _ in stream:
+            pass
+    bucket = await _bucket(task_key="test.stream")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert (bucket.input_tokens, bucket.output_tokens) == (3, 2)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+        assert profile.last_error_at is not None
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_a_consumer_abort_books_one_coded_error_attempt(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Closing a stream mid-answer explicitly closes the provider and books once."""
+    caplog.set_level("DEBUG", logger="narrare")
+    profile_id, _ = await _make_profile()
+    closed = asyncio.Event()
+
+    class _HangingProvider(_ScriptedProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            try:
+                yield Delta(text="part ")
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    stream = audited_stream(
+        _resolved(_HangingProvider(()), profile_id=profile_id),
+        CompletionRequest.user("SECRET PROMPT"),
+        user_id=OWNER,
+        task_key="test.stream",
+    )
+    async for event in stream:
+        assert isinstance(event, Delta)
+        break
+    await stream.aclose()
+    assert closed.is_set()
+    bucket = await _bucket(task_key="test.stream")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+    assert "test.stream: stream attempt ended (aborted)" in caplog.messages
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_a_cancelled_stream_logs_aborted_and_books_one_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Task cancellation logs aborted, books one provider-error and propagates."""
+    caplog.set_level("DEBUG", logger="narrare")
+    profile_id, _ = await _make_profile()
+    started = asyncio.Event()
+
+    class _WaitingProvider(_ScriptedProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            started.set()
+            await asyncio.Event().wait()
+            yield DONE  # pragma: no cover — cancellation ends the wait
+
+    async def consume() -> None:
+        async for _ in audited_stream(
+            _resolved(_WaitingProvider(()), profile_id=profile_id),
+            CompletionRequest.user("SECRET PROMPT"),
+            user_id=OWNER,
+            task_key="test.stream",
+        ):
+            pass
+
+    task = asyncio.create_task(consume())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    bucket = await _bucket(task_key="test.stream")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
+    assert "test.stream: stream attempt ended (aborted)" in caplog.messages
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_an_answer_events_walkaway_closes_the_provider_transport_and_books_once() -> None:
+    """A mid-answer walk-away closes the real HTTP transport and books one error."""
+    profile_id, _ = await _make_profile()
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        provider = OpenAIChatProvider(
+            base_url=vendor.base_url,
+            model="vendor-mini",
+            api_key="test-key",
+            request_timeout=5.0,
+        )
+        framed = answer_events(
+            audited_stream(
+                _resolved(
+                    provider,
+                    profile_id=profile_id,
+                    kind="openai-chat",
+                    model="vendor-mini",
+                    base_url=vendor.base_url,
+                ),
+                CompletionRequest.user("Hi"),
+                user_id=OWNER,
+                task_key="test.stream",
+            ),
+            log="probe stream failed",
+        )
+        frames: list[str] = []
+        async for frame in framed:
+            frames.append(frame)
+            if '"delta"' in frame:
+                break
+        await framed.aclose()
+        assert vendor.client_closed.wait(timeout=3.0)
+    assert any('"delta"' in frame for frame in frames)
+    bucket = await _bucket(task_key="test.stream", provider_kind="openai-chat", model="vendor-mini")
+    assert (bucket.calls, bucket.errors) == (1, 1)
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        profile = await session.get(ProviderProfile, profile_id)
+        assert profile is not None
+        assert profile.last_error_code == "provider-error"
 
 
 @pytest.mark.usefixtures("a_user")
