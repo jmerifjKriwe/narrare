@@ -23,6 +23,7 @@ entities, edges, consumed suggestions, the acknowledged finding, the audit.
 """
 
 import re
+from itertools import pairwise
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -38,6 +39,7 @@ from app.capabilities.knowledge.e2e.helpers import (
     set_theme,
     write_scene,
 )
+from app.capabilities.knowledge.prompts import BODY_LIMIT
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, WEB_URL
@@ -331,6 +333,74 @@ def test_a_book_without_chapters_offers_no_extraction(page: Page, installed: Sta
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
     expect(page.get_by_text(t("knowledge.dock.noChapters"))).to_be_visible()
     expect(page.get_by_role("button", name=t("knowledge.dock.extract"))).to_have_count(0)
+
+
+LONG_PROSE = "über uns " * 2600 + " Mira ist 34. Mira ist 35. Zephir wartet."
+assert LONG_PROSE.index("Zephir") > BODY_LIMIT
+
+
+def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stack) -> None:
+    """A chapter past the old bound opens the confirmation dialog first.
+
+    Cancel enqueues nothing and makes zero provider calls; confirm starts the
+    job, whose outcome covers the whole prose gap-free and whose proposal
+    derives from the marker behind the old 20 000 bound.
+    """
+    novel = create_novel("Der lange Atem")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    write_scene(chapter_id, LONG_PROSE)
+    _open_dock(page, novel_id)
+
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
+    expect(dialog).to_contain_text(t("knowledge.dock.planExtractTitle"))
+    expect(dialog).to_contain_text(t("knowledge.dock.planSegments"))
+    expect(dialog).to_contain_text(t("knowledge.dock.planConfirm"))
+    assert_accessible(page)
+    assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM llm_usage_daily") == [(0,)]
+
+    dialog.get_by_role("button", name=t("knowledge.crud.cancel")).click()
+    expect(dialog).to_have_count(0, timeout=SETTLE_TIMEOUT)
+    assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM llm_usage_daily") == [(0,)]
+
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
+    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    cards = page.get_by_test_id("knowledge-suggestion")
+    expect(cards).to_have_count(2, timeout=SETTLE_TIMEOUT)
+    expect(
+        cards.filter(has=page.get_by_role("heading", name="Zephir", exact=True, level=3))
+    ).to_be_visible()
+    assert_accessible(page)
+
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        listed = client.get(
+            f"/api/knowledge/novels/{novel_id}/runs",
+            params={"analysis": "knowledge.extract-entities"},
+        )
+    listed.raise_for_status()
+    [run] = listed.json()
+    assert run["status"] == "done"
+    outcome = run["outcome"]
+    assert outcome["calls"] >= 2
+    assert outcome["suggestions"] == 2
+    segments = outcome["segments"]
+    assert segments[0]["start"] == 0
+    assert segments[-1]["end"] == len(LONG_PROSE)
+    for previous, current in pairwise(segments):
+        assert previous["end"] == current["start"]
+    assert "".join(LONG_PROSE[s["start"] : s["end"]] for s in segments) == LONG_PROSE
+    marker = LONG_PROSE.index("Zephir")
+    assert any(segment["start"] <= marker < segment["end"] for segment in segments)
+    assert "truncated" not in outcome and "skipped_chapters" not in outcome
 
 
 def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:

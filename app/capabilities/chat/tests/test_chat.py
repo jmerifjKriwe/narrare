@@ -1,6 +1,7 @@
 """Chat over the knowledge base: real database, catalog's fake provider."""
 
 import json
+import math
 from collections.abc import AsyncIterator, Sequence  # noqa: TC003
 from logging import Formatter
 from typing import Any
@@ -23,6 +24,7 @@ from app.capabilities.chat.router import (
 from app.capabilities.chat.schemas import ChatRequest
 from app.capabilities.chat.service import ChatService
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
 from app.kernel.contracts.models import Chunk, Document
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -50,20 +52,51 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 PASSAGE = "Der Leuchtturm am Horizont war seit Jahren dunkel."
 
 
-def _resolved(provider: TextProvider) -> ResolvedProvider:
+def _resolved(
+    provider: TextProvider,
+    *,
+    context_window: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> ResolvedProvider:
     """A fake-tier resolved carrier for a stand-in provider the tests inject."""
     return ResolvedProvider(
         provider=provider,
         profile_id=None,
         kind="fake",
         model="fake",
-        context_window=None,
-        max_output_tokens=None,
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
         temperature=None,
         request_timeout=None,
         base_url=None,
         api_key=None,
+        resolved_output_tokens=resolved_output_tokens,
     )
+
+
+async def _question_at_budget() -> tuple[str, int, int]:
+    """A question whose prompt lands exactly on an attainable profile budget.
+
+    The empty corpus keeps the render a pure function of the question, so
+    padding the question pads the prompt by the same characters.
+    """
+    base_question = "x"
+    async with Session() as session:
+        prompt, _passages = await ChatService(
+            session, LOCAL_USER_ID, FakeEmbeddingProvider()
+        ).prepare(base_question, 5)
+    tokens = math.ceil((len(prompt) + 10) / CHARS_PER_TOKEN)
+    context_window = 1_024 + tokens
+    resolved_output_tokens = 1_024
+    budget = input_char_budget(
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
+    )
+    delta = budget - len(prompt)
+    assert delta > 0
+    question = base_question + "x" * delta
+    assert len(prompt) + delta == budget
+    return question, context_window, resolved_output_tokens
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -537,3 +570,86 @@ async def test_a_chat_without_an_embedding_provider_ends_the_stream_with_the_cod
 
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "embedding-not-configured"}\n\n'
+
+
+async def test_a_prompt_at_the_profile_budget_boundary_reaches_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prompt exactly on the profile's input room is accepted."""
+    question, context_window, resolved_output_tokens = await _question_at_budget()
+    provider = StreamProbeProvider()
+
+    async def _limited(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return _resolved(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        )
+
+    monkeypatch.setattr(chat_router, "resolve_provider", _limited)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        response = await client.post("/api/chat/ask", json={"question": question})
+
+    assert response.status_code == 200
+    assert event_names(response.text)[-1] == "done"
+    assert '"delta": "partial"' in response.text
+    async with Session() as session:
+        row = (
+            await session.execute(text("SELECT task_key, calls, errors FROM llm_usage_daily"))
+        ).one()
+    assert (row.task_key, row.calls, row.errors) == ("chat.ask", 1, 0)
+
+
+async def test_a_prompt_one_character_over_the_profile_budget_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One character over the room is budget-refused: no call, no usage row."""
+    question, context_window, resolved_output_tokens = await _question_at_budget()
+    provider = _DyingProvider(RuntimeError("the provider must not be called"))
+
+    async def _limited(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return _resolved(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        )
+
+    monkeypatch.setattr(chat_router, "resolve_provider", _limited)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        response = await client.post("/api/chat/ask", json={"question": question + "x"})
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
+@pytest.mark.parametrize(
+    ("context_window", "resolved_output_tokens"),
+    [(1_000, 1_000), (1_000, 1_500)],
+)
+async def test_a_profile_whose_output_fills_the_window_answers_budget_refused(
+    context_window: int,
+    resolved_output_tokens: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An output reserve filling or exceeding the window is the same refusal."""
+    provider = _DyingProvider(RuntimeError("the provider must not be called"))
+
+    async def _impossible(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return _resolved(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        )
+
+    monkeypatch.setattr(chat_router, "resolve_provider", _impossible)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0

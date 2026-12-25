@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.capabilities.chat.freechat import FreeChatService
+from app.capabilities.chat.freechat import FreeChatService, fits_profile_budget
 from app.capabilities.chat.interviews import InterviewService
 from app.capabilities.chat.schemas import (
     ChatRequest,
@@ -189,6 +189,15 @@ async def ask(
         # stream is the surface, so this is not a 409 like the JSON faces.
         return FinalizingStreamingResponse(
             error_events(ErrorCode.LLM_NOT_CONFIGURED),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
+    if not fits_profile_budget(resolved, prompt):
+        # The rendered prompt exceeds the resolved profile's input room (or
+        # its output reserve fills the window): no provider call, no usage row.
+        logger.warning("chat budget refused")
+        return FinalizingStreamingResponse(
+            error_events(ErrorCode.BUDGET_REFUSED),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )

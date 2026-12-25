@@ -34,6 +34,28 @@ if TYPE_CHECKING:
 _UNREAD = object()
 """Marks a failed read. ``None`` is a legitimate ``T`` (``parse=loads`` on ``"null"``)."""
 
+CORRECTION_REASON_LIMIT = 200
+"""The most of a parse reason the retry correction echoes.
+
+The plan builders reserve `CORRECTION_MESSAGE_ALLOWANCE` characters in the
+input budget for a malformed-answer retry, so the reason must be bounded:
+without it a long parse message could push the retry past the profile's
+input room even though the retained prompt and source text are unchanged."""
+
+_CORRECTION_PREFIX = "The previous answer was invalid: "
+_CORRECTION_SUFFIX = ". Answer again with the JSON only, no prose and no code fences."
+
+CORRECTION_MESSAGE_ALLOWANCE = (
+    len(_CORRECTION_PREFIX) + CORRECTION_REASON_LIMIT + len(_CORRECTION_SUFFIX)
+)
+"""The longest correction message :func:`correction_message` can return."""
+
+
+def correction_message(reason: str) -> str:
+    """The retry's correction message, bounded to the reserved allowance."""
+    bounded = (reason or "not the contracted JSON")[:CORRECTION_REASON_LIMIT]
+    return f"{_CORRECTION_PREFIX}{bounded}{_CORRECTION_SUFFIX}"
+
 
 class MalformedAnswerError(SafeError, ValueError):
     """The provider's answer is not the JSON the caller asked for.
@@ -179,10 +201,7 @@ async def ask_structured[T](
     if parsed is not _UNREAD:
         return cast("T", parsed)
 
-    correction = (
-        f"The previous answer was invalid: {reason}. "
-        "Answer again with the JSON only, no prose and no code fences."
-    )
+    correction = correction_message(reason)
     retry_id = uuid4()
     retry = CompletionRequest(
         messages=(Message("user", prompt), Message("user", correction)),

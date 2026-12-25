@@ -52,7 +52,6 @@ ADMITTED_COMPARISONS: dict[tuple[str, str], int] = {
     ("app/capabilities/knowledge/prompts.py", "_assemble_consistency"): 1,
     ("app/capabilities/knowledge/prompts.py", "_latest_chapter"): 1,
     ("app/capabilities/knowledge/prompts.py", "_latest_novel"): 1,
-    ("app/capabilities/knowledge/enqueues.py", "EnqueueMixin.enqueue_extraction"): 1,
     ("app/capabilities/prompts/service.py", "PromptService._require_novel"): 1,
     ("app/capabilities/settings/embedding_base.py", "EmbeddingServiceBase._owned"): 1,
     ("app/capabilities/settings/profiles.py", "EmbeddingProfileMixin.list"): 2,

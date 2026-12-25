@@ -25,13 +25,19 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
     },
   };
 });
+import type { components } from "@shell/lib/api/schema";
 import { isModelChange, type Entity } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useDocumentsQuery, useEntitiesQuery } from "@shell/lib/query";
 import {
+  fetchExtractionPlan,
+  useConsistencyPlanQuery,
   useCreateOverlay,
   useDeleteDocument,
   useDeleteEntity,
+  useEnqueueCheck,
+  useEnqueueExtraction,
+  useExtractionPlanQuery,
   useMergeEntities,
   usePromoteEntity,
   useSourceSearch,
@@ -337,5 +343,111 @@ describe("the voice-profile cache family — merges, retypes and saves re-ask th
     expect(
       queryClient.getQueryState(["novels", { include_archived: false }])?.isInvalidated,
     ).toBe(true);
+  });
+});
+
+type AnalysisPlan = components["schemas"]["AnalysisPlanRead"];
+
+const PLAN: AnalysisPlan = {
+  analysis: "knowledge.check-consistency",
+  planned_calls: 1,
+  max_calls: 4,
+  answer_retries: 1,
+  job_attempts: 2,
+  estimated_cost_usd: 0,
+  segments: [
+    {
+      chapter_id: "c1",
+      position: 0,
+      title: "Ankunft",
+      start: 0,
+      end: 12,
+      chars: 12,
+      call: 0,
+    },
+  ],
+  plan_digest: "a".repeat(64),
+};
+
+describe("the analysis preview hooks and confirmed enqueue bodies", () => {
+  it("reads the consistency plan under its public key", async () => {
+    api.GET.mockResolvedValue(
+      reply.get("/api/knowledge/consistency/{novel_id}/plan", 200, PLAN),
+    );
+    const preview = renderHook(() => useConsistencyPlanQuery("n1"), { wrapper });
+    await waitFor(() => expect(preview.result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith("/api/knowledge/consistency/{novel_id}/plan", {
+      params: { path: { novel_id: "n1" } },
+    });
+    expect(queryClient.getQueryData(["knowledge", "plan", "consistency", "n1"])).toEqual(PLAN);
+  });
+
+  it("disables the extraction preview when the chapter target is absent", async () => {
+    const absent = renderHook(() => useExtractionPlanQuery("n1", null), { wrapper });
+    await waitFor(() => expect(absent.result.current.fetchStatus).toBe("idle"));
+    expect(api.GET).not.toHaveBeenCalled();
+  });
+
+  it("reads the extraction plan for the chosen chapter", async () => {
+    const extractionPlan: AnalysisPlan = {
+      ...PLAN,
+      analysis: "knowledge.extract-entities",
+      segments: [{ ...PLAN.segments[0]!, chapter_id: "c2", position: 1, title: "Nevada Echoes" }],
+    };
+    api.GET.mockResolvedValue(
+      reply.get("/api/knowledge/extraction/{novel_id}/plan", 200, extractionPlan),
+    );
+    const preview = renderHook(() => useExtractionPlanQuery("n1", "c2"), { wrapper });
+    await waitFor(() => expect(preview.result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith("/api/knowledge/extraction/{novel_id}/plan", {
+      params: { path: { novel_id: "n1" }, query: { chapter_id: "c2" } },
+    });
+    expect(queryClient.getQueryData(["knowledge", "plan", "extraction", "n1", "c2"])).toEqual(
+      extractionPlan,
+    );
+  });
+
+  it("fetchExtractionPlan asks a specific chapter explicitly and forces a fresh read", async () => {
+    const extractionPlan: AnalysisPlan = {
+      ...PLAN,
+      analysis: "knowledge.extract-entities",
+      segments: [{ ...PLAN.segments[0]!, chapter_id: "c2", position: 1, title: "Nevada Echoes" }],
+    };
+    api.GET.mockResolvedValue(
+      reply.get("/api/knowledge/extraction/{novel_id}/plan", 200, extractionPlan),
+    );
+    await expect(fetchExtractionPlan("n1", "c2")).resolves.toEqual(extractionPlan);
+    await expect(fetchExtractionPlan("n1", "c2")).resolves.toEqual(extractionPlan);
+    expect(api.GET).toHaveBeenCalledTimes(2);
+    expect(api.GET).toHaveBeenNthCalledWith(1, "/api/knowledge/extraction/{novel_id}/plan", {
+      params: { path: { novel_id: "n1" }, query: { chapter_id: "c2" } },
+    });
+  });
+
+  it("sends the confirmation digest in both enqueue bodies", async () => {
+    api.POST.mockImplementation((path: string) =>
+      Promise.resolve(
+        reply.post(
+          path as "/api/knowledge/consistency/{novel_id}" | "/api/knowledge/extraction/{novel_id}",
+          202,
+          { job_id: "j1" },
+        ),
+      ),
+    );
+    const check = renderHook(() => useEnqueueCheck("n1"), { wrapper });
+    await check.result.current.mutateAsync({ plan_digest: "check-digest" });
+    expect(api.POST).toHaveBeenCalledWith("/api/knowledge/consistency/{novel_id}", {
+      params: { path: { novel_id: "n1" } },
+      body: { plan_digest: "check-digest" },
+    });
+    const extraction = renderHook(() => useEnqueueExtraction("n1"), { wrapper });
+    await extraction.result.current.mutateAsync({
+      chapterId: "c2",
+      plan_digest: "extract-digest",
+    });
+    expect(api.POST).toHaveBeenCalledWith("/api/knowledge/extraction/{novel_id}", {
+      params: { path: { novel_id: "n1" } },
+      body: { chapter_id: "c2", plan_digest: "extract-digest" },
+    });
   });
 });

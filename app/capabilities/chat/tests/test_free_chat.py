@@ -9,6 +9,7 @@ turns racing on one session, a foreign id, an empty corpus.
 
 import asyncio
 import json
+import math
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence  # noqa: TC003
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -27,6 +28,7 @@ from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.router import stream_free_turn
 from app.capabilities.chat.schemas import FreeTurnCreate
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
 from app.kernel.contracts.models import Chunk, Document, Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -43,7 +45,12 @@ from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import AI_DISABLED, ResolvedProvider
 from app.kernel.llm.streaming import DONE_FRAME
 from app.kernel.prompts.models import PromptTemplateRepository
-from app.kernel.testing.streams import RecordingEmbeddings, event_names, interrupt_response
+from app.kernel.testing.streams import (
+    RecordingEmbeddings,
+    StreamProbeProvider,
+    event_names,
+    interrupt_response,
+)
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -141,29 +148,77 @@ async def _audit_rows() -> list[dict[str, Any]]:
     return expanded
 
 
-def _resolved(provider: Any) -> ResolvedProvider:
+def _resolved(
+    provider: Any,
+    *,
+    context_window: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> ResolvedProvider:
     """A fake-tier resolved carrier for a stand-in provider the tests inject."""
     return ResolvedProvider(
         provider=provider,
         profile_id=None,
         kind="fake",
         model="fake",
-        context_window=None,
-        max_output_tokens=None,
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
         temperature=None,
         request_timeout=None,
         base_url=None,
         api_key=None,
+        resolved_output_tokens=resolved_output_tokens,
     )
 
 
-def _resolving(provider: Any) -> Any:
+def _resolving(
+    provider: Any,
+    *,
+    context_window: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> Any:
     """A resolve_provider stand-in that always serves the scripted provider."""
 
     async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return _resolved(provider)
+        return _resolved(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        )
 
     return resolve
+
+
+async def _free_question_at_budget(novel: Novel) -> tuple[str, int, int]:
+    """A question whose free-chat prompt lands exactly on an attainable budget.
+
+    The empty corpus keeps the render a pure function of the question, so
+    padding the question pads the prompt by the same characters.
+    """
+    from app.capabilities.chat.service import ChatService
+
+    base_question = "x"
+    async with Session() as session:
+        prompt, _passages = await ChatService(
+            session, LOCAL_USER_ID, FakeEmbeddingProvider()
+        ).prepare_free(
+            question=base_question,
+            transcript="",
+            novel_id=novel.id,
+            novel_title=novel.title,
+            novel_genre=novel.genre or "",
+        )
+    tokens = math.ceil((len(prompt) + 10) / CHARS_PER_TOKEN)
+    context_window = 1_024 + tokens
+    resolved_output_tokens = 1_024
+    budget = input_char_budget(
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
+    )
+    delta = budget - len(prompt)
+    assert delta > 0
+    question = base_question + "x" * delta
+    assert len(prompt) + delta == budget
+    return question, context_window, resolved_output_tokens
 
 
 class _DyingProvider:
@@ -1296,3 +1351,105 @@ async def test_the_write_lane_passes_malformed_frames_through_and_stores_only_de
         'event: error\ndata: {"code": "provider-error", "detail": "died"}\n\n',
     ]
     assert stored == [(state, "Hallo Welt")]
+
+
+# --- Step 3 of finding 14: chat obeys the profile window --------------------
+
+
+async def test_a_free_prompt_at_the_profile_budget_boundary_reaches_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prompt exactly on the profile's input room is accepted and stored."""
+    novel = await _seed_novel()
+    question, context_window, resolved_output_tokens = await _free_question_at_budget(novel)
+    provider = StreamProbeProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": question}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert event_names(response.text)[-1] == "done"
+    assert _answer(response.text) == "partial"
+    assert [(turn["seq"], turn["role"], turn["text"]) for turn in turns] == [
+        (1, "user", question),
+        (2, "assistant", "partial"),
+    ]
+    assert [(row["task_key"], row["status"]) for row in await _audit_rows()] == [("chat.ask", "ok")]
+
+
+async def test_a_free_prompt_one_character_over_the_profile_budget_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One character over is budget-refused: no call, no turn, no usage row."""
+    novel = await _seed_novel()
+    question, context_window, resolved_output_tokens = await _free_question_at_budget(novel)
+    provider = _DyingProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream",
+            json={"text": question + "x"},
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+@pytest.mark.parametrize(
+    ("context_window", "resolved_output_tokens"),
+    [(1_000, 1_000), (1_000, 1_500)],
+)
+async def test_a_free_profile_whose_output_fills_the_window_answers_budget_refused(
+    context_window: int,
+    resolved_output_tokens: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An output reserve filling or exceeding the window is the same refusal."""
+    novel = await _seed_novel()
+    provider = _DyingProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    assert turns == []
+    assert await _audit_rows() == []

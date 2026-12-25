@@ -132,6 +132,65 @@
         "title": "ActivityRead",
         "type": "object"
       },
+      "AnalysisPlanRead": {
+        "description": "One analysis's read-only plan: the retry frame, estimated cost and slices.",
+        "properties": {
+          "analysis": {
+            "title": "Analysis",
+            "type": "string"
+          },
+          "answer_retries": {
+            "title": "Answer Retries",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "job_attempts": {
+            "title": "Job Attempts",
+            "type": "integer"
+          },
+          "max_calls": {
+            "title": "Max Calls",
+            "type": "integer"
+          },
+          "plan_digest": {
+            "title": "Plan Digest",
+            "type": "string"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSegmentRead"
+            },
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "analysis",
+          "planned_calls",
+          "max_calls",
+          "answer_retries",
+          "job_attempts",
+          "estimated_cost_usd",
+          "segments",
+          "plan_digest"
+        ],
+        "title": "AnalysisPlanRead",
+        "type": "object"
+      },
       "ArchiveInvalidRead": {
         "description": "The 422 detail when the archive itself is unreadable or malformed.",
         "properties": {
@@ -1427,6 +1486,24 @@
           "job_id"
         ],
         "title": "ConsistencyAccepted",
+        "type": "object"
+      },
+      "ConsistencyRequest": {
+        "description": "The consistency enqueue's optional confirmation digest.",
+        "properties": {
+          "plan_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Digest"
+          }
+        },
+        "title": "ConsistencyRequest",
         "type": "object"
       },
       "DefaultProfileBody": {
@@ -3388,12 +3465,23 @@
         "type": "object"
       },
       "ExtractionRequest": {
-        "description": "Which chapter of the novel the worker should read.",
+        "description": "Which chapter of the novel the worker should read, and its confirmation.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "plan_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Digest"
           }
         },
         "required": [
@@ -5418,6 +5506,94 @@
           "limit"
         ],
         "title": "OutputProfileRefusalRead",
+        "type": "object"
+      },
+      "PlanRefusalBody": {
+        "description": "A plan refusal's wire body: the facts nested under ``detail``.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PlanRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PlanRefusalBody",
+        "type": "object"
+      },
+      "PlanRefusalDetail": {
+        "description": "A plan refusal's facts: the stale, budget or prompt-refusal code and sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "proposal-stale",
+              "budget-refused",
+              "prompt-refused"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PlanRefusalDetail",
+        "type": "object"
+      },
+      "PlannedSegmentRead": {
+        "description": "One planned provider call's slice: which chapter, which span, which call.",
+        "properties": {
+          "call": {
+            "title": "Call",
+            "type": "integer"
+          },
+          "chapter_id": {
+            "format": "uuid",
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter_id",
+          "position",
+          "title",
+          "start",
+          "end",
+          "chars",
+          "call"
+        ],
+        "title": "PlannedSegmentRead",
         "type": "object"
       },
       "PlanningErrorRead": {
@@ -12841,6 +13017,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConsistencyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -12875,13 +13068,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
                     }
                   ],
                   "title": "Response 409 Start Consistency Api Knowledge Consistency  Novel Id  Post"
                 }
               }
             },
-            "description": "Setup required, no model serves, or the lane already holds a job"
+            "description": "Setup required, no model serves, the prompt cannot render, the confirmation is stale, or the lane already holds a job"
           },
           "422": {
             "content": {
@@ -12905,6 +13101,91 @@
           }
         },
         "summary": "Start Consistency",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/consistency/{novel_id}/plan": {
+      "get": {
+        "description": "The read-only preview of the whole-novel consistency plan.\n\nResolves the serving provider, loads the owned novel and its chapters,\nscenes and effective canon, renders the effective prompt and computes the\nplan and its digest. Makes no provider call and writes nothing; raise\nHTTP 404 for an absent or unowned novel, HTTP 409 for provider refusals\nor a budget that leaves no user-text room.",
+        "operationId": "preview_consistency_api_knowledge_consistency__novel_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisPlanRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
+                    }
+                  ],
+                  "title": "Response 409 Preview Consistency Api Knowledge Consistency  Novel Id  Plan Get"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, the prompt cannot render, or the analysis does not fit the model's context window"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
+          }
+        },
+        "summary": "Preview Consistency",
         "tags": [
           "knowledge"
         ]
@@ -13943,13 +14224,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
                     }
                   ],
                   "title": "Response 409 Start Extraction Api Knowledge Extraction  Novel Id  Post"
                 }
               }
             },
-            "description": "Setup required, no model serves, or the lane already holds a job"
+            "description": "Setup required, no model serves, the prompt cannot render, the plan is stale, its budget leaves no room, or the lane already holds a job"
           },
           "422": {
             "content": {
@@ -13973,6 +14257,101 @@
           }
         },
         "summary": "Start Extraction",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/extraction/{novel_id}/plan": {
+      "get": {
+        "description": "The read-only preview of one chapter's extraction plan.\n\nResolves the serving provider, loads the owned novel, chapter and scenes,\nrenders the effective prompt and computes the plan and its digest. Makes\nno provider call and writes nothing; raise HTTP 404 for an absent or\nunowned novel or chapter, HTTP 409 for provider refusals or a budget that\nleaves no user-text room.",
+        "operationId": "preview_extraction_api_knowledge_extraction__novel_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisPlanRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or chapter not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
+                    }
+                  ],
+                  "title": "Response 409 Preview Extraction Api Knowledge Extraction  Novel Id  Plan Get"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, the prompt cannot render, or the chapter does not fit the model's context window"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
+          }
+        },
+        "summary": "Preview Extraction",
         "tags": [
           "knowledge"
         ]
