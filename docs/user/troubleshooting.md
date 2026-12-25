@@ -36,11 +36,13 @@ log for the named cause:
   or the container network is wrong. For the compose install the database is
   part of the compose project; for your own database, confirm that the address
   is reachable from the Narrare container, not only from the host.
-- **A required extension is missing.** Narrare refuses to start and names the
-  missing extension. The database must provide `vector`, `pg_trgm` and
-  `unaccent`; a plain `postgres:17` image does not ship pgvector. The
-  [database section](install.md#your-own-database) has the check query and the
-  requirement that the database user may create tables and extensions.
+- **A required extension is missing.** The migration command refuses with a
+  named message and names the missing extension; the app start itself only
+  checks the Alembic head. The database must provide `vector`, `pg_trgm` and
+  `unaccent`; a plain `postgres:17` image does not ship pgvector. Give the
+  privileged migration role the right to create extensions, or let the
+  platform create them beforehand; the runtime role never needs `CREATE`.
+  The [database section](install.md#your-own-database) has the check query.
 - **`NARRE_EMBEDDING_BATCH_SIZE` is not a whole number of at least 1.** The
   value is refused at startup with the variable named — instead of a bare
   traceback, or, for a number below 1, a local failure on the first upload.
@@ -126,31 +128,74 @@ an operating system keychain.
 A missing key never deletes a draft. Only the provider configuration is
 affected.
 
+## Database schema is not ready
+
+The app connects with the runtime role and only verifies the Alembic head at
+startup; it never runs schema DDL. A missing or behind head refuses with
+`DatabaseNotReady` and names the expected head. Run the separate migration
+command before starting the app (the compose `migrate` service does this
+automatically; a single container or Unraid needs the one-off
+`python -m app.kernel.db.migrate` run described under
+[Installation](install.md#your-own-database)):
+
+```bash
+# compose installation
+docker compose -f docker-compose.release.yml run --rm migrate
+```
+
+- **`NARRE_MIGRATION_DATABASE_URL` is required for the migration command.**
+  It is the privileged connection and has no fallback to the runtime URL;
+  missing, blank or malformed values refuse by variable name without echoing
+  the URL.
+- **The runtime role is privileged.** With
+  `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1` (the release compose file sets it)
+  the app refuses a role that is superuser, has `CREATEDB`/`CREATEROLE`,
+  may `CREATE` in `public` or the database, or is a member of an
+  administrative role — including an ADMIN-only membership (`INHERIT FALSE,
+  SET FALSE`) that can grant itself `SET ROLE`. Point `NARRE_DB_USER` at the
+  dedicated runtime role (`narrare_app` by default) and let the migration
+  command provision it; do not hand the app the privileged owner role. If the
+  runtime role is a member of an administrative role, revoke that membership
+  or use a dedicated login.
+- **The runtime role cannot create tables or extensions.** That is expected:
+  the migration command owns schema, extensions, roles and grants. If you need
+  to create an extension on a prepared server, do it with the privileged role
+  or let the platform create it.
+
 ## Database extensions
 
-Narrare needs `vector`, `pg_trgm` and `unaccent`. If one is missing it refuses
-at startup and names it; it does not run half configured. The database user
-must be allowed to create the extensions, and the server must actually ship
-them. Use a pgvector image or install the extension into your PostgreSQL, as
-described under [your own database](install.md#your-own-database).
+Narrare needs `vector`, `pg_trgm` and `unaccent`. The migration command
+refuses when the server cannot provide one and names the missing extension;
+it does not run half configured. The privileged migration role must be allowed
+to create the extensions, or the platform must create them beforehand; the
+runtime app role never needs `CREATE EXTENSION`. Use a pgvector image or
+install the extension into your PostgreSQL, as described under
+[your own database](install.md#your-own-database).
 
 ## Upgrading, dumping and restoring
 
-Narrare migrates its own schema at startup. Before applying pending revisions it
-writes a `pg_dump` into `/backups`, but only when the database already holds
-tables. That dump is a safety net, not a backup plan: take your own copy before
-an upgrade.
+The migration command (`python -m app.kernel.db.migrate`, run by the compose
+`migrate` service before `app` starts) upgrades the schema. Before applying
+pending revisions it writes a `pg_dump` into `/backups`, but only when the
+database already holds tables. That dump is a safety net, not a backup plan:
+take your own copy before an upgrade.
 
 - **A failed dump stops the upgrade.** If the dump cannot write — a wrong owner
-  on `/backups`, a full disk — Narrare refuses to migrate and names the path.
-  Fix the cause and start the container again; the schema is unchanged.
+  on `/backups`, a full disk — the migration command refuses to migrate and
+  names the path. Fix the cause and run it again; the schema is unchanged.
 - **Keep a daily copy off the host.** The local pre-upgrade dumps in
   `/backups` disappear with the host.
 - **Restore into an empty, separate database.** Use compatible clients,
   restore in one transaction and verify the writing and encrypted keys
   offline before switching. Keep the existing connection on failure.
+- **Rotate or roll back the runtime password.** Change `NARRE_DB_PASSWORD`,
+  run the migration command again (it updates the role), then recreate the
+  app. Rollback sets the previous password back and runs the command again.
+  Retiring a former role and its `ALTER ROLE ... LOGIN PASSWORD` rollback are
+  under [Database roles, rotation and rollback](install.md#database-roles-rotation-and-rollback).
 
 The exact commands are under [Upgrading](install.md#upgrading),
+[Database roles, rotation and rollback](install.md#database-roles-rotation-and-rollback),
 [Backups](install.md#backups) and [Restoring](install.md#restoring).
 
 ## The provider does not answer
@@ -181,25 +226,25 @@ provider, not the manuscript.
 ## AI is switched off
 
 **"AI is switched off for this account. The way back runs through Settings →
-AI rules."** The continuation chip reads „KI ist ausgeschaltet" (AI is
-switched off); the AI rules card carries the same title. This is the user's
-own switch, not a broken configuration: normal AI actions refuse with the same
+AI rules."** The continuation chip reads **AI is switched off**; the AI rules
+card carries the same title. This is the user's own switch, not a broken
+configuration: normal AI actions refuse with the same
 message — continuation, extraction, the consistency check, the interview and
 the source search are switched off until you turn them back on. Explicitly
 clicked connection tests under **Settings → AI rules** are not blocked by the
 switch and can still send a short fixed probe text to a configured provider.
 
 The fix is the switch itself. Open **Settings → AI rules**; the driver card in
-the **System diagnostics** section reads **Turn AI back on**
-(„KI wieder einschalten"). Switching on needs no confirmation. If no provider
-is configured yet, the card then reads **No model configured** and links to
+the **System diagnostics** section reads **Turn AI back on**. Switching on
+needs no confirmation. If no provider is configured yet, the card then reads
+**No model configured** and links to
 the provider section, where a provider and a model are added. Switching AI off
 again goes through the same confirmation as the project setup
-(„Ohne KI fortfahren?").
+(**Continue without AI?**).
 
 A fresh install reaches this state deliberately: the setup wizard's
-**Continue without AI** link („Ohne KI fortfahren") sets the instance up
-without AI after a confirmation, and the same switch is its way back.
+**Continue without AI** link sets the instance up without AI after a
+confirmation, and the same switch is its way back.
 
 ## A model or task is not configured
 
@@ -239,7 +284,7 @@ documents and their texts are still there, and upload keeps working.
 
 When the switch was a profile activated in the app, the fix is the app's own:
 press **Re-embed (n)** on the sources page — or **Start again** in the
-Einbettung section after a stop — and the background job re-embeds the stale
+Embedding section after a stop — and the background job re-embeds the stale
 documents into the active profile's generation, one at a time, each moved
 document searchable again immediately. Nothing is re-uploaded.
 
@@ -247,7 +292,7 @@ A changed environment model is the exception. *(2026-12-06: the installation
 makes that swap on its own.)* The app does not manage a model set through
 `NARRE_EMBEDDING_*` — changing it marks no document and starts no job. The
 repair path is still the app: activate a profile under **Settings → AI rules →
-Einbettung** — every environment document then counts stale, and the
+Embedding** — every environment document then counts stale, and the
 background job moves the corpus into that profile's generation. Left at the
 environment tier, the old rules hold: a width change refuses search and upload
 outright, and a same-width change mixes two models silently. The rest of the
