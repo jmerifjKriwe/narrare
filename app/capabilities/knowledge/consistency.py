@@ -25,6 +25,7 @@ from app.capabilities.knowledge.parsing import parse_findings
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, ParsedFinding, consistency_variables
 from app.capabilities.knowledge.prose import chapter_groups, owner, projected_prose
 from app.capabilities.knowledge.repository import ConsistencyFindingRepository
+from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -155,11 +156,11 @@ async def check_consistency(
     transaction, and the two outcome counters — ``unresolved_quotes`` (every
     quote that made no evidence) and ``deduplicated_quotes`` (the subset the
     summary dedup skipped) — name the quotes that never became evidence. The
-    outcome is written once onto the run (:func:`finish_run`) and everything
-    that lands — versions, run, links, findings, spans — rides the handler's
-    one terminal commit: a raise leaves no run, as it leaves no findings,
-    while each real provider attempt is booked in its own short transaction
-    via ``book_call`` and keeps its audit row.
+    outcome and usage snapshot are written once onto the run
+    (:func:`finish_run`) and everything that lands — versions, run, links,
+    findings, spans — rides the handler's one terminal commit: a raise leaves
+    no run, as it leaves no findings, while each real provider attempt is
+    booked anonymously in its own short transaction via ``book_attempt``.
 
     The novel's chapters and entities are read scoped to the job's owner.
     The provider calls happen here, in the worker, never in a request (D14).
@@ -174,9 +175,9 @@ async def check_consistency(
     database errors propagate.
     Progress is reported through the lane's callback after each group; success
     commits findings, and returns ``findings`` as the filed count plus
-    ``skipped_chapters``. Every real provider attempt is booked durably in its
-    own short transaction as it ends, so a failure leaves its attempts in the
-    audit even though no run or finding lands.
+    ``skipped_chapters``. Every real provider attempt is booked durably into
+    the anonymous usage buckets as it ends, so a failure still counts even
+    though no run or finding lands.
     """
     # The idempotency look: the run's committed outcome is the answer (§9.1).
     # A committed run always carries its outcome — ``finish_run`` wrote it in
@@ -289,19 +290,18 @@ async def check_consistency(
         resolved=resolved,
     )
 
+    accumulator = RunUsageAccumulator()
+
     async def audit(call: AuditedCall) -> None:
         # Each real pass — malformed, raising, retried or the final failed
-        # job attempt — is booked durably at once; the row names the job, the
-        # run and the prompt key so the audit joins the run record in one hop.
+        # job attempt — is booked durably into the anonymous buckets; the
+        # committing execution's passes also enter this run's snapshot.
         await book_audited_call(
             call,
             resolved,
             user_id=owner(job),
             task_key="knowledge.check-consistency",
-            prompt_key=CONSISTENCY_KEY,
-            novel_id=novel_id,
-            job_id=job.id,
-            run_id=run.id,
+            accumulator=accumulator,
         )
 
     findings: list[EvidenceFinding] = []
@@ -388,7 +388,7 @@ async def check_consistency(
         "unresolved_quotes": unresolved_quotes,
         "deduplicated_quotes": deduplicated_quotes,
     }
-    await finish_run(session, run, outcome)
+    await finish_run(session, run, outcome, usage=accumulator.snapshot())
     await report(100)
     await session.commit()
     return outcome

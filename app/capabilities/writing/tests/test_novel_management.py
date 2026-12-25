@@ -3,6 +3,8 @@ takes the whole book — its chapters, entities, relations, suggestions and
 findings — while the library's documents survive. The read carries the
 export's trace, set by an export and by nothing else."""
 
+import asyncio
+from contextlib import suppress
 from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
@@ -12,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
+from app.capabilities.writing.service import WritingService
 from app.generated.locales import LOCALES
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import (
@@ -21,8 +24,10 @@ from app.kernel.contracts.models import (
     EntityRelation,
     EntitySuggestion,
 )
+from app.kernel.contracts.novel import NovelRepository as KernelNovelRepository
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.jobs.models import Job
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -531,3 +536,217 @@ async def test_delete_last_chapter_keeps_empty_novel_and_bumps_updated_at() -> N
         assert after.status_code == 200
         assert after.json()["chapter_count"] == 0
         assert datetime.fromisoformat(after.json()["updated_at"]) > before
+
+
+async def test_delete_novel_deletes_its_jobs_rows_in_the_same_transaction() -> None:
+    """Deleting one book removes its job rows (novel_id and legacy chapter_id)
+    and leaves another book's jobs and the other book itself intact."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        novel_a = UUID(await _novel_id(client, title="Buch A"))
+        novel_b = UUID(await _novel_id(client, title="Buch B"))
+        chapter_a = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_a}/chapters", json={"title": "A1"})
+            ).json()["id"]
+        )
+        chapter_b = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_b}/chapters", json={"title": "B1"})
+            ).json()["id"]
+        )
+
+    async with Session() as session:
+        jobs = [
+            Job(
+                user_id=LOCAL_USER_ID, kind="check-consistency", payload={"novel_id": str(novel_a)}
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"chapter_id": str(chapter_a)},
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"novel_id": str(novel_a), "chapter_id": str(chapter_a)},
+            ),
+            Job(
+                user_id=LOCAL_USER_ID, kind="check-consistency", payload={"novel_id": str(novel_b)}
+            ),
+            Job(
+                user_id=LOCAL_USER_ID,
+                kind="extract-entities",
+                payload={"novel_id": str(novel_b), "chapter_id": str(chapter_b)},
+            ),
+        ]
+        session.add_all(jobs)
+        await session.commit()
+        kept_ids = {jobs[3].id, jobs[4].id}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        deleted = await client.delete(f"/api/writing/novels/{novel_a}")
+        assert deleted.status_code == 204
+        kept_book = await client.get(f"/api/writing/novels/{novel_b}")
+        assert kept_book.status_code == 200
+
+    async with Session() as session:
+        rows = (
+            await session.execute(
+                text("SELECT id, payload FROM jobs WHERE user_id = :user_id ORDER BY id"),
+                {"user_id": LOCAL_USER_ID},
+            )
+        ).all()
+        remaining = {row.id for row in rows}
+    assert remaining == kept_ids
+    assert all(row.payload["novel_id"] == str(novel_b) for row in rows)
+
+
+async def test_delete_novel_404_leaves_jobs_untouched() -> None:
+    """An absent or foreign novel's 404 does not delete any job row."""
+    await seed_user(OTHER_USER)
+    foreign_id = uuid4()
+    async with Session() as session:
+        await session.execute(
+            text(
+                "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                "VALUES (:id, :user_id, :title, now(), now())"
+            ),
+            {"id": foreign_id, "user_id": OTHER_USER, "title": "Fremd"},
+        )
+        foreign_job = Job(
+            user_id=OTHER_USER,
+            kind="check-consistency",
+            payload={"novel_id": str(foreign_id)},
+        )
+        own_job = Job(
+            user_id=LOCAL_USER_ID,
+            kind="check-consistency",
+            payload={"novel_id": str(uuid4())},
+        )
+        session.add_all([foreign_job, own_job])
+        await session.commit()
+        job_ids = {foreign_job.id, own_job.id}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        foreign = await client.delete(f"/api/writing/novels/{foreign_id}")
+        absent = await client.delete(f"/api/writing/novels/{uuid4()}")
+    assert foreign.status_code == 404
+    assert absent.status_code == 404
+    async with Session() as session:
+        remaining = set(
+            (
+                await session.execute(
+                    text("SELECT id FROM jobs WHERE user_id IN (:a, :b)"),
+                    {"a": LOCAL_USER_ID, "b": OTHER_USER},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        foreign_kept = await session.scalar(
+            text("SELECT count(*) FROM novels WHERE id = :id"), {"id": foreign_id}
+        )
+    assert job_ids <= remaining
+    assert foreign_kept == 1
+
+
+async def _backend_waits_on_lock(pid: int, task: asyncio.Task[object]) -> bool:
+    """Whether the session behind ``pid`` is parked on a row lock right now."""
+    async with Session() as probe:
+        for _ in range(300):
+            if task.done():
+                return False
+            waiting = await probe.scalar(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                {"pid": pid},
+            )
+            if waiting == "Lock":
+                return True
+            await asyncio.sleep(0.01)
+    return False
+
+
+async def test_delete_waits_for_an_inflight_handler_without_blocking_progress() -> None:
+    """Deleting a book while a handler holds its FK key-share lock waits for
+    the handler to commit *before* touching job rows, so the handler's own
+    session can still write progress without forming a lock cycle."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        novel_a = UUID(await _novel_id(client, title="Buch A"))
+        novel_b = UUID(await _novel_id(client, title="Buch B"))
+        chapter_a = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_a}/chapters", json={"title": "A1"})
+            ).json()["id"]
+        )
+        chapter_b = UUID(
+            (
+                await client.post(f"/api/writing/novels/{novel_b}/chapters", json={"title": "B1"})
+            ).json()["id"]
+        )
+
+    async with Session() as seed:
+        job_a = Job(
+            user_id=LOCAL_USER_ID,
+            kind="check-consistency",
+            status="running",
+            payload={"novel_id": str(novel_a)},
+        )
+        job_b = Job(
+            user_id=LOCAL_USER_ID,
+            kind="check-consistency",
+            status="queued",
+            payload={"novel_id": str(novel_b)},
+        )
+        legacy_a = Job(
+            user_id=LOCAL_USER_ID,
+            kind="extract-entities",
+            payload={"chapter_id": str(chapter_a)},
+        )
+        legacy_b = Job(
+            user_id=LOCAL_USER_ID,
+            kind="extract-entities",
+            payload={"chapter_id": str(chapter_b)},
+        )
+        seed.add_all([job_a, job_b, legacy_a, legacy_b])
+        await seed.commit()
+        job_a_id, job_b_id, legacy_b_id = job_a.id, job_b.id, legacy_b.id
+
+    async with Session() as handler, Session() as delete_session:
+        # The handler holds the novel's key-share lock through the kernel
+        # contract until this transaction commits — the state a running
+        # handler reports progress from before its terminal commit.
+        locked = await KernelNovelRepository(handler, LOCAL_USER_ID).get_key_share_locked(novel_a)
+        assert locked is not None
+        delete_pid = await delete_session.scalar(text("SELECT pg_backend_pid()"))
+        delete_task = asyncio.create_task(
+            WritingService(delete_session, LOCAL_USER_ID).delete_novel(novel_a)
+        )
+        try:
+            assert await _backend_waits_on_lock(delete_pid, delete_task), (
+                "delete_novel must wait for the handler's FK key-share lock on the novel"
+            )
+            assert not delete_task.done()
+
+            async def report_progress() -> None:
+                async with Session() as progress:
+                    await progress.execute(
+                        text("UPDATE jobs SET progress = 50 WHERE id = :id"), {"id": job_a_id}
+                    )
+                    await progress.commit()
+
+            await asyncio.wait_for(report_progress(), timeout=5)
+            await handler.commit()
+            await asyncio.wait_for(delete_task, timeout=5)
+        finally:
+            if not delete_task.done():
+                delete_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await delete_task
+            await delete_session.rollback()
+            await handler.rollback()
+
+    async with Session() as session:
+        remaining_novels = set((await session.scalars(text("SELECT id FROM novels"))).all())
+        remaining_jobs = set((await session.scalars(text("SELECT id FROM jobs"))).all())
+    assert remaining_novels == {novel_b}
+    assert remaining_jobs == {job_b_id, legacy_b_id}

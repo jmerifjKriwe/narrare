@@ -37,27 +37,6 @@ function statusBadge(t: T, status: string | null): { label: string; ink: string 
   }
 }
 
-/** A call's status in the catalog's words — the backend's token stays
- *  the fallback for a status no key maps yet. */
-function callStatusLabel(t: T, status: string): string {
-  switch (status) {
-    case "ok":
-      return t("knowledge.dock.runCallOk");
-    case "error":
-      return t("knowledge.dock.runCallError");
-    case "done":
-      return t("knowledge.dock.runStatusDone");
-    case "failed":
-      return t("knowledge.dock.runStatusFailed");
-    case "running":
-      return t("knowledge.dock.runStatusRunning");
-    case "queued":
-      return t("knowledge.dock.runStatusQueued");
-    default:
-      return status;
-  }
-}
-
 /** A finding reference's status in the catalog's words, same fallback. */
 function findingStatusLabel(t: T, status: string): string {
   switch (status) {
@@ -334,33 +313,6 @@ export function RunHistory({
                       {t("knowledge.dock.runHash")}{" "}
                       <span title={source.content_hash}>{shortHash(source.content_hash)}</span> ·{" "}
                       {t("knowledge.dock.runCharCount", { count: source.char_count })}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {data.calls.length > 0 && (
-              <div>
-                <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
-                  {t("knowledge.dock.runCallsHeading")}
-                </span>
-                <ul className="mt-1 space-y-1">
-                  {data.calls.map((call, index) => (
-                    <li
-                      key={index}
-                      className="rounded-[var(--radius-sm)] bg-surface-container-low px-2 py-1.5 text-eyebrow text-muted"
-                    >
-                      <span className="font-medium text-foreground">{call.model}</span>
-                      {" · "}
-                      {callStatusLabel(t, call.status)}
-                      {call.error_code !== null && " (" + call.error_code + ")"}
-                      {" · "}
-                      {tokensText(t, call.input_tokens, call.output_tokens)}
-                      {" · "}
-                      {t("knowledge.dock.runLatency", { ms: call.latency_ms })}
-                      {" · "}
-                      {costText(t, call.cost_usd)}
                     </li>
                   ))}
                 </ul>

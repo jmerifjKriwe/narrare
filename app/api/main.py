@@ -46,7 +46,7 @@ CAPABILITIES = Path(__file__).resolve().parent.parent / "capabilities"
 # Uvicorn configures its own loggers, not the root one, so the kernel's startup
 # line about the configured providers would be dropped as an INFO record without
 # this. One handler, installed once, for the app's own logger. JSON formatting
-# keeps the records machine-readable for log aggregation and the llm_calls audit.
+# keeps the records machine-readable for log aggregation and the usage audit.
 class _JsonFormatter(Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {

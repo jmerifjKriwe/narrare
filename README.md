@@ -154,6 +154,15 @@ label, and the diagnostics driver reads *configured*; verify that model and
 endpoint in the deployment's `NARRE_LLM_MODEL` and `NARRE_LLM_BASE_URL`.
 The setup details and endpoint examples are in
 [Installation](docs/user/install.md#data-paths-and-providers).
+
+If you choose a cloud provider for a task, it receives the prompts and relevant
+text for that task. A cloud embedding service also receives the text it indexes.
+Narrare's AI usage accounting stores no prompts, answers or per-call logs: usage
+is kept as anonymous totals. Saved conversations, proposals, scenes and other
+generated book content stay as book or session data under their own deletion
+rules, and deleting a book removes its AI records and jobs from the database,
+while backups and logs outside the app keep older copies until you rotate them
+([retention, deletion, and the limits of backups](docs/user/install.md#retention-deletion-and-the-limits-of-backups)).
 [Watch: From first open to ready](assets/video/first-start.mp4)
 
 ## Quick start

@@ -143,7 +143,7 @@ class ResolvedProvider:
     the job handlers price the call from it instead of merging again. A
     ``None`` info means no catalog tier reached the model; ``api_key`` is
     the plaintext the provider's tier produced; it never reaches a log line,
-    a response, an audit row, or a repr — the dataclass keeps it out of the
+    a response, a usage booking, or a repr — the dataclass keeps it out of the
     generated one.
 
     The output profile is the task's, not the model's (W8):

@@ -127,8 +127,9 @@ class ModelRead(BaseModel):
     four state fields are the settings row's marks, read-only facts:
     ``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`
     with the provider's vendor — no second lookup path), and the
-    ``last_error_*`` pair is the model's newest audit row, kept only when that
-    call failed, so a later success clears the mark. ``catalog_max_output_tokens``
+    ``last_error_*`` pair is the profile's slim safe failure mark, kept only
+    when the newest attempt was a coded failure, so a later clean call clears
+    the mark. ``catalog_max_output_tokens``
     is that same lookup's own output ceiling for the model string — beside,
     never merged into, the model's stored ``max_output_tokens``, whose column
     keeps its own meaning (the one ceiling a custom choice is bounded by).

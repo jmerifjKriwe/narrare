@@ -378,7 +378,7 @@ async def test_a_response_schema_reaches_the_wire_as_the_output_format() -> None
 
 @pytest.mark.usefixtures("schema", "empty_tables")
 async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_summary() -> None:
-    """Missing input tokens are unknown: NULL in llm_calls and NULL in the summary."""
+    """Missing input tokens are unknown: counted as unknown in the bucket, NULL in summary."""
     owner = uuid4()
     await seed_user(owner)
     with messages_vendor() as vendor:
@@ -388,9 +388,15 @@ async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_su
     assert Usage(input_tokens=None, output_tokens=MESSAGES_USAGE[1]) in events
     async with Session() as session:
         row = (
-            await session.execute(text("SELECT input_tokens, output_tokens FROM llm_calls"))
+            await session.execute(
+                text(
+                    "SELECT input_tokens, input_tokens_unknown, output_tokens,"
+                    " output_tokens_unknown FROM llm_usage_daily"
+                )
+            )
         ).one()
-        assert (row.input_tokens, row.output_tokens) == (None, MESSAGES_USAGE[1])
+        assert (row.input_tokens, row.input_tokens_unknown) == (0, 1)
+        assert (row.output_tokens, row.output_tokens_unknown) == (MESSAGES_USAGE[1], 0)
         summary = await summarise(session, owner, days=30)
     assert summary.totals.calls == 1
     assert summary.totals.input_tokens is None
@@ -409,13 +415,21 @@ async def test_a_failed_stream_books_reported_input_tokens_with_output_unknown()
             [event async for event in _audit_stream(resolved, owner)]
     async with Session() as session:
         row = (
-            await session.execute(text("SELECT status, input_tokens, output_tokens FROM llm_calls"))
+            await session.execute(
+                text(
+                    "SELECT calls, errors, input_tokens, input_tokens_unknown,"
+                    " output_tokens, output_tokens_unknown FROM llm_usage_daily"
+                )
+            )
         ).one()
-    assert (row.status, row.input_tokens, row.output_tokens) == (
-        "error",
-        MESSAGES_USAGE[0],
-        None,
-    )
+    assert (
+        row.calls,
+        row.errors,
+        row.input_tokens,
+        row.input_tokens_unknown,
+        row.output_tokens,
+        row.output_tokens_unknown,
+    ) == (1, 1, MESSAGES_USAGE[0], 0, 0, 1)
 
 
 async def test_a_keyless_local_endpoint_sends_no_api_key_header() -> None:
