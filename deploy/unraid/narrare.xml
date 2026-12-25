@@ -105,6 +105,10 @@
           Description="Only for openai-compatible with an endpoint on another host; every host other than localhost, 127.0.0.1, ::1 and host.docker.internal needs one, even when the server ignores its value. Those four local hosts need none."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 
+  <Config Name="NARRE_INTERCHANGE_ROOT" Target="NARRE_INTERCHANGE_ROOT" Default="/archives" Mode=""
+          Description="Server-side interchange root inside the container: path exports and imports must stay under it. Leave /archives unless you mount another directory; an invalid value refuses startup."
+          Type="Variable" Display="advanced" Required="false" Mask="false">/archives</Config>
+
   <Config Name="NARRE_ALLOWED_ORIGINS" Target="NARRE_ALLOWED_ORIGINS" Default="" Mode=""
           Description="Required: the exact WebUI origin you browse to reach Narrare, for example http://192.168.1.50:8000 (comma-separated for several; scheme://host[:port], IPv6 hosts keep their brackets such as http://[::1]:8000, no path or trailing slash). Unraid's WebUI is normally a LAN address, which the loopback defaults do not cover, so a blank or wrong value refuses the WebUI itself — 403 on every request, reads included — plus setup and every browser write. Enter it on a new install; on upgrade set it to the address you actually open."
           Type="Variable" Display="always" Required="true" Mask="false"></Config>
@@ -116,4 +120,8 @@
   <Config Name="Models" Target="/var/lib/narrare/models" Default="/mnt/user/appdata/narrare/models" Mode="rw"
           Description="Where the embedding models downloaded in the settings live. The app fills it; emptying the folder is how a download starts over."
           Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata/narrare/models</Config>
+
+  <Config Name="Archives" Target="/archives" Default="/mnt/user/appdata/narrare/archives" Mode="rw"
+          Description="Where server-side interchange path exports and imports live. Path mode stays inside this directory; change NARRE_INTERCHANGE_ROOT if you mount another directory at a different target."
+          Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata/narrare/archives</Config>
 </Container>

@@ -6,7 +6,6 @@ base.py.
 
 import contextlib
 import zlib
-from pathlib import Path
 from typing import Literal
 from uuid import UUID  # noqa: TC003
 from zipfile import BadZipFile
@@ -23,12 +22,18 @@ from app.capabilities.writing.schemas import ExportDone
 from app.kernel.interchange import (
     ArchiveError,
     ArchiveTree,
-    open_directory,
     open_zip,
-    write_directory,
     zip_bytes,
 )
 from app.kernel.interchange import engine as interchange_engine
+from app.kernel.interchange.rooted import (
+    InterchangePathError,
+    RootedTargetIsFileError,
+    open_interchange_root,
+    read_rooted_directory,
+    remove_rooted_target,
+    write_rooted_directory,
+)
 
 MAX_ARCHIVE_BYTES = 20_000_000
 """One archive, at most — read whole before it is parsed, so an unbounded
@@ -70,48 +75,52 @@ class InterchangeMixin(WritingServiceBase):
             return slug, payload
         if path is None or not path.strip():
             raise FieldRefusedError(("path",), "exporting to a path needs a target path")
-        # A file is not a target: say so, rather than call it a non-empty
-        # directory the caller could believe a retry's debris.
-        if Path(path).is_file():
-            raise FieldRefusedError(("path",), f"{path}: is a file")
-        # Remember whether the target pre-existed, so a failed stamp/commit
-        # cleans up only a directory this export created — never a
-        # pre-existing or concurrently modified target (#678, Sourcery).
-        target = Path(path)
-        pre_existed = target.exists()
         try:
-            write_directory(target, files)
-        except ArchiveError:
-            # write_directory's one refusal: the target exists and is non-empty.
-            raise TargetNotEmptyError(path) from None
-        except (OSError, ValueError) as error:
-            # OSError is the filesystem's answer (an unreachable mount, a denied
-            # permission); ValueError is `path` naming nothing (an empty file
-            # name). Both are the request's fault and come back named.
-            reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
-            raise FieldRefusedError(("path",), f"{path}: {reason}") from None
-        # Stamp and commit after the directory landed. If the commit fails,
-        # roll back and remove only a directory this export created, running
-        # cleanup even on cancellation or rollback failure.
-        try:
-            await self.novels.touch_exported(novel_id)
-            await self.session.commit()
-        except BaseException:
-            with contextlib.suppress(BaseException):
-                await self.session.rollback()
-            if not pre_existed:
-                import shutil as _shutil
-
-                _shutil.rmtree(target, ignore_errors=True)
-            raise
-        tree = ArchiveTree(files)
-        return ExportDone(
-            # The directory actually written: a relative target is resolved so
-            # the receipt names what the user can go and open.
-            path=str(Path(path).resolve()),
-            chapters=len(tree.chapter_names()),
-            entities=len(tree.kb_names()),
-        )
+            with open_interchange_root() as (root_fd, root):
+                try:
+                    written = write_rooted_directory(root_fd, root, path, files)
+                except InterchangePathError as error:
+                    raise FieldRefusedError(("path",), str(error)) from None
+                except RootedTargetIsFileError:
+                    # A file is not a target: say so, rather than call it a
+                    # non-empty directory the caller could believe debris.
+                    raise FieldRefusedError(("path",), f"{path}: is a file") from None
+                except ArchiveError:
+                    # The target exists and is non-empty.
+                    raise TargetNotEmptyError(path) from None
+                except (OSError, ValueError) as error:
+                    # OSError is the filesystem's answer (an unreachable mount,
+                    # a denied permission); ValueError is a malformed file
+                    # name. Both are the request's fault and come back named.
+                    reason = (
+                        error.strerror
+                        if isinstance(error, OSError) and error.strerror
+                        else str(error)
+                    )
+                    raise FieldRefusedError(("path",), f"{path}: {reason}") from None
+                # Stamp and commit after the directory landed. If the commit
+                # fails, roll back and remove only a directory this export
+                # created, through the parent dirfd.
+                try:
+                    await self.novels.touch_exported(novel_id)
+                    await self.session.commit()
+                except BaseException:
+                    with contextlib.suppress(BaseException):
+                        await self.session.rollback()
+                    if not written.pre_existed:
+                        with contextlib.suppress(BaseException):
+                            remove_rooted_target(root_fd, written.components)
+                    raise
+                tree = ArchiveTree(files)
+                return ExportDone(
+                    # The normalized root plus the relative components; no
+                    # post-write pathname resolution on the request path.
+                    path=written.receipt_path,
+                    chapters=len(tree.chapter_names()),
+                    entities=len(tree.kb_names()),
+                )
+        except InterchangePathError as error:
+            raise FieldRefusedError(("path",), str(error)) from None
 
     async def import_novel(
         self, *, archive: bytes | None, path: str | None, novel_id: UUID | None
@@ -136,9 +145,11 @@ class InterchangeMixin(WritingServiceBase):
         if path is not None and archive is not None:
             raise FieldRefusedError(("archive", "path"), "give archive or path, not both")
         if path is not None:
-            source = Path(path)
             try:
-                tree = open_directory(source)
+                with open_interchange_root() as (root_fd, root):
+                    tree = read_rooted_directory(root_fd, root, path)
+            except InterchangePathError as error:
+                raise FieldRefusedError(("path",), str(error)) from None
             except OSError:
                 # One answer for every filesystem failure — missing, not a
                 # directory, unreadable. Naming the probe's verdict or the

@@ -162,8 +162,15 @@ jobs:
             echo "::error::the migration command failed before the attached app start"
             exit 1
           fi
+          # A host directory shares the image's interchange root so attached
+          # path-mode tests can create files and symlinks the API really sees.
+          interchange_root="$RUNNER_TEMP/narrare-interchange"
+          rm -rf "$interchange_root"
+          mkdir -p "$interchange_root"
+          chmod 0777 "$interchange_root"
           docker run -d --name e2e-app --network e2e -p 8080:8000 \
             --env-file "$work/app.env" \
+            -v "$interchange_root:/archives" \
             -e NARRE_ALLOW_FAKE=1 \
             -e NARRE_LLM_PROVIDER=fake \
             -e NARRE_EMBEDDING_PROVIDER=fake \
@@ -186,6 +193,7 @@ jobs:
           url=$(cat "$work/pg-url")
           NARRE_E2E_ATTACH=http://127.0.0.1:8080 \
           NARRE_DATABASE_URL="$url" \
+          NARRE_E2E_INTERCHANGE_HOST_ROOT="$RUNNER_TEMP/narrare-interchange" \
           just test-e2e chat
       - name: Clean up
         if: always()
@@ -194,7 +202,7 @@ jobs:
           docker logs e2e-app 2>&1 | tail -60 || true
           docker rm -f e2e-app e2e-migrate e2e-pg >/dev/null 2>&1 || true
           docker network rm e2e >/dev/null 2>&1 || true
-          rm -rf "$work" || true
+          rm -rf "$work" "$RUNNER_TEMP/narrare-interchange" || true
 
   container-upgrade:
     runs-on: ubuntu-latest

@@ -174,10 +174,12 @@ record the digest of the image built from their tag and gated before
 publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
 set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
-With the defaults, open <http://localhost:8000>. Compose creates three volumes:
-`pgdata` holds the database, `backups` holds pre-upgrade dumps and
-`models` is a replaceable cache: download the embedding models again if
-it is lost. See [Backups](#backups) for recovery after a host failure.
+With the defaults, open <http://localhost:8000>. Compose creates four volumes:
+`pgdata` holds the database, `backups` holds pre-upgrade dumps, `models` is
+a replaceable cache — download the embedding models again if it is lost —
+and `archives` holds server-side interchange exports and imports at
+`/archives` (see [Import and export](import-export.md#server-paths-in-the-packaged-installation)).
+See [Backups](#backups) for recovery after a host failure.
 
 ### Trusted LAN access
 
@@ -254,13 +256,18 @@ docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
+  -v /srv/narrare/archives:/archives \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
 
-The app container receives the same env file but ignores
-`NARRE_MIGRATION_DATABASE_URL`; add the same `--network`/`--add-host` and
-backup mount on the migration command when the database is not reachable from
-the host.
+Create `/srv/narrare/backups` and `/srv/narrare/archives` on the host first,
+owned by UID 99 and GID 100 so the container can write to them. The image's
+default `NARRE_INTERCHANGE_ROOT=/archives` confines server-side interchange
+exports and imports to that mount; override the variable in the env file only
+when the archives directory is mounted somewhere else inside the container.
+
+Add the same `--network`/`--add-host` and backup mount on the migration
+command when the database is not reachable from the host.
 
 For [trusted LAN access](#trusted-lan-access), apply the firewall restrictions
 above, replace the publish flag with `-p 192.168.1.50:8000:8000` and add
@@ -411,13 +418,20 @@ host path for `/backups` (for example
 `/mnt/user/appdata/narrare/backups`), and the required `NARRE_ALLOWED_ORIGINS`
 (the optional `openai-compatible` fields for embeddings and the environment chat
 tier sit under **advanced**; `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME` defaults to
-`1`, and optional `NARRE_FORMER_DB_USER` names a former single role on an
-existing volume). AI stays optional: an instance with no provider starts and
-says that no model is configured.
+`1`). Its **Archives** path defaults to `/mnt/user/appdata/narrare/archives`
+and mounts at `/archives`; the advanced `NARRE_INTERCHANGE_ROOT` defaults to
+`/archives` and confines server-side interchange paths to that mount. AI stays
+optional: an instance with no provider starts and says that no model is
+configured.
 
-The Unraid template starts one container, so the migration command runs
-separately once before the first start and again on every upgrade, with the
-same variables in a private env file (mode 600):
+The Unraid template starts one app container and therefore asks only for the
+runtime connection, never the privileged migration URL. The migration command
+runs separately with its own private env file (mode 600), for example
+`/mnt/user/appdata/narrare/migrate.env`, holding
+`NARRE_MIGRATION_DATABASE_URL`, the runtime `NARRE_DB_USER` /
+`NARRE_DB_PASSWORD` and address needed by its probe, optional
+`NARRE_FORMER_DB_USER`, and `NARRE_BACKUP_DIR=/backups`. Run it once before
+the first start and again on every upgrade:
 
 ```bash
 docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env \
@@ -427,7 +441,8 @@ docker run --rm --env-file /mnt/user/appdata/narrare/migrate.env \
 ```
 
 Without that run the app refuses the missing or behind schema head with
-`DatabaseNotReady`; it never migrates on its own.
+`DatabaseNotReady`; it never migrates on its own. Keep the migration-only env
+file out of the app container's template and environment.
 
 Unraid's WebUI is normally a LAN address, which the loopback defaults do not
 cover. On a new install, enter the exact origin you browse, for example
@@ -524,6 +539,7 @@ docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   --env-file /srv/narrare/narrare.env \
   -v /srv/narrare/backups:/backups \
+  -v /srv/narrare/archives:/archives \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
 
