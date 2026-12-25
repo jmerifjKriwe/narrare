@@ -24,6 +24,7 @@ from app.kernel.contracts.models import (
     EntityRelation,
     EntitySuggestion,
 )
+from app.kernel.contracts.novel import NovelRepository as KernelNovelRepository
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.jobs.models import Job
@@ -711,22 +712,11 @@ async def test_delete_waits_for_an_inflight_handler_without_blocking_progress() 
         job_a_id, job_b_id, legacy_b_id = job_a.id, job_b.id, legacy_b.id
 
     async with Session() as handler, Session() as delete_session:
-        # The handler's flushed run holds an FK key-share lock on novel A
-        # until this transaction commits — the state extraction reports
-        # progress from before its terminal commit.
-        await handler.execute(
-            text(
-                "INSERT INTO analysis_runs "
-                "(id, user_id, job_id, novel_id, analysis, created_at) "
-                "VALUES (:id, :user_id, :job_id, :novel_id, 'knowledge.check-consistency', now())"
-            ),
-            {
-                "id": uuid4(),
-                "user_id": LOCAL_USER_ID,
-                "job_id": job_a_id,
-                "novel_id": novel_a,
-            },
-        )
+        # The handler holds the novel's key-share lock through the kernel
+        # contract until this transaction commits — the state a running
+        # handler reports progress from before its terminal commit.
+        locked = await KernelNovelRepository(handler, LOCAL_USER_ID).get_key_share_locked(novel_a)
+        assert locked is not None
         delete_pid = await delete_session.scalar(text("SELECT pg_backend_pid()"))
         delete_task = asyncio.create_task(
             WritingService(delete_session, LOCAL_USER_ID).delete_novel(novel_a)
