@@ -1,4 +1,4 @@
-"""The migration gates (design D3) and the startup path's refusal tests.
+"""The migration gates (design D3) and ``prepare_database``'s refusal tests.
 
 All four design gates live here: the history has exactly one head (D3.1), an
 empty database replayed to head is indistinguishable from what the models
@@ -9,12 +9,15 @@ plus the behind-head replay, constraint DDL against a table holding prose),
 and the bootstrap branch stamps an equal models-built schema while
 refusing a drifted or unknown-revision one by name (D3.4, D4, D6).
 
-``prepare_database`` is the function the gates drive: the same one
-``just db-init`` and the API suite's session fixture run.
+``prepare_database`` is the function the gates drive: the engine behind
+``python -m app.kernel.db.migrate`` (which ``just db-init`` runs) and the
+API suite's session fixture through ``init_schema``; the app's startup only
+verifies the head with ``verify_database_ready`` and never migrates.
 """
 
 import asyncio
 import hashlib
+import importlib.util
 import json
 import shlex
 import shutil
@@ -432,7 +435,7 @@ async def test_catalog_blind_spots_are_reported_by_the_models_diff(url: str) -> 
 
 
 async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
-    """A catalog-level drift is refused at startup by name, not stamped equal."""
+    """A catalog-level drift is refused by name, not stamped equal."""
     await reset_schema(url)
     engine = create_async_engine(url)
     try:
@@ -1432,7 +1435,7 @@ def test_the_merge_revision_refuses_a_downgrade() -> None:
 
 
 # ---------------------------------------------------------------------------
-# prepare_database — the unattended startup path (D3.4, D4, D6)
+# prepare_database — the migration command's entry point (D3.4, D4, D6)
 # ---------------------------------------------------------------------------
 
 
@@ -1922,21 +1925,28 @@ def test_asyncpg_ssl_option_is_translated_for_libpq(
     translated = backup_command("postgresql+asyncpg://u:p%40x@h:5432/db?ssl=require", dump)
     assert "sslmode=require" in translated[-1]  # the URL pg_dump is handed
     assert "ssl=" not in translated[-1]  # asyncpg's spelling is gone
+    assert "p%40x" not in " ".join(translated)  # the password stays out of argv
+    assert (
+        backup_module.backup_environment(  # pyright: ignore[reportPrivateUsage]
+            "postgresql+asyncpg://u:p%40x@h:5432/db?ssl=require"
+        )["PGPASSWORD"]
+        == "p@x"
+    )
 
     already_libpq = backup_command("postgresql+asyncpg://u:p%40x@h:5432/db?sslmode=require", dump)
-    assert already_libpq[-1] == "postgresql://u:p%40x@h:5432/db?sslmode=require"
+    assert already_libpq[-1] == "postgresql://u@h:5432/db?sslmode=require"
 
     libpq_url = backup_module._libpq_url  # pyright: ignore[reportPrivateUsage]
     both = libpq_url("postgresql+asyncpg://u:p@h/db?ssl=require&sslmode=verify-full")
-    assert both == "postgresql://u:p@h/db?sslmode=verify-full"  # sslmode wins, ssl gone
+    assert both == "postgresql://u@h/db?sslmode=verify-full"  # sslmode wins, ssl gone
 
     # asyncpg also takes the booleans libpq's sslmode rejects: true is
     # "encrypt, don't verify" — require; false is off — disable.
     assert libpq_url("postgresql+asyncpg://u:p@h/db?ssl=true") == (
-        "postgresql://u:p@h/db?sslmode=require"
+        "postgresql://u@h/db?sslmode=require"
     )
     assert libpq_url("postgresql+asyncpg://u:p@h/db?ssl=false") == (
-        "postgresql://u:p@h/db?sslmode=disable"
+        "postgresql://u@h/db?sslmode=disable"
     )
 
 
@@ -1952,9 +1962,9 @@ def test_percent_encoded_query_values_survive_the_libpq_translation() -> None:
     """
     libpq_url = backup_module._libpq_url  # pyright: ignore[reportPrivateUsage]
     options = libpq_url("postgresql+asyncpg://u:p@h/db?options=-c%20search_path%3Dpublic")
-    assert options == "postgresql://u:p@h/db?options=-c%20search_path%3Dpublic"
+    assert options == "postgresql://u@h/db?options=-c%20search_path%3Dpublic"
     app_name = libpq_url("postgresql+asyncpg://u:p@h/db?application_name=Narrare%20App")
-    assert app_name == "postgresql://u:p@h/db?application_name=Narrare%20App"
+    assert app_name == "postgresql://u@h/db?application_name=Narrare%20App"
 
 
 def test_backup_command_template_gets_the_same_url_translation(
@@ -1970,7 +1980,8 @@ def test_backup_command_template_gets_the_same_url_translation(
     command_line = backup_command(
         "postgresql+asyncpg://u:p@h/db?ssl=require", tmp_path / "dump.dump"
     )
-    assert command_line[-1] == "postgresql://u:p@h/db?sslmode=require"
+    assert command_line[-1] == "postgresql://u@h/db?sslmode=require"
+    assert "p@" not in " ".join(command_line)
 
 
 def test_percent_encoded_url_survives_the_config_parser_round_trip() -> None:
@@ -2335,7 +2346,13 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
     # would let two concurrent runs drop each other's restore mid-test, and
     # ensure_database marks it so a run that died mid-restore leaves litter
     # the next run's sweep reclaims — not a permanent name on the server.
-    server_sync = url.replace("+asyncpg", "").rsplit("/", 1)[0]
+    parsed_url = make_url(url)
+    server_sync = (
+        parsed_url._replace(password=None)  # pyright: ignore[reportPrivateUsage]
+        .render_as_string(hide_password=False)
+        .replace("+asyncpg", "")
+        .rsplit("/", 1)[0]
+    )
     server = url.rsplit("/", 1)[0]
     # The name and its marker come from the sync helpers; this is an async
     # test, so they run where no loop is already running.
@@ -2350,6 +2367,7 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
                 ["pg_restore", "--no-owner", "--dbname", f"{server_sync}/{scratch}", str(dump)],
                 capture_output=True,
                 check=False,
+                env={**environ, "PGPASSWORD": parsed_url.password or ""},
             )
             assert restore.returncode == 0, restore.stderr.decode(errors="replace")
 
@@ -2586,6 +2604,53 @@ async def _prove_upgrade_dump_restore(
     target_url = f"{server}/{target_name}"
     synthetic_key_file = tmp_path / f"synthetic-key-{label}.txt"
     synthetic_key_file.write_text(synthetic_plaintext, encoding="utf-8")
+
+    key_args = [
+        "verify-key",
+        "--database",
+        source_database,
+        "--provider",
+        str(provider_id),
+        "--snapshot",
+        str(snapshot_path),
+        "--synthetic-key-file",
+        str(synthetic_key_file),
+    ]
+    key_check = await asyncio.to_thread(
+        _run_verify_restore,
+        key_args,
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert key_check.returncode == 0, key_check.stderr
+    assert "provider key decrypted" in key_check.stdout
+    assert "provider key verified against pre-upgrade snapshot" in key_check.stdout
+
+    changed_snapshot = tmp_path / f"changed-snapshot-{label}.json"
+    changed_snapshot.write_text(
+        json.dumps({"revision": REFERENCE_PREVIOUS, "api_key": "tampered-ciphertext"}),
+        encoding="utf-8",
+    )
+    changed_snapshot.chmod(0o600)
+    changed_key_args = list(key_args)
+    changed_key_args[changed_key_args.index("--snapshot") + 1] = str(changed_snapshot)
+    changed_key = await asyncio.to_thread(
+        _run_verify_restore,
+        changed_key_args,
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert changed_key.returncode != 0
+    assert "differs from the pre-upgrade snapshot" in changed_key.stderr
+
+    wrong_secret_key = await asyncio.to_thread(
+        _run_verify_restore,
+        key_args,
+        database_url=url,
+        secret_key=Fernet.generate_key().decode(),
+    )
+    assert wrong_secret_key.returncode != 0
+    assert "did not decrypt with the test key" in wrong_secret_key.stderr
 
     def verify_args(target_database: str, dump_path: Path) -> list[str]:
         return [
@@ -2891,6 +2956,49 @@ async def test_upgrade_dump_restores_actual_current_head_into_fresh_target(
     )
 
 
+async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner check is a real refusal, not a branch that cannot fail."""
+    server = url.rsplit("/", 1)[0]
+    parsed = make_url(url)
+    target_name = await asyncio.to_thread(testsupport.test_database, "narrare_v2_migrations_owner")
+    role = f"nr_restore_owner_{uuid4().hex[:8]}"
+    await _fresh_database(target_name)
+    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as connection:
+            await connection.execute(text(f'CREATE ROLE "{role}" NOLOGIN'))
+        engine = create_async_engine(f"{server}/{target_name}")
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text("CREATE TABLE foreign_table (id integer)"))
+                await connection.execute(text(f'ALTER TABLE foreign_table OWNER TO "{role}"'))
+        finally:
+            await engine.dispose()
+        spec = importlib.util.spec_from_file_location("verify_restore", VERIFY_RESTORE)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        verify_restore = cast("Any", module)
+        monkeypatch.setenv("PGHOST", parsed.host or "")
+        monkeypatch.setenv("PGPORT", str(parsed.port or 5432))
+        monkeypatch.setenv("PGUSER", parsed.username or "")
+        monkeypatch.setenv("PGPASSWORD", parsed.password or "")
+        with pytest.raises(verify_restore.VerificationFailedError) as failed:
+            await verify_restore.require_restored_owner(target_name)
+        assert "owned by a role other than PGUSER" in str(failed.value)
+    finally:
+        try:
+            async with admin.connect() as connection:
+                await connection.execute(
+                    text(f'DROP DATABASE IF EXISTS "{target_name}" WITH (FORCE)')
+                )
+                await connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+        finally:
+            await admin.dispose()
+
+
 async def test_first_boot_takes_no_dump_of_the_empty_schema(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3153,10 +3261,10 @@ async def test_failed_acceptance_probe_leaves_no_dump(
 async def test_stalled_dump_command_times_out(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A dump that never finishes cannot block startup forever (NARRE_BACKUP_TIMEOUT).
+    """A dump that never finishes cannot block a migration forever (NARRE_BACKUP_TIMEOUT).
 
     A pg_dump that stalls — or sits at a password prompt — must not hold the
-    startup hostage: the subprocess is bounded by ``NARRE_BACKUP_TIMEOUT``
+    migration hostage: the subprocess is bounded by ``NARRE_BACKUP_TIMEOUT``
     (seconds, default 300), the expired run is ``BackupFailed``, and the
     refusal migrates nothing and leaves no artifact behind.
     """
