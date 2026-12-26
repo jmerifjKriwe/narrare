@@ -11,8 +11,14 @@ chapter replacement); they live here once.
 
 This module is pure -- no database, no session -- and projects a text exactly
 once per :func:`scene_anchors` call. A scene with many passage comments is
-projected once per action, never once per comment: the projection is the
-expensive step (measured 2026-12-25: about 0.4 ms per thousand characters), the resolver is not.
+projected once per resolution batch, never once per comment: a batch is one
+pass of comments resolved against one text, and the projection is the
+expensive step (measured 2026-12-25: about 0.4 ms per thousand characters),
+the resolver is not. The undo of a split runs two batches on one text when
+the surviving scene has passage comments of its own: first the survivor's
+body ``restored``, for those comments; then ``merged_text`` -- the same
+value -- for the comments stranded on the deleted scene. That second
+projection predates the seam.
 """
 
 from dataclasses import dataclass

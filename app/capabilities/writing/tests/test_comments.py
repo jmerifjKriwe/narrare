@@ -22,8 +22,9 @@ from pytest import ParameterSet
 from sqlalchemy import text
 
 from app.api.main import app
-from app.capabilities.writing.models import SceneComment
+from app.capabilities.writing.scene_repository import SceneCommentRepository
 from app.capabilities.writing.schemas import SceneCommentRead
+from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.interchange import ChapterFile, NovelArchive, serialize_archive, zip_bytes
@@ -1280,13 +1281,13 @@ async def test_table_import_replace_rehomes_or_tallies() -> None:
         scenes = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
         rows = await _rows_by_id(client, *(new["id"] for new in scenes))
         # A comment that did not re-home sits on the dead scene id: no route
-        # lists it, so its stored halves are read from the row.
+        # lists it, so its stored halves are read through the scoped repository,
+        # which lists by user and scene and needs no living parent scene.
         async with Session() as session:
+            scene_comments = SceneCommentRepository(session, LOCAL_USER_ID)
             stored = {
-                made_row["id"]: SceneCommentRead.model_validate(
-                    await session.get(SceneComment, UUID(made_row["id"]))
-                ).model_dump(mode="json")
-                for made_row in made
+                str(row.id): SceneCommentRead.model_validate(row).model_dump(mode="json")
+                for row in await scene_comments.list_for_scene(UUID(scene["id"]))
             }
     assert report["unanchored_comments"] == 4
     for (quote, index, checked, cited), before in zip(IMPORT_ROWS, made, strict=True):
@@ -1379,6 +1380,10 @@ async def _stranded_comments(book: dict[str, Any]) -> None:
 
 
 async def _undo_split(book: dict[str, Any]) -> None:
+    """Two batches on one text: the survivor's own passage comments are
+    re-resolved against its body ``restored`` (``_reresolve_scene``), then the
+    comments stranded on the deleted scene against ``merged_text`` -- the same
+    value (``_undo_reanchor``)."""
     payload = await _undo_payload(book["client"], book["scene_id"], book["created_id"], MERGED)
     assert (await _undo_post(book["client"], book["scene_id"], **payload)).status_code == 200
 
@@ -1395,21 +1400,23 @@ async def _revise_book(book: dict[str, Any]) -> None:
 
 
 PROJECTION_STEPS: list[tuple[str, int, AnchorAction | None, AnchorAction]] = [
-    # action -> projections of a scene text it costs; a set-up runs uncounted first.
+    # action -> projections it costs, one per resolution batch; a set-up runs uncounted first.
     # Counted on 2026-12-26 on the service before the seam existed; they must not rise.
     ("create one passage comment", 1, None, _create_passage),
     ("create a scene-level note", 0, None, _create_note),
     ("landed write, three passage comments", 1, _two_more_comments, _landed_write),
     ("landed write again, three passage comments", 1, None, _landed_write_again),
     ("split, three passage comments", 2, None, _split_scene),
-    ("undo split", 2, _stranded_comments, _undo_split),
+    ("undo split: restored, then merged_text", 2, _stranded_comments, _undo_split),
     ("import replace, two new scenes", 2, _import_book, _revise_book),
 ]
 
 
 async def test_table_projections_per_action(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The seam's cost, pinned: a text is projected once per action that resolves
-    against it, never once per comment."""
+    """The seam's cost, pinned: a text is projected once per resolution batch
+    that resolves against it, never once per comment. A batch is one pass of
+    comments against one text; the undo of a split has two on the same text,
+    ``restored`` then ``merged_text``, when the survivor has passage comments."""
     import app.capabilities.writing.anchors as anchors_module
 
     projections: list[str] = []
