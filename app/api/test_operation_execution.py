@@ -19,6 +19,11 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.jobs.models import Job
 from app.kernel.llm.models import LlmAttemptKey
+from app.kernel.llm.repositories import (
+    AssignmentRepository,
+    ProfileRepository,
+    ProviderRepository,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -35,17 +40,68 @@ def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
-@pytest.fixture(autouse=True)
-async def _installed_local_user() -> AsyncIterator[None]:
-    """The local user exists and the AI switch starts off for every test."""
+async def _reset_ai_state() -> None:
+    """The local user exists, AI is on and no stored provider serves."""
     await seed_user(LOCAL_USER_ID)
     async with Session() as session:
         await session.execute(
             text("UPDATE users SET ai_disabled = false WHERE id = :id"),
             {"id": LOCAL_USER_ID},
         )
+        await session.execute(
+            text("DELETE FROM task_assignments WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.execute(
+            text("DELETE FROM provider_profiles WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.execute(
+            text("DELETE FROM llm_providers WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
         await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _installed_local_user() -> AsyncIterator[None]:
+    """The local user exists and the AI switch starts off for every test."""
+    await _reset_ai_state()
     yield
+    await _reset_ai_state()
+
+
+async def _serving_assignment() -> None:
+    """One keyless stored model assigned to the consistency check."""
+    async with Session() as session:
+        provider = await ProviderRepository(session, LOCAL_USER_ID).create(
+            name="Lokal", kind="openai-chat", base_url="http://127.0.0.1:9/v1"
+        )
+        profile = await ProfileRepository(session, LOCAL_USER_ID).create(
+            name="Lokal", provider_id=provider.id, model="acme/turbo-3"
+        )
+        await AssignmentRepository(session, LOCAL_USER_ID).set(
+            "knowledge.check-consistency", profile.id
+        )
+        await session.commit()
+
+
+async def _remove_serving_assignment() -> None:
+    """Remove the serving model: its assignment, profile and provider row."""
+    async with Session() as session:
+        await session.execute(
+            text("DELETE FROM task_assignments WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.execute(
+            text("DELETE FROM provider_profiles WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.execute(
+            text("DELETE FROM llm_providers WHERE user_id = :id"),
+            {"id": LOCAL_USER_ID},
+        )
+        await session.commit()
 
 
 async def _jobs_for_user() -> int:
@@ -90,9 +146,17 @@ async def test_a_check_is_refused_when_the_model_disappears_first(
 ) -> None:
     monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
     monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    await _serving_assignment()
     jobs_before, calls_before = await _evidence()
     async with _client() as client:
         novel = await _create_novel(client, "Ohne Modell")
+        available = await client.get(
+            "/api/operations/knowledge.check-consistency/availability",
+            params={"novel_id": novel["id"]},
+        )
+        assert available.status_code == 200, available.text
+        assert available.json()["state"] == "ready"
+        await _remove_serving_assignment()
         response = await client.post(f"/api/knowledge/consistency/{novel['id']}")
 
     assert response.status_code == 409, response.text
@@ -108,6 +172,12 @@ async def test_a_check_is_refused_when_ai_is_switched_off_first(
     jobs_before, calls_before = await _evidence()
     async with _client() as client:
         novel = await _create_novel(client, "KI aus")
+        available = await client.get(
+            "/api/operations/knowledge.check-consistency/availability",
+            params={"novel_id": novel["id"]},
+        )
+        assert available.status_code == 200, available.text
+        assert available.json()["state"] == "ready"
         switched = await client.patch("/api/settings", json={"ai_disabled": True})
         assert switched.status_code == 200, switched.text
         try:

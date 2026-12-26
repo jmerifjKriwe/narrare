@@ -239,7 +239,7 @@ export function useSetAiDisabled(): UseMutationResult<void, WireError, { ai_disa
       if (!response.ok) throw enrichWireError({ response, error }, "AI switch");
     },
     onSuccess: () => {
-      invalidate([["settings"], ["settings-driver"], ["settings-tasks"]]);
+      invalidate([["settings"], ["settings-driver"], ["settings-tasks"], ["operations"]]);
     },
   });
 }

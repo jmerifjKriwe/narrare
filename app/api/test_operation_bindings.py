@@ -3,16 +3,17 @@
 The OpenAPI operation ID in a declaration is checked against the committed
 document's operation IDs and the mounted FastAPI routes; the two pilots' HTTP
 contracts are pinned as data so a change there asks for a version bump in
-review. The route lookup is local to this test module until Task 4 moves it
-into production as ``app/api/operations.py:bound_route``.
+review. The route lookup is the production ``bound_route`` of
+``app/api/operations.py``; no production code imports a test module.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Mapping
 from typing import cast
 
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute  # noqa: TC002
 
 from app.api.main import create_app
+from app.api.operations import bound_route
 from app.generated.operations import OPERATIONS, OperationView
 
 APP = create_app()
@@ -75,32 +76,11 @@ def _openapi_operations() -> dict[str, tuple[str, str, Mapping[str, object]]]:
     return found
 
 
-def _mounted_api_routes(entries: Iterable[object]) -> Iterator[APIRoute]:
-    for entry in entries:
-        if isinstance(entry, APIRoute):
-            yield entry
-            continue
-        original = cast("object | None", getattr(entry, "original_router", None))
-        if original is not None:
-            nested = cast("Iterable[object]", getattr(original, "routes", ()))
-            yield from _mounted_api_routes(nested)
-            continue
-        nested_routes = cast("Iterable[object] | None", getattr(entry, "routes", None))
-        if nested_routes is not None:
-            yield from _mounted_api_routes(nested_routes)
-
-
 def _route(binding: str) -> APIRoute:
-    found = _openapi_operations().get(binding)
-    if found is None:
-        raise AssertionError(f"OpenAPI document names no operation {binding!r}")
-    path, method, _ = found
-    for route in _mounted_api_routes(cast("Iterable[object]", APP.routes)):
-        if route.path == path and route.methods is not None and method.upper() in route.methods:
-            return route
-    raise AssertionError(
-        f"no mounted route at {method.upper()} {path} for OpenAPI operation {binding!r}"
-    )
+    route = bound_route(APP, binding)
+    if route is None:
+        raise AssertionError(f"no mounted route for OpenAPI operation {binding!r}")
+    return route
 
 
 def _common_prefix_length(first: str, second: str) -> int:

@@ -38,7 +38,8 @@ import {
   RouterProvider,
   useSearch,
 } from "@tanstack/react-router";
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -96,6 +97,10 @@ const api = apiMock();
 configure({ asyncUtilTimeout: 5000 });
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
+
+function checkIsDisabled(trigger: HTMLElement): boolean {
+  return trigger.getAttribute("aria-disabled") === "true";
+}
 
 /** The accessible description a browser computes from the markup the face
  *  emits: aria-describedby referenced text, or aria-description. */
@@ -359,7 +364,7 @@ function GraphTarget() {
   return <div data-testid="graph-target">{entity ?? "none"}</div>;
 }
 
-async function renderDock() {
+async function renderDock(novelId: string = NOVEL_ID) {
   const workspace = createRoute({
     getParentRoute: () => harnessRoot,
     path: "/novels/$novelId",
@@ -379,17 +384,22 @@ async function renderDock() {
   });
   const router = createRouter({
     routeTree: harnessRoot.addChildren([workspace.addChildren([dock]), graph]),
-    history: createMemoryHistory({ initialEntries: [`/novels/${NOVEL_ID}/knowledge`] }),
+    history: createMemoryHistory({ initialEntries: [`/novels/${novelId}/knowledge`] }),
   });
   await router.load();
+  const availabilityBefore = availabilityReads();
   const face = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  await waitFor(() => expect(availabilityReads()).toBeGreaterThan(availabilityBefore));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   // The unmount handle: the job-lane tests close the dock mid-job and
   // reopen it, pinning that the lane outlives the mount that started it.
-  return face;
+  return Object.assign(face, { router });
 }
 
 /** The answers the mock serves; the tests mutate them to model the
@@ -451,6 +461,15 @@ function baseGet(path: string, init?: unknown) {
     const rows = analysis ? runs.filter((run) => run.analysis === analysis) : runs;
     return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/runs", 200, rows));
   }
+  if (path === "/api/operations/{operation_id}/availability") {
+    return Promise.resolve(
+      reply.get(
+        "/api/operations/{operation_id}/availability",
+        200,
+        availabilityRow(),
+      ),
+    );
+  }
   if (path === "/api/knowledge/runs/{run_id}") {
     const runId = (
       init as { params?: { path?: { run_id?: string } } } | undefined
@@ -495,6 +514,34 @@ function basePost(path: string) {
     return Promise.resolve(reply.post("/api/knowledge/suggestions/{suggestion_id}/discard", 200, suggestionRow({ status: "discarded" })));
   }
   throw new Error(`unexpected POST: ${path}`);
+}
+
+
+const AVAILABILITY_PATH = "/api/operations/{operation_id}/availability";
+
+type AvailabilityAnswer = {
+  operation_id: "knowledge.check-consistency";
+  state: "ready" | "unavailable" | "forbidden";
+  reason: "ai-disabled" | "llm-not-configured" | "key-unavailable" | null;
+};
+
+function availabilityRow(
+  state: AvailabilityAnswer["state"] = "ready",
+  reason: AvailabilityAnswer["reason"] = null,
+): AvailabilityAnswer {
+  return { operation_id: "knowledge.check-consistency", state, reason };
+}
+
+function availabilityRead(state: string, reason: string | null) {
+  return reply.get("/api/operations/{operation_id}/availability", 200, {
+    operation_id: "knowledge.check-consistency",
+    state,
+    reason,
+  } as AvailabilityAnswer);
+}
+
+function availabilityReads(): number {
+  return api.GET.mock.calls.filter(([path]) => path === AVAILABILITY_PATH).length;
 }
 
 beforeEach(() => {
@@ -846,14 +893,16 @@ describe("the consistency trigger rides the job lane honestly", () => {
       });
     });
     expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
-    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    expect(checkIsDisabled(trigger)).toBe(true);
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
     // The settled job refetches the queue; the count reads the result.
     resolveJob(reply.get("/api/jobs/{job_id}", 200, jobRow("done")));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull());
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
     expect(screen.getByText("1 offener Befund")).toBeTruthy();
-    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") }) as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(screen.getByRole("button", {
+      name: catalogText(de, "knowledge.check-consistency.title"),
+    }))).toBe(false);
     // The poll asked the job's own door.
     expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true);
   });
@@ -888,7 +937,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
     expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
   });
 
@@ -908,7 +957,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect(link.className).toContain("min-h-6");
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
   });
 
   it("a refused enqueue for the switched-off AI shows its own notice and the same way", async () => {
@@ -926,7 +975,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
     const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
   });
 
   it("a refused check whose key is lost names the key and offers no link", async () => {
@@ -947,7 +996,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect(within(alert).getByText(catalogText(de, "errors.keyUnavailable"))).toBeTruthy();
     expect(within(alert).queryByRole("link")).toBeNull();
     expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
   });
 
   it("a lane-busy check explains the queued or running job", async () => {
@@ -1004,7 +1053,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     holdFindings = false;
     releaseFindings!();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
     // One reload, not one per render of the mutation object.
     expect(reads(findingsPath)).toBe(findingsBefore + 1);
   });
@@ -1036,7 +1085,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     // leaves and the trigger is live again — and nothing is reloaded,
     // because that job filed no result this dock could show.
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
-    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    expect(checkIsDisabled(trigger)).toBe(false);
     expect(reads(findingsPath)).toBe(findingsBefore);
   });
 
@@ -1047,7 +1096,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
-    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
     // enqueue, the retry contract's other half (only a live lane resumes),
@@ -1080,7 +1129,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
-    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     // The lane still holds the job: the click must RESUME the poll, not
     // enqueue a second check the server may already be running (the API
     // guards nothing here — no endpoint refuses a concurrent job).
@@ -1114,7 +1163,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
-    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     // The job row is gone — destroyed under the session, the server's
     // own answer for a dead id — so a resume would re-ask a door that
     // can never answer and only a reload could recover. The click must
@@ -1147,7 +1196,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
-    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     // The wire died, not the row: a network failure carries no status,
     // and the click must still RESUME the poll — the job may still be
     // running server-side, and a fresh enqueue would pile onto it.
@@ -1190,6 +1239,600 @@ describe("the consistency trigger rides the job lane honestly", () => {
       timeout: 5000,
     });
     expect(await screen.findByText("1 offener Befund")).toBeTruthy();
+  });
+});
+
+
+describe("the check control asks whether the check can run (U2)", () => {
+  const TITLE = catalogText(de, "knowledge.check-consistency.title");
+  const PURPOSE = catalogText(de, "knowledge.check-consistency.purpose");
+  const LIMITS = catalogText(de, "knowledge.check-consistency.limits");
+
+  it("enables the check only while the answer is ready", async () => {
+    let release = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    expect(checkIsDisabled(trigger)).toBe(true);
+    await act(async () => {
+      release(availabilityRead("ready", null));
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+  });
+
+  it("an unavailable check keeps its control, disabled, and shows the existing setup sentence with its link", async () => {
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return Promise.resolve(availabilityRead("unavailable", "ai-disabled"));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    expect(screen.getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    const link = screen.getByRole("link", { name: catalogText(de, "errors.aiSetup") });
+    expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an unavailable check whose key is lost shows that sentence without a link", async () => {
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return Promise.resolve(availabilityRead("unavailable", "key-unavailable"));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    expect(screen.getByText(catalogText(de, "errors.keyUnavailable"))).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed first answer disables the check, says so and offers the retry", async () => {
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return Promise.resolve(
+          reply.get("/api/operations/{operation_id}/availability", 500, undefined),
+        );
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    const failure = catalogText(de, "knowledge.dock.checkUnevaluated");
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toBe(failure);
+    expect(trigger.getAttribute("aria-describedby")?.split(/\s+/)).toContain(notice.id);
+    expect(accessibleDescription(trigger)).toBe(`${PURPOSE} ${LIMITS} ${failure}`);
+    expect(
+      screen.getByRole("button", { name: catalogText(de, "knowledge.dock.checkAgain") }),
+    ).toBeTruthy();
+  });
+
+  it.each([false, true])("the retry asks again and never enqueues (focus moved: %s)", async (moveFocus) => {
+    let calls = 0;
+    let release = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(
+            reply.get("/api/operations/{operation_id}/availability", 500, undefined),
+          );
+        }
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    const retry = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.dock.checkAgain"),
+    });
+    await userEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    const other = screen.getAllByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") })[0]!;
+    if (moveFocus) other.focus();
+    await act(async () => release(availabilityRead("ready", null)));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    expect(document.activeElement).toBe(moveFocus ? other : trigger);
+    expect(accessibleDescription(trigger)).toBe(`${PURPOSE} ${LIMITS}`);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(availabilityReads()).toBe(2);
+    expect(
+      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
+    ).toHaveLength(0);
+  });
+
+  it("a failed refetch does not keep an older ready answer enabled", async () => {
+    let calls = 0;
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(availabilityRead("ready", null));
+        }
+        return Promise.resolve(
+          reply.get("/api/operations/{operation_id}/availability", 500, undefined),
+        );
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    expect(
+      await screen.findByText(catalogText(de, "knowledge.dock.checkUnevaluated")),
+    ).toBeTruthy();
+    expect(availabilityReads()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a pending refetch locks the control until the answer arrives", async () => {
+    let calls = 0;
+    let release = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(availabilityRead("ready", null));
+        }
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    expect(
+      screen.queryByText(catalogText(de, "knowledge.dock.checkUnevaluated")),
+    ).toBeNull();
+    await act(async () => {
+      release(availabilityRead("ready", null));
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+  });
+
+  it("the answer is asked again after the ai switch and after a refused enqueue", async () => {
+    api.GET.mockImplementation((path: string) => baseGet(path));
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    const beforeInvalidation = availabilityReads();
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["operations"] });
+    });
+    await waitFor(() => expect(availabilityReads()).toBeGreaterThan(beforeInvalidation));
+
+    cleanup();
+    queryClient.clear();
+    vi.clearAllMocks();
+    applyLocale("de");
+    vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
+    queue = [findingRow(), F2];
+    entities = [entityRow(), E2];
+    suggestions = [];
+    chapters = [chapterRow(), CH2];
+    jobStatus = "done";
+    jobKind = "consistency";
+    jobError = null;
+    jobSeq = 0;
+    runs = [runRow(), EXTRACT_RUN];
+    runDetails = {
+      r1: checkDetail(),
+      r2: extractDetail(),
+      r3: deterministicDetail(),
+      "r-door": doorDetail(),
+    };
+    runsFail = false;
+
+    let released: (() => void) | null = null;
+    let calls = 0;
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(availabilityRead("ready", null));
+        }
+        return new Promise((resolve) => {
+          released = () =>
+            resolve(availabilityRead("unavailable", "ai-disabled"));
+        });
+      }
+      return baseGet(path);
+    });
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return Promise.resolve(
+          reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+            detail: { code: "ai-disabled" },
+          }),
+        );
+      }
+      return Promise.resolve(basePost(path));
+    });
+    await renderDock();
+    const refusedTrigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(refusedTrigger)).toBe(false));
+    const invocationsBefore = api.POST.mock.calls.filter(
+      ([path]) => path === "/api/knowledge/consistency/{novel_id}",
+    ).length;
+    fireEvent.click(refusedTrigger);
+    await waitFor(() => expect(availabilityReads()).toBe(2));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    await act(async () => {
+      released!();
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getAllByText(catalogText(de, "errors.aiDisabled"))).toHaveLength(1);
+    expect(checkIsDisabled(refusedTrigger)).toBe(true);
+    expect(
+      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
+    ).toHaveLength(invocationsBefore + 1);
+  });
+
+  it("a recovered availability clears the refused enqueue's setup error", async () => {
+    api.POST.mockImplementation((path: string) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return Promise.resolve(reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+          detail: { code: "ai-disabled" },
+        }));
+      }
+      return Promise.resolve(basePost(path));
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    fireEvent.click(trigger);
+    await waitFor(() => expect(availabilityReads()).toBe(2));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    expect(screen.queryByText(catalogText(de, "errors.aiDisabled"))).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("resumes a failed poll without a new preview or enqueue when AI is unavailable", async () => {
+    let failPoll = true;
+    let available = true;
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return Promise.resolve(
+          available ? availabilityRead("ready", null) : availabilityRead("unavailable", "ai-disabled"),
+        );
+      }
+      if (path === "/api/jobs/{job_id}" && failPoll) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    fireEvent.click(trigger);
+    await screen.findByText(catalogText(de, "knowledge.dock.pollFailed"), {}, { timeout: 3000 });
+
+    available = false;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["operations"] });
+    });
+    expect(checkIsDisabled(trigger)).toBe(false);
+    const before = polledJobIds().length;
+    failPoll = false;
+    await userEvent.click(trigger);
+    await waitFor(() => expect(polledJobIds().length).toBeGreaterThan(before), { timeout: 1500 });
+    await screen.findByText(catalogText(de, "errors.aiDisabled"));
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(1);
+    expect(api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}")).toHaveLength(1);
+  });
+
+  it("offers an availability-only retry when a gone job's poll and the recheck both fail", async () => {
+    let availabilityFails = false;
+    api.GET.mockImplementation((path: string) => {
+      if (path === "/api/jobs/{job_id}") {
+        return Promise.resolve(reply.get("/api/jobs/{job_id}", 404, { detail: "job not found" }));
+      }
+      if (path === AVAILABILITY_PATH && availabilityFails) {
+        return Promise.resolve(reply.get(AVAILABILITY_PATH, 500, undefined));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    fireEvent.click(trigger);
+    await screen.findByText(catalogText(de, "knowledge.dock.pollFailed"));
+
+    availabilityFails = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["operations"] });
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    expect(screen.getByRole("alert").textContent).toBe(catalogText(de, "knowledge.dock.checkUnevaluated"));
+    const retry = screen.getByRole("button", { name: catalogText(de, "knowledge.dock.checkAgain") });
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeNull();
+
+    const pollsBeforeRetry = polledJobIds().length;
+    api.GET.mockImplementation(baseGet);
+    await userEvent.click(retry);
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    expect(polledJobIds()).toHaveLength(pollsBeforeRetry);
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(1);
+    expect(api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}")).toHaveLength(1);
+
+    await userEvent.click(trigger);
+    await waitFor(() => expect(polledJobIds()).toContain("j2"));
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+  });
+
+  it("rechecks availability after a stale digest before starting an automatic retry", async () => {
+    const postPath = "/api/knowledge/consistency/{novel_id}";
+    const planPath = "/api/knowledge/consistency/{novel_id}/plan";
+    checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
+    let stale = false;
+    let releaseAvailability = () => {};
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH && stale) {
+        return new Promise((resolve) => {
+          releaseAvailability = () => resolve(availabilityRead("unavailable", "ai-disabled"));
+        });
+      }
+      return baseGet(path);
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === postPath && !stale) {
+        stale = true;
+        checkPlan = planRow({ planned_calls: 1, plan_digest: FRESH_DIGEST });
+        return reply.post(postPath, 409, { detail: { code: "proposal-stale" } });
+      }
+      return basePost(path);
+    });
+
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+
+    await waitFor(() => {
+      expect(availabilityReads()).toBe(2);
+      expect(reads(planPath)).toBe(1);
+      expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
+    }, { timeout: 1500 });
+    await act(async () => releaseAvailability());
+    await screen.findByText(catalogText(de, "errors.aiDisabled"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(reads(planPath)).toBe(1);
+    expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
+  });
+
+  it("does not submit a multi-call confirmation after availability is lost", async () => {
+    checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
+    let available = true;
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH && !available) {
+        return Promise.resolve(availabilityRead("unavailable", "ai-disabled"));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog");
+
+    available = false;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["operations"] });
+    });
+    const confirm = within(dialog).queryByRole("button", { name: t("knowledge.dock.planConfirm") });
+    if (confirm !== null) await userEvent.click(confirm);
+    expect(api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}")).toHaveLength(0);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it.each(["start", "automatic retry"] as const)(
+    "does not execute a single-call preview after a refetch locks its %s",
+    async (pathToPreview) => {
+      const planPath = "/api/knowledge/consistency/{novel_id}/plan";
+      const postPath = "/api/knowledge/consistency/{novel_id}";
+      const isRetry = pathToPreview === "automatic retry";
+      checkPlan = planRow({ planned_calls: isRetry ? 2 : 1, max_calls: 8 });
+      let available = true;
+      let planReads = 0;
+      let releasePlan = () => {};
+      api.GET.mockImplementation((path: string) => {
+        if (path === AVAILABILITY_PATH && !available) {
+          return Promise.resolve(availabilityRead("unavailable", "ai-disabled"));
+        }
+        if (path === planPath && ++planReads === (isRetry ? 2 : 1)) {
+          return new Promise((resolve) => {
+            releasePlan = () => resolve(reply.get(planPath, 200, planRow({ planned_calls: 1 })));
+          });
+        }
+        return baseGet(path);
+      });
+      if (isRetry) {
+        api.POST.mockImplementation((path: string) =>
+          Promise.resolve(path === postPath
+            ? reply.post(postPath, 409, { detail: { code: "proposal-stale" } })
+            : basePost(path)),
+        );
+      }
+      await renderDock();
+      const trigger = await screen.findByRole("button", { name: TITLE });
+      await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+      fireEvent.click(trigger);
+      if (isRetry) {
+        const dialog = await screen.findByRole("alertdialog");
+        fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+      }
+      await waitFor(() => expect(planReads).toBe(isRetry ? 2 : 1));
+
+      available = false;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ["operations"] });
+        releasePlan();
+      });
+      await screen.findByText(t("errors.aiDisabled"));
+      expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(isRetry ? 1 : 0);
+    },
+  );
+
+  it("a late answer for the previous novel does not change the control", async () => {
+    const OTHER_NOVEL = "22222222-2222-2222-2222-222222222222";
+    let releasePrevious = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string, init?: unknown) => {
+      if (path === AVAILABILITY_PATH) {
+        const novelId = (
+          init as { params?: { query?: { novel_id?: string } } } | undefined
+        )?.params?.query?.novel_id;
+        if (novelId === NOVEL_ID) {
+          return new Promise((resolve) => {
+            releasePrevious = resolve;
+          });
+        }
+        return Promise.resolve(availabilityRead("ready", null));
+      }
+      return baseGet(path);
+    });
+    const rendered = await renderDock(NOVEL_ID);
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    expect(checkIsDisabled(trigger)).toBe(true);
+    await act(async () => {
+      await rendered.router.navigate({
+        to: "/novels/$novelId/knowledge",
+        params: { novelId: OTHER_NOVEL },
+      });
+    });
+    const newTrigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(newTrigger)).toBe(false));
+    await act(async () => {
+      releasePrevious(availabilityRead("unavailable", "ai-disabled"));
+    });
+    await waitFor(() => expect(availabilityReads()).toBeGreaterThanOrEqual(2));
+    expect(checkIsDisabled(newTrigger)).toBe(false);
+    expect(screen.queryByText(catalogText(de, "errors.aiDisabled"))).toBeNull();
+  });
+
+  it("a forbidden check and its hints are not rendered while the findings stay", async () => {
+    let calls = 0;
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(availabilityRead("ready", null));
+        }
+        return Promise.resolve(availabilityRead("forbidden", null));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    expect(await screen.findAllByTestId("knowledge-finding")).toHaveLength(2);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: TITLE })).toBeNull());
+    expect(screen.queryByText(PURPOSE, { exact: false })).toBeNull();
+    expect(screen.queryByText(LIMITS, { exact: false })).toBeNull();
+    expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(2);
+    const heading = screen.getByTestId("knowledge-diagnosis-heading");
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("focus stays on the control across a ready change, and the retry is the next tab stop", async () => {
+    let calls = 0;
+    let release = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(availabilityRead("ready", null));
+        }
+        if (calls === 2) {
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        }
+        return Promise.resolve(
+          reply.get("/api/operations/{operation_id}/availability", 500, undefined),
+        );
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(calls).toBe(2));
+    await act(async () => {
+      release(availabilityRead("ready", null));
+    });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+    expect(document.activeElement).toBe(trigger);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    const retry = await screen.findByRole("button", {
+      name: catalogText(de, "knowledge.dock.checkAgain"),
+    });
+    expect(checkIsDisabled(trigger)).toBe(true);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(retry);
+  });
+
+  it("the persistent reason is associated to the control and is not an alert", async () => {
+    api.GET.mockImplementation((path: string) => {
+      if (path === AVAILABILITY_PATH) {
+        return Promise.resolve(availabilityRead("unavailable", "llm-not-configured"));
+      }
+      return baseGet(path);
+    });
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: TITLE });
+    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+    const reasonText = catalogText(de, "errors.llmNotConfigured");
+    const reasonBlock = screen.getByText(reasonText).parentElement;
+    expect(reasonBlock).not.toBeNull();
+    expect(reasonBlock!.getAttribute("role")).toBeNull();
+    const describedBy = (trigger.getAttribute("aria-describedby") ?? "").split(/\s+/);
+    expect(describedBy).toContain(reasonBlock!.id);
+    const description = accessibleDescription(trigger);
+    expect(description).toContain(reasonText);
+    expect(description).toContain(PURPOSE);
+    expect(description).toContain(LIMITS);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

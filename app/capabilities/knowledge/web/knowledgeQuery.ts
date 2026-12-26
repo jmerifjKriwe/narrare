@@ -6,6 +6,7 @@
  * search seam and the reads more than one capability mounts.
  */
 
+import { useEffect } from "react";
 import {
   useMutation,
   useQuery,
@@ -31,6 +32,7 @@ import {
 } from "@shell/lib/api/client";
 import { ApiError, TransportError } from "@shell/lib/api/errors";
 import { queryClient, refused, searchCorpus, invalidateNovelShelf } from "@shell/lib/query";
+import type { OperationId } from "@shell/lib/operations";
 
 /**
  * A durable job's row (spec §9 D10): the UI polls the state, never a
@@ -67,6 +69,55 @@ export function useJobQuery(jobId: string | null): UseQueryResult<Job> {
       return data;
     },
   });
+}
+
+
+export type OperationAvailability = components["schemas"]["AvailabilityRead"];
+
+export function operationAvailabilityKey(operationId: OperationId, novelId: string) {
+  return ["operations", operationId, "availability", novelId] as const;
+}
+
+/**
+ * Whether an operation can run for the open novel, asked before the click
+ * (U2): one read-only route over the generated registry, the mounted binding
+ * and the user-scoped novel. The key carries the novel and operation, so a
+ * late answer for the previous novel never reaches the next one; the query
+ * asks again on mount, on window focus and whenever the AI switch's
+ * invalidation reaches the ["operations"] family.
+ */
+export function useOperationAvailability(operationId: OperationId, novelId: string) {
+  const query = useQuery({
+    queryKey: operationAvailabilityKey(operationId, novelId),
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/operations/{operation_id}/availability",
+        {
+          params: {
+            path: { operation_id: operationId },
+            query: { novel_id: novelId },
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refused("availability unavailable", response, error);
+      }
+      return data;
+    },
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  });
+  const { refetch } = query;
+  useEffect(() => {
+    const onFocus = () => {
+      void refetch();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refetch]);
+  return query;
 }
 
 /**
