@@ -21,6 +21,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
+from app.capabilities.writing import scenes
 from app.capabilities.writing.errors import NotFoundError
 from app.capabilities.writing.models import SceneVersion
 from app.capabilities.writing.repository import SceneVersionRepository
@@ -1237,6 +1238,61 @@ async def test_the_recovery_apply_names_its_cleanup_and_activity_like_an_edit() 
             f"/api/writing/scenes/{uuid4()}/recovery-apply", json={"body": BRAVO}
         )
         assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("operation", "stored", "target", "counts"),
+    [
+        pytest.param("save", ALPHA, BRAVO, [3, 5], id="save"),
+        pytest.param("recovery-apply", ALPHA, BRAVO, [3, 5], id="recovery-apply"),
+        pytest.param("restore", BRAVO, ALPHA, [5, 3], id="restore"),
+    ],
+)
+async def test_every_body_write_compares_through_the_seam(
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    stored: str,
+    target: str,
+    counts: list[int],
+) -> None:
+    """A save, a recovery apply and a version restore each ask the compare seam
+    (``scene_compare``) for the stamp verdict and then the word delta: the
+    symbols the ``scenes`` module binds are patched there, and each write is
+    seen asking once, in that order, with the carried stamp and the stored prose."""
+    real_stamp_moved, real_word_delta = scenes.stamp_moved, scenes.word_delta
+    seen: list[tuple[object, ...]] = []
+
+    def stamp_moved(expected: str | None, old_body: str, *, body_written: bool = True) -> bool:
+        seen.append(("stamp_moved", expected, old_body, body_written))
+        return real_stamp_moved(expected, old_body, body_written=body_written)
+
+    def word_delta(counts: list[int] | None) -> int:
+        seen.append(("word_delta", counts))
+        return real_word_delta(counts)
+
+    async with _client() as client:
+        scene = await _create_scene(client)
+        version: dict[str, Any] = {}
+        if operation == "restore":
+            version = await _snapshot(client, scene["id"])
+            scene = await _edit(client, scene["id"], stored)
+        stamp = scene["body_version"]
+        monkeypatch.setattr(scenes, "stamp_moved", stamp_moved)
+        monkeypatch.setattr(scenes, "word_delta", word_delta)
+        route = f"/api/writing/scenes/{scene['id']}"
+        if operation == "save":
+            response = await client.put(route, json={"body": target, "expected_version": stamp})
+        elif operation == "recovery-apply":
+            response = await client.post(
+                f"{route}/recovery-apply", json={"body": target, "expected_version": stamp}
+            )
+        else:
+            response = await client.post(
+                f"{route}/versions/{version['id']}/restore", json={"expected_version": stamp}
+            )
+        assert response.status_code == 200, response.text
+        assert response.json()["body"] == target
+        assert seen == [("stamp_moved", stamp, stored, True), ("word_delta", counts)]
 
 
 DISPLACED_KEYS = {

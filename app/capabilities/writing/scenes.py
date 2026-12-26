@@ -30,6 +30,7 @@ from app.capabilities.writing.models import (
     SceneComment,
     SceneVersion,
 )
+from app.capabilities.writing.scene_compare import body_version, stamp_moved, word_delta
 from app.capabilities.writing.schemas import (
     DiffHunkRead,
     DiffWordPairRead,
@@ -68,16 +69,6 @@ from app.kernel.evidence import (
     content_hash,
 )
 from app.kernel.interchange.report import ImportReport  # noqa: TC001  the hooks' annotations
-
-
-def body_version(body: str) -> str:
-    """The prose's stamp: the body's SHA-256, the scene read's
-    ``body_version`` and the value a body write carries back as
-    ``expected_version``. Content, not a row timestamp — a title or label
-    edit leaves it alone, so the conflict is exactly the prose race. The
-    kernel's ``content_hash`` is the one hash over stored text; the check's
-    materialised versions cite the same stamp this read carries."""
-    return content_hash(body)
 
 
 def effective_anchor_state(
@@ -247,7 +238,7 @@ class SceneMixin(WritingServiceBase):
         old_body = scene.body
         expected = changes.expected_version
         body_written = changes.body is not None and "body" in changes.model_fields_set
-        if expected is not None and body_written and expected != body_version(old_body):
+        if stamp_moved(expected, old_body, body_written=body_written):
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         updates = self._scene_updates(changes)
@@ -255,10 +246,10 @@ class SceneMixin(WritingServiceBase):
         # whitespace rule. A title- or label-only edit — or a body that
         # counts the same — is a zero diff and writes no activity row.
         new_body = updates.get("body")
-        delta = 0
+        counts: list[int] | None = None
         if new_body is not None:
-            old_words, new_words = await self.scenes.count_words(old_body or "", new_body)
-            delta = new_words - old_words
+            counts = await self.scenes.count_words(old_body or "", new_body)
+        delta = word_delta(counts)
         scene = await self.scenes.save(scene, updates, novel_id)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
@@ -298,15 +289,15 @@ class SceneMixin(WritingServiceBase):
         scene = fresh
         old_body = scene.body
         expected = payload.expected_version
-        if expected is not None and expected != body_version(old_body):
+        if stamp_moved(expected, old_body):
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         new_body = canonicalize(payload.body, SCENE_PROFILE_ID).text
-        delta = 0
+        counts: list[int] | None = None
         if new_body != old_body:
             await self.append_scene_version(scene, kind="manual")
-            old_words, new_words = await self.scenes.count_words(old_body or "", new_body)
-            delta = new_words - old_words
+            counts = await self.scenes.count_words(old_body or "", new_body)
+        delta = word_delta(counts)
         scene = await self.scenes.save(scene, {"body": new_body}, novel_id)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
@@ -528,22 +519,22 @@ class SceneMixin(WritingServiceBase):
         if target is None:
             raise NotFoundError("scene version not found")
         expected = payload.expected_version
-        if expected is not None and expected != body_version(old_body):
+        if stamp_moved(expected, old_body):
             raise await self._stored_scene_conflict(scene)
         if target.content_hash == body_version(old_body):
             await self.session.refresh(scene)
             (words,) = await self.scenes.count_words(scene.body)
             return self._scene_with_words(scene, words)
         await self.append_scene_version(scene, kind="manual")
-        old_words, new_words = await self.scenes.count_words(old_body, target.text)
-        delta = new_words - old_words
+        counts = await self.scenes.count_words(old_body, target.text)
+        delta = word_delta(counts)
         scene = await self.scenes.save(scene, {"body": target.text}, novel_id)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
         await self.append_scene_version(scene, kind="restore", restored_from_version_id=target.id)
         await self._reresolve_scene(scene)
         await self.session.commit()
-        return self._scene_with_words(scene, new_words)
+        return self._scene_with_words(scene, counts[1])
 
     @staticmethod
     def _diff_paragraphs(text: str) -> list[tuple[str, str]]:
