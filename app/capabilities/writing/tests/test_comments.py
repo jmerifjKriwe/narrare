@@ -11,15 +11,20 @@ Every comment answer is scoped to the owning user and the scene in the
 path; anything else is a 404.
 """
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal, get_args
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pytest import ParameterSet
 from sqlalchemy import text
 
 from app.api.main import app
+from app.capabilities.writing.scene_repository import SceneCommentRepository
+from app.capabilities.writing.schemas import SceneCommentRead
+from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.interchange import ChapterFile, NovelArchive, serialize_archive, zip_bytes
@@ -610,9 +615,9 @@ async def test_comment_free_scene_save_pays_no_resolution(
     import app.capabilities.writing.scenes as scenes_module
 
     def _boom(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the resolver ran on a save without passage comments")
+        raise AssertionError("the anchor seam ran on a save without passage comments")
 
-    monkeypatch.setattr(scenes_module, "resolve_quote", _boom)
+    monkeypatch.setattr(scenes_module, "scene_anchors", _boom)
     async with _client() as client:
         scene = await _create_scene(client, "Alpha bravo charlie delta.")
         await _comment(client, scene["id"], {"body": "scene note"})
@@ -1047,3 +1052,387 @@ async def test_deleted_scene_comment_reads_derived_stale() -> None:
         effective_anchor_state(by_id[level["id"]][1], by_id[level["id"]][2], scene_live=False)
         is None
     )
+
+
+# --- Finding 25a: today's stored anchor per path, as tables -------------------
+#
+# The anchor code was rebuilt behind one pure seam (anchors.py). These tables
+# hold what the service stored on 2026-12-25 for each path, before the seam
+# existed, as literals read off the running service and pasted -- never derived
+# in the test -- so the seam proves "unchanged" against them. An anchor has two halves
+# (design 6.3): the checked half is the verdict of the last re-check, the cited
+# half is what the comment was created against and never moves on a re-check.
+# A table cell of None reads "as the step before left it".
+
+MARKED = "Alpha *bravo* charlie."
+LEAD = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+TAIL32 = "FGHIJKLMNOPQRSTUVWXYZ0123456789 "
+TWO_HITS = "Alpha bravo charlie. Delta bravo echo."
+DOUBLED = "Alpha bravo charlie. Alpha bravo charlie."
+SPLIT_WHOLE = "Anfang bravo charlie bruecke welt.\n\nEnde delta echo foxtrot welt."
+SPLIT_BEFORE = "Anfang bravo charlie bruecke welt."
+SPLIT_AFTER = "Ende delta echo foxtrot welt."
+MERGED = "Anfang bravo charlie bruecke welt.\n\nEnde welt delta."
+REVISED = "## One\n\nGamma bravo hotel.\n\n## Two\n\nDelta hotel india india.\n"
+IMPORTED_FROM = "Alpha bravo charlie. Delta echo foxtrot. Golf hotel india."
+
+
+def _checked(row: dict[str, Any]) -> tuple[Any, ...]:
+    """The half a re-check writes: the verdict and its offsets in the live text."""
+    return (row["anchor_state"], row["checked_start_n"], row["checked_end_n"])
+
+
+def _cited(row: dict[str, Any]) -> tuple[Any, ...]:
+    """The half a re-check never moves: the cited offsets and the server's cut."""
+    return (row["start_n"], row["end_n"], row["quote"], row["prefix"], row["suffix"])
+
+
+def _assert_anchor(
+    case: object, row: dict[str, Any], before: dict[str, Any], expected: tuple[Any, ...]
+) -> None:
+    """``expected`` is the (checked half, cited half) the row must carry now."""
+    checked, cited = expected
+    assert _checked(row) == (_checked(before) if checked is None else checked), case
+    assert _cited(row) == (_cited(before) if cited is None else cited), case
+
+
+def _rows(table: list[tuple[Any, ...]]) -> list[ParameterSet]:
+    """One parameter set per table row, named by the row's first column."""
+    return [pytest.param(*row[1:], id=row[0]) for row in table]
+
+
+CREATED: list[tuple[Any, ...]] = [
+    # case, body, quote -> cited half as stored, or the refusal
+    ("unique", MARKED, "bravo", (6, 11, "bravo", "Alpha ", " charlie.")),
+    ("cut-at-32", LEAD + " bravo charlie.", "bravo", (37, 42, "bravo", TAIL32, " charlie.")),
+    ("own-cut", "Eins bravo  charlie.", "bravo charlie", (5, 19, "bravo  charlie", "Eins ", ".")),
+    ("ambiguous", TWO_HITS, "bravo", ("refused", 422, "ambiguous passage: 2 candidates match")),
+    ("absent", "Alpha bravo charlie.", "ghost", ("refused", 422, "passage not in saved text")),
+    ("scene-level", "Alpha bravo charlie.", "  ", (None, None, None, None, None)),
+]
+
+
+@pytest.mark.parametrize(("body", "quote", "expected"), _rows(CREATED))
+async def test_table_created_anchor(body: str, quote: str, expected: tuple[Any, ...]) -> None:
+    """Today's anchor a new passage comment is stored with, or its refusal."""
+    async with _client() as client:
+        scene = await _create_scene(client, body)
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/comments", json={"body": "note", "quote": quote}
+        )
+        if expected[0] == "refused":
+            assert response.status_code == expected[1], response.text
+            assert expected[2] in response.text
+            # A refusal writes neither a comment nor the snapshot row it would cite.
+            assert await _comments(client, scene["id"]) == []
+            assert await _history(client, scene["id"]) == []
+            return
+        assert response.status_code == 201, response.text
+        created = response.json()
+        assert _cited(created) == expected
+        # A new passage comment reads current, its checked half equal to its
+        # cited half; a scene-level note carries no anchor at all.
+        state = (None, None, None) if expected[0] is None else ("current", *expected[:2])
+        assert _checked(created) == state
+
+
+RECHECKED: list[tuple[Any, ...]] = [
+    # case, saved body -> checked half of the passage comment on "bravo"
+    ("shifted", "Zero prefix. Alpha bravo charlie.", ("shifted", 19, 24)),
+    ("stale", "Alpha delta charlie.", ("stale", None, None)),
+    ("ambiguous", DOUBLED, ("ambiguous", None, None)),
+    ("marker-only-edit", "Alpha **bravo** charlie.", ("current", 6, 11)),
+]
+
+
+@pytest.mark.parametrize(("saved", "expected"), _rows(RECHECKED))
+async def test_table_landed_write_rechecks_anchor(saved: str, expected: tuple[Any, ...]) -> None:
+    """Today's verdict of a landed body write for one passage comment."""
+    async with _client() as client:
+        scene = await _create_scene(client, MARKED)
+        created = await _comment(client, scene["id"], {"body": "note", "quote": "bravo"})
+        await _edit(client, scene["id"], saved)
+        listed = await _comments(client, scene["id"])
+    assert [row["id"] for row in listed] == [created["id"]]
+    # The cited half never moves on a re-check; the checked half is the verdict.
+    assert _cited(listed[0]) == (6, 11, "bravo", "Alpha ", " charlie.")
+    assert _checked(listed[0]) == expected
+
+
+SPLIT_ROWS: list[tuple[Any, ...]] = [
+    # comment quote, context_before -> scene it lives on, checked half, cited half
+    ("bravo", None, "old", ("current", 7, 12), None),
+    ("delta", None, "new", ("current", 5, 10), (5, 10, "delta", "Ende ", " echo foxtrot welt.")),
+    ("welt", "foxtrot ", "old", ("shifted", 29, 33), None),
+    ("bruecke welt. Ende", None, "old", ("stale", None, None), None),
+    (None, None, "old", (None, None, None), None),
+]
+STRANDED = ["foxtrot", "welt"]
+
+
+async def _split_with_comments(client: AsyncClient) -> tuple[str, str, list[dict[str, Any]]]:
+    """The split table's scene, split into its halves with its comments:
+    (old scene id, new scene id, the comments as created, in table order)."""
+    scene = await _create_scene(client, SPLIT_WHOLE)
+    made: list[dict[str, Any]] = []
+    for quote, before, *_ in SPLIT_ROWS:
+        payload = {"body": "note", "quote": quote, "context_before": before}
+        made.append(await _comment(client, scene["id"], payload))
+    halves = await _split_post(
+        client, scene["id"], title="Zweite", before=SPLIT_BEFORE, after=SPLIT_AFTER
+    )
+    return scene["id"], halves["created"]["id"], made
+
+
+async def _rows_by_id(client: AsyncClient, *scene_ids: str) -> dict[str, dict[str, Any]]:
+    return {row["id"]: row for scene_id in scene_ids for row in await _comments(client, scene_id)}
+
+
+async def test_table_split_reanchors_each_comment() -> None:
+    """Today's anchor of every comment of a split scene: where it lives, both halves."""
+    async with _client() as client:
+        old_id, new_id, made = await _split_with_comments(client)
+        rows = await _rows_by_id(client, old_id, new_id)
+    ids = {"old": old_id, "new": new_id}
+    assert len(rows) == len(SPLIT_ROWS)
+    for (quote, _before, where, checked, cited), before in zip(SPLIT_ROWS, made, strict=True):
+        row = rows[before["id"]]
+        assert row["scene_id"] == ids[where], quote
+        _assert_anchor(quote, row, before, (checked, cited))
+
+
+UNDONE: list[tuple[Any, ...]] = [
+    # comment -> checked half after the undo, cited half where the undo rebaselines it
+    ("first-half", ("current", 7, 12), None),
+    (
+        "second-half",
+        ("current", 46, 51),
+        (46, 51, "delta", "harlie bruecke welt.\n\nEnde welt ", "."),
+    ),
+    ("shared-second-occurrence", ("ambiguous", None, None), None),
+    ("bridge", ("current", 21, 40), None),
+    ("scene-level", (None, None, None), None),
+    ("stranded-absent", ("stale", None, None), None),
+    ("stranded-ambiguous", ("stale", None, None), None),
+    ("successor-level", (None, None, None), None),
+]
+
+
+async def test_table_undo_split_reanchors_or_parks() -> None:
+    """Today's anchor of every comment after an undo split: the split table's
+    comments first, then the ones that stranded on the deleted scene."""
+    async with _client() as client:
+        scene_id, created_id, made = await _split_with_comments(client)
+        for quote in [*STRANDED, None]:
+            made.append(await _comment(client, created_id, {"body": "note", "quote": quote}))
+        payload = await _undo_payload(client, scene_id, created_id, MERGED)
+        assert (await _undo_post(client, scene_id, **payload)).status_code == 200
+        rows = await _rows_by_id(client, scene_id)
+    assert len(rows) == len(UNDONE)
+    for (case, checked, cited), before in zip(UNDONE, made, strict=True):
+        row = rows[before["id"]]
+        assert row["scene_id"] == scene_id, case
+        _assert_anchor(case, row, before, (checked, cited))
+
+
+IMPORT_ROWS: list[tuple[Any, ...]] = [
+    # comment quote -> index of the new scene it lives on, checked half, cited half
+    ("bravo", 0, ("current", 6, 11), (6, 11, "bravo", "Gamma ", " hotel.")),
+    ("echo", None, None, None),
+    ("hotel", None, None, None),
+    ("india", None, None, None),
+    (None, None, None, None),
+]
+
+
+async def _revise(client: AsyncClient, novel_id: str, chapter_id: str) -> dict[str, Any]:
+    """Import a revision that replaces the chapter's one scene with two."""
+    archive = NovelArchive(
+        title="Comments",
+        chapters=[
+            ChapterFile(
+                title="One",
+                position=0,
+                body=REVISED,
+                id=UUID(chapter_id),
+                updated=datetime.now(UTC) + timedelta(days=1),
+            )
+        ],
+        entities=[],
+    )
+    imported = await client.post(
+        "/api/writing/novels/import",
+        data={"novel_id": novel_id},
+        files={"archive": ("revision.zip", zip_bytes(serialize_archive(archive)))},
+    )
+    assert imported.status_code == 201, imported.text
+    return imported.json()
+
+
+async def test_table_import_replace_rehomes_or_tallies() -> None:
+    """Today's anchor of every comment of a chapter an import revises."""
+    async with _client() as client:
+        novel_id, chapter_id, scene = await _create_book(client, IMPORTED_FROM)
+        made = [
+            await _comment(client, scene["id"], {"body": "note", "quote": quote})
+            for quote, *_ in IMPORT_ROWS
+        ]
+        report = await _revise(client, novel_id, chapter_id)
+        scenes = (await client.get(f"/api/writing/chapters/{chapter_id}/scenes")).json()
+        rows = await _rows_by_id(client, *(new["id"] for new in scenes))
+        # A comment that did not re-home sits on the dead scene id: no route
+        # lists it, so its stored halves are read through the scoped repository,
+        # which lists by user and scene and needs no living parent scene.
+        async with Session() as session:
+            scene_comments = SceneCommentRepository(session, LOCAL_USER_ID)
+            stored = {
+                str(row.id): SceneCommentRead.model_validate(row).model_dump(mode="json")
+                for row in await scene_comments.list_for_scene(UUID(scene["id"]))
+            }
+    assert report["unanchored_comments"] == 4
+    for (quote, index, checked, cited), before in zip(IMPORT_ROWS, made, strict=True):
+        row = rows.get(before["id"]) or stored[before["id"]]
+        assert row["scene_id"] == (scene["id"] if index is None else scenes[index]["id"]), quote
+        _assert_anchor(quote, row, before, (checked, cited))
+
+
+AnchorPath = Literal["create", "landed write", "split", "undo split", "import replace"]
+
+
+@pytest.mark.parametrize("path", list(get_args(AnchorPath)))
+async def test_every_anchor_path_goes_through_the_seam(
+    monkeypatch: pytest.MonkeyPatch, path: AnchorPath
+) -> None:
+    """25a's red proof (the precedent is ``test_comment_free_scene_save_pays_no_resolution``
+    above): once the pure seam exists, every path that resolves a passage anchor
+    looks it up in the scenes module -- ``scene_anchors`` -- so a patched seam
+    is paid. The set-up runs before the patch; only the path's own action
+    runs against the boom."""
+    import app.capabilities.writing.scenes as scenes_module
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the anchor path did not go through the seam")
+
+    async with _client() as client:
+        novel_id, chapter_id, scene = await _create_book(client, SPLIT_WHOLE)
+        scene_id = scene["id"]
+        new: dict[str, Any] = {}
+        if path != "create":
+            await _comment(client, scene_id, {"body": "note", "quote": "bravo"})
+        if path == "undo split":
+            scene_id, new["id"], _made = await _split_with_comments(client)
+        monkeypatch.setattr(scenes_module, "scene_anchors", _boom)
+        with pytest.raises(AssertionError, match="seam"):
+            match path:
+                case "create":
+                    await _comment(client, scene_id, {"body": "note", "quote": "delta"})
+                case "landed write":
+                    await _edit(client, scene_id, "Zero. " + SPLIT_WHOLE)
+                case "split":
+                    await _split_post(
+                        client, scene_id, title="Zweite", before=SPLIT_BEFORE, after=SPLIT_AFTER
+                    )
+                case "undo split":
+                    payload = await _undo_payload(client, scene_id, new["id"], MERGED)
+                    await _undo_post(client, scene_id, **payload)
+                case "import replace":
+                    await _revise(client, novel_id, chapter_id)
+
+
+AnchorAction = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+async def _comment_on(book: dict[str, Any], quote: str | None) -> None:
+    await _comment(book["client"], book["scene_id"], {"body": "note", "quote": quote})
+
+
+async def _create_passage(book: dict[str, Any]) -> None:
+    await _comment_on(book, "bravo")
+
+
+async def _create_note(book: dict[str, Any]) -> None:
+    await _comment_on(book, None)
+
+
+async def _two_more_comments(book: dict[str, Any]) -> None:
+    for quote in ("delta", "charlie"):
+        await _comment_on(book, quote)
+
+
+async def _landed_write(book: dict[str, Any]) -> None:
+    await _edit(book["client"], book["scene_id"], "Zero. " + SPLIT_WHOLE)
+
+
+async def _landed_write_again(book: dict[str, Any]) -> None:
+    await _edit(book["client"], book["scene_id"], "Noch ein Satz. Zero. " + SPLIT_WHOLE)
+
+
+async def _split_scene(book: dict[str, Any]) -> None:
+    halves = await _split_post(
+        book["client"], book["scene_id"], title="Zweite", before=SPLIT_BEFORE, after=SPLIT_AFTER
+    )
+    book["created_id"] = halves["created"]["id"]
+
+
+async def _stranded_comments(book: dict[str, Any]) -> None:
+    for quote in (*STRANDED, None):
+        await _comment(book["client"], book["created_id"], {"body": "note", "quote": quote})
+
+
+async def _undo_split(book: dict[str, Any]) -> None:
+    """Two batches on one text: the survivor's own passage comments are
+    re-resolved against its body ``restored`` (``_reresolve_scene``), then the
+    comments stranded on the deleted scene against ``merged_text`` -- the same
+    value (``_undo_reanchor``)."""
+    payload = await _undo_payload(book["client"], book["scene_id"], book["created_id"], MERGED)
+    assert (await _undo_post(book["client"], book["scene_id"], **payload)).status_code == 200
+
+
+async def _import_book(book: dict[str, Any]) -> None:
+    novel_id, chapter_id, scene = await _create_book(book["client"], IMPORTED_FROM)
+    for quote in ("bravo", "echo", "hotel"):
+        await _comment(book["client"], scene["id"], {"body": "note", "quote": quote})
+    book.update(novel_id=novel_id, chapter_id=chapter_id, scene_id=scene["id"])
+
+
+async def _revise_book(book: dict[str, Any]) -> None:
+    await _revise(book["client"], book["novel_id"], book["chapter_id"])
+
+
+PROJECTION_STEPS: list[tuple[str, int, AnchorAction | None, AnchorAction]] = [
+    # action -> projections it costs, one per resolution batch; a set-up runs uncounted first.
+    # Counted on 2026-12-26 on the service before the seam existed; they must not rise.
+    ("create one passage comment", 1, None, _create_passage),
+    ("create a scene-level note", 0, None, _create_note),
+    ("landed write, three passage comments", 1, _two_more_comments, _landed_write),
+    ("landed write again, three passage comments", 1, None, _landed_write_again),
+    ("split, three passage comments", 2, None, _split_scene),
+    ("undo split: restored, then merged_text", 2, _stranded_comments, _undo_split),
+    ("import replace, two new scenes", 2, _import_book, _revise_book),
+]
+
+
+async def test_table_projections_per_action(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seam's cost, pinned: a text is projected once per resolution batch
+    that resolves against it, never once per comment. A batch is one pass of
+    comments against one text; the undo of a split has two on the same text,
+    ``restored`` then ``merged_text``, when the survivor has passage comments."""
+    import app.capabilities.writing.anchors as anchors_module
+
+    projections: list[str] = []
+    real = anchors_module.project_text
+
+    def counting(*args: Any, **kwargs: Any) -> str:
+        projections.append(args[0])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(anchors_module, "project_text", counting)
+    async with _client() as client:
+        _novel_id, _chapter_id, scene = await _create_book(client, SPLIT_WHOLE)
+        book: dict[str, Any] = {"client": client, "scene_id": scene["id"]}
+        for case, expected, set_up, act in PROJECTION_STEPS:
+            if set_up is not None:
+                await set_up(book)
+            projections.clear()
+            await act(book)
+            assert len(projections) == expected, (case, projections)

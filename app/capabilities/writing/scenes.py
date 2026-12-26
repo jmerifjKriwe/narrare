@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, inspect
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.writing.anchors import SceneAnchors, scene_anchors
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
     CommentAmbiguousError,
@@ -54,7 +55,6 @@ from app.kernel.content import (
     canonicalize,
     parse_document,
     project_document,
-    project_text,
     serialize_document,
 )
 from app.kernel.content.ast import Document
@@ -62,12 +62,10 @@ from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.contracts.positions import lock_novel
 from app.kernel.evidence import (
-    CONTEXT_CHARACTERS,
     Ambiguous,
     NotFound,
     Resolved,
     content_hash,
-    resolve_quote,
 )
 from app.kernel.interchange.report import ImportReport  # noqa: TC001  the hooks' annotations
 
@@ -875,23 +873,22 @@ class SceneMixin(WritingServiceBase):
                 anchor_state=None,
             )
         else:
-            normal = project_text(cited.text, SCENE_PROFILE_ID)
-            verdict = resolve_quote(
-                normal, quote_raw, payload.context_before, payload.context_after
-            )
+            anchors = scene_anchors(cited.text)
+            verdict = anchors.resolve(quote_raw, payload.context_before, payload.context_after)
             if isinstance(verdict, Ambiguous):
                 raise CommentAmbiguousError(len(verdict.hits))
             if isinstance(verdict, NotFound):
                 raise CommentPassageNotFoundError()
             start, end = verdict.start_n, verdict.end_n
+            context = anchors.context(verdict)
             row = await self.scene_comments.create(
                 novel_id=chapter.novel_id,
                 scene_id=scene.id,
                 scene_version_id=cited.id,
                 body=payload.body,
-                quote=normal[start:end],
-                prefix=normal[max(0, start - CONTEXT_CHARACTERS) : start],
-                suffix=normal[end : end + CONTEXT_CHARACTERS],
+                quote=context.quote,
+                prefix=context.prefix,
+                suffix=context.suffix,
                 start_n=start,
                 end_n=end,
                 anchor_state="current",
@@ -979,12 +976,12 @@ class SceneMixin(WritingServiceBase):
         passages = [row for row in rows if row.quote is not None]
         if not passages:
             return
-        normal = project_text(scene.body, SCENE_PROFILE_ID)
+        anchors = scene_anchors(scene.body)
         for row in passages:
             quote = row.quote
             if quote is None:
                 continue
-            verdict = resolve_quote(normal, quote, row.prefix, row.suffix)
+            verdict = anchors.resolve(quote, row.prefix, row.suffix)
             await self._apply_anchor_verdict(row, verdict)
 
     async def _rehome_passage_comment(
@@ -992,7 +989,7 @@ class SceneMixin(WritingServiceBase):
         row: SceneComment,
         target: Scene,
         snapshot: SceneVersion,
-        normal: str,
+        anchors: SceneAnchors,
         verdict: Resolved,
     ) -> None:
         """Move a passage comment to its new scene, citing its snapshot.
@@ -1003,14 +1000,15 @@ class SceneMixin(WritingServiceBase):
         words are the same, so checked and cited agree (``current``).
         """
         start, end = verdict.start_n, verdict.end_n
+        context = anchors.context(verdict)
         await self.scene_comments.save(
             row,
             {
                 "scene_id": target.id,
                 "scene_version_id": snapshot.id,
-                "quote": normal[start:end],
-                "prefix": normal[max(0, start - CONTEXT_CHARACTERS) : start],
-                "suffix": normal[end : end + CONTEXT_CHARACTERS],
+                "quote": context.quote,
+                "prefix": context.prefix,
+                "suffix": context.suffix,
                 "start_n": start,
                 "end_n": end,
                 "anchor_state": "current",
@@ -1035,23 +1033,23 @@ class SceneMixin(WritingServiceBase):
         passages = [row for row in rows if row.quote is not None]
         if not passages:
             return
-        first_normal = project_text(before, SCENE_PROFILE_ID)
-        second_normal = project_text(after, SCENE_PROFILE_ID)
+        first_half = scene_anchors(before)
+        second_half = scene_anchors(after)
         second_snapshot: SceneVersion | None = None
         for row in passages:
             quote = row.quote
             if quote is None:
                 continue
-            verdict = resolve_quote(first_normal, quote, row.prefix, row.suffix)
+            verdict = first_half.resolve(quote, row.prefix, row.suffix)
             if isinstance(verdict, (Resolved, Ambiguous)):
                 await self._apply_anchor_verdict(row, verdict)
                 continue
-            second = resolve_quote(second_normal, quote, row.prefix, row.suffix)
+            second = second_half.resolve(quote, row.prefix, row.suffix)
             if isinstance(second, Resolved):
                 if second_snapshot is None:
                     second_snapshot = await self.append_scene_version(new_scene, kind="split")
                 await self._rehome_passage_comment(
-                    row, new_scene, second_snapshot, second_normal, second
+                    row, new_scene, second_snapshot, second_half, second
                 )
             else:
                 await self._apply_anchor_verdict(row, verdict)
@@ -1074,15 +1072,15 @@ class SceneMixin(WritingServiceBase):
         anchor axis stays NULL; only its scene binding follows).
         """
         await self._reresolve_scene(survivor)
-        merged_normal = project_text(merged_text, SCENE_PROFILE_ID)
+        merged = scene_anchors(merged_text)
         for row in stranded:
             quote = row.quote
             if quote is None:
                 await self.scene_comments.save(row, {"scene_id": survivor.id})
                 continue
-            verdict = resolve_quote(merged_normal, quote, row.prefix, row.suffix)
+            verdict = merged.resolve(quote, row.prefix, row.suffix)
             if isinstance(verdict, Resolved):
-                await self._rehome_passage_comment(row, survivor, snapshot, merged_normal, verdict)
+                await self._rehome_passage_comment(row, survivor, snapshot, merged, verdict)
             else:
                 await self.scene_comments.save(
                     row,
@@ -1188,7 +1186,7 @@ class SceneMixin(WritingServiceBase):
             if not old_ids:
                 return
             new_scenes = await self.scenes.list_for_chapter(chapter.id)
-            normals = {new.id: project_text(new.body, SCENE_PROFILE_ID) for new in new_scenes}
+            anchors = {new.id: scene_anchors(new.body) for new in new_scenes}
             for old_id in old_ids:
                 rows = await self.scene_comments.list_for_scene(old_id)
                 for row in rows:
@@ -1202,7 +1200,7 @@ class SceneMixin(WritingServiceBase):
                     hits: list[tuple[Scene, Resolved]] = []
                     ambiguous = False
                     for new in new_scenes:
-                        verdict = resolve_quote(normals[new.id], quote, row.prefix, row.suffix)
+                        verdict = anchors[new.id].resolve(quote, row.prefix, row.suffix)
                         if isinstance(verdict, Resolved):
                             hits.append((new, verdict))
                         elif isinstance(verdict, Ambiguous):
@@ -1216,7 +1214,7 @@ class SceneMixin(WritingServiceBase):
                             )
                             snapshots[target.id] = snapshot
                         await self._rehome_passage_comment(
-                            row, target, snapshot, normals[target.id], verdict
+                            row, target, snapshot, anchors[target.id], verdict
                         )
                     else:
                         report.unanchored_comments += 1
