@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -536,3 +537,23 @@ def test_the_inventory_reads_the_live_registries() -> None:
     assert prompts["knowledge.entity-interview"] == "chat.ask"
     spec = importlib.util.find_spec("scripts.generate_capabilities")
     assert spec is not None
+
+
+def test_the_generator_the_registries_and_the_app_import_in_either_order() -> None:
+    app = "import app.api.main"
+    generator = "import scripts.generate_capabilities as generator"
+    registry = "from app.kernel.prompts import get_registry"
+    for first, last in ((app, generator), (generator, app)):
+        script = "\n".join(
+            (
+                first,
+                registry,
+                "keys = get_registry().keys()",
+                last,
+                "assert keys and keys == get_registry().keys()",
+                "assert set(keys) == set(generator.prompt_inventory())",
+            )
+        )
+        subprocess.run(  # noqa: S603 - fixed imports, this interpreter, no shell
+            [sys.executable, "-c", script], cwd=ROOT, check=True
+        )
