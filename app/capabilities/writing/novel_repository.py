@@ -11,11 +11,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 
 from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
 from app.kernel.contracts.models import Chapter, Novel, Scene, Series
 from app.kernel.db.base import ScopedRepository
+from app.kernel.jobs.models import Job
 
 
 class NovelRepository(ScopedRepository[Novel]):
@@ -189,6 +190,45 @@ class NovelRepository(ScopedRepository[Novel]):
         constraint already makes unnecessary.
         """
         await self.session.delete(novel)
+
+    async def lock_for_delete(self, novel_id: UUID) -> Novel | None:
+        """Lock the owned novel FOR UPDATE, refreshed under the lock.
+
+        The first lock of deletion: it waits for every active handler's
+        foreign-key KEY SHARE lock on the row to commit before the job rows
+        are touched, so a handler reporting progress can never meet a delete
+        that already holds its job row. A foreign or absent novel answers
+        None without touching anything.
+        """
+        return await self.session.scalar(
+            self.query()
+            .where(Novel.id == novel_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def chapter_ids(self, novel_id: UUID) -> list[UUID]:
+        """The owned novel's chapter ids, for legacy chapter-only job payloads."""
+        result = await self.session.scalars(
+            select(Chapter.id).where(Chapter.novel_id == novel_id, Chapter.user_id == self.user_id)
+        )
+        return list(result.all())
+
+    async def delete_jobs_for_novel(self, novel_id: UUID, chapter_ids: list[UUID]) -> None:
+        """Delete the owner's job rows naming this novel or its chapters."""
+        job_arms = [Job.payload["novel_id"].as_string() == str(novel_id)]
+        if chapter_ids:
+            job_arms.append(
+                Job.payload["chapter_id"].as_string().in_([str(cid) for cid in chapter_ids])
+            )
+        await self.session.execute(delete(Job).where(Job.user_id == self.user_id, or_(*job_arms)))
+
+    async def delete_by_id(self, novel_id: UUID) -> bool:
+        """Delete the owned novel row by id; False when no row matched."""
+        result = await self.session.execute(
+            delete(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
+        )
+        return getattr(result, "rowcount", 0) != 0
 
     async def touch_exported(self, novel_id: UUID) -> None:
         """Stamp the novel's export trace; the caller commits the write.

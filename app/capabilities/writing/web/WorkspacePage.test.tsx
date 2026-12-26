@@ -203,6 +203,40 @@ const S21: Scene = {
   updated_at: "2026-11-12T07:00:00Z",
 };
 
+const DISPLACED_ENTRY = {
+  id: "disp-v1",
+  import_id: "imp-1",
+  source_scene_id: "old-s",
+  title: "Gerettete Szene",
+  chapter_id: "c1",
+  chapter_title: "Ghost in the Machine",
+  position: 1,
+  char_count: 35,
+  content_hash: "hash-displaced",
+  created_at: "2026-12-25T10:00:00Z",
+};
+const DISPLACED_DETAIL = {
+  ...DISPLACED_ENTRY,
+  text: "Geretteter Absatz.\n\nZweiter Absatz.",
+};
+const RESTORED_SCENE: Scene = {
+  ...S11,
+  id: "s-restored",
+  chapter_id: "c2",
+  title: "Gerettete Szene",
+  body: "Geretteter Absatz.\n\nZweiter Absatz.",
+  position: 2,
+  word_count: 5,
+  body_version: "v-restored",
+  created_at: "2026-11-10T08:00:00Z",
+  updated_at: "2026-11-10T09:00:00Z",
+};
+const RESTORED_LATEST: Scene = {
+  ...RESTORED_SCENE,
+  created_at: "2026-12-25T11:00:00Z",
+  updated_at: "2026-12-25T11:00:00Z",
+};
+
 const ACTIVITY: Activity = {
   points: [],
   streak_days: 0,
@@ -256,6 +290,20 @@ let activityAnswer: () => Promise<
   | ReturnType<typeof reply.get<"/api/writing/activity", 422>>
 >;
 let storyboardAnswer: () => Promise<ReturnType<typeof reply.get<"/api/planning/novels/{novel_id}/storyboard", 200>>>;
+let displacedAnswer: () => Promise<
+  | ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/displaced-scenes", 200>>
+  | ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/displaced-scenes", 404>>
+>;
+let displacedDetailAnswer: (
+  versionId: string,
+) => Promise<
+  ReturnType<
+    typeof reply.get<
+      "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}",
+      200
+    >
+  >
+>;
 let setupComplete: boolean;
 
 // Task 13's write doors — each test scripts the answers it asserts on.
@@ -341,6 +389,10 @@ function scriptApi() {
       );
     }
     if (path === "/api/writing/activity") return activityAnswer();
+    if (path === "/api/writing/novels/{novel_id}/displaced-scenes") return displacedAnswer();
+    if (path === "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}") {
+      return displacedDetailAnswer(init?.params?.path?.version_id ?? "");
+    }
     if (path === "/api/planning/novels/{novel_id}/storyboard") return storyboardAnswer();
     // The dock header badge's findings read (W5 Task 2) — the shell's
     // seam, answered quiet so the workspace pins stay about the workspace.
@@ -369,6 +421,13 @@ function scriptApi() {
       return undoSplitAnswer(
         init?.params?.path?.scene_id ?? "",
         (init?.body ?? {}) as { body: string; next_scene_id: string },
+      );
+    }
+    if (path === "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore") {
+      return reply.post(
+        "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore",
+        201,
+        RESTORED_SCENE,
       );
     }
     throw new Error(`unexpected POST: ${path}`);
@@ -471,6 +530,14 @@ beforeEach(() => {
       S12,
     );
   activityAnswer = async () => reply.get("/api/writing/activity", 200, ACTIVITY);
+  displacedAnswer = async () =>
+    reply.get("/api/writing/novels/{novel_id}/displaced-scenes", 200, []);
+  displacedDetailAnswer = async () =>
+    reply.get(
+      "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}",
+      200,
+      DISPLACED_DETAIL,
+    );
   storyboardAnswer = async () => reply.get("/api/planning/novels/{novel_id}/storyboard", 200, STORYBOARD);
   postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
   postSceneAnswer = async () => reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, NEW_SCENE);
@@ -3613,8 +3680,12 @@ it("offers immediate export and the fixed recovery address when this browser lac
   // The degraded face names both truths: the refused local store and the
   // unprepared reader — with the doors beside them.
   const strip = link.closest("[role='status']") as HTMLElement;
-  expect(strip.textContent).toContain("Lokal speichern nicht möglich — jetzt exportieren.");
-  expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
+  // Both status lines arrive together on the degraded face; under full-suite
+  // load the second can land after the link, so wait for both before reading.
+  await waitFor(() => {
+    expect(strip.textContent).toContain("Lokal speichern nicht möglich — jetzt exportieren.");
+    expect(strip.textContent).toContain("Offline-Rettung nicht bereit. HTTPS oder localhost und lokalen Speicher prüfen.");
+  });
   expect(within(strip).getByRole("button", { name: "Szenentext exportieren" })).toBeTruthy();
 });
 
@@ -3716,5 +3787,165 @@ describe("the pending cleanup notice", () => {
         await waitFor(() => expect(screen.queryAllByText(cleanupText)).toHaveLength(0));
       }
     }
+  });
+});
+
+describe("replaced scenes", () => {
+  it("renders the entry only when the novel has rescue rows", async () => {
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    expect(screen.queryByTestId("displaced-scenes-door")).toBeNull();
+    expect(screen.queryByTestId("displaced-scenes-error")).toBeNull();
+  });
+
+  it("shows a retryable error when the rescue list fails", async () => {
+    let attempts = 0;
+    displacedAnswer = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return reply.get("/api/writing/novels/{novel_id}/displaced-scenes", 404, {
+          detail: "displaced scenes unavailable",
+        });
+      }
+      return reply.get("/api/writing/novels/{novel_id}/displaced-scenes", 200, [
+        DISPLACED_ENTRY,
+      ]);
+    };
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    const error = await screen.findByTestId("displaced-scenes-error");
+    expect(error.getAttribute("role")).toBe("alert");
+    expect(error.textContent).toContain(catalogText(de, "writing.displaced.listFailed"));
+    expect(screen.queryByTestId("displaced-scenes-door")).toBeNull();
+
+    fireEvent.click(
+      within(error).getByRole("button", { name: catalogText(de, "writing.displaced.retry") }),
+    );
+    expect(await screen.findByTestId("displaced-scenes-door")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("displaced-scenes-error")).toBeNull());
+    expect(attempts).toBe(2);
+  });
+
+  it("opens the dialog and selects the restored scene in the chosen chapter", async () => {
+    displacedAnswer = async () =>
+      reply.get("/api/writing/novels/{novel_id}/displaced-scenes", 200, [DISPLACED_ENTRY]);
+    displacedDetailAnswer = async () =>
+      reply.get(
+        "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}",
+        200,
+        DISPLACED_DETAIL,
+      );
+    const restorePath = "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore";
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === restorePath) {
+        scenesAnswer = async (chapterId) =>
+          reply.get(
+            "/api/writing/chapters/{chapter_id}/scenes",
+            200,
+            chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21, RESTORED_SCENE] : [],
+          );
+        return reply.post(restorePath, 201, RESTORED_SCENE);
+      }
+      return basePost!(path, init);
+    });
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    const door = await screen.findByTestId("displaced-scenes-door");
+    expect(door.textContent).toContain(catalogText(de, "writing.displaced.entry"));
+    fireEvent.click(door);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: catalogText(de, "writing.displaced.title") }),
+    ).toBeTruthy();
+    const entry = await within(dialog).findByTestId("displaced-entry");
+    fireEvent.click(entry);
+    expect(await within(dialog).findAllByTestId("displaced-preview-paragraph")).toHaveLength(2);
+    fireEvent.change(
+      within(dialog).getByLabelText(catalogText(de, "writing.displaced.targetChapter")),
+      { target: { value: "c2" } },
+    );
+    fireEvent.click(within(dialog).getByTestId("displaced-restore-button"));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Gerettete Szene" }),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("displaced-scenes-dialog")).toBeNull();
+    expect(await screen.findByText("Geretteter Absatz.")).toBeTruthy();
+    const row = screen.getByRole("button", { name: /Szene 2 · Gerettete Szene/ });
+    expect(row.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("pins the default-selected draft when a restore cannot save it", async () => {
+    displacedAnswer = async () =>
+      reply.get("/api/writing/novels/{novel_id}/displaced-scenes", 200, [DISPLACED_ENTRY]);
+    displacedDetailAnswer = async () =>
+      reply.get(
+        "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}",
+        200,
+        DISPLACED_DETAIL,
+      );
+    const restorePath = "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore";
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === restorePath) {
+        scenesAnswer = async (chapterId) =>
+          reply.get(
+            "/api/writing/chapters/{chapter_id}/scenes",
+            200,
+            chapterId === "c1"
+              ? [S11, S12]
+              : chapterId === "c2"
+                ? [S21, RESTORED_LATEST]
+                : [],
+          );
+        return reply.post(restorePath, 201, RESTORED_LATEST);
+      }
+      return basePost!(path, init);
+    });
+    putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    await typeIntoProse(DRAFT_WORDS);
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved")),
+    ).toBeTruthy();
+
+    fireEvent.click(await screen.findByTestId("displaced-scenes-door"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByTestId("displaced-entry"));
+    fireEvent.change(
+      within(dialog).getByLabelText(catalogText(de, "writing.displaced.targetChapter")),
+      { target: { value: "c2" } },
+    );
+    fireEvent.click(within(dialog).getByTestId("displaced-restore-button"));
+
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    // The cache refresh brought the newest restored scene into the tree,
+    // but the selection stayed pinned to the draft's scene.
+    expect(
+      await screen.findByRole("button", { name: /Szene 2 · Gerettete Szene/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
+    const prose = screen.getByRole("textbox", {
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
+    });
+    expect(prose.textContent).toContain(DRAFT_NEEDLE);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+        .textContent,
+    ).toContain(DRAFT_NEEDLE);
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
   });
 });

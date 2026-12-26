@@ -15,7 +15,7 @@ origin. A redirect is not followed — httpx keeps ``follow_redirects`` off —
 so a 302 fails the discovery instead of a second request to a host the row
 does not name: the key-withholding rule cannot see where a hop would land.
 Every transport, status or parse failure becomes
-:class:`~app.kernel.llm.contract.ModelDiscoveryError`, cause chained.
+:class:`~app.kernel.llm.contract.ModelDiscoveryError` with its cause dropped.
 """
 
 from typing import Any, cast
@@ -54,9 +54,8 @@ async def fetch_model_ids(
     the endpoint's exact origin, never over plain http for a remote endpoint,
     and only with a key at all; ``protocol_headers`` ride every request. A
     redirect is refused, not followed. Any transport, status or parse failure
-    raises :class:`~app.kernel.llm.contract.ModelDiscoveryError` with the
-    original exception chained — a list that cannot be parsed is not a list
-    of models.
+    raises :class:`~app.kernel.llm.contract.ModelDiscoveryError` with a fixed
+    sentence and no chained cause — raw body or SDK text never rides along.
     """
     url = models_url or f"{endpoint}/models"
     list_url = httpx.URL(url)
@@ -84,5 +83,5 @@ async def fetch_model_ids(
             return sorted({str(entry["id"]) for entry in entries})
     except ModelDiscoveryError:
         raise
-    except Exception as exc:
-        raise ModelDiscoveryError("model discovery failed") from exc
+    except Exception:
+        raise ModelDiscoveryError("model discovery failed") from None

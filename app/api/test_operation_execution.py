@@ -2,7 +2,7 @@
 
 The catalog lists what an operation offers; the handlers still decide at
 execution. These tests drive the real routes and prove the refusals leave no
-job row and no LlmCall row behind for the user.
+job row and no LlmAttemptKey row behind for the user.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -18,7 +18,7 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.jobs.models import Job
-from app.kernel.llm.models import LlmCall
+from app.kernel.llm.models import LlmAttemptKey
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -56,16 +56,18 @@ async def _jobs_for_user() -> int:
     return int(value or 0)
 
 
-async def _calls_for_user() -> int:
+async def _attempts_for_user() -> int:
     async with Session() as session:
         value = await session.scalar(
-            select(func.count()).select_from(LlmCall).where(LlmCall.user_id == LOCAL_USER_ID)
+            select(func.count())
+            .select_from(LlmAttemptKey)
+            .where(LlmAttemptKey.user_id == LOCAL_USER_ID)
         )
     return int(value or 0)
 
 
 async def _evidence() -> tuple[int, int]:
-    return (await _jobs_for_user(), await _calls_for_user())
+    return (await _jobs_for_user(), await _attempts_for_user())
 
 
 async def _create_novel(client: AsyncClient, title: str) -> dict[str, Any]:

@@ -155,7 +155,10 @@ A proxy in front of Narrare does not change the rule for a model endpoint
 reached over the network. The environment tier accepts an `http://` endpoint
 on another machine, but over `http://` the key it asks for crosses the LAN
 in cleartext, so use a throwaway value the server accepts, never a real
-secret; a provider profile created in the app refuses a non-loopback
-`http://` endpoint and needs `https://`. The
+secret. A provider profile created in the app needs `https://` for a public
+host and for suffix-named hosts such as `ollama.lan`; plain `http://` is
+accepted only for a private IP literal (for example `192.168.1.20`) or one
+of the exact local names, so on a private IP literal the key may be a
+placeholder value too. The
 [environment tier section](install.md#chat-models-from-the-environment) has
 the details.

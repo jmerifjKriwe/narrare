@@ -18,7 +18,6 @@ port) and the parse live behind ``TextProvider.list_models`` now.
 No side effect beyond the request's own transaction: each method commits once.
 """
 
-import contextlib
 from collections.abc import Sequence  # noqa: TC003
 from logging import getLogger
 from typing import TYPE_CHECKING
@@ -38,13 +37,15 @@ from app.kernel.llm.provision import (
     adapter_for,
     endpoint_url_problem,
     gate_endpoint,
+    provider_base_url,
     store_key,
 )
 from app.kernel.llm.provision import (
     create_provider as kernel_create_provider,
 )
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, save_key
+from app.kernel.network import endpoint_origin
+from app.kernel.secrets import NoKeyStoreError, erase_key, load_key, previous_key, rollback_key
 from app.kernel.vendor import needs_api_key
 
 logger = getLogger("narrare")
@@ -161,7 +162,7 @@ class ProviderService:
         precedes the commit, so a key tier that fails aborts before anything a
         reader could see is committed — the reverse order would let a visible
         row point at a key that was never written. A commit that fails after
-        the write rolls the keyring write back with ``erase_key``, so no
+        the write rolls the keyring write back with ``rollback_key``, so no
         orphaned secret survives a failed save. The profile create documents
         the same ordering (F-10).
         """
@@ -175,14 +176,11 @@ class ProviderService:
             vendor=payload.vendor,
             api_key=payload.api_key or "",
         )
+        written_column = provider.api_key if payload.api_key else None
         try:
             await self.session.commit()
         except Exception:
-            # The keyring write already happened; roll it back so a failed
-            # commit leaves no orphaned secret behind a row that never landed.
-            if payload.api_key:
-                with contextlib.suppress(Exception):
-                    erase_key(provider.id)
+            rollback_key(provider.id, "", None, None, written_column)
             await self.session.rollback()
             raise
         return provider
@@ -224,6 +222,15 @@ class ProviderService:
             has_key=bool(payload.api_key) or stored_a_key,
             models_url=models_url,
         )
+        if "base_url" in set_fields and stored_a_key and not payload.api_key:
+            old_url = provider_base_url(provider.kind, provider.base_url)
+            new_url = provider_base_url(provider.kind, base_url)
+            if old_url and new_url and endpoint_origin(old_url) != endpoint_origin(new_url):
+                raise ProviderProvisionRefusedError(
+                    ("base_url",),
+                    "changing the provider endpoint's origin requires a new api_key;"
+                    " the stored key stays bound to its previous origin",
+                )
         updates: dict[str, object] = {}
         for field in ("name", "models_url", "vendor"):
             if field in set_fields:
@@ -231,31 +238,22 @@ class ProviderService:
         if "base_url" in set_fields:
             # The normalized spelling, never the payload's raw one.
             updates["base_url"] = base_url
-        # Remember the prior credential so a failed commit can restore it
-        # instead of leaving the provider keyless.
+        # Read the prior tier before the store overwrites it.
         prior_column = provider.api_key
-        prior_plaintext = None
-        if prior_column:
-            with contextlib.suppress(Exception):
-                prior_plaintext = load_key(provider.id, prior_column)
-        if payload.api_key:
-            column, hint = store_key(provider.id, payload.api_key)
-            updates["api_key"] = column
-            updates["api_key_hint"] = hint
-        if updates:
-            await providers.update(provider, **updates)
+        prior_hint = provider.api_key_hint
+        prior_key = previous_key(provider.id, prior_column, prior_hint)
+        written_column: str | None = None
         try:
+            if payload.api_key:
+                column, hint = store_key(provider.id, payload.api_key)
+                written_column = column
+                updates["api_key"] = column
+                updates["api_key_hint"] = hint
+            if updates:
+                await providers.update(provider, **updates)
             await self.session.commit()
         except Exception:
-            # A new key was already written to the keyring; roll it back and
-            # restore the prior credential so a failed commit does not leave
-            # the provider keyless.
-            if payload.api_key:
-                with contextlib.suppress(Exception):
-                    erase_key(provider.id)
-                if prior_plaintext is not None:
-                    with contextlib.suppress(Exception):
-                        save_key(provider.id, prior_plaintext)
+            rollback_key(provider.id, prior_column, prior_hint, prior_key, written_column)
             await self.session.rollback()
             raise
         return provider
@@ -302,8 +300,8 @@ class ProviderService:
             erase_key(provider.id)
         except NoKeyStoreError:
             raise
-        except Exception as failure:
-            raise NoKeyStoreError(f"the key store failed while erasing: {failure}") from failure
+        except Exception:
+            raise NoKeyStoreError("the key store failed while erasing") from None
         await self.session.commit()
 
     async def discover(self, provider_id: UUID) -> list[str]:
@@ -364,10 +362,10 @@ class ProviderService:
             )
             return await adapter.list_models()
         except ModelDiscoveryError:
-            logger.exception("model discovery failed for provider %s", provider_id)
+            logger.error("model discovery failed for provider %s", provider_id)
             raise
         except DomainError:
             raise
-        except Exception as failure:
-            logger.exception("model discovery failed for provider %s", provider_id)
-            raise ModelDiscoveryError("model discovery failed") from failure
+        except Exception:
+            logger.error("model discovery failed for provider %s", provider_id)
+            raise ModelDiscoveryError("model discovery failed") from None

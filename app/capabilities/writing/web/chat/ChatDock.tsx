@@ -371,6 +371,17 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
               </AssistantBubble>
             )}
 
+            {controller.failure !== null && controller.failure.partial !== "" && (
+              <AssistantBubble>
+                <div role="status" data-testid="chat-partial" className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+                  {controller.failure.partial}
+                  <span data-testid="chat-partial-mark" className="mt-1 block text-eyebrow font-semibold text-warning">
+                    {t("writing.chat.partialMark")}
+                  </span>
+                </div>
+              </AssistantBubble>
+            )}
+
             <FailureFace controller={controller} />
           </div>
 

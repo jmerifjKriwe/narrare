@@ -54,9 +54,11 @@ dev-setup:
     just dev-services
     just db-init
 
-# CI's lint-types job additionally runs check-generated (it writes files,
-# so it stays out of this fast gate) and gitleaks, on a clean checkout.
-# Fast gate: lint, types, the brand invariants and the portable design tokens.
+# CI's lint-types job additionally runs check-generated (on clean generated
+# paths it regenerates the tree, so it stays out of this fast gate) and
+# gitleaks, on a clean checkout.
+# Fast gate: lint, types, the brand invariants, the UI token gates and the
+# portable design tokens.
 [group("Gates")]
 check: lint typecheck check-brand check-ui-tokens check-design-tokens
 
@@ -75,10 +77,10 @@ check-brand:
 design-tokens:
     uv run python -m scripts.export_design_tokens
 
-# The UI token gates (design/specs D12 NEEDS-APPROVAL): token definitions
-# and the corpus call-site ratchet, targeted to the one file so the fast
-# gate stays fast. Runs before check-design-tokens, so a broken token value
-# fails here first, never masked by the byte comparison.
+# The UI token gates (design/specs D12 NEEDS-APPROVAL): token definitions,
+# contrast, cover aliases and the corpus call-site bans, targeted to the one
+# file so the fast gate stays fast. Runs before check-design-tokens, so a
+# broken token value fails here first, never masked by the byte comparison.
 [private]
 check-ui-tokens:
     pnpm --dir web exec vitest run lib/tokens.test.ts
@@ -260,9 +262,15 @@ video-check:
     pnpm --dir video test
 
 # Create or upgrade the development database to the migration history's head.
+# An explicit NARRE_MIGRATION_DATABASE_URL wins; otherwise the development
+# server's owner credentials are derived independently of runtime settings.
+# The runtime role defaults to the dedicated ``narrare_app`` login in dev.
 [group("DB")]
 db-init:
-    uv run python -m app.kernel.db.init
+    NARRE_MIGRATION_DATABASE_URL="$(uv run python -c 'from app.kernel.db.url import resolve_dev_migration_url; print(resolve_dev_migration_url())')" \
+    NARRE_DB_USER="${NARRE_DB_USER:-narrare_app}" \
+    NARRE_DB_PASSWORD="${NARRE_DB_PASSWORD:-narrare}" \
+        uv run python -m app.kernel.db.migrate
 
 # Recreate the development database: drop it, then end in the same upgrade db-init ends in.
 [confirm("Drop narrare_v2_dev and recreate it?")]
@@ -290,9 +298,10 @@ generate:
     uv run python -m scripts.export_openapi
     pnpm --dir web generate
 
-# Compares only the generated paths, so unrelated dirt in the working tree does
-# not matter. CI runs it on every PR and every nightly.
-# Regenerate and fail when the committed generated files differ.
+# Checks only the generated paths, so unrelated dirt in the working tree does
+# not matter. Dirty generated paths fail before generation and stay untouched;
+# on a clean tree it runs `just generate` and fails when the committed
+# generated files change. CI runs it on every PR and every nightly.
 [group("Gates")]
 check-generated:
     uv run python -m scripts.check_generated

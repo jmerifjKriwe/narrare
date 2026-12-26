@@ -8,6 +8,8 @@ marked text; a render that loses the purpose line or the marked payload is
 what the contract refuses — content-bound, not a prefix check.
 """
 
+from typing import TYPE_CHECKING
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -16,7 +18,13 @@ from app.api.main import app
 from app.capabilities.knowledge.prompts import consistency_prompt, extraction_prompt
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.llm import PURPOSE_PREFIX
+from app.kernel.llm.fake import FakeProvider
 from app.kernel.prompts import get_registry, no_includes, render, render_source
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from app.kernel.llm.contract import CompletionEvent, CompletionRequest
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -80,6 +88,35 @@ CONSISTENCY_GOLDEN = (
     f"Chapter: {LATER_TITLE}\n"
     f"Text:\nSOURCE: {LATER_BODY}\n"
 )
+
+
+def _capture_fake_provider(monkeypatch: pytest.MonkeyPatch) -> list[CompletionRequest]:
+    """Record requests at the configured fake provider's stream boundary.
+
+    The provider stays the one resolution itself chose
+    (``NARRE_ALLOW_FAKE=1`` restores the fake floor); only its ``stream`` is
+    wrapped in memory, so ``require_provider`` and task resolution run real.
+    """
+    requests: list[CompletionRequest] = []
+    original_stream = FakeProvider.stream
+
+    async def recording_stream(
+        self: FakeProvider, request: CompletionRequest
+    ) -> AsyncIterator[CompletionEvent]:
+        requests.append(request)
+        async for event in original_stream(self, request):
+            yield event
+
+    monkeypatch.setattr(FakeProvider, "stream", recording_stream)
+    return requests
+
+
+def _prompt_text(requests: list[CompletionRequest]) -> str:
+    return "\n".join(message.content for request in requests for message in request.messages)
+
+
+def _prompt_text_for(request: CompletionRequest) -> str:
+    return "\n".join(message.content for message in request.messages)
 
 
 def _render(source: str, variables: dict[str, object]) -> str:
@@ -237,19 +274,21 @@ async def test_a_novel_override_revoices_the_consistency_frame_and_keeps_the_cha
     assert f"SOURCE: {LATER_BODY}" in prompt
 
 
-async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_the_entities() -> (
-    None
-):
+async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_the_entities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The heart: a re-voiced extraction prompt still answers through the fake.
 
     The override owns the frame, `{{ purpose_line }}` and `{{ sources }}`
     ride it; the job runs the real lane end to end and the suggestions are
     the fake's derivation from the marked chapter — a re-voice cannot strand
-    the extraction. The audit row's `prompt_text` proves the override reached
-    the provider boundary.
+    the extraction. The captured provider request proves the override reached
+    the provider boundary; no prompt text is stored.
     """
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
+
+    requests = _capture_fake_provider(monkeypatch)
 
     override = (
         "List every entity that appears in the chapter text below, each with "
@@ -273,36 +312,53 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
 
     assert done["status"] == "done"
     _run_id = done["result"].pop("run_id")
-    assert done["result"] == {"suggestions": len(DERIVED_NAMES), "truncated": False}
+    assert done["result"] == {
+        "suggestions": len(DERIVED_NAMES),
+        "calls": 1,
+        "segments": [
+            {
+                "chapter_id": chapter_id,
+                "start": 0,
+                "end": len(CHAPTER_BODY),
+                "call": 0,
+            }
+        ],
+    }
     assert [suggestion["name"] for suggestion in pending.json()] == DERIVED_NAMES
 
+    prompt = _prompt_text(requests)
+    assert prompt.startswith("List every entity")
+    assert "PURPOSE: extract-entities" in prompt
+    assert f"SOURCE: {CHAPTER_BODY}" in prompt
     async with Session() as session:
-        row = (await session.execute(text("SELECT prompt_text, task_key FROM llm_calls"))).one()
-    assert row.task_key == "knowledge.extract-entities"
-    assert row.prompt_text is not None
-    assert row.prompt_text.startswith("List every entity")
-    assert "PURPOSE: extract-entities" in row.prompt_text
-    assert f"SOURCE: {CHAPTER_BODY}" in row.prompt_text
+        bucket = (
+            await session.execute(
+                text(
+                    "SELECT task_key, calls FROM llm_usage_daily"
+                    " WHERE task_key = 'knowledge.extract-entities'"
+                )
+            )
+        ).one()
+    assert (bucket.task_key, bucket.calls) == ("knowledge.extract-entities", 1)
 
 
-async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series() -> None:
+async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Contract 2.6 fix round: the extraction job threads the novel's series.
 
     A series-level override of the extraction key reaches the job for a
-
     chapter of a member volume - unconditionally, as the consistency job
-
     rides its series tier: opting the volume out of the series voice does
-
-    not skip it here (unlike the chat keys). The audit rows' prompt_text
-
-    proves the series text reached the provider boundary both times.
-
+    not skip it here (unlike the chat keys). The captured provider requests
+    prove the series text reached the provider boundary both times.
     """
     from uuid import UUID
 
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
+
+    requests = _capture_fake_provider(monkeypatch)
 
     override = (
         "SERIENEXTRAKT\n\n{{ purpose_line }}\n\nChapter: {{ chapter_title }}\n{{ sources }}\n"
@@ -337,10 +393,13 @@ async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series(
         second_done = (await client.get(f"/api/jobs/{second_job}")).json()
         assert second_done["status"] == "done", second_done
 
+    assert len(requests) == 2
+    assert all("SERIENEXTRAKT" in _prompt_text_for(request) for request in requests)
     async with Session() as session:
-        rows = (await session.execute(text("SELECT prompt_text FROM llm_calls ORDER BY id"))).all()
-    assert len(rows) == 2
-    assert all(row.prompt_text is not None and "SERIENEXTRAKT" in row.prompt_text for row in rows)
+        calls = await session.scalar(
+            text("SELECT calls FROM llm_usage_daily WHERE task_key = 'knowledge.extract-entities'")
+        )
+    assert calls == 2
 
 
 def test_the_extraction_contract_refuses_a_render_that_loses_purpose_or_payload() -> None:
@@ -437,13 +496,8 @@ def test_the_samples_render_through_the_contracts() -> None:
     assert consistency_contract(rendered) is True
 
 
-async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
-    """A render the chain refuses fails the job the way a malformed answer does.
-
-    No provider is resolved and no call is made: the refusal happens where
-    the prompt is built, and the row carries the named reason — the lane's
-    own record, not a silent bundled swap.
-    """
+async def test_a_refused_render_refuses_preview_and_enqueue() -> None:
+    """An override that cannot render refuses the request, never a 500 or job."""
     from app.kernel.db.session import Session
     from app.kernel.prompts.models import PromptTemplateRepository
 
@@ -456,7 +510,78 @@ async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
+        preview = await client.get(
+            f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+        )
+        enqueue = await client.post(
+            f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+        )
+
+    for response in (preview, enqueue):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
+async def test_a_missing_include_chain_refuses_preview_and_enqueue() -> None:
+    """An override whose include has no source refuses 409 prompt-refused."""
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    async with Session() as session:
+        repository = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repository.save(
+            "knowledge.extract-entities", "{% include 'knowledge.no-such-prompt' %}", None
+        )
+        await repository.save(
+            "knowledge.check-consistency", "{% include 'knowledge.no-such-prompt' %}", None
+        )
+        await session.commit()
+
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        previews = [
+            await client.get(
+                f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+            ),
+            await client.get(f"/api/knowledge/consistency/{novel_id}/plan"),
+        ]
+        enqueues = [
+            await client.post(
+                f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id}
+            ),
+            await client.post(f"/api/knowledge/consistency/{novel_id}"),
+        ]
+
+    for response in previews + enqueues:
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
+
+
+async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
+    """A render the chain refuses fails the job the way a malformed answer does.
+
+    No provider is resolved and no call is made: the refusal happens where
+    the prompt is built, and the row carries the named reason — the lane's
+    own record, not a silent bundled swap.
+    """
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = "Asked for: {{ ghost }}"  # an unknown variable: refused
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                "knowledge.extract-entities", override, None
+            )
+            await session.commit()
 
         # The failure earns exactly one re-run (MAX_ATTEMPTS = 2), then fails.
         assert await _run_lane_once() is True
@@ -471,9 +596,34 @@ async def test_a_refused_render_fails_the_job_row_and_writes_nothing() -> None:
 
     async with Session() as session:
         suggestions = await session.scalar(text("SELECT count(*) FROM entity_suggestions"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert suggestions == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    assert calls == 0  # a failed job books no attempt (D3)
+
+
+async def test_a_refused_consistency_render_refuses_preview_and_enqueue() -> None:
+    """An override that cannot render refuses the check request, never a 500."""
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = "Checked for: {{ ghost }}"  # an unknown variable: refused
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "knowledge.check-consistency", override, None
+        )
+        await session.commit()
+
+    async with _client() as client:
+        novel_id, _chapter_id = await _chapter(client)
+        preview = await client.get(f"/api/knowledge/consistency/{novel_id}/plan")
+        enqueue = await client.post(f"/api/knowledge/consistency/{novel_id}")
+
+    for response in (preview, enqueue):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "prompt-refused"
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 0
 
 
 async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing() -> None:
@@ -489,15 +639,14 @@ async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing
     from app.kernel.prompts.models import PromptTemplateRepository
 
     override = "Checked for: {{ ghost }}"  # an unknown variable: refused
-    async with Session() as session:
-        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
-            "knowledge.check-consistency", override, None
-        )
-        await session.commit()
-
     async with _client() as client:
         novel_id, _chapter_id = await _chapter(client)
         job_id = await _enqueue_consistency(client, novel_id)
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                "knowledge.check-consistency", override, None
+            )
+            await session.commit()
 
         # The failure earns exactly one re-run (MAX_ATTEMPTS = 2), then fails.
         assert await _run_lane_once() is True
@@ -512,6 +661,6 @@ async def test_a_refused_consistency_render_fails_the_job_row_and_writes_nothing
 
     async with Session() as session:
         findings = await session.scalar(text("SELECT count(*) FROM consistency_findings"))
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert findings == 0
-    assert calls == 0  # a failed job writes no audit row (D3)
+    assert calls == 0  # a failed job books no attempt (D3)

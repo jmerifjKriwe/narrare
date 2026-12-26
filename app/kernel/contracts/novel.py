@@ -123,6 +123,24 @@ class NovelRepository(ScopedRepository[Novel]):
         """The row, scoped: another user's novel answers as absent."""
         return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
+    async def get_key_share_locked(self, novel_id: UUID) -> Novel | None:
+        """The row, scoped and locked FOR KEY SHARE, refreshed under the lock.
+
+        The enqueue race guard against book deletion: a concurrent delete
+        takes FOR UPDATE on the novel row, which conflicts with this lock;
+        the enqueue rechecks existence under it and holds it through its job
+        insert commit, so a delete either waits and then deletes the committed
+        job, or commits first and the enqueue sees the novel gone. The lock is
+        compatible with a running handler's foreign-key key-share lock and
+        with other enqueues, so it never blocks the worker.
+        """
+        return await self.session.scalar(
+            self.query()
+            .where(Novel.id == novel_id)
+            .with_for_update(key_share=True, read=True)
+            .execution_options(populate_existing=True)
+        )
+
 
 class Chapter(UserOwned):
     __tablename__ = "chapters"

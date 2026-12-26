@@ -19,6 +19,7 @@ keychain.
 """
 
 from contextlib import suppress
+from logging import getLogger
 from os import environ
 from uuid import UUID  # noqa: TC003
 
@@ -29,6 +30,7 @@ from keyring.errors import PasswordDeleteError
 
 from app.kernel.errors import CodedError, DomainError, ErrorCode, coded_detail
 
+logger = getLogger("narrare")
 SERVICE = "narrare"
 """The keyring service name; the entry's username is the provider row's id."""
 
@@ -174,3 +176,51 @@ def erase_key(profile_id: UUID) -> None:
         return
     with suppress(PasswordDeleteError, KeyError):
         keyring.delete_password(SERVICE, str(profile_id))
+
+
+def _log_compensation_failure(stage: str, profile_id: UUID, failure: BaseException) -> None:
+    logger.error("key store %s failed for %s (%s)", stage, profile_id, type(failure).__name__)
+
+
+def _keychain(profile_id: UUID, plaintext: str | None) -> None:
+    if not _keyring_usable():
+        raise NoKeyStoreError("no OS keychain is available")
+    if plaintext is None:
+        with suppress(PasswordDeleteError, KeyError):
+            keyring.delete_password(SERVICE, str(profile_id))
+    else:
+        keyring.set_password(SERVICE, str(profile_id), plaintext)
+
+
+def erase_new_key(profile_id: UUID) -> None:
+    rollback_key(profile_id, "", None, None, "")
+
+
+def previous_key(profile_id: UUID, column: str, hint: str | None) -> str | None:
+    if column or hint is None:
+        return None
+    try:
+        return load_key(profile_id, "")
+    except Exception as failure:
+        _log_compensation_failure("capture", profile_id, failure)
+        return None
+
+
+def rollback_key(
+    profile_id: UUID,
+    prior_column: str,
+    prior_hint: str | None,
+    prior_key: str | None,
+    written_column: str | None,
+) -> None:
+    if written_column != "":
+        return
+    previous_key = not prior_column and prior_hint is not None
+    try:
+        if previous_key and prior_key is not None:
+            _keychain(profile_id, prior_key)
+        else:
+            _keychain(profile_id, None)
+    except Exception as failure:
+        stage = "restore" if previous_key and prior_key is not None else "erase"
+        _log_compensation_failure(stage, profile_id, failure)

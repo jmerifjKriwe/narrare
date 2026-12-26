@@ -11,7 +11,6 @@ from functools import wraps
 from typing import Any, cast
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.knowledge.errors import NotFoundError
@@ -27,7 +26,8 @@ from app.capabilities.knowledge.repository import (
     touch_novel,
 )
 from app.kernel.canon import EffectiveCanonRepository
-from app.kernel.contracts.models import Entity, EntityRelation, Novel
+from app.kernel.contracts.models import Entity, EntityRelation, Novel  # noqa: TC001
+from app.kernel.contracts.novel import NovelRepository
 from app.kernel.contracts.voice_profile import VoiceProfileRepository
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider  # noqa: TC001
 from app.kernel.retrieval import PassageRepository
@@ -66,14 +66,25 @@ class KnowledgeServiceBase:
         self.voice_profiles = VoiceProfileRepository(session, user_id)
         self.runs = RunRepository(session, user_id)
 
-    async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
+    async def _own_novel(
+        self,
+        novel_id: UUID,
+        message: str = "novel not found",
+        *,
+        lock_for_enqueue: bool = False,
+    ) -> Novel:
         """The novel or NotFoundError — every list below answers per novel.
 
-        Reading the novel through the kernel models is the sanctioned seam:
-        novels and chapters are shared domain, whichever capability owns their
-        write paths."""
-        novel = await self.session.scalar(
-            select(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
+        Reading the novel through the kernel repository is the sanctioned
+        seam: novels and chapters are shared domain, whichever capability owns
+        their write paths. With ``lock_for_enqueue`` the row is taken FOR KEY
+        SHARE and re-read under it, held until the caller's job insert commits
+        so book deletion and enqueue serialize."""
+        repository = NovelRepository(self.session, self.user_id)
+        novel = await (
+            repository.get_key_share_locked(novel_id)
+            if lock_for_enqueue
+            else repository.get(novel_id)
         )
         if novel is None:
             raise NotFoundError(message)

@@ -176,10 +176,10 @@ export function useFreeChat(novelId: string): ChatController {
   // with the page, and the server writes nothing for it.
 
   const fail = useCallback(
-    (key: string, code: string, question: string, regenerate: boolean) => {
+    (key: string, code: string, question: string, regenerate: boolean, partial = "") => {
       updateSlot(key, (s) => ({
         ...s,
-        failure: { sessionId: key, code, question, regenerate },
+        failure: { sessionId: key, code, question, regenerate, partial },
         stopped: null,
         composer: regenerate ? s.composer : question,
       }));
@@ -287,7 +287,7 @@ export function useFreeChat(novelId: string): ChatController {
           void queryClient.invalidateQueries({ queryKey: ["chat", "session", key] });
           void queryClient.invalidateQueries({ queryKey: ["chat", "sessions", novelId, "chat.free"] });
         } else {
-          fail(key, errorCode ?? "interrupted", question, regenerate);
+          fail(key, errorCode ?? "interrupted", question, regenerate, activeTextRef.current);
         }
       })();
     },

@@ -48,7 +48,13 @@ from app.kernel.db.session import get_session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
 from app.kernel.errors import ErrorCode, coded_detail
 from app.kernel.llm.audit import audited_stream
-from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
+from app.kernel.llm.contract import (
+    CompletionEvent,
+    CompletionRequest,
+    Message,
+    error_code,
+    safe_failure_detail,
+)
 from app.kernel.llm.streaming import FinalizingStreamingResponse, answer_events
 
 router = APIRouter(prefix="/api/prompts", tags=["prompts"])
@@ -282,7 +288,8 @@ async def live_test_prompt(
     Absent body (or content) tests the saved effective. The draft passes the
     save gate before any provider call and is never persisted; the call
     rides the key's task assignment and its own real context assembly; the
-    answer streams and lands only in the audit row the task's calls share.
+    answer streams and only anonymous usage totals plus the profile's safe
+    failure mark are booked.
     """
     prepared = await service.prepare_live_test(
         key,
@@ -306,13 +313,11 @@ async def live_test_prompt(
         request,
         user_id=user_id,
         task_key=prepared.task_key,
-        novel_id=prepared.novel_id,
-        prompt_key=prepared.key,
     )
     # Prime the stream: the first event decides the face. A provider that
     # fails before its first byte never starts a 200 — the coded 502 carries
-    # the failure instead, and the audit's own row (the call ran) is already
-    # written by the generator's finalizer.
+    # the failure instead, and the attempt (the call ran) is already booked
+    # anonymously by the generator's finalizer.
     try:
         first = await anext(events)
     except StopAsyncIteration:
@@ -322,9 +327,13 @@ async def live_test_prompt(
         ) from None
     except Exception as failure:
         await events.aclose()
-        logger.exception("live test provider failed before its first token")
+        logger.error("live test provider failed before its first token: %s", error_code(failure))
         raise HTTPException(
-            status_code=502, detail=coded_detail(error_code(failure), str(failure))
+            status_code=502,
+            detail=coded_detail(
+                error_code(failure),
+                safe_failure_detail(failure) or "the provider call failed",
+            ),
         ) from None
     return FinalizingStreamingResponse(
         _live_test_events(prepared, events, first),

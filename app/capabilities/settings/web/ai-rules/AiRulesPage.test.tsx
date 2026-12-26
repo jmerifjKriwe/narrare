@@ -961,11 +961,11 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     expect(cards[1]?.textContent).toContain(catalogText(de, "settings.ai.stat.localValue"));
   });
 
-  it("the test face: running, then ok with the wire's latency; a failure names itself", async () => {
-    let fail = false;
+  it("the test face: running, then ok with the wire's latency; a failure is localized and hides raw text", async () => {
+    let failure: string | null = null;
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models/{model_id}/test") {
-        if (fail) return reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: "401 vom Endpunkt", latency_ms: 12 });
+        if (failure !== null) return reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: failure, latency_ms: 12 });
         return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 });
       }
       throw new Error(`unexpected POST: ${path}`);
@@ -977,9 +977,24 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     const [path] = posts().find(([callPath]) => callPath === "/api/settings/models/{model_id}/test") ?? [];
     expect(path).toBe("/api/settings/models/{model_id}/test");
 
-    fail = true;
+    failure = "the provider call timed out";
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
-    expect(await screen.findByText(t("settings.ai.models.testFail", { error: "401 vom Endpunkt" }))).toBeTruthy();
+    expect(
+      await screen.findByText(
+        t("settings.ai.models.testFail", { error: catalogText(de, "errors.providerTimeout") }),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/the provider call timed out/)).toBeNull();
+
+    failure = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18";
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
+    expect(
+      await screen.findByText(
+        t("settings.ai.models.testFail", { error: catalogText(de, "errors.connectionTestFailed") }),
+      ),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
+    expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
   });
 
   it("the register form's discovery: the ids answer, the 502 wears the unreachable family, the fake's 409 its own", async () => {

@@ -20,7 +20,10 @@ from app.kernel.context import (
     DEFAULT_MAX_OUTPUT_TOKENS,
     BudgetImpossibleError,
     ContextBudgets,
+    TextBudget,
     allocate,
+    input_char_budget,
+    text_budget,
 )
 
 _LIMIT = st.integers(1, 200_000)
@@ -106,3 +109,78 @@ def test_e2e_pinned_pair_yields_the_pinned_budgets() -> None:
     assert allocate(context_window=2048) == ContextBudgets(
         immediate_text=2151, referenced_entities=896, recent_chapters=358, style_hints=179
     )
+
+
+def test_input_char_budget_defaults_to_the_window_room() -> None:
+    """The default pair gives the whole input room in characters."""
+    assert input_char_budget() == math.floor(
+        (DEFAULT_CONTEXT_WINDOW - DEFAULT_MAX_OUTPUT_TOKENS) * CHARS_PER_TOKEN
+    )
+
+
+def test_input_char_budget_with_explicit_window_uses_the_default_output_alone() -> None:
+    """An unset output limit falls back independently, like allocate's D7."""
+    assert input_char_budget(context_window=2048) == math.floor(
+        (2048 - DEFAULT_MAX_OUTPUT_TOKENS) * CHARS_PER_TOKEN
+    )
+
+
+@pytest.mark.parametrize(
+    ("context_window", "max_output_tokens"),
+    [(2048, 2048), (2048, 4096), (1, 2)],
+)
+def test_input_char_budget_refuses_a_zero_room_pair_with_the_existing_message(
+    context_window: int, max_output_tokens: int
+) -> None:
+    """The token-pair refusal is the allocator's own message, unchanged."""
+    with pytest.raises(BudgetImpossibleError) as raised:
+        input_char_budget(
+            context_window=context_window,
+            max_output_tokens=max_output_tokens,
+            model="test/model-1",
+        )
+    message = str(raised.value)
+    assert "no input room" in message
+    assert f"max_output_tokens {max_output_tokens}" in message
+    assert f"context_window {context_window}" in message
+    assert "test/model-1" in message
+
+
+def test_text_budget_keeps_token_and_character_fields_separate() -> None:
+    """Tokens and rendered characters are distinct fields; text is what is left."""
+    budget = text_budget(overhead_chars=100)
+    assert isinstance(budget, TextBudget)
+    assert budget.context_window == DEFAULT_CONTEXT_WINDOW
+    assert budget.output_tokens == DEFAULT_MAX_OUTPUT_TOKENS
+    assert budget.input_tokens == DEFAULT_CONTEXT_WINDOW - DEFAULT_MAX_OUTPUT_TOKENS
+    assert budget.input_chars == input_char_budget()
+    assert budget.overhead_chars == 100
+    assert budget.text_chars == budget.input_chars - 100
+
+
+def test_text_budget_with_explicit_limits_uses_the_pair() -> None:
+    """Explicit limits flow through to both the token and character fields."""
+    budget = text_budget(
+        context_window=2048,
+        max_output_tokens=512,
+        overhead_chars=40,
+        model="test/model-1",
+    )
+    assert budget.context_window == 2048
+    assert budget.output_tokens == 512
+    assert budget.input_tokens == 1536
+    assert budget.input_chars == math.floor(1536 * CHARS_PER_TOKEN)
+    assert budget.text_chars == budget.input_chars - 40
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_text_budget_refuses_an_overhead_with_no_text_room(extra: int) -> None:
+    """Overhead equal to the input room, or one over, is refused naming it."""
+    overhead = input_char_budget() + extra
+    with pytest.raises(BudgetImpossibleError) as raised:
+        text_budget(overhead_chars=overhead, model="test/model-1")
+    message = str(raised.value)
+    assert f"overhead {overhead}" in message
+    assert f"max_output_tokens {DEFAULT_MAX_OUTPUT_TOKENS}" in message
+    assert f"context_window {DEFAULT_CONTEXT_WINDOW}" in message
+    assert "test/model-1" in message

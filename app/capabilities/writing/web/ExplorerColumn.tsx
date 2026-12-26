@@ -39,7 +39,7 @@
 
 import { Link } from "@tanstack/react-router";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { PALETTE } from "@shell/lib/cover/BookCover";
 import { coverModel } from "@shell/lib/cover/cover";
@@ -49,6 +49,63 @@ import { movedIds, type SceneEntry, type TreeNotice } from "./workspace";
 import { DailyRing, FOCUS, IdentityCard, SERIF, TensionCard } from "./explorerCards";
 import { ChapterCard, NoticeLine } from "./explorerRows";
 import type { DragContract, DragState } from "./explorerRows";
+
+
+/** One keyboard move's focus watch: the grip and the arrangement the page
+ *  was asked to apply. Once matched it guards a rejected revert or conflict. */
+interface PendingGripFocus {
+  level: "chapter" | "scene";
+  id: string;
+  chapterId: string | null;
+  expected: readonly string[];
+  matched: boolean;
+}
+
+function sameOrder(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id, at) => id === right[at]);
+}
+
+function gripIds(root: ParentNode, selector: string, prefix: string): string[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+    .map((grip) => grip.dataset.treeGrip)
+    .filter((value): value is string => value !== undefined && value.startsWith(prefix))
+    .map((value) => value.slice(prefix.length));
+}
+
+/** The rendered grip order from the live DOM — the rail's chapters or one
+ *  chapter's scenes — so a render whose props lag the DOM cannot consume or
+ *  satisfy the watch early. */
+function renderedGripOrder(
+  tree: HTMLElement | null,
+  level: "chapter" | "scene",
+  chapterId: string | null,
+): string[] | null {
+  if (tree === null) return null;
+  if (level === "chapter") {
+    return gripIds(tree, '[data-tree-grip^="chapter:"]', "chapter:");
+  }
+  if (chapterId === null) return null;
+  const card = Array.from(
+    tree.querySelectorAll<HTMLElement>('[data-testid^="tree-chapter-"]'),
+  ).find((element) => element.dataset.testid === `tree-chapter-${chapterId}`);
+  if (card === undefined) return null;
+  return gripIds(card, '[data-tree-grip^="scene:"]', "scene:");
+}
+
+/** Restore focus only when the DOM reorder dropped it to the document body;
+ *  never steal focus from an element the writer moved to. */
+function restoreGripFocus(tree: HTMLElement | null, pending: PendingGripFocus): void {
+  if (tree === null) return;
+  const grip = tree.querySelector<HTMLButtonElement>(
+    `[data-tree-grip="${pending.level}:${pending.id}"]`,
+  );
+  if (grip === null) return;
+  const active = document.activeElement;
+  if (active === grip) return;
+  if (active === null || active === document.body || active === document.documentElement) {
+    grip.focus();
+  }
+}
 
 
 export function ExplorerColumn({
@@ -81,6 +138,10 @@ export function ExplorerColumn({
   onEditGoal,
   activity,
   storyboard,
+  displacedCount = 0,
+  displacedError = false,
+  onOpenDisplacedScenes = () => {},
+  onRetryDisplacedScenes = () => {},
 }: {
   novel: Novel;
   chapters: readonly Chapter[];
@@ -110,9 +171,10 @@ export function ExplorerColumn({
    *  id is `chapter:<id>` or `scene:<id>`. */
   onMenuOpenChange?: (id: string, open: boolean) => void;
   /** The whole permutation the drag asks for — the page writes it into
-   *  the cache optimistically and PUTs the whole set. */
-  onReorderChapters: (ids: string[]) => void;
-  onReorderScenes: (chapterId: string, ids: string[]) => void;
+   *  the cache optimistically and PUTs the whole set. Returns whether the
+   *  parent applied the optimistic order (false when nothing was rendered). */
+  onReorderChapters: (ids: string[]) => boolean;
+  onReorderScenes: (chapterId: string, ids: string[]) => boolean;
   reorderBusy: boolean;
   createBusy: boolean;
   notice: TreeNotice | null;
@@ -124,6 +186,14 @@ export function ExplorerColumn({
   onEditGoal: () => void;
   activity: UseQueryResult<Activity>;
   storyboard: UseQueryResult<Storyboard>;
+  /** How many rescue copies a replacing import kept; the entry renders only
+   *  when at least one stands. */
+  displacedCount?: number;
+  /** The initial list read failed: show the localized retry instead of
+   *  silently treating it as an empty list. */
+  displacedError?: boolean;
+  onOpenDisplacedScenes?: () => void;
+  onRetryDisplacedScenes?: () => void;
 }) {
   const t = useTranslation();
   const active = entries.find((entry) => entry.scene.id === activeSceneId) ?? null;
@@ -138,15 +208,42 @@ export function ExplorerColumn({
   // insertion edge.
   const dragRef = useRef<DragState | null>(null);
   const dropRef = useRef<{ id: string; before: boolean } | null>(null);
+  const treeRef = useRef<HTMLElement | null>(null);
+  const pendingGripFocusRef = useRef<PendingGripFocus | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [drop, setDrop] = useState<{ id: string; before: boolean } | null>(null);
   const chapterIds = chapters.map((chapter) => chapter.id);
+
+  // The keyboard move reorders the keyed rows; if the DOM move drops focus
+  // from the grip, restore it once the rendered order takes the expected
+  // arrangement. A same-order render (the synchronous notice clear) leaves
+  // the watch armed. Once matched, any different arrangement — the exact
+  // rejected revert or a conflict/refetch truth — restores focus first, and
+  // a clean settled write disarms the watch.
+  useLayoutEffect(() => {
+    const pending = pendingGripFocusRef.current;
+    if (pending === null) return;
+    const order = renderedGripOrder(treeRef.current, pending.level, pending.chapterId);
+    if (order === null) return;
+    if (!pending.matched) {
+      if (!sameOrder(order, pending.expected)) return;
+      pending.matched = true;
+      restoreGripFocus(treeRef.current, pending);
+    } else if (!sameOrder(order, pending.expected)) {
+      restoreGripFocus(treeRef.current, pending);
+      pendingGripFocusRef.current = null;
+      return;
+    }
+    // A settled write with its notice clear has no revert left to guard.
+    if (!reorderBusy && notice === null) pendingGripFocusRef.current = null;
+  });
 
   const contract: DragContract = {
     drag,
     drop,
     busy: reorderBusy,
     start: (level, id, chapterId) => {
+      pendingGripFocusRef.current = null;
       if (reorderBusy) return;
       dragRef.current = { level, id, chapterId };
       setDrag(dragRef.current);
@@ -170,6 +267,7 @@ export function ExplorerColumn({
       }
     },
     finish: (event, level, targetId, chapterId, ids) => {
+      pendingGripFocusRef.current = null;
       const lifted = dragRef.current;
       if (lifted === null || lifted.level !== level) return;
       if (level === "scene" && lifted.chapterId !== chapterId) return;
@@ -187,6 +285,7 @@ export function ExplorerColumn({
       else if (chapterId !== null) onReorderScenes(chapterId, next);
     },
     end: () => {
+      pendingGripFocusRef.current = null;
       dragRef.current = null;
       dropRef.current = null;
       setDrag(null);
@@ -198,8 +297,15 @@ export function ExplorerColumn({
       const target = ids[at + direction];
       if (at < 0 || target === undefined) return;
       const next = movedIds(ids, id, target, direction === -1);
-      if (level === "chapter") onReorderChapters(next);
-      else if (chapterId !== null) onReorderScenes(chapterId, next);
+      const applied =
+        level === "chapter"
+          ? onReorderChapters(next)
+          : chapterId !== null
+            ? onReorderScenes(chapterId, next)
+            : false;
+      pendingGripFocusRef.current = applied
+        ? { level, id, chapterId, expected: next, matched: false }
+        : null;
     },
   };
 
@@ -210,11 +316,42 @@ export function ExplorerColumn({
 
   return (
     <aside
+      ref={treeRef}
       aria-label={t("writing.workspace.explorer.label")}
       className="flex h-full w-[280px] shrink-0 flex-col border-r border-border bg-surface-container-low/60 text-meta max-lg:w-full max-lg:bg-surface-container-low"
     >
       <div data-testid="explorer-body" className="flex-1 space-y-3 overflow-y-auto p-3">
         <IdentityCard novel={novel} onOpenSettings={onOpenSettings} />
+        {displacedError ? (
+          <div
+            role="alert"
+            data-testid="displaced-scenes-error"
+            className="rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 p-2.5 text-meta"
+          >
+            <p className="leading-snug text-danger">{t("writing.displaced.listFailed")}</p>
+            <button
+              type="button"
+              onClick={onRetryDisplacedScenes}
+              className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              {t("writing.displaced.retry")}
+            </button>
+          </div>
+        ) : displacedCount > 0 ? (
+          <button
+            id="displaced-scenes-door"
+            data-testid="displaced-scenes-door"
+            type="button"
+            onClick={onOpenDisplacedScenes}
+            className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border bg-panel px-2.5 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Icon name="historyEdu" size={13} />
+              <span className="truncate">{t("writing.displaced.entry")}</span>
+            </span>
+            <span className="font-mono text-eyebrow tabular-nums text-muted">{displacedCount}</span>
+          </button>
+        ) : null}
         <DailyRing activity={activity} onEditGoal={onEditGoal} />
         <TensionCard
           storyboard={storyboard}

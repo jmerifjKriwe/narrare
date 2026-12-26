@@ -52,7 +52,7 @@ PINNED_CONTRACTS: Mapping[str, Contract] = {
     "knowledge.check-consistency": (
         ("novel_id",),
         False,
-        None,
+        "ConsistencyRequest",
         202,
         "ConsistencyAccepted",
         "knowledge.check-consistency",
@@ -125,10 +125,18 @@ def _candidates(binding: str) -> list[str]:
 def _schema_name(schema: object) -> str | None:
     if not isinstance(schema, Mapping):
         return None
-    ref = cast("Mapping[str, object]", schema).get("$ref")
+    schema = cast("Mapping[str, object]", schema)
+    variants = schema.get("anyOf")
+    if isinstance(variants, list) and {"type": "null"} in variants:
+        non_null = [
+            variant for variant in cast("list[object]", variants) if variant != {"type": "null"}
+        ]
+        if len(non_null) == 1:
+            return _schema_name(non_null[0])
+    ref = schema.get("$ref")
     if isinstance(ref, str):
         return ref.rsplit("/", 1)[-1].rsplit("__", 1)[-1]
-    title = cast("Mapping[str, object]", schema).get("title")
+    title = schema.get("title")
     return title if isinstance(title, str) else None
 
 
@@ -272,3 +280,24 @@ def test_the_declared_check_target_is_a_path_parameter_of_the_bound_route() -> N
             f"{operation_id}: check target {check_target!r} is not a path parameter of "
             f"{route.path}; route carries {sorted(path_parameters)}"
         )
+
+
+def test_consistency_accepts_an_optional_nullable_confirmation_digest() -> None:
+    document = _openapi_operations()["start_consistency_api_knowledge_consistency__novel_id__post"][
+        2
+    ]
+    body = cast("Mapping[str, object]", document["requestBody"])
+    assert body.get("required", False) is False
+    schema = cast("Mapping[str, object]", _json_schema(body))
+    assert schema["anyOf"] == [
+        {"$ref": "#/components/schemas/ConsistencyRequest"},
+        {"type": "null"},
+    ]
+    components = cast(
+        "Mapping[str, Mapping[str, Mapping[str, object]]]", APP.openapi()["components"]
+    )
+    request = components["schemas"]["ConsistencyRequest"]
+    assert request.get("required", []) == []
+    properties = cast("Mapping[str, Mapping[str, object]]", request["properties"])
+    assert set(properties) == {"plan_digest"}
+    assert properties["plan_digest"]["anyOf"] == [{"type": "string"}, {"type": "null"}]

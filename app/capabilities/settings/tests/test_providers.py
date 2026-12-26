@@ -9,39 +9,45 @@ could never answer, and the delete guard that names the models still pointed
 at the provider instead of a count.
 """
 
+import logging
 from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
+import keyring
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
+from keyring.backend import KeyringBackend
 from keyring.errors import KeyringError
 from sqlalchemy import func, select, text
 
 from app.api.main import app
 from app.capabilities.settings import providers_service
+from app.capabilities.settings.providers_service import ProviderService
 from app.capabilities.settings.router import router as settings_router
-from app.capabilities.settings.schemas import ProviderUpdate
+from app.capabilities.settings.schemas import ProviderCreate, ProviderUpdate
 from app.kernel.auth import LOCAL_USER_ID, current_user_id
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.anthropic_messages import ANTHROPIC_VERSION
 from app.kernel.llm.catalog import load_catalog, snapshot_date, vendor_models
-from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
+from app.kernel.llm.models import LlmAttemptKey, LLMProvider, LlmUsageDaily, ProviderProfile
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
+from app.kernel.tests.vendor_server import vendor_server
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from fastapi.routing import APIRoute
 
 pytestmark = pytest.mark.timeout(30)
 
 SECRET = "sk-test-secret"
+NEW_PROVIDER_KEY = "sk-test-neu-9876"
 REMOTE = "https://api.vendor.example/v1"
 LOCAL = "http://127.0.0.1:9/v1"
 LAN_IP = "http://192.168.1.42:8080/v1"
@@ -376,7 +382,9 @@ async def test_a_refused_delete_never_touches_the_keychain(
 
 
 async def test_a_failed_erase_stops_the_delete_and_the_row_stays_listed(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A key-store failure at the erase aborts the delete: 503, row intact.
 
@@ -389,16 +397,20 @@ async def test_a_failed_erase_stops_the_delete_and_the_row_stays_listed(
     guard-before-erase rests on the sibling test that refuses a delete
     whose provider still has models.
     """
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
 
     def broken_erase(provider_id: UUID) -> None:
-        raise KeyringError("the backend died at the erase")
+        raise KeyringError(marker)
 
     monkeypatch.setattr(providers_service, "erase_key", broken_erase)
     provider = await _create(client)
 
     refused = await client.delete(f"/api/settings/providers/{provider['id']}")
     assert refused.status_code == 503
-    assert "key store" in refused.json()["detail"]
+    assert refused.json()["detail"] == "the key store failed while erasing"
+    assert marker_key not in refused.text + caplog.text
+    assert marker_prose not in refused.text + caplog.text
 
     listed = (await client.get("/api/settings/providers")).json()
     assert [entry["name"] for entry in listed] == [provider["name"]]
@@ -1086,18 +1098,24 @@ async def test_a_patch_to_a_remote_http_endpoint_is_refused_with_a_stored_key(
     assert unsupported.json()["detail"][0]["type"] == "value_error"
 
 
-async def test_a_patch_to_a_private_http_endpoint_keeps_the_stored_key(
+async def test_a_patch_to_a_private_http_endpoint_needs_a_new_key(
     client: AsyncClient,
 ) -> None:
-    """A LAN cleartext endpoint is a private target: the stored key may move there."""
+    """A LAN cleartext endpoint is allowed, but the stored key may not move there."""
     provider = await _create(client, "Umzug")
-    response = await client.patch(
+    refused = await client.patch(
         f"/api/settings/providers/{provider['id']}",
         json={"base_url": LAN_IP},
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["base_url"] == LAN_IP
-    assert response.json()["api_key_mask"] == "sk-…cret"  # the stored key is intact
+    assert refused.status_code == 422
+    assert refused.json()["detail"][0]["loc"] == ["body", "base_url"]
+    moved = await client.patch(
+        f"/api/settings/providers/{provider['id']}",
+        json={"base_url": LAN_IP, "api_key": "sk-umzug"},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["base_url"] == LAN_IP
+    assert moved.json()["api_key_mask"] == "sk-…mzug"
 
 
 async def test_a_patch_cannot_clear_the_name(client: AsyncClient) -> None:
@@ -1691,7 +1709,7 @@ async def test_a_probe_refuses_an_unknown_kind(client: AsyncClient) -> None:
 
 
 async def test_a_probe_stores_nothing(client: AsyncClient) -> None:
-    """A green probe leaves no provider, no profile, no audit row anywhere."""
+    """A green probe leaves no provider, no profile, no usage booking anywhere."""
     with chat_vendor() as vendor:
         green = await client.post(
             "/api/settings/providers/probe",
@@ -1706,9 +1724,83 @@ async def test_a_probe_stores_nothing(client: AsyncClient) -> None:
 
     assert (await client.get("/api/settings/providers")).json() == []
     async with Session() as session:
-        for model in (LLMProvider, ProviderProfile, LlmCall):
+        for model in (LLMProvider, ProviderProfile, LlmUsageDaily, LlmAttemptKey):
             count = await session.scalar(select(func.count()).select_from(model))
             assert (count or 0) == 0
+
+
+ORIGIN_KEY = "sk-origin-marker"
+
+
+async def test_provider_origin_binding(client: AsyncClient) -> None:
+    provider = await _create(client)
+    provider_id = UUID(str(provider["id"]))
+    path = f"/api/settings/providers/{provider['id']}"
+    before = await _stored(provider_id, "base_url", "api_key", "api_key_hint")
+    for changed in ("http://127.0.0.2:9/v1", "https://127.0.0.1:9/v1", "http://127.0.0.1:10/v1"):
+        for extra in ({}, {"api_key": ""}):
+            refused = await client.patch(path, json={"base_url": changed, **extra})
+            assert refused.status_code == 422, refused.text
+            assert refused.json()["detail"][0]["loc"] == ["body", "base_url"]
+            assert await _stored(provider_id, "base_url", "api_key", "api_key_hint") == before
+            assert load_key(provider_id, str(before[1])) == SECRET
+    cases = (
+        ("http://127.0.0.1:9/v1", "http://127.0.0.1:9/v2/"),
+        ("http://127.0.0.1/v1", "http://127.0.0.1:80/v1"),
+        ("https://api.vendor.example/v1", "https://api.vendor.example:443/v2"),
+    )
+    for index, (old, new) in enumerate(cases):
+        kept = await _create(client, f"Gleich {index}", base_url=old)
+        kept_id = UUID(str(kept["id"]))
+        kept_path = f"/api/settings/providers/{kept['id']}"
+        response = await client.patch(kept_path, json={"base_url": new})
+        assert response.status_code == 200, response.text
+        assert response.json()["base_url"] == new.rstrip("/")
+        assert load_key(kept_id, str((await _stored(kept_id, "api_key"))[0])) == SECRET
+    ok = await client.patch(path, json={"base_url": "http://127.0.0.2:9/v1", "api_key": ORIGIN_KEY})
+    assert ok.status_code == 200, ok.text
+    assert load_key(provider_id, str((await _stored(provider_id, "api_key"))[0])) == ORIGIN_KEY
+    keyless = await _create(client, "Leer", api_key=None)
+    free_path = f"/api/settings/providers/{keyless['id']}"
+    free = await client.patch(free_path, json={"base_url": "http://localhost:9/v1"})
+    assert free.status_code == 200 and free.json()["api_key_mask"] is None, free.text
+    assert free.json()["base_url"] == "http://localhost:9/v1"
+    legacy = await _create(client, "Alt", base_url=REMOTE)
+    legacy_id = UUID(str(legacy["id"]))
+    async with Session() as session:
+        row = await session.get(LLMProvider, legacy_id)
+        assert row is not None
+        row.base_url = None
+        await session.commit()
+    legacy_path = f"/api/settings/providers/{legacy['id']}"
+    refused = await client.patch(legacy_path, json={"base_url": "https://api.vendor.example/v2"})
+    assert refused.status_code == 422, refused.text
+    dflt = await client.patch(legacy_path, json={"base_url": "https://api.openai.com:443/v2"})
+    assert dflt.status_code == 200, dflt.text
+    assert await _stored(legacy_id, "base_url") == ("https://api.openai.com:443/v2",)
+    assert load_key(legacy_id, str((await _stored(legacy_id, "api_key"))[0])) == SECRET
+    with chat_vendor() as old, chat_vendor() as new:
+        provider = await _create(client, "Live", base_url=old.base_url)
+        model = await client.post(
+            "/api/settings/models",
+            json={"name": "Live", "provider_id": provider["id"], "model": "vendor-max"},
+        )
+        assert model.status_code == 201, model.text
+        model_id, path = model.json()["id"], f"/api/settings/providers/{provider['id']}"
+        refused = await client.patch(path, json={"base_url": new.base_url})
+        assert refused.status_code == 422, refused.text
+        assert new.received == []
+        tested = await client.post(f"/api/settings/models/{model_id}/test")
+        assert tested.status_code == 200 and tested.json()["ok"] is True
+        assert old.last["headers"]["authorization"] == f"Bearer {SECRET}"
+        new_key = "sk-new-origin-marker"
+        moved = await client.patch(path, json={"base_url": new.base_url, "api_key": new_key})
+        assert moved.status_code == 200, moved.text
+        retested = await client.post(f"/api/settings/models/{model_id}/test")
+        assert retested.status_code == 200 and retested.json()["ok"] is True
+        assert new.last["headers"]["authorization"] == f"Bearer {new_key}"
+        assert SECRET not in str(new.received)
+        assert all(new_key not in str(entry) for entry in old.received)
 
 
 def test_the_probe_route_rides_the_user_dependency() -> None:
@@ -1729,3 +1821,156 @@ def test_the_probe_route_rides_the_user_dependency() -> None:
     )
     calls = [dependency.call for dependency in route.dependant.dependencies]
     assert current_user_id in calls
+
+
+async def test_settings_http_audit_and_logs_hide_sentinels(
+    client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    key, prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    with chat_vendor() as vendor:
+        url = vendor.base_url
+        provider = await _create(client, base_url=url)
+        model = await client.post(
+            "/api/settings/models",
+            json={"name": "M", "provider_id": str(provider["id"]), "model": "m"},
+        )
+        vendor.refuse_requests(401, {"error": {"message": f"{key} {prose}", "type": "auth"}})
+        probe = await client.post(
+            "/api/settings/providers/probe",
+            json={"kind": "openai-chat", "base_url": url, "api_key": SECRET, "model": "m"},
+        )
+        tested = await client.post(f"/api/settings/models/{model.json()['id']}/test")
+        discovery = await client.get(f"/api/settings/providers/{provider['id']}/models")
+    for response in (probe, tested):
+        assert response.status_code == 200 and response.json()["ok"] is False
+        assert response.json()["error"] == "the endpoint refused the credential (401)"
+        assert key not in response.text and prose not in response.text
+    assert discovery.status_code == 502 and "model discovery failed" in discovery.text
+    assert key not in discovery.text + caplog.text and prose not in discovery.text + caplog.text
+    assert "model discovery failed for provider" in caplog.text
+    async with Session() as session:
+        bucket = (
+            await session.execute(
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'settings.test'")
+            )
+        ).one()
+        assert (bucket.calls, bucket.errors) == (1, 1)
+        profile = await session.get(ProviderProfile, UUID(model.json()["id"]))
+        assert profile is not None
+        assert profile.last_error_code == "provider-auth"
+        stored = (
+            await session.execute(
+                text(
+                    "SELECT coalesce("
+                    "(SELECT string_agg(row_to_json(t)::text, ' ') FROM llm_usage_daily t), ''"
+                    ") || ' ' || coalesce("
+                    "(SELECT string_agg(row_to_json(k)::text, ' ') FROM llm_attempt_keys k), ''"
+                    ")"
+                )
+            )
+        ).scalar_one()
+        assert key not in str(stored) and prose not in str(stored)
+    refusal = f'{{"error": {{"message": "{key} {prose}"}}}}'
+    with vendor_server(body=refusal, status=401) as vendor:
+        e_probe = await client.post(
+            "/api/settings/embedding-profiles/probe",
+            json={"name": "Form", "base_url": vendor.base_url, "model": "m"},
+        )
+    assert e_probe.status_code == 200 and e_probe.json()["ok"] is False
+    assert e_probe.json()["error"] == "the embedding endpoint answered 401"
+    assert key not in e_probe.text and prose not in e_probe.text
+
+
+class _MemoryKeyring(KeyringBackend):
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[service, username] = password
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def delete_password(self, service: str, username: str) -> None:
+        del self.entries[service, username]
+
+
+@pytest.fixture
+def memory_keyring(monkeypatch: pytest.MonkeyPatch) -> Iterator[_MemoryKeyring]:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    original, backend = keyring.get_keyring(), _MemoryKeyring()
+    keyring.set_keyring(backend)
+    yield backend
+    keyring.set_keyring(original)
+
+
+async def _dead_commit(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("the commit failed")
+
+
+async def test_keychain_provider_create_fails_clean(
+    client: AsyncClient,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await ProviderService(session, LOCAL_USER_ID).create(
+                ProviderCreate(name="Neu", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+            )
+    assert not memory_keyring.entries and not (await client.get("/api/settings/providers")).json()
+    assert SECRET not in caplog.text + str(raised.value)
+
+
+async def test_keychain_provider_replace_succeeds_rolls_back_and_compensates_update(
+    client: AsyncClient,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with chat_vendor() as vendor:
+        provider_id = UUID(str((await _create(client, base_url=vendor.base_url))["id"]))
+        path = f"/api/settings/providers/{provider_id}"
+        assert load_key(provider_id, "") == SECRET
+        ok = await client.patch(path, json={"api_key": "sk-test-ok-1111"})
+        assert ok.status_code == 200 and load_key(provider_id, "") == "sk-test-ok-1111"
+        update = ProviderUpdate(api_key=NEW_PROVIDER_KEY)
+        async with Session() as session:
+            monkeypatch.setattr(session, "commit", _dead_commit)
+            with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+                await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+        assert load_key(provider_id, "") == "sk-test-ok-1111"
+        monkeypatch.setattr(ProviderRepository, "update", _dead_commit)
+        async with Session() as session:
+            with pytest.raises(RuntimeError, match="commit failed"):
+                await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+        assert load_key(provider_id, "") == "sk-test-ok-1111"
+        assert await _stored(provider_id, "api_key", "api_key_hint") == ("", "1111")
+        assert (await client.get(f"{path}/models")).status_code == 200
+        assert vendor.last["headers"]["authorization"] == "Bearer sk-test-ok-1111"
+    text = caplog.text + str(raised.value)
+    assert all(m not in text for m in (SECRET, "sk-test-ok-1111", NEW_PROVIDER_KEY, SECRET[-4:]))
+
+
+async def test_fernet_provider_create_and_replace_failures_leave_state_unchanged(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).create(
+                ProviderCreate(name="Neu", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+            )
+    assert (await client.get("/api/settings/providers")).json() == []
+    provider_id = UUID(str((await _create(client))["id"]))
+    before = await _stored(provider_id, "api_key", "api_key_hint")
+    update = ProviderUpdate(api_key=NEW_PROVIDER_KEY)
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await ProviderService(session, LOCAL_USER_ID).update(provider_id, update)
+    assert await _stored(provider_id, "api_key", "api_key_hint") == before
+    assert load_key(provider_id, str(before[0])) == SECRET
+    assert all(m not in caplog.text + str(raised.value) for m in (SECRET, NEW_PROVIDER_KEY))

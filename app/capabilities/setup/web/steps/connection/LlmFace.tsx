@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { client, type Preset } from "@shell/lib/api/client";
+import { useProviderFailureText } from "@shell/lib/api/providerFailure";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { Icon } from "@shell/ui/icons";
@@ -90,6 +91,7 @@ export function LlmFace({
   onGreen: (green: boolean) => void;
 }) {
   const t = useTranslation();
+  const failureText = useProviderFailureText();
   const [presets, setPresets] = useState<KnownPreset[] | null>(null);
   const [presetsFailed, setPresetsFailed] = useState(false);
   const [probe, setProbe] = useState<Probe>(IDLE);
@@ -345,10 +347,10 @@ export function LlmFace({
                     : t("setup.connection.llm.failed")}
                 </span>
                 {!probe.refused && probe.error !== null && probe.error !== "" && (
-                  // The endpoint's own sentence: full danger ink — the
-                  // ported steps dropped alpha-dimmed ink below AA once
-                  // already; the hierarchy is the size, not the opacity.
-                  <span className="text-meta text-danger">{probe.error}</span>
+                  // The bounded failure category in the reader's language —
+                  // the kernel's safe English sentence never reaches the
+                  // face raw. Full danger ink: the hierarchy is the size.
+                  <span className="text-meta text-danger">{failureText(probe.error)}</span>
                 )}
               </span>
             </div>

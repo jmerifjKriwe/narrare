@@ -27,7 +27,7 @@ from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
 from app.kernel.llm.contract import UnknownProviderKindError
-from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
+from app.kernel.llm.models import LlmAttemptKey, LLMProvider, LlmUsageDaily, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.provision import (
     REMOTE_KINDS,
@@ -420,6 +420,7 @@ async def test_a_probe_answers_green_against_a_serving_endpoint() -> None:
     assert request["path"] == "/v1/chat/completions"
     assert request["headers"]["authorization"] == f"Bearer {SECRET}"
     assert request["body"]["model"] == "vendor-max"
+    assert request["body"].get("max_tokens") == 4_096
 
 
 async def test_a_probe_against_a_dead_endpoint_answers_red() -> None:
@@ -490,7 +491,8 @@ async def test_a_probe_stores_no_rows(user: User, session: AsyncSession) -> None
     async with Session() as fresh:
         assert await _count(fresh, LLMProvider) == 0
         assert await _count(fresh, ProviderProfile) == 0
-        assert await _count(fresh, LlmCall) == 0
+        assert await _count(fresh, LlmUsageDaily) == 0
+        assert await _count(fresh, LlmAttemptKey) == 0
 
 
 async def test_value_built_and_profile_built_adapters_are_one_construction(

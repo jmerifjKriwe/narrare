@@ -3,8 +3,8 @@ capability's third page, proven over browser, API and Postgres.
 
 The page opens empty on a fresh instance (the empty-state text, the hub
 door current, the document title naming the page). A fake-kind provider's
-model test lands a real audit row (``settings.test``, the fake answers
-locally — no network ever leaves), and the page then shows the row with
+model test lands an anonymous usage booking (``settings.test``, the fake answers
+locally — no network ever leaves), and the page then shows the bucket with
 its fake-zero cost as a real figure, in the by-task table and in the
 by-model table under the fake profile's model id. Switching back to the
 previously viewed 7-day period fetches the new row too. The whole trip runs in one

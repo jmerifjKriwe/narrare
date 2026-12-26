@@ -9,7 +9,6 @@ support one, never a requirement.
 
 import json
 
-import httpx
 import pytest
 
 from app.kernel.embeddings import FakeEmbeddingProvider
@@ -18,6 +17,7 @@ from app.kernel.embeddings.openai_compat import (
     OpenAICompatibleEmbeddingProvider,
     OpenAIEmbeddingSettings,
 )
+from app.kernel.errors import SafeRuntimeError
 from app.kernel.tests.vendor_server import vendor_server
 
 TEXTS = ["Der Leuchtturm war dunkel.", "Der Nebel hob sich vom See."]
@@ -144,7 +144,7 @@ async def test_a_refusal_in_a_later_batch_stops_the_call() -> None:
             body=refusal,
             statuses=[200, 401],
         ) as vendor,
-        pytest.raises(httpx.HTTPStatusError),
+        pytest.raises(RuntimeError, match="401"),
     ):
         await _provider(vendor.base_url, batch_size=2).embed(texts)
 
@@ -200,12 +200,46 @@ async def test_no_texts_means_no_request() -> None:
 
 
 async def test_a_refused_request_raises() -> None:
-    refusal = json.dumps({"error": {"message": "Incorrect API key provided"}})
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
+    refusal = json.dumps({"error": {"message": marker}})
     with (
         vendor_server(body=refusal, status=401) as vendor,
-        pytest.raises(httpx.HTTPStatusError),
+        pytest.raises(RuntimeError, match="401") as raised,
     ):
         await _provider(vendor.base_url).embed(TEXTS[:1])
+    assert marker not in str(raised.value)
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18",
+        {"data": "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"},
+        {"data": [None]},
+        {"data": [{"index": 0}]},
+        {"data": [{"index": True, "embedding": [0.1]}]},
+        {"data": [{"index": 0, "embedding": "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"}]},
+        {"data": [{"index": 0, "embedding": [0.1, "SENTINEL-PROSE-18"]}]},
+    ],
+)
+async def test_a_response_of_an_unexpected_shape_is_a_safe_refusal(payload: object) -> None:
+    """A well-formed JSON body of the wrong shape is a fixed safe refusal.
+
+    It never leaks a raw TypeError/KeyError (or the payload's text) out of
+    the adapter: the sentence is ours, with no chained cause.
+    """
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    with (
+        vendor_server(body=json.dumps(payload)) as vendor,
+        pytest.raises(SafeRuntimeError) as raised,
+    ):
+        await _provider(vendor.base_url).embed(TEXTS[:1])
+    failure = raised.value
+    assert str(failure) == "the embedding endpoint answered an unexpected shape"
+    assert marker_key not in str(failure) and marker_prose not in str(failure)
+    assert failure.__cause__ is None
+    assert failure.__context__ is None
 
 
 def test_a_remote_provider_without_a_key_reports_what_it_needs() -> None:
@@ -240,8 +274,19 @@ def test_an_unset_or_blank_batch_size_keeps_the_default(
 def test_a_configured_batch_size_is_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.kernel.network import endpoint_origin
+
     monkeypatch.setenv("NARRE_EMBEDDING_BATCH_SIZE", "1")
     assert OpenAIEmbeddingSettings.from_environment().batch_size == 1
+    default = "https://api.openai.com"
+    monkeypatch.delenv("NARRE_EMBEDDING_BASE_URL", raising=False)
+    assert endpoint_origin(OpenAIEmbeddingSettings.from_environment().base_url) == default
+    for value, expected in (
+        ("", default),
+        ("http://127.0.0.1:11434/v1/", "http://127.0.0.1:11434"),
+    ):
+        monkeypatch.setenv("NARRE_EMBEDDING_BASE_URL", value)
+        assert endpoint_origin(OpenAIEmbeddingSettings.from_environment().base_url) == expected
 
 
 @pytest.mark.parametrize("value", ["0", "-4", "zwölf", "1.5"])

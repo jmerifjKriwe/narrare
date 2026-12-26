@@ -1,7 +1,8 @@
 """The migration environment.
 
-The URL comes from ``NARRE_DATABASE_URL`` — the only URL source, which is
-why alembic.ini carries none — and the table set is the models': every
+The URL comes from ``NARRE_DATABASE_URL`` — the only URL source (the
+migration command sets it to the privileged migration URL while it holds the
+lock), which is why alembic.ini carries none — and the table set is the models': every
 registering module is imported through ``register_models`` (the four kernel
 model modules, then each capability's via the generated registry, because
 the kernel may not name a capability) for its registration side effect on

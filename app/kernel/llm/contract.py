@@ -8,11 +8,13 @@ becomes; every other endpoint failure propagates unclassified.
 """
 
 import re
+from asyncio import CancelledError
 from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
-from typing import Protocol
+from enum import StrEnum
+from typing import Final, Protocol
 
-from app.kernel.errors import DomainError, ErrorCode
+from app.kernel.errors import DomainError, ErrorCode, SafeError, SafeRuntimeError, safe_error_text
 
 SOURCE_PREFIX = "SOURCE: "
 """A prompt that wants its answer to quote a supplied passage marks it with this
@@ -133,9 +135,12 @@ class CompletionRequest:
     response_schema: dict[str, object] | None = None
 
     @classmethod
-    def user(cls, prompt: str) -> CompletionRequest:
-        """The one-turn request every consumer builds today."""
-        return cls(messages=(Message(role="user", content=prompt),))
+    def user(cls, prompt: str, *, max_tokens: int | None = None) -> CompletionRequest:
+        """The one-turn request every consumer builds today, with an optional limit."""
+        return cls(
+            messages=(Message(role="user", content=prompt),),
+            max_tokens=max_tokens,
+        )
 
 
 @dataclass(frozen=True)
@@ -147,12 +152,15 @@ class Delta:
 
 @dataclass(frozen=True)
 class Usage:
-    """The token counts the provider reports for the call."""
+    """The token counts the provider reports for the call.
+
+    A count the provider did not report stays ``None`` (unknown), never 0.
+    """
 
     # nosemgrep
-    input_tokens: int
+    input_tokens: int | None
     # nosemgrep
-    output_tokens: int
+    output_tokens: int | None
 
 
 @dataclass(frozen=True)
@@ -163,11 +171,59 @@ class Done:
 DONE = Done()
 """The singleton terminal event, so ``is DONE`` identifies it."""
 
+DEFAULT_REQUEST_TIMEOUT: Final = 300.0
+"""The shared default total budget for one provider attempt in seconds.
+
+The same 300 s read bound both adapters carried before the attempt-wide budget:
+a profile's ``request_timeout`` overrides it, and when unset this bound covers
+the whole attempt — connect, response headers and every streamed chunk.
+"""
+
+
+class CompletionReason(StrEnum):
+    """Why one provider attempt's stream ended; internal, never persisted.
+
+    ``MARKER`` is the provider's own completion marker arriving (the wire's
+    ``[DONE]`` or ``message_stop``); ``EOF`` is input ending without it;
+    ``ABORTED`` is a consumer closing or cancelling the stream; ``TIME_BUDGET``
+    is the attempt's wall-clock budget expiring.
+    """
+
+    MARKER = "marker"
+    EOF = "eof"
+    ABORTED = "aborted"
+    TIME_BUDGET = "time-budget"
+
+
+class IncompleteStreamError(SafeRuntimeError):
+    """The provider stream ended at EOF without its completion marker."""
+
+    reason: Final = CompletionReason.EOF
+
+    def __init__(self) -> None:
+        super().__init__("the provider stream ended before its completion marker")
+
+
+class ProviderTimeoutError(SafeRuntimeError):
+    """A transport wait (connect or read) timed out before the total budget did."""
+
+    def __init__(self) -> None:
+        super().__init__("the provider call timed out")
+
+
+class StreamTimeBudgetError(SafeRuntimeError):
+    """The provider attempt exhausted its total wall-clock budget."""
+
+    reason: Final = CompletionReason.TIME_BUDGET
+
+    def __init__(self) -> None:
+        super().__init__("the provider call timed out (time budget exceeded)")
+
 
 type CompletionEvent = Delta | Usage | Done
 
 
-class ModelNotFoundError(RuntimeError):
+class ModelNotFoundError(SafeError, RuntimeError):
     """The endpoint answered "no such model": the configured name does not exist there.
 
     ``model`` carries the asked-for string, so a message can name the row to
@@ -219,16 +275,32 @@ class UnknownProviderKindError(ValueError):
 def error_code(failure: BaseException) -> ErrorCode:
     """The wire code a stream failure becomes: a member of the closed list, never prose.
 
-    The two typed failures map to their codes; anything else — an endpoint
-    answering the wrong shape, a wire that died mid-frame — is unclassified
-    by contract, so it rides as ``unknown`` and the surfaces say the one
-    generic sentence.
+    The typed failures and task cancellation map to their codes; anything else
+    — an endpoint answering the wrong shape, a wire that died mid-frame — is
+    unclassified by contract, so it rides as ``unknown`` and the surfaces say
+    the one generic sentence.
     """
     if isinstance(failure, ModelNotFoundError):
         return ErrorCode.MODEL_NOT_FOUND
     if isinstance(failure, ProviderAuthError):
         return ErrorCode.PROVIDER_AUTH
+    if isinstance(
+        failure,
+        IncompleteStreamError | ProviderTimeoutError | StreamTimeBudgetError | CancelledError,
+    ):
+        return ErrorCode.PROVIDER_ERROR
     return ErrorCode.UNKNOWN
+
+
+def safe_failure_detail(failure: BaseException) -> str:
+    """The display-and-log-safe sentence for a provider failure, or "" for a foreign one.
+
+    The auth refusal is always the fixed sentence and every :class:`SafeError`
+    keeps our own text; a foreign SDK or transport error yields "".
+    """
+    if isinstance(failure, ProviderAuthError):
+        return "the endpoint refused the credential (401)"
+    return safe_error_text(failure)
 
 
 class TextProvider(Protocol):

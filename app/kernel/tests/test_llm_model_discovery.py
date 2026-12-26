@@ -232,10 +232,12 @@ async def test_a_list_body_off_the_wire_shape_is_a_discovery_failure(body: bytes
 
 
 async def test_an_unreachable_endpoint_is_a_discovery_failure() -> None:
-    """A transport failure becomes the typed discovery failure, cause chained."""
+    """A transport failure becomes the typed discovery failure, cause dropped."""
+
+    marker = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
+        raise httpx.ConnectError(marker, request=request)
 
     with pytest.raises(ModelDiscoveryError) as raised:
         await fetch_model_ids(
@@ -246,4 +248,6 @@ async def test_an_unreachable_endpoint_is_a_discovery_failure() -> None:
             protocol_headers={},
             transport=httpx.MockTransport(handler),
         )
-    assert isinstance(raised.value.__cause__, httpx.ConnectError)
+    assert raised.value.__cause__ is None
+    assert str(raised.value) == "model discovery failed"
+    assert marker not in str(raised.value)

@@ -1,9 +1,11 @@
 """Knowledge's background jobs: handlers the api app discovers by convention.
 
 One job kind, one function (spec §9 D10). A handler receives its own session
-and owns its transaction: the provider call, the filed rows and the audit row
-all ride one commit at the end — a malformed answer raises before any row
-exists, and the lane records the failure with nothing written.
+and owns its terminal transaction: the rows it files land in one commit at the
+end. Each real provider attempt is booked anonymously in its own short
+transaction via ``book_attempt``, so a malformed answer raises before any
+filed row exists — no run, entities or findings land — while the failed
+attempt is still counted in the usage buckets and the lane records the failure.
 
 The handlers live in extraction.py, consistency.py and reembed.py, their
 shared parsing in parsing.py and their prose assembly in prose.py; this

@@ -32,7 +32,7 @@ and owe no write. Every face clears the axe WCAG A/AA floor, light and dark.
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
@@ -40,6 +40,7 @@ from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
+    assign_continuation_to_standin,
     await_stored_body,
     continue_scene,
     create_chapter,
@@ -48,7 +49,6 @@ from app.capabilities.writing.e2e.helpers import (
     upload_passage,
     write_scene,
 )
-from app.capabilities.writing.passages import PASSAGES_HEADING
 from app.kernel.llm.fake import (
     MARKED_CONTINUATION_INSTRUCTION,
     STREAM_CHUNK_DELAY_ENV,
@@ -59,6 +59,7 @@ from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
 from app.kernel.testing.texts import t
+from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -139,18 +140,32 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
     assert "done" in names
     assert "error" not in names
 
-    # The honest check: the call left its row, named for the scene's novel.
+    # The honest check: the attempt left its anonymous usage booking.
     audit = rows(
         DATABASE,
-        "SELECT task_key, status, novel_id, response_text, cost_usd FROM llm_calls",
+        "SELECT task_key, calls, errors, input_tokens, output_tokens, cost_usd"
+        " FROM llm_usage_daily",
     )
     assert len(audit) == 1
-    task_key, status, novel_id, response_text, cost_usd = audit[0]
+    task_key, calls, errors, input_tokens, output_tokens, cost_usd = audit[0]
     assert task_key == "writing.continuation"
-    assert status == "ok"
-    assert str(novel_id) == str(novel["id"])
-    assert response_text == "".join(FakeProvider.CHUNKS)
+    assert (calls, errors) == (1, 0)
+    assert input_tokens > 0 and output_tokens > 0
     assert cost_usd == 0.0
+
+
+def _standin_prompt(vendor: ChatVendor) -> str:
+    """The prompt text the configured stand-in received in its latest call."""
+    body = cast("dict[str, object] | None", vendor.last["body"])
+    if body is None:
+        return ""
+    contents: list[str] = []
+    for message in cast("list[object]", body.get("messages", [])):
+        if isinstance(message, dict):
+            content = cast("dict[str, object]", message).get("content")
+            if isinstance(content, str):
+                contents.append(content)
+    return "\n".join(contents)
 
 
 def test_a_trimmed_passages_override_places_the_attached_research(installed: object) -> None:
@@ -165,17 +180,19 @@ def test_a_trimmed_passages_override_places_the_attached_research(installed: obj
     _attach_passage(str(scene["id"]), passage)
     _save_continuation_override(str(novel["id"]), TRIMMED_OVERRIDE)
 
-    response = continue_scene(str(scene["id"]))
+    with chat_vendor() as vendor:
+        assign_continuation_to_standin(vendor.base_url)
+        response = continue_scene(str(scene["id"]))
 
-    assert response.status_code == 200
-    names = event_names(response.text)
-    assert "done" in names
-    assert "error" not in names
-    audit = rows(DATABASE, "SELECT prompt_text FROM llm_calls")
-    assert len(audit) == 1
-    prompt_text = audit[0][0]
-    assert PASSAGES_HEADING in prompt_text
-    assert passage in prompt_text
+        assert response.status_code == 200
+        names = event_names(response.text)
+        assert "done" in names
+        assert "error" not in names
+        assert passage in _standin_prompt(vendor)
+        assert rows(
+            DATABASE,
+            "SELECT task_key, calls, errors FROM llm_usage_daily",
+        ) == [("writing.continuation", 1, 0)]
 
 
 def test_an_override_omitting_attached_passages_is_refused(installed: object) -> None:
@@ -192,7 +209,7 @@ def test_an_override_omitting_attached_passages_is_refused(installed: object) ->
     assert response.status_code == 200
     assert event_names(response.text).count("error") == 1
     assert '"code": "prompt-refused"' in response.text
-    assert rows(DATABASE, "SELECT count(*) FROM llm_calls") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM llm_usage_daily") == [(0,)]
 
 
 # --- The UI legs (W4 Task 16): ghost text + the prompt bar -----------------
@@ -538,9 +555,9 @@ def test_a_quick_pill_round_trips_its_prompt(page: Page, installed: Stack) -> No
     payload = saved.value.request.post_data_json
     assert payload is not None
     assert payload["body"] == JOINED
-    # The call left its audit row — the prompt changed the prompt alone.
-    audit = rows(DATABASE, "SELECT task_key, status FROM llm_calls")
-    assert audit == [("writing.continuation", "ok")]
+    # The attempt left its anonymous booking — the prompt changed the prompt alone.
+    audit = rows(DATABASE, "SELECT task_key, calls, errors FROM llm_usage_daily")
+    assert audit == [("writing.continuation", 1, 0)]
 
 
 def test_the_input_instruction_round_trips(page: Page, installed: Stack) -> None:
@@ -579,7 +596,7 @@ def test_an_overlong_instruction_is_refused_before_the_wire(page: Page, installe
     expect(refusal).to_be_visible()
     expect(page.get_by_role("button", name=PILL)).to_have_count(0)
     assert continues == []
-    assert rows(DATABASE, "SELECT count(*) FROM llm_calls") == [(0,)]
+    assert rows(DATABASE, "SELECT count(*) FROM llm_usage_daily") == [(0,)]
     assert_accessible(page)
 
     # Back within the bound, the same field sends — the refusal was honest.

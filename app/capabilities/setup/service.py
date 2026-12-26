@@ -11,7 +11,6 @@ a key that was already stored is erased: no orphaned secret behind rows that
 never landed. Continuing without AI is the explicit exception (``ai_disabled``).
 """
 
-import contextlib
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
@@ -41,12 +40,11 @@ from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.provision import (
     create_default_profile,
     create_provider,
-    erase_provisioned_key,
     gate_endpoint,
     probe_provider,
     store_key,
 )
-from app.kernel.secrets import NoKeyStoreError, can_store_key
+from app.kernel.secrets import NoKeyStoreError, can_store_key, erase_new_key
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -308,12 +306,11 @@ class SetupService:
                         # The carried key is stored on the flushed profile,
                         # the settings create's own ordering — the column
                         # holds what the two-tier store returned, the hint
-                        # the last four characters. The id is remembered for
-                        # the failed-commit erasure beside the provider's.
+                        # the last four characters; store the id first to erase on failure.
+                        embedding_key_id = endpoint_profile.id
                         column, hint = store_key(endpoint_profile.id, branch.api_key)
                         endpoint_profile.api_key = column
                         endpoint_profile.api_key_hint = hint
-                        embedding_key_id: UUID | None = endpoint_profile.id
             # The one commit: user, provider, default profile, embedding profile,
             # novel and defaults land together or not at all.
             await self.session.commit()
@@ -321,8 +318,7 @@ class SetupService:
             await self.session.rollback()
             for key_id in (provider_id, embedding_key_id):
                 if key_id is not None:
-                    with contextlib.suppress(Exception):
-                        erase_provisioned_key(key_id)
+                    erase_new_key(key_id)
             raise
         return SetupResult(
             novel_id=novel.id,

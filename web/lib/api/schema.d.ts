@@ -184,6 +184,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/consistency/{novel_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Consistency
+         * @description The read-only preview of the whole-novel consistency plan.
+         *
+         *     Resolves the serving provider, loads the owned novel and its chapters,
+         *     scenes and effective canon, renders the effective prompt and computes the
+         *     plan and its digest. Makes no provider call and writes nothing; raise
+         *     HTTP 404 for an absent or unowned novel, HTTP 409 for provider refusals
+         *     or a budget that leaves no user-text room.
+         */
+        get: operations["preview_consistency_api_knowledge_consistency__novel_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/documents": {
         parameters: {
             query?: never;
@@ -197,6 +223,10 @@ export interface paths {
         /**
          * Upload Document
          * @description Ingest a text file. Plain text only; the body is decoded as UTF-8.
+         *
+         *     Read at most MAX_UPLOAD_BYTES + 1 bytes: enough to know the body is too
+         *     large without holding or decoding the rest. An oversized upload raises
+         *     DocumentTooLargeError (HTTP 413) before any decoding or ingestion.
          */
         post: operations["upload_document_api_knowledge_documents_post"];
         delete?: never;
@@ -504,6 +534,32 @@ export interface paths {
          *     when the novel's extraction lane holds work this request cannot reuse.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/extraction/{novel_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Extraction
+         * @description The read-only preview of one chapter's extraction plan.
+         *
+         *     Resolves the serving provider, loads the owned novel, chapter and scenes,
+         *     renders the effective prompt and computes the plan and its digest. Makes
+         *     no provider call and writes nothing; raise HTTP 404 for an absent or
+         *     unowned novel or chapter, HTTP 409 for provider refusals or a budget that
+         *     leaves no user-text room.
+         */
+        get: operations["preview_extraction_api_knowledge_extraction__novel_id__plan_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1219,7 +1275,8 @@ export interface paths {
          *     Absent body (or content) tests the saved effective. The draft passes the
          *     save gate before any provider call and is never persisted; the call
          *     rides the key's task assignment and its own real context assembly; the
-         *     answer streams and lands only in the audit row the task's calls share.
+         *     answer streams and only anonymous usage totals plus the profile's safe
+         *     failure mark are booked.
          */
         post: operations["live_test_prompt_api_prompts__key__live_test_post"];
         delete?: never;
@@ -1757,7 +1814,7 @@ export interface paths {
          * Probe Provider Endpoint
          * @description One short completion against the endpoint the form names, by value.
          *
-         *     The wizard's "Verbindung prüfen": stores nothing — no row, no audit row,
+         *     The wizard's "Verbindung prüfen": stores nothing — no row, no usage booking,
          *     no keyring write — so the step can test before anything is saved. The
          *     user dependency rides every settings route; storing nothing removes the
          *     session from this one, not the user. The gate's refusals keep the
@@ -1829,7 +1886,7 @@ export interface paths {
          * @description The effective provider per known task key, for the page's task list.
          *
          *     Reads only: each row is the resolution cascade's answer, never a write
-         *     and never an audit row. A provider whose key its tier can no longer
+         *     and never a usage booking. A provider whose key its tier can no longer
          *     produce fails the read by name — the coded 503, as discovery answers
          *     the same class — so a lost key is never a bare 500.
          */
@@ -2278,6 +2335,66 @@ export interface paths {
          * @description Create a chapter; return HTTP 404 for a missing novel or HTTP 409 if setup is required.
          */
         post: operations["create_chapter_api_writing_novels__novel_id__chapters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/displaced-scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Displaced Scenes
+         * @description List a novel's assigned rescue rows, newest import first (metadata only).
+         */
+        get: operations["list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Displaced Scene
+         * @description Return one rescue row's metadata and stored text under its novel.
+         */
+        get: operations["get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Displaced Scene
+         * @description Restore a rescue row as a new scene in a chapter of the same novel.
+         */
+        post: operations["restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3006,6 +3123,28 @@ export interface components {
             weekly_average: number;
         };
         /**
+         * AnalysisPlanRead
+         * @description One analysis's read-only plan: the retry frame, estimated cost and slices.
+         */
+        AnalysisPlanRead: {
+            /** Analysis */
+            analysis: string;
+            /** Answer Retries */
+            answer_retries: number;
+            /** Estimated Cost Usd */
+            estimated_cost_usd: number | null;
+            /** Job Attempts */
+            job_attempts: number;
+            /** Max Calls */
+            max_calls: number;
+            /** Plan Digest */
+            plan_digest: string;
+            /** Planned Calls */
+            planned_calls: number;
+            /** Segments */
+            segments: components["schemas"]["PlannedSegmentRead"][];
+        };
+        /**
          * ArchiveInvalidRead
          * @description The 422 detail when the archive itself is unreadable or malformed.
          */
@@ -3523,6 +3662,14 @@ export interface components {
             job_id: string;
         };
         /**
+         * ConsistencyRequest
+         * @description The consistency enqueue's optional confirmation digest.
+         */
+        ConsistencyRequest: {
+            /** Plan Digest */
+            plan_digest?: string | null;
+        };
+        /**
          * DefaultProfileBody
          * @description The default handover's wire body: the facts nested under
          *     ``detail``, as every ``HTTPException`` body is.
@@ -3609,6 +3756,99 @@ export interface components {
              * @default
              */
             old_sep_before: string;
+        };
+        /**
+         * DisplacedSceneDetailRead
+         * @description One rescue row with the stored body it keeps.
+         */
+        DisplacedSceneDetailRead: {
+            /** Chapter Id */
+            chapter_id: string | null;
+            /** Chapter Title */
+            chapter_title: string | null;
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Position */
+            position: number | null;
+            /**
+             * Source Scene Id
+             * Format: uuid
+             */
+            source_scene_id: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * DisplacedSceneRead
+         * @description One rescue row's metadata: a displaced scene kept by a replacing import.
+         *
+         *     ``id`` is the version row id, ``source_scene_id`` the original scene
+         *     id; ``title``, ``chapter_id``, ``chapter_title`` and ``position``
+         *     are the source scene and chapter metadata captured under the book lock.
+         */
+        DisplacedSceneRead: {
+            /** Chapter Id */
+            chapter_id: string | null;
+            /** Chapter Title */
+            chapter_title: string | null;
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Position */
+            position: number | null;
+            /**
+             * Source Scene Id
+             * Format: uuid
+             */
+            source_scene_id: string;
+            /** Title */
+            title: string | null;
+        };
+        /**
+         * DisplacedSceneRestore
+         * @description The rescue restore body: the owned chapter to append the new scene to.
+         */
+        DisplacedSceneRestore: {
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
         };
         /**
          * DocumentEmptyBody
@@ -4402,7 +4642,7 @@ export interface components {
         };
         /**
          * ExtractionRequest
-         * @description Which chapter of the novel the worker should read.
+         * @description Which chapter of the novel the worker should read, and its confirmation.
          */
         ExtractionRequest: {
             /**
@@ -4410,6 +4650,8 @@ export interface components {
              * Format: uuid
              */
             chapter_id: string;
+            /** Plan Digest */
+            plan_digest?: string | null;
         };
         /**
          * FieldRefusalRead
@@ -4841,8 +5083,9 @@ export interface components {
          *     four state fields are the settings row's marks, read-only facts:
          *     ``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`
          *     with the provider's vendor — no second lookup path), and the
-         *     ``last_error_*`` pair is the model's newest audit row, kept only when that
-         *     call failed, so a later success clears the mark. ``catalog_max_output_tokens``
+         *     ``last_error_*`` pair is the profile's slim safe failure mark, kept only
+         *     when the newest attempt was a coded failure, so a later clean call clears
+         *     the mark. ``catalog_max_output_tokens``
          *     is that same lookup's own output ceiling for the model string — beside,
          *     never merged into, the model's stored ``max_output_tokens``, whose column
          *     keeps its own meaning (the one ceiling a custom choice is bounded by).
@@ -5284,6 +5527,49 @@ export interface components {
             field: "output_profile";
             /** Limit */
             limit: number;
+        };
+        /**
+         * PlanRefusalBody
+         * @description A plan refusal's wire body: the facts nested under ``detail``.
+         */
+        PlanRefusalBody: {
+            detail: components["schemas"]["PlanRefusalDetail"];
+        };
+        /**
+         * PlanRefusalDetail
+         * @description A plan refusal's facts: the stale, budget or prompt-refusal code and sentence.
+         */
+        PlanRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "proposal-stale" | "budget-refused" | "prompt-refused";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * PlannedSegmentRead
+         * @description One planned provider call's slice: which chapter, which span, which call.
+         */
+        PlannedSegmentRead: {
+            /** Call */
+            call: number;
+            /**
+             * Chapter Id
+             * Format: uuid
+             */
+            chapter_id: string;
+            /** Chars */
+            chars: number;
+            /** End */
+            end: number;
+            /** Position */
+            position: number;
+            /** Start */
+            start: number;
+            /** Title */
+            title: string;
         };
         /**
          * PlanningErrorRead
@@ -6226,48 +6512,14 @@ export interface components {
             structure_id: string;
         };
         /**
-         * RunCallRead
-         * @description One audited provider call's identification: never its prompt or
-         *     response text (decision D6).
-         */
-        RunCallRead: {
-            /** Cost Usd */
-            cost_usd: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Error Code */
-            error_code: string | null;
-            /** Input Tokens */
-            input_tokens: number | null;
-            /** Latency Ms */
-            latency_ms: number;
-            /** Model */
-            model: string;
-            /** Output Tokens */
-            output_tokens: number | null;
-            /** Prompt Key */
-            prompt_key: string | null;
-            /** Provider Kind */
-            provider_kind: string;
-            /** Status */
-            status: string;
-            /** Task Key */
-            task_key: string;
-        };
-        /**
          * RunDetailRead
-         * @description One run in full: source metadata, per-call identification and the
-         *     findings it filed (empty for extraction runs — suggestions carry no
-         *     run link in 2.1).
+         * @description One run in full: source metadata and the findings it filed (empty for
+         *     extraction runs — suggestions carry no run link in 2.1). No per-call
+         *     list exists after the anonymous-usage cut.
          */
         RunDetailRead: {
             /** Analysis */
             analysis: string;
-            /** Calls */
-            calls: components["schemas"]["RunCallRead"][];
             /**
              * Created At
              * Format: date-time
@@ -8046,9 +8298,9 @@ export interface components {
         };
         /**
          * UsageRead
-         * @description One run's usage record, derived from the `llm_calls` audit at read
-         *     time (contract 2.1, design section 6.3). A figure is NULL when any
-         *     counted call did not report it — unknown is never read as zero. A
+         * @description One run's usage record, read from the run's aggregated snapshot
+         *     columns (contract 2.1, design section 6.3). A figure is NULL when any
+         *     counted attempt did not report it — unknown is never read as zero. A
          *     deterministic run (no provider call) reads calls/errors 0 with every
          *     figure NULL.
          */
@@ -8074,7 +8326,7 @@ export interface components {
          *     ``sum(by_task.calls) == totals.calls`` holds by construction. Both
          *     groupings come from the one statement that reads them, so they
          *     partition the same snapshot and ``sum(by_model.calls) == totals.calls``
-         *     holds likewise (never by a second read racing a committing call).
+         *     holds likewise.
          */
         UsageSummary: {
             /** By Model */
@@ -8823,7 +9075,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConsistencyRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -8843,13 +9099,71 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, the confirmation is stale, or the lane already holds a job */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["PlanRefusalBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
+                };
+            };
+        };
+    };
+    preview_consistency_api_knowledge_consistency__novel_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisPlanRead"];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Setup required, no model serves, the prompt cannot render, or the analysis does not fit the model's context window */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["PlanRefusalBody"];
                 };
             };
             /** @description Validation Error */
@@ -9648,13 +9962,73 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, the plan is stale, its budget leaves no room, or the lane already holds a job */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["PlanRefusalBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
+                };
+            };
+        };
+    };
+    preview_extraction_api_knowledge_extraction__novel_id__plan_get: {
+        parameters: {
+            query: {
+                chapter_id: string;
+            };
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisPlanRead"];
+                };
+            };
+            /** @description Novel or chapter not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Setup required, no model serves, the prompt cannot render, or the chapter does not fit the model's context window */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["LlmNotConfiguredBody"] | components["schemas"]["PlanRefusalBody"];
                 };
             };
             /** @description Validation Error */
@@ -13951,6 +14325,132 @@ export interface operations {
             };
             /** @description Setup required */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplacedSceneRead"][];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplacedSceneDetailRead"];
+                };
+            };
+            /** @description Novel or displaced scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplacedSceneRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Novel, displaced scene or chapter not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

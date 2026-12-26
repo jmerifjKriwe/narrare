@@ -17,7 +17,7 @@ from app.capabilities.settings.schemas import (
     SettingsErrorRead,
     TaskEffectiveRead,
 )
-from app.kernel.configuration import fakes_allowed
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.llm.models import DEFAULT_OUTPUT_PROFILE
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -87,7 +87,7 @@ async def list_tasks(service: ModelServiceDep) -> list[TaskEffectiveRead]:
     """The effective provider per known task key, for the page's task list.
 
     Reads only: each row is the resolution cascade's answer, never a write
-    and never an audit row. A provider whose key its tier can no longer
+    and never a usage booking. A provider whose key its tier can no longer
     produce fails the read by name — the coded 503, as discovery answers
     the same class — so a lost key is never a bare 500.
     """

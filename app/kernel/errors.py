@@ -59,7 +59,22 @@ class ErrorCode(StrEnum):
     UNKNOWN = "unknown"
 
 
-class DomainError(Exception):
+class SafeError:
+    """Marker mixin: the exception's message is our own safe text, never raw foreign text."""
+
+
+class SafeRuntimeError(SafeError, RuntimeError):
+    """A RuntimeError whose fixed sentence is safe to show, store and log."""
+
+
+def safe_error_text(failure: BaseException, *, fallback: str = "") -> str:
+    """The failure's own sentence when it is marked safe, else ``fallback``."""
+    if isinstance(failure, SafeError):
+        return str(failure)
+    return fallback
+
+
+class DomainError(SafeError, Exception):
     """Base class for domain failures that map directly to an HTTP response.
 
     Subclasses declare ``status`` as an int class attribute (or override it as
@@ -179,3 +194,41 @@ tell the cleartext refusal from every other field refusal without rendering
 the wire's English sentence; the ``msg`` stays the explaining sentence for
 API users. One constant, two gates (the language-model and the embedding
 endpoint): the string is defined once, here beside the wire vocabulary."""
+
+
+class FieldRefusalError(DomainError, ValueError):
+    """A provision gate refuses a configuration; ``fields`` names the columns.
+
+    ``field_messages`` names a field's own reason when the shared sentence
+    would be wrong for it — a present, syntactically valid ``base_url``
+    refused for its scheme is not "missing or unusable". ``cleartext_fields``
+    marks the fields whose refusal is the cleartext scheme rule, carried as
+    the machine-readable detail type. Both provisioning gates (language-model
+    and embedding endpoint) raise this shape as their own named subclass.
+    """
+
+    status = 422
+
+    def __init__(
+        self,
+        fields: tuple[str, ...],
+        message: str,
+        *,
+        field_messages: dict[str, str] | None = None,
+        cleartext_fields: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.fields = fields
+        self.field_messages = field_messages or {}
+        self.cleartext_fields = cleartext_fields
+
+    def message_for(self, field: str) -> str:
+        """The refusal to show for one field; the shared sentence when it has none."""
+        return self.field_messages.get(field, str(self))
+
+    def type_for(self, field: str) -> str:
+        """The 422 detail type for one field; the cleartext rule has its own."""
+        return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
+
+    def response_detail(self) -> list[dict[str, object]]:
+        return field_refusal_detail(self.fields, self.message_for, self.type_for)

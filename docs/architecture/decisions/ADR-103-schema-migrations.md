@@ -1,4 +1,4 @@
-# ADR-103 — Schema migrations: Alembic with reviewed revisions, applied on startup
+# ADR-103 — Schema migrations: Alembic with reviewed revisions, applied by the migration command
 
 > **Status:** ✅ Accepted
 > **Date:** 2026-10-31
@@ -6,6 +6,11 @@
 > tool") approved by the product owner on 2026-10-30
 > **Supersedes:** — (updates the stance of spec §9 D11, "no migrations while the
 > product is not live", which was a spec decision, not an ADR)
+> **Amended:** 2026-12-24 (Befund 21, database roles) — the app no longer
+> migrates on startup; schema, roles and migrations run through the separate
+> `python -m app.kernel.db.migrate` command with
+> `NARRE_MIGRATION_DATABASE_URL` and an unprivileged runtime role (recorded in
+> the Decision block below).
 
 ---
 
@@ -103,7 +108,35 @@ the advisory lock, backup and checksums become ours to build.
 ## Decision
 
 **We choose Option A: Alembic, async, in the kernel — a baseline revision
-(`b47f335cacca`) plus append-only history, applied on startup.**
+(`b47f335cacca`) plus append-only history, applied by the migration command.**
+*Amended 2026-12-24 (Befund 21): originally applied on startup; since the
+database-role split the app only verifies the Alembic head and an unprivileged
+runtime role, and `python -m app.kernel.db.migrate` (Compose service
+`migrate`, before `app`) applies the schema with the privileged connection.
+The rest of this ADR records the migration tool and revision discipline, which
+are unchanged.*
+
+> **2026-12-24 (Befund 21, database roles):** `app/api/main.py` no longer calls
+> `prepare_database`; `verify_database_ready()` reads only the Alembic head
+> and, under `NARRE_REQUIRE_UNPRIVILEGED_RUNTIME=1`, refuses a privileged
+> runtime role. `python -m app.kernel.db.migrate` is the privileged command:
+> it reads `NARRE_MIGRATION_DATABASE_URL` only (no fallback to
+> `NARRE_DATABASE_URL` or `NARRE_DB_*`), provisions the runtime role from
+> `NARRE_DB_USER`/`NARRE_DB_PASSWORD`, applies exact grants (with
+> `alembic_version` read-only to the runtime role), optionally reassigns objects
+> from `NARRE_FORMER_DB_USER` (for the initdb bootstrap superuser only public
+> application objects, keeping system ownership), takes the pre-migration dump,
+> upgrades and checks the head; `retire --former <role>` sets a former role to
+> `NOLOGIN` only after a runtime probe and is reversible with
+> `ALTER ROLE <role> LOGIN PASSWORD ...`. Runtime roles with any
+> administrative role membership are refused — regardless of `INHERIT`,
+> `SET` or `ADMIN` options, including ADMIN-only — and a fresh-host restore
+> omits ACLs then runs the migration command after promotion to provision the
+> runtime role and grants.
+> Where the text below says "applied on
+> startup" or that the lifespan calls `prepare_database`, this amendment
+> supersedes it; `prepare_database` remains the implementation entry point
+> called by the migration command.
 
 > **2026-11-01 (CodeRabbit round 1):** the bootstrap compares an unversioned database
 > against the *baseline revision's replayed schema* and stamps the baseline — the
@@ -159,11 +192,11 @@ The shipped decisions, one line each — the design doc carries the reasoning:
 
 | | Decision | Where it lives |
 |---|---|---|
-| D1 | Alembic, async `env.py`, URL from `NARRE_DATABASE_URL` only; capability models reach the migration environment through the generated registry | `alembic.ini`, `app/kernel/db/migrations/env.py` |
+| D1 | Alembic, async `env.py`, URL from the migration command only; capability models reach the migration environment through the generated registry (amended 2026-12-24: privileged URL from `NARRE_MIGRATION_DATABASE_URL`; `prepare_database` sets the migration environment's `NARRE_DATABASE_URL` for its short-lived process) | `alembic.ini`, `app/kernel/db/migrations/env.py` |
 | D2 | The draft is a draft — a human reads it (renames, `postgresql_where`, `pgvector.sqlalchemy.Vector`) | CONTRIBUTING.md, "Changing the Schema" |
 | D3 | Four gates inside `just test`: one head · empty→head equals the models · release snapshot upgrades with prose · bootstrap/refusal paths | `app/kernel/db/tests/test_migrations.py` |
 | D4 | Bootstrap: equal → stamp, not equal → refuse and say what differs | `prepare_database` in `app/kernel/db/migrate.py` |
-| D5 | Unattended upgrade on start: lock → dump when pending and tables exist — an empty first boot takes none (product owner, 2026-10-31) → one transaction → head check; every dump failure is a named refusal (`BackupFailed`) | `app/kernel/db/migrate.py`, `app/kernel/db/backup.py` |
+| D5 | Unattended upgrade by the migration command: lock → dump when pending and tables exist — an empty first boot takes none (product owner, 2026-10-31) → one transaction → head check; every dump failure is a named refusal (`BackupFailed`) (amended 2026-12-24: runs before `app` as Compose service `migrate`, not on app start) | `app/kernel/db/migrate.py`, `app/kernel/db/backup.py` |
 | D6 | Never migrate backwards: ahead of head or unknown revision → refuse, name both versions | `prepare_database` in `app/kernel/db/migrate.py` |
 | D7 | Extensions before revisions: `ensure_extensions` stays outside the revision history | `app/kernel/db/migrate.py` |
 | D8 | Data moves are jobs, never revisions (a rule, not code) | stated here and in CONTRIBUTING.md |
@@ -193,7 +226,7 @@ The shipped decisions, one line each — the design doc carries the reasoning:
 **Negative / Tradeoffs:**
 - Every schema change costs a second, small artefact — the revision file — and a
   review of it. There is no model-only schema change anymore.
-- Startup grows: lock, dump, upgrade, verify run before the first worker or request.
+- The upgrade grows: lock, dump, upgrade, verify run before the first worker or request. Amended 2026-12-24: that work now happens in the `migrate` command before the app starts; app startup only verifies the head and runtime role.
 - Downgrade is restore-from-backup, never a downgrade script: a downgraded app
   refuses a database ahead of its history. Honest limit: a
   `.dump` file is support-grade, not user self-service.
@@ -211,8 +244,9 @@ The shipped decisions, one line each — the design doc carries the reasoning:
 
 Everything below is shipped and checked by `just test`:
 
-- `alembic.ini` — repo root; `sqlalchemy.url` stays empty, the URL comes from
-  `NARRE_DATABASE_URL` only.
+- `alembic.ini` — repo root; `sqlalchemy.url` stays empty, the URL is set by
+  `prepare_database` from the migration command's `NARRE_MIGRATION_DATABASE_URL`
+  (amended 2026-12-24; it used to come directly from `NARRE_DATABASE_URL`).
 - `app/kernel/db/migrations/env.py` — async; imports the kernel model modules and
   every capability module named by `app/generated/capabilities.py`, so a new
   capability's tables are seen without a kernel→capability import.
@@ -224,12 +258,17 @@ Everything below is shipped and checked by `just test`:
   `NARRE_BACKUP_COMMAND` template taking `{url}` and `{file}`), `BackupFailed`;
   retention keeps the newest 3 in `NARRE_BACKUP_DIR` (default `./backups`,
   git-ignored; the settings in `.env.example`).
-- `app/kernel/db/init.py` — `db-init`/`db-reset` end in `prepare_database`.
-  Amended 2026-11-01: `db-init` takes the same pre-upgrade dump as startup,
-  under the same `NARRE_MIGRATION_BACKUP` default — the original "backup
-  off" read a development database as disposable, and it is prose.
-- `app/api/main.py` — the lifespan calls `prepare_database` before configuration
-  validation and the jobs worker.
+- `app/kernel/db/init.py` — test/development helper; `just db-init` runs
+  `python -m app.kernel.db.migrate` with an explicit privileged development URL
+  and provisions the `narrare_app` runtime role. Amended 2026-11-01: `db-init`
+  takes the same pre-upgrade dump as startup, under the same
+  `NARRE_MIGRATION_BACKUP` default — the original "backup off" read a
+  development database as disposable, and it is prose.
+  Amended 2026-12-24: `db-init`/`db-reset` end in the migration command, not a
+  direct `prepare_database` call.
+- `app/api/main.py` — the lifespan calls `verify_database_ready` (head and
+  runtime-role verification only; no DDL) before configuration validation and
+  the jobs worker. Amended 2026-12-24: it called `prepare_database` before.
 - `app/kernel/db/tests/test_migrations.py` — the gates; the release snapshot is
   `app/kernel/db/tests/fixtures/schema_0.2.0.sql`, checked in.
 - CI installs `postgresql-client-17` from PGDG in the existing tests job

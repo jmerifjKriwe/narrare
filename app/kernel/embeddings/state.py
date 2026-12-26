@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import func, select
 
+from app.kernel.config_flags import fakes_allowed
 from app.kernel.contracts.knowledge import Document
+from app.kernel.embeddings import EMBEDDING_PROVIDERS
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.jobs.models import Job
 
@@ -67,12 +69,6 @@ def environment_generation_serves() -> bool:
     know "who would embed" never constructs a provider (A5). An unknown name
     serves nothing here, exactly as the builder would refuse it.
     """
-    # Both imported here: the package's ``__init__`` owns the provider map
-    # and the configuration module imports that package, so a module-level
-    # import would close the cycle (the builder's own lazy imports).
-    from app.kernel.configuration import fakes_allowed
-    from app.kernel.embeddings import EMBEDDING_PROVIDERS
-
     name = environ.get("NARRE_EMBEDDING_PROVIDER", "").strip()
     if not name or name not in EMBEDDING_PROVIDERS:
         return False

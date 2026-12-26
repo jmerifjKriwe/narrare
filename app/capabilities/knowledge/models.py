@@ -14,9 +14,8 @@ drags the capability in (issue #497).
 
 ``scene_id`` on a version, ``job_id`` on a run and ``run_id`` on
 :class:`app.kernel.contracts.knowledge.ConsistencyFinding` are values, not
-foreign keys — the audit-row pattern
-(:class:`app.kernel.llm.models.LlmCall`): the record outlives the thing it
-names, and the kernel's contracts must not reach into a capability's tables.
+foreign keys: the record outlives the thing it names, and the kernel's
+contracts must not reach into a capability's tables.
 
 Retention (design §6.1): a version lives while a ``run_sources`` row names
 it; the link cascades from the version, so a referenced version cannot
@@ -32,7 +31,9 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -64,7 +65,7 @@ class SourceVersion(UserOwned):
         # The scene's versions, newest first — the read the resolution and
         # any history view make. The composite leads with user_id, so the
         # base's single-column index would answer no read it does not: its
-        # write doubles for nothing (the LlmCall pattern, issue #749).
+        # write doubles for nothing (issue #749).
         Index(
             "ix_source_versions_user_id_scene_id_created_at",
             "user_id",
@@ -94,7 +95,7 @@ class AnalysisRun(UserOwned):
     """One analysis's durable record: what it read, asked under, ran on, answered.
 
     ``job_id`` is unique and carries no foreign key: one job drives at most
-    one run, and the run outlives the lane's row — the audit row's own
+    one run, and the run outlives the lane's row — a value's own
     pattern. Postgres treats NULLs as distinct, so runs the lane does not
     drive can coexist. No status of its own: where a job drives the run, the
     job's status is the run's, reached through ``job_id``. A provider run
@@ -136,6 +137,15 @@ class AnalysisRun(UserOwned):
     model_config_hash: Mapped[str | None] = mapped_column(String(64))
     # The handler's result, written once in the terminal commit.
     outcome: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    # The run's aggregated usage snapshot, written once with its outcome.
+    # Token and cost sums are strict: NULL when any counted attempt did not
+    # report the figure (or there were no calls); counts are never NULL.
+    usage_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    usage_errors: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    usage_input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    usage_output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    usage_cost_usd: Mapped[float | None] = mapped_column(Float)
+    usage_latency_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

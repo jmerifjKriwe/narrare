@@ -3,7 +3,7 @@
  * scene rows, chapter cards and the notice line.
  */
 
-import type { DragEvent } from "react";
+import { useId, type DragEvent } from "react";
 
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
@@ -84,33 +84,40 @@ function DragGrip({
   active: boolean;
 }) {
   const t = useTranslation();
+  const hintId = `move-hint-${useId().replace(/:/g, "")}`;
   return (
-    <button
-      type="button"
-      draggable
-      aria-label={label}
-      title={t("writing.workspace.tree.moveHint")}
-      onDragStart={(event) => {
-        event.dataTransfer.setData("text/plain", id);
-        event.dataTransfer.effectAllowed = "move";
-        contract.start(level, id, chapterId);
-      }}
-      onDragEnd={contract.end}
-      onKeyDown={(event) => {
-        if (event.key === "ArrowUp") {
-          event.preventDefault();
-          contract.move(level, id, chapterId, ids, -1);
-        } else if (event.key === "ArrowDown") {
-          event.preventDefault();
-          contract.move(level, id, chapterId, ids, 1);
-        }
-      }}
-      className={`flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded-[var(--radius-sm)] transition-opacity active:cursor-grabbing ${FOCUS} ${
-        active ? "text-primary/70" : "text-muted"
-      } ${visible ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
-    >
-      <Icon name="dragIndicator" size={13} />
-    </button>
+    <>
+      <button
+        type="button"
+        draggable
+        aria-label={label}
+        aria-describedby={hintId}
+        data-tree-grip={`${level}:${id}`}
+        onDragStart={(event) => {
+          event.dataTransfer.setData("text/plain", id);
+          event.dataTransfer.effectAllowed = "move";
+          contract.start(level, id, chapterId);
+        }}
+        onDragEnd={contract.end}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowUp") {
+            event.preventDefault();
+            contract.move(level, id, chapterId, ids, -1);
+          } else if (event.key === "ArrowDown") {
+            event.preventDefault();
+            contract.move(level, id, chapterId, ids, 1);
+          }
+        }}
+        className={`flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded-[var(--radius-sm)] transition-opacity active:cursor-grabbing ${FOCUS} ${
+          active ? "text-primary/70" : "text-muted"
+        } ${visible ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
+      >
+        <Icon name="dragIndicator" size={13} />
+      </button>
+      <span id={hintId} hidden>
+        {t("writing.workspace.tree.moveHint")}
+      </span>
+    </>
   );
 }
 

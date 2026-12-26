@@ -45,6 +45,9 @@ class DocumentMixin(KnowledgeServiceBase):
         return counts.get(document_id, 0)
 
     async def ingest(self, title: str, text: str) -> Document:
+        # Second defense for direct callers: the upload route bounds its read
+        # at MAX_UPLOAD_BYTES + 1 and refuses before decoding; this check covers
+        # a string reaching the service without that door.
         byte_size = len(text.encode("utf-8"))
         if byte_size > MAX_UPLOAD_BYTES:
             raise DocumentTooLargeError

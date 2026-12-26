@@ -23,6 +23,7 @@ from app.capabilities.chat.parsing import (
 from app.capabilities.chat.schemas import Proposal
 from app.kernel.contracts.models import MAX_RELATIONS
 from app.kernel.errors import ErrorCode
+from app.kernel.llm.contract import safe_failure_detail
 
 
 def _merge_labels(
@@ -305,10 +306,10 @@ def accepted_text(text: str, settled: str | None) -> str:
     return settled
 
 
-def failure_name(error: Exception) -> str:
-    """The provider error's class, with its message when it carries one."""
-    message = str(error)
-    return f"{type(error).__name__}: {message}" if message else type(error).__name__
+def failure_name(error: BaseException) -> str:
+    """A safe failure sentence; a foreign exception contributes only its class name."""
+    detail = safe_failure_detail(error)
+    return detail or f"the provider call failed ({type(error).__name__})"
 
 
 def relations_for_prompt(proposal: dict[str, object] | None) -> list[dict[str, str]]:

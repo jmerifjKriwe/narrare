@@ -9,6 +9,7 @@ turns racing on one session, a foreign id, an empty corpus.
 
 import asyncio
 import json
+import math
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence  # noqa: TC003
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -27,6 +28,7 @@ from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.router import stream_free_turn
 from app.capabilities.chat.schemas import FreeTurnCreate
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
 from app.kernel.contracts.models import Chunk, Document, Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -36,13 +38,19 @@ from app.kernel.llm.contract import (
     CompletionEvent,
     CompletionRequest,
     Delta,
+    IncompleteStreamError,
     Usage,
 )
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import AI_DISABLED, ResolvedProvider
 from app.kernel.llm.streaming import DONE_FRAME
 from app.kernel.prompts.models import PromptTemplateRepository
-from app.kernel.testing.streams import RecordingEmbeddings, event_names, interrupt_response
+from app.kernel.testing.streams import (
+    RecordingEmbeddings,
+    StreamProbeProvider,
+    event_names,
+    interrupt_response,
+)
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -115,55 +123,109 @@ async def _stored_turns(client: AsyncClient, session_id: UUID) -> list[dict[str,
 
 
 async def _audit_rows() -> list[dict[str, Any]]:
-    """Every audit row: task, prompt key, novel, status and error, in insertion order."""
+    """Every booked attempt expanded from the anonymous buckets, in table order."""
     async with Session() as session:
         rows = (
             await session.execute(
                 text(
-                    "SELECT task_key, prompt_key, novel_id::text AS novel_id, status, error"
-                    " FROM llm_calls ORDER BY id"
+                    "SELECT task_key, calls, errors FROM llm_usage_daily"
+                    " ORDER BY day, task_key, provider_kind, model"
                 )
             )
         ).all()
-    return [
-        {
-            "task_key": row.task_key,
-            "prompt_key": row.prompt_key,
-            "novel_id": row.novel_id,
-            "status": row.status,
-            "error": row.error,
-        }
-        for row in rows
-    ]
+    expanded: list[dict[str, Any]] = []
+    for row in rows:
+        for index in range(row.calls):
+            expanded.append(
+                {
+                    "task_key": row.task_key,
+                    "prompt_key": None,
+                    "novel_id": None,
+                    "status": "error" if index < row.errors else "ok",
+                    "error": None,
+                }
+            )
+    return expanded
 
 
-def _resolved(provider: Any) -> ResolvedProvider:
+def _resolved(
+    provider: Any,
+    *,
+    context_window: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> ResolvedProvider:
     """A fake-tier resolved carrier for a stand-in provider the tests inject."""
     return ResolvedProvider(
         provider=provider,
         profile_id=None,
         kind="fake",
         model="fake",
-        context_window=None,
-        max_output_tokens=None,
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
         temperature=None,
         request_timeout=None,
         base_url=None,
         api_key=None,
+        resolved_output_tokens=resolved_output_tokens,
     )
 
 
-def _resolving(provider: Any) -> Any:
+def _resolving(
+    provider: Any,
+    *,
+    context_window: int | None = None,
+    resolved_output_tokens: int = 4_096,
+) -> Any:
     """A resolve_provider stand-in that always serves the scripted provider."""
 
     async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return _resolved(provider)
+        return _resolved(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        )
 
     return resolve
 
 
+async def _free_question_at_budget(novel: Novel) -> tuple[str, int, int]:
+    """A question whose free-chat prompt lands exactly on an attainable budget.
+
+    The empty corpus keeps the render a pure function of the question, so
+    padding the question pads the prompt by the same characters.
+    """
+    from app.capabilities.chat.service import ChatService
+
+    base_question = "x"
+    async with Session() as session:
+        prompt, _passages = await ChatService(
+            session, LOCAL_USER_ID, FakeEmbeddingProvider()
+        ).prepare_free(
+            question=base_question,
+            transcript="",
+            novel_id=novel.id,
+            novel_title=novel.title,
+            novel_genre=novel.genre or "",
+        )
+    tokens = math.ceil((len(prompt) + 10) / CHARS_PER_TOKEN)
+    context_window = 1_024 + tokens
+    resolved_output_tokens = 1_024
+    budget = input_char_budget(
+        context_window=context_window,
+        max_output_tokens=resolved_output_tokens,
+    )
+    delta = budget - len(prompt)
+    assert delta > 0
+    question = base_question + "x" * delta
+    assert len(prompt) + delta == budget
+    return question, context_window, resolved_output_tokens
+
+
 class _DyingProvider:
     """Answers nothing and dies: the dead-provider mid-stream path."""
+
+    def __init__(self) -> None:
+        self.request: CompletionRequest | None = None
 
     def describe(self) -> str:
         """Identify the dying provider."""
@@ -174,7 +236,8 @@ class _DyingProvider:
         return []
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Raise before a single event."""
+        """Record the request and raise before a single event."""
+        self.request = request
         raise RuntimeError("the provider died")
         yield Delta("")  # pragma: no cover — the raise above makes this unreachable
 
@@ -486,10 +549,7 @@ async def test_a_send_streams_sources_deltas_done_and_stores_the_pair() -> None:
         ]
         assert len(at_done_rows) == 1
         assert at_done_rows[0]["task_key"] == "chat.ask"
-        assert at_done_rows[0]["prompt_key"] == "chat.free-chat"
-        assert at_done_rows[0]["novel_id"] == str(novel.id)
         assert at_done_rows[0]["status"] == "ok"
-        assert at_done_rows[0]["error"] is None
         await iterator.aclose()
 
     body = "".join(frames)
@@ -534,9 +594,9 @@ async def test_regenerate_appends_one_assistant_turn_and_audits_again() -> None:
     assert [turn["text"] for turn in turns].count(QUESTION) == 1
     assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 
@@ -572,7 +632,7 @@ async def test_regenerate_answers_the_stored_question_past_the_prompt_window() -
     assert turns[-1]["role"] == "assistant"
     assert turns[-1]["text"] == PASSAGE
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [("chat.free-chat", "ok")]
+    assert [(row["task_key"], row["status"]) for row in rows] == [("chat.ask", "ok")]
 
 
 async def test_a_disconnect_mid_stream_writes_no_turns() -> None:
@@ -594,10 +654,7 @@ async def test_a_disconnect_mid_stream_writes_no_turns() -> None:
     rows = await _audit_rows()
     assert len(rows) == 1
     assert rows[0]["task_key"] == "chat.ask"
-    assert rows[0]["prompt_key"] == "chat.free-chat"
-    assert rows[0]["novel_id"] == str(novel.id)
     assert rows[0]["status"] == "error"
-    assert rows[0]["error"] == "stream interrupted"
 
 
 async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
@@ -606,7 +663,8 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
     """(d) A provider that dies mid-stream: one provider-error frame, no turns."""
     await _seed_passage()
     novel = await _seed_novel()
-    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_DyingProvider()))
+    provider = _DyingProvider()
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(provider))
     async with _client() as client:
         session_id = await _open_free(client, novel.id)
         response = await client.post(
@@ -616,8 +674,50 @@ async def test_a_dead_provider_ends_provider_error_and_writes_nothing(
 
     assert response.status_code == 200
     assert event_names(response.text) == ["message", "error"]
+    assert response.text.endswith('event: error\ndata: {"code": "provider-error"}\n\n')
+    assert turns == []
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["status"] == "error"
+    assert provider.request is not None
+    assert provider.request.max_tokens == 4_096
+
+
+async def test_an_incomplete_stream_keeps_its_partial_text_but_stores_no_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A markerless EOF streams its partial delta then provider-error; no turn is stored."""
+    await _seed_passage()
+    novel = await _seed_novel()
+
+    class _IncompleteProvider:
+        def describe(self) -> str:
+            return "incomplete"
+
+        def configuration_problems(self) -> list[str]:
+            return []
+
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            yield Delta("Teilantwort")
+            raise IncompleteStreamError
+
+        async def list_models(self) -> list[str]:
+            return []
+
+    monkeypatch.setattr(freechat, "resolve_provider", _resolving(_IncompleteProvider()))
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert _answer(response.text) == "Teilantwort"
+    assert event_names(response.text) == ["message", "message", "error"]
     assert response.text.endswith(
-        'event: error\ndata: {"code": "provider-error", "detail": "the provider died"}\n\n'
+        'event: error\ndata: {"code": "provider-error",'
+        ' "detail": "the provider stream ended before its completion marker"}\n\n'
     )
     assert turns == []
     rows = await _audit_rows()
@@ -896,9 +996,9 @@ async def test_two_racing_streams_land_distinct_seqs(
     )
     assert [turn["text"] for turn in turns if turn["role"] == "assistant"] == [PASSAGE, PASSAGE]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 
@@ -982,9 +1082,9 @@ async def test_regenerate_superseded_by_a_newer_question_writes_nothing_and_erro
         (4, "assistant", second_answer),
     ]
     rows = await _audit_rows()
-    assert [(row["prompt_key"], row["status"]) for row in rows] == [
-        ("chat.free-chat", "ok"),
-        ("chat.free-chat", "ok"),
+    assert [(row["task_key"], row["status"]) for row in rows] == [
+        ("chat.ask", "ok"),
+        ("chat.ask", "ok"),
     ]
 
 
@@ -1251,3 +1351,105 @@ async def test_the_write_lane_passes_malformed_frames_through_and_stores_only_de
         'event: error\ndata: {"code": "provider-error", "detail": "died"}\n\n',
     ]
     assert stored == [(state, "Hallo Welt")]
+
+
+# --- Step 3 of finding 14: chat obeys the profile window --------------------
+
+
+async def test_a_free_prompt_at_the_profile_budget_boundary_reaches_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prompt exactly on the profile's input room is accepted and stored."""
+    novel = await _seed_novel()
+    question, context_window, resolved_output_tokens = await _free_question_at_budget(novel)
+    provider = StreamProbeProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": question}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert event_names(response.text)[-1] == "done"
+    assert _answer(response.text) == "partial"
+    assert [(turn["seq"], turn["role"], turn["text"]) for turn in turns] == [
+        (1, "user", question),
+        (2, "assistant", "partial"),
+    ]
+    assert [(row["task_key"], row["status"]) for row in await _audit_rows()] == [("chat.ask", "ok")]
+
+
+async def test_a_free_prompt_one_character_over_the_profile_budget_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One character over is budget-refused: no call, no turn, no usage row."""
+    novel = await _seed_novel()
+    question, context_window, resolved_output_tokens = await _free_question_at_budget(novel)
+    provider = _DyingProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream",
+            json={"text": question + "x"},
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    assert turns == []
+    assert await _audit_rows() == []
+
+
+@pytest.mark.parametrize(
+    ("context_window", "resolved_output_tokens"),
+    [(1_000, 1_000), (1_000, 1_500)],
+)
+async def test_a_free_profile_whose_output_fills_the_window_answers_budget_refused(
+    context_window: int,
+    resolved_output_tokens: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An output reserve filling or exceeding the window is the same refusal."""
+    novel = await _seed_novel()
+    provider = _DyingProvider()
+    monkeypatch.setattr(
+        freechat,
+        "resolve_provider",
+        _resolving(
+            provider,
+            context_window=context_window,
+            resolved_output_tokens=resolved_output_tokens,
+        ),
+    )
+    async with _client() as client:
+        session_id = await _open_free(client, novel.id)
+        response = await client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream", json={"text": QUESTION}
+        )
+        turns = await _stored_turns(client, session_id)
+
+    assert response.status_code == 200
+    assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
+    assert provider.request is None
+    assert turns == []
+    assert await _audit_rows() == []

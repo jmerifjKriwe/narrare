@@ -284,6 +284,19 @@ async def test_without_models_the_environment_tier_serves(
     assert resolved.base_url == REMOTE
     assert resolved.api_key == "sk-env"
     assert isinstance(resolved.provider, OpenAIChatProvider)
+    from app.kernel.network import endpoint_origin
+
+    def origin(value: str | None) -> str:
+        if value is None:
+            monkeypatch.delenv("NARRE_LLM_BASE_URL", raising=False)
+        else:
+            monkeypatch.setenv("NARRE_LLM_BASE_URL", value)
+        env = environment_provider()
+        assert env is not None
+        return endpoint_origin(env.base_url or "")
+
+    assert origin(None) == origin("") == "https://api.openai.com"
+    assert origin("https://gateway.example/v1/") == "https://gateway.example"
 
 
 @pytest.mark.usefixtures("empty_tables")
@@ -693,10 +706,35 @@ async def test_an_anthropic_row_without_an_endpoint_names_the_vendor_default(
         )
         await session.commit()
 
+    from app.kernel.network import endpoint_origin
+
     resolved = await _resolve(OWNER, "chat.ask")
     assert isinstance(resolved.provider, AnthropicMessagesProvider)
     assert resolved.base_url == ANTHROPIC_DEFAULT_BASE_URL
+    assert endpoint_origin(resolved.base_url or "") == "https://api.anthropic.com"
     assert resolved.api_key == "sk-ant-default"
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("HTTPS://API.Example.COM:443/v1", "https://api.example.com"),
+        ("https://api.example.com./v1", "https://api.example.com"),
+        ("http://[::1]:8080/v1", "http://[::1]:8080"),
+        ("https://bücher.example/v1", "https://bücher.example"),
+        ("https://xn--bcher-kva.example/v1", "https://bücher.example"),
+        ("", None),
+        ("https:///v1", None),
+    ],
+)
+def test_endpoint_origin(url: str, origin: str | None) -> None:
+    from app.kernel.network import endpoint_origin
+
+    if origin is None:
+        with pytest.raises(ValueError):
+            endpoint_origin(url)
+    else:
+        assert endpoint_origin(url) == origin
 
 
 @pytest.mark.usefixtures("two_users")
@@ -1136,7 +1174,7 @@ class _ScriptedProvider:
 async def test_audited_stream_records_the_resolved_facts_and_the_computed_cost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The row names the resolved kind, model and profile, priced by the catalog."""
+    """The bucket names the resolved kind and model, priced by the catalog."""
     monkeypatch.setattr(catalog, "load_catalog", lambda: {"acme/turbo-3": ACME})
     profile_id = uuid4()
     resolved = ResolvedProvider(
@@ -1166,13 +1204,13 @@ async def test_audited_stream_records_the_resolved_facts_and_the_computed_cost(
     async with Session() as session:
         row = (
             await session.execute(
-                text("SELECT provider_kind, model, profile_id, cost_usd FROM llm_calls")
+                text("SELECT provider_kind, model, cost_usd, priced_calls FROM llm_usage_daily")
             )
         ).one()
-    assert (row.provider_kind, row.model, row.profile_id) == (
+    assert (row.provider_kind, row.model, row.priced_calls) == (
         "openai-chat",
         "acme/turbo-3",
-        profile_id,
+        1,
     )
     # 1 000 * 3.0 + 2 000 * 15.0 per million tokens, the resolved facts' price.
     assert row.cost_usd == pytest.approx(0.033)

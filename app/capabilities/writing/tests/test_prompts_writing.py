@@ -410,7 +410,7 @@ async def test_a_refused_override_ends_the_stream_with_the_one_error_frame() -> 
     assert response.status_code == 200
     assert response.text == 'event: error\ndata: {"code": "budget-refused"}\n\n'
     async with Session() as session:
-        assert await session.scalar(sql_text("SELECT count(*) FROM llm_calls")) == 0
+        assert await session.scalar(sql_text("SELECT count(*) FROM llm_usage_daily")) == 0
     # The refusal is logged by the router branch that handled it (budget or
     # prompt); the caplog fixture does not reliably capture it across the ASGI
     # transport, so the response text above is the contract.

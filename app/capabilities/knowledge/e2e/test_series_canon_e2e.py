@@ -10,7 +10,7 @@ with the canon demoted into Volume 2. The character's voice survives
 deleting the original volume.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -19,6 +19,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
     DATABASE,
+    assign_continuation_to_standin,
     create_chapter,
     create_entity,
     create_novel,
@@ -30,6 +31,7 @@ from app.kernel.testing.db_rows import rows
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
+from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -49,6 +51,20 @@ SETTLE_TIMEOUT = 20_000
 def _api(method: str, path: str, **kwargs: Any) -> httpx.Response:
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
         return client.request(method, path, **kwargs)
+
+
+def _standin_prompt(vendor: ChatVendor) -> str:
+    """The prompt text the configured stand-in received in its latest call."""
+    body = cast("dict[str, object] | None", vendor.last["body"])
+    if body is None:
+        return ""
+    contents: list[str] = []
+    for message in cast("list[object]", body.get("messages", [])):
+        if isinstance(message, dict):
+            content = cast("dict[str, object]", message).get("content")
+            if isinstance(content, str):
+                contents.append(content)
+    return "\n".join(contents)
 
 
 def _series_with_volumes() -> tuple[str, str, str]:
@@ -226,20 +242,22 @@ def test_cross_volume_continuation_and_consistency_check_against_series_canon(
     write_scene(str(chapter2["id"]), "Mira ist 37 und will fort.")
 
     # The continuation stream in Volume 2 completes against the real
-    # backend, and the prompt it sent carries the shared canon and the
-    # earlier volume's blurb.
-    streamed = _api("POST", f"/api/writing/scenes/{scene1['id']}/continue")
-    assert streamed.status_code == 200, streamed.text
-    assert "event: done" in streamed.text
-    assert "event: error" not in streamed.text
-    [(continuation_prompt,)] = rows(
+    # backend, and the provider-boundary request carries the shared canon
+    # and the earlier volume's blurb.
+    with chat_vendor() as vendor:
+        assign_continuation_to_standin(vendor.base_url)
+        streamed = _api("POST", f"/api/writing/scenes/{scene1['id']}/continue")
+        assert streamed.status_code == 200, streamed.text
+        assert "event: done" in streamed.text
+        assert "event: error" not in streamed.text
+        prompt = _standin_prompt(vendor)
+        assert "Mira (character · Series Canon)" in prompt
+        assert "Prior volumes:" in prompt
+        assert "Der erste Band endet am Hafen." in prompt
+    assert rows(
         DATABASE,
-        "SELECT prompt_text FROM llm_calls WHERE task_key = 'writing.continuation'",
-    )
-    assert "Mira (character · Series Canon)" in continuation_prompt
-    assert "Kanon aus Band eins." in continuation_prompt
-    assert "Prior volumes:" in continuation_prompt
-    assert "Der erste Band endet am Hafen." in continuation_prompt
+        "SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'writing.continuation'",
+    ) == [(1, 0)]
 
     # The dock's check on Volume 2: one job, one run, one finding — with
     # its evidence spans resolved against the Volume 2 scenes it read.

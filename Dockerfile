@@ -21,14 +21,14 @@ WORKDIR /src
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY web/package.json web/
 # pnpm comes from its own image, pinned by digest like every base image here:
-# a bare `npm install -g pnpm@11.5.2` names a version but no hash, which was
+# a bare `npm install -g pnpm@11.29.1` names a version but no hash, which was
 # Scorecard's last Pinned-Dependencies finding (alert #21). Taking pnpm from a
 # pinned image keeps the package manager fixed by digest whatever corepack the
 # Node base happens to ship. The tag and
 # `package.json`'s `packageManager` move together — pnpm switches itself to the
 # version packageManager names (neither a CLI flag, an env var nor .npmrc stops
 # it), so bumping one alone silently downloads the other from the registry.
-COPY --from=ghcr.io/pnpm/pnpm:11.5.2@sha256:4d561daf74b0775b389a6cef94806582fa5ab3e8ce73a17cef64a4eed2b69239 /opt/pnpm /opt/pnpm
+COPY --from=ghcr.io/pnpm/pnpm:11.29.1@sha256:814b25537acb266b802e1dbbb9b0a694f3eba536a79792d4a7d24b952dfc02dd /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
 RUN pnpm install --frozen-lockfile
 # The generated registries in web/lib/generated import capability views as
@@ -88,18 +88,46 @@ COPY i18n/ i18n/
 COPY alembic.ini ./
 COPY --from=web /src/web/dist web/dist
 
+# The image redistributes the web bundle and the installed Python packages. Fail
+# the build when the generated web notices file or the Apache-2.0 license texts
+# of asyncpg and python-multipart are missing or empty, so a dependency bump or
+# a bundle change cannot silently drop them from the image.
+RUN /app/.venv/bin/python - <<'PY'
+from importlib.metadata import distribution
+from pathlib import Path
+
+notices = Path("/app/web/dist/THIRD-PARTY-NOTICES.txt")
+assert notices.is_file() and notices.stat().st_size > 0, f"{notices}: missing or empty"
+
+for package in ("asyncpg", "python-multipart"):
+    dist = distribution(package)
+    license_texts = [
+        path
+        for entry in dist.files or ()
+        if "licenses" in entry.parts
+        and entry.name.lower().startswith("license")
+        and (path := Path(dist.locate_file(entry))).is_file()
+        and path.stat().st_size > 0
+    ]
+    assert license_texts, f"{package}: no non-empty license text in dist-info/licenses"
+PY
+
 # There is no OS keychain in a container, so the Fernet tier is the only one:
 # without NARRE_SECRET_KEY, storing a provider key is refused by name
-# (`app/kernel/secrets.py`). Backups and the model directory are the two
-# writable paths, and both must survive the container that wrote them: the
-# dump before a migration, and the download the settings screen started.
+# (`app/kernel/secrets.py`). Backups, the model directory and the interchange
+# archives directory are the writable paths, and all must survive the
+# container that wrote them: the dump before a migration, the download the
+# settings screen started, and server-side interchange exports and imports.
 ENV NARRE_KEYRING=off \
     NARRE_BACKUP_DIR=/backups \
-    NARRE_MODEL_DIR=/var/lib/narrare/models
+    NARRE_MODEL_DIR=/var/lib/narrare/models \
+    NARRE_INTERCHANGE_ROOT=/archives
 RUN install -d -o 99 -g 100 /backups \
- && install -d -o 99 -g 100 /var/lib/narrare/models
+ && install -d -o 99 -g 100 /var/lib/narrare/models \
+ && install -d -o 99 -g 100 /archives
 VOLUME /backups
 VOLUME /var/lib/narrare/models
+VOLUME /archives
 
 # No version label: the release promotes this digest by re-tagging it, and a
 # label baked while the release PR was still open would outlive the version it
@@ -113,12 +141,14 @@ LABEL org.opencontainers.image.title="Narrare" \
       org.opencontainers.image.revision="${REVISION}"
 
 # Unraid's convention, and harmless everywhere else: the app writes only below
-# /backups and /var/lib/narrare/models, which the mount's owner decides.
+# /backups, /var/lib/narrare/models and /archives, which the mount's owner
+# decides.
 USER 99:100
 EXPOSE 8000
 
-# No HEALTHCHECK in the image: no route proves the database, and a check that
-# passes while the database is unreachable is worse than none. The compose file
-# adds one anyway, and that is a different question — there it tells the operator
-# when the process is up, not whether the product works.
+# No HEALTHCHECK in the image: the compose file owns the probe. Its one-shot
+# migrate service provisions the runtime role and schema before the app starts;
+# /api/ready proves database readiness (200 ready, 503 unreachable) and
+# /api/health stays process-only. The compose healthcheck uses /api/ready, so a
+# database outage marks the container unhealthy without restarting it.
 CMD [".venv/bin/python", "-m", "uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

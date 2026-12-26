@@ -180,6 +180,28 @@ async def test_an_active_keyed_private_ip_profile_resolves(
     assert isinstance(resolved, OpenAICompatibleEmbeddingProvider)
 
 
+async def test_an_endpoint_profile_without_a_base_url_resolves_the_openai_default(
+    session: AsyncSession, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.network import endpoint_origin
+
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    stored = await create_profile(
+        session,
+        user.id,
+        {"name": "OpenAI", "kind": "openai-compatible", "model": "embed-x", "base_url": None},
+    )
+    stored.api_key = save_key(stored.id, "sk-openai-default")
+    stored.api_key_hint = "ault"
+    stored.is_active = True
+    await session.commit()
+    for _ in range(2):
+        resolved = await resolve_embedding_provider(session, user.id)
+        assert isinstance(resolved, OpenAICompatibleEmbeddingProvider)
+        assert endpoint_origin(resolved.settings.base_url) == "https://api.openai.com"
+
+
 async def test_a_stored_fake_profile_serves_nothing(
     session: AsyncSession, user: User, profile: EmbeddingProfile
 ) -> None:

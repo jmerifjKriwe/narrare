@@ -208,6 +208,22 @@ def get_activity(days: int | None = None) -> dict[str, Any]:
     return activity
 
 
+def scene_ids(chapter_id: str) -> list[str]:
+    """The stored scene order — the server's truth, read through the API."""
+    with _client() as client:
+        response = client.get(f"/api/writing/chapters/{chapter_id}/scenes")
+    response.raise_for_status()
+    return [scene["id"] for scene in response.json()]
+
+
+def chapter_ids(novel_id: str) -> list[str]:
+    """The stored chapter order — the server's truth, read through the API."""
+    with _client() as client:
+        response = client.get(f"/api/writing/novels/{novel_id}/chapters")
+    response.raise_for_status()
+    return [chapter["id"] for chapter in response.json()]
+
+
 def workspace_url(novel_id: str) -> str:
     """The workspace address the browser legs open (the continuation leg's door)."""
     return f"{WEB_URL}/novels/{novel_id}"
@@ -260,6 +276,11 @@ def set_daily_goal(words: int | None) -> None:
     _patch_settings(daily_goal_words=words)
 
 
+def set_locale(locale: str | None) -> None:
+    """The stored language — the locale the shell adopts at boot (D17)."""
+    _patch_settings(locale=locale)
+
+
 def set_author_name(name: str | None) -> None:
     """The profile's author name (W4 D9/D22) — the chrome user block's
     label."""
@@ -301,3 +322,51 @@ def word_body(count: int) -> str:
     """A body of exactly ``count`` words under the shelf's one whitespace
     rule: plain ASCII tokens, single spaces, no leading or trailing gap."""
     return " ".join(f"Silbe{index}" for index in range(count))
+
+
+def assign_continuation_to_standin(base_url: str) -> None:
+    """Point ``writing.continuation`` at the test-owned HTTP stand-in.
+
+    A stored kind-fake default model answers every other task (the E2E fake
+    floor unchanged); the exact ``writing.continuation`` assignment selects
+    the real OpenAI-shape adapter against the stand-in, whose in-memory
+    record is the provider-boundary capture. No prompt is stored in the app.
+    """
+    with _client() as client:
+        fake_provider = client.post(
+            "/api/settings/providers", json={"name": "E2E Fake", "kind": "fake"}
+        )
+        assert fake_provider.status_code == 201, fake_provider.text
+        fake_model = client.post(
+            "/api/settings/models",
+            json={
+                "name": "E2E Fake Default",
+                "provider_id": fake_provider.json()["id"],
+                "model": "fake",
+            },
+        )
+        assert fake_model.status_code == 201, fake_model.text
+        standin = client.post(
+            "/api/settings/providers",
+            json={
+                "name": "E2E Stand-in",
+                "kind": "openai-chat",
+                "base_url": base_url,
+                "api_key": "sk-e2e-standin",
+            },
+        )
+        assert standin.status_code == 201, standin.text
+        model = client.post(
+            "/api/settings/models",
+            json={
+                "name": "E2E Stand-in Model",
+                "provider_id": standin.json()["id"],
+                "model": "vendor-max",
+            },
+        )
+        assert model.status_code == 201, model.text
+        assigned = client.put(
+            "/api/settings/assignments/writing.continuation",
+            json={"profile_id": model.json()["id"]},
+        )
+        assert assigned.status_code == 200, assigned.text

@@ -624,6 +624,38 @@ class SceneVersionDetailRead(SceneVersionRead):
     text: str
 
 
+class DisplacedSceneRead(BaseModel):
+    """One rescue row's metadata: a displaced scene kept by a replacing import.
+
+    ``id`` is the version row id, ``source_scene_id`` the original scene
+    id; ``title``, ``chapter_id``, ``chapter_title`` and ``position``
+    are the source scene and chapter metadata captured under the book lock.
+    """
+
+    id: UUID
+    import_id: UUID
+    source_scene_id: UUID
+    title: str | None
+    chapter_id: UUID | None
+    chapter_title: str | None
+    position: int | None
+    char_count: int
+    content_hash: str
+    created_at: datetime
+
+
+class DisplacedSceneDetailRead(DisplacedSceneRead):
+    """One rescue row with the stored body it keeps."""
+
+    text: str
+
+
+class DisplacedSceneRestore(BaseModel):
+    """The rescue restore body: the owned chapter to append the new scene to."""
+
+    chapter_id: UUID
+
+
 class DiffWordPairRead(BaseModel):
     """One token pair inside a changed paragraph pair (design 5.3A).
 

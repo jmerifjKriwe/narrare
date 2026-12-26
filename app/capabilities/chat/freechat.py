@@ -10,7 +10,7 @@ stores user and assistant in one transaction under the session's lock, a
 regenerate appends the assistant turn alone. The write re-reads the session
 under that lock, so a close that landed while the model answered wins and
 nothing is stored. A stopped, failed or disconnected stream never reaches the
-write at all; the one row it may leave is the call's own audit row.
+write at all; the one record it may leave is the attempt's anonymous usage booking.
 """
 
 import json
@@ -30,16 +30,17 @@ from app.capabilities.chat.interviews import (
     InterviewValidationError,
     SessionClosedError,
 )
-from app.capabilities.chat.prompts import CHAT_KEY, FREE_CHAT_KEY, turn_line
+from app.capabilities.chat.prompts import CHAT_KEY, turn_line
 from app.capabilities.chat.repository import AssistantSessionRepository, NovelRepository
 from app.capabilities.chat.service import ChatService
+from app.kernel.context import BudgetImpossibleError, input_char_budget
 from app.kernel.db.session import Session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm import ASSISTANT_PREFIX, USER_PREFIX
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionRequest
-from app.kernel.llm.resolution import resolve_provider
+from app.kernel.llm.resolution import ResolvedProvider, resolve_provider
 from app.kernel.llm.streaming import DONE_FRAME, answer_events, error_events, error_frame
 from app.kernel.prompts import PromptRenderError
 from app.kernel.secrets import KeyUnavailableError
@@ -83,6 +84,24 @@ def _provider_error(frame: str) -> str:
                     return f"event: error\ndata: {json.dumps(record)}\n\n"
             return frame
     return frame
+
+
+def fits_profile_budget(resolved: ResolvedProvider, prompt: str) -> bool:
+    """Whether the rendered prompt fits the resolved profile's input room.
+
+    The room is the profile window minus the task's reserved output, estimated
+    in characters by the kernel allocator. A profile whose output fills or
+    exceeds the window has no input room at all and refuses the same way.
+    """
+    try:
+        budget = input_char_budget(
+            context_window=resolved.context_window,
+            max_output_tokens=resolved.resolved_output_tokens,
+            model=resolved.model,
+        )
+    except BudgetImpossibleError:
+        return False
+    return len(prompt) <= budget
 
 
 class FreeChatService:
@@ -135,6 +154,9 @@ class FreeChatService:
             return error_events(ErrorCode.AI_DISABLED)
         if resolved is None:
             return error_events(ErrorCode.LLM_NOT_CONFIGURED)
+        if not fits_profile_budget(resolved, prompt):
+            logger.warning("free chat budget refused")
+            return error_events(ErrorCode.BUDGET_REFUSED)
         # The pooled connection goes back before the provider stream holds
         # the response open: nothing reads the database during the stream,
         # and the done-path write opens its own session.
@@ -150,11 +172,9 @@ class FreeChatService:
         events = answer_events(
             audited_stream(
                 resolved,
-                CompletionRequest.user(prompt),
+                CompletionRequest.user(prompt, max_tokens=resolved.resolved_output_tokens),
                 user_id=self.user_id,
                 task_key=CHAT_KEY,
-                prompt_key=FREE_CHAT_KEY,
-                novel_id=state.novel_id,
             ),
             prelude=[f"data: {json.dumps({'sources': sources})}\n\n"],
             log="free chat stream failed",
@@ -262,8 +282,8 @@ class FreeChatService:
         landed meanwhile, from another tab — writes nothing and returns
         False, so the caller yields an error instead of done; appending
         then would misassociate the answer under the newer question. The
-        audit row stands either way — audited_stream committed it before
-        this write ran, which is the call's own record, not a turn.
+        anonymous booking stands either way — audited_stream committed it
+        before this write ran, not a turn.
         """
         async with Session() as session:
             sessions = AssistantSessionRepository(session, self.user_id)

@@ -716,9 +716,9 @@ describe("the connection step — the embedding face", () => {
     ).toBeTruthy();
   });
 
-  it("the red probe names the endpoint's own sentence and offers the retry", async () => {
+  it("the red probe localizes the model failure behind its heading and offers the retry", async () => {
     catalogFixture[0]!.state = "ready";
-    scriptEmbedProbe({ status: 422, detail: "der Eintrag ist nicht bereit" });
+    scriptEmbedProbe({ status: 422, detail: "the embedding model could not be probed" });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -727,11 +727,29 @@ describe("the connection step — the embedding face", () => {
 
     fireEvent.click(embedProbe());
 
-    // The generic sentence rides with the endpoint's own — the probe's real
-    // reason is data, not a guess.
+    // The kernel's safe English sentence maps to a localized category; the
+    // raw sentence never reaches the face.
     expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
-    expect(screen.getByText("der Eintrag ist nicht bereit")).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "errors.embeddingModelProbeFailed"))).toBeTruthy();
+    expect(screen.queryByText("the embedding model could not be probed")).toBeNull();
     expect(screen.getByRole("button", { name: catalogText(de, "setup.connection.embed.retry") })).toBeTruthy();
+  });
+
+  it("the red catalogue probe hides unknown and foreign text behind the localized fallback", async () => {
+    catalogFixture[0]!.state = "ready";
+    scriptEmbedProbe({ status: 422, detail: "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18" });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(embedProbe());
+
+    expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "errors.connectionTestFailed"))).toBeTruthy();
+    expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
+    expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
   });
 
   it("the endpoint form probes by value and its key lives only in the store", async () => {
@@ -789,6 +807,38 @@ describe("the connection step — the embedding face", () => {
     expect(JSON.stringify(address(router))).not.toContain("sk-embed-9");
     expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
       .toBeTruthy();
+  });
+
+  it("the endpoint form's red probe localizes the embedding failure category", async () => {
+    scriptEmbedProbe({ ok: false, error: "the embedding endpoint could not be reached" });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(endpointTab());
+    await waitFor(() =>
+      expect(
+        document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
+      ).toContain("Basis-URL"),
+      { timeout: 10000 },
+    );
+    fireEvent.change(
+      embedSection().getByLabelText(catalogText(de, "setup.connection.embed.endpoint.baseUrl")),
+      { target: { value: "http://127.0.0.1:11434/v1" } },
+    );
+    fireEvent.change(
+      embedSection().getByLabelText(catalogText(de, "setup.connection.embed.endpoint.model")),
+      { target: { value: "nomic-embed-text" } },
+    );
+    const probe = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+    await waitFor(() => expect(probe.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(probe);
+
+    expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "errors.embeddingUnreachable"))).toBeTruthy();
+    expect(screen.queryByText("the embedding endpoint could not be reached")).toBeNull();
   });
 
   it("the ask closes the download button behind itself — a double click enqueues once", async () => {
@@ -955,8 +1005,8 @@ describe("the connection step — the by-value probe", () => {
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
 
-  it("shows the boards' red face with the endpoint's own sentence and the retry", async () => {
-    scriptProbe({ ok: false, error: "401 from endpoint" });
+  it("shows the boards' red face with the localized timeout category and the retry", async () => {
+    scriptProbe({ ok: false, error: "the provider call timed out" });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
@@ -965,7 +1015,8 @@ describe("the connection step — the by-value probe", () => {
     fireEvent.click(probeButton());
 
     expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
-    expect(screen.getByText("401 from endpoint")).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "errors.providerTimeout"))).toBeTruthy();
+    expect(screen.queryByText("the provider call timed out")).toBeNull();
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
@@ -973,6 +1024,22 @@ describe("the connection step — the by-value probe", () => {
     scriptProbe({ ok: true });
     fireEvent.click(retryButton());
     expect(await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeTruthy();
+  });
+
+  it("hides unknown provider prose behind the localized fallback", async () => {
+    scriptProbe({ ok: false, error: "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18" });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    fireEvent.click(probeButton());
+
+    expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "errors.connectionTestFailed"))).toBeTruthy();
+    expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
+    expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
+    expect(retryButton()).toBeTruthy();
   });
 
   it("voids the green verdict the moment an input moves", async () => {

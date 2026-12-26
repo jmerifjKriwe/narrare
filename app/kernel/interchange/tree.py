@@ -36,10 +36,10 @@ cap admits: a decompression bomb meets a named refusal, and no legitimate
 novel comes near it.
 """
 
-_FORMAT_DIRS = ("chapters", "kb")
+FORMAT_DIRS: tuple[str, ...] = ("chapters", "kb")
 """The only directories the format reads; everything beside them is ignored."""
 
-_TOO_LARGE = f"the archive expands to more than {MAX_UNCOMPRESSED_BYTES} bytes"
+TOO_LARGE_MESSAGE = f"the archive expands to more than {MAX_UNCOMPRESSED_BYTES} bytes"
 """The one refusal both transports word the same way."""
 
 
@@ -82,13 +82,13 @@ def open_directory(path: Path) -> ArchiveTree:
     if not path.is_dir():
         raise FileNotFoundError(str(path))
     surface = [path / METADATA_NAME]
-    for directory in _FORMAT_DIRS:
+    for directory in FORMAT_DIRS:
         base = path / directory
         if base.is_dir():
             surface.extend(sorted(base.glob("*.md")))
     present = [entry for entry in surface if entry.is_file()]
     if sum(entry.stat().st_size for entry in present) > MAX_UNCOMPRESSED_BYTES:
-        raise ArchiveError(str(path), _TOO_LARGE)
+        raise ArchiveError(str(path), TOO_LARGE_MESSAGE)
     return ArchiveTree(
         {entry.relative_to(path).as_posix(): entry.read_bytes() for entry in present}
     )
@@ -116,13 +116,13 @@ def open_zip(data: bytes) -> ArchiveTree:
         for info in infos:
             declared += info.file_size
             if declared > MAX_UNCOMPRESSED_BYTES:
-                raise ArchiveError(info.filename, _TOO_LARGE)
+                raise ArchiveError(info.filename, TOO_LARGE_MESSAGE)
         remaining = MAX_UNCOMPRESSED_BYTES
         for info in infos:
             with bundle.open(info) as handle:
                 payload = handle.read(remaining + 1)
             if len(payload) > remaining:
-                raise ArchiveError(info.filename, _TOO_LARGE)
+                raise ArchiveError(info.filename, TOO_LARGE_MESSAGE)
             remaining -= len(payload)
             files[info.filename] = payload
     return ArchiveTree(files)

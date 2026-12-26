@@ -48,16 +48,35 @@ class BudgetImpossibleError(ValueError):
     """The output reserve fills or exceeds the window: no usable continuation call."""
 
 
-def allocate(
-    *,
-    context_window: int | None = None,
-    max_output_tokens: int | None = None,
-    model: str | None = None,
-) -> ContextBudgets:
-    """Size the four continuation slices; pure, so the same inputs give the same budgets.
+@dataclass(frozen=True)
+class TextBudget:
+    """One profile's input room in tokens and rendered characters.
 
-    Each unset limit falls back to its default independently (D7). After the
-    defaults, `max_output_tokens >= context_window` refuses (D8, never clamped).
+    `input_chars` is the estimated character room the whole prompt shares;
+    `text_chars` is what remains for user text after the finished prompt
+    overhead (template, purpose line, instructions, markers, grounding).
+    """
+
+    context_window: int
+    output_tokens: int
+    input_tokens: int
+    input_chars: int
+    overhead_chars: int
+    text_chars: int
+
+
+def _window_room(
+    *,
+    context_window: int | None,
+    max_output_tokens: int | None,
+    model: str | None,
+) -> tuple[int, int, int]:
+    """Resolve the effective pair and its input room; refuse a zero-room pair.
+
+    Shared by `allocate`, `input_char_budget` and `text_budget` so the
+    defaults, the refusal message and the floor arithmetic live once. Each
+    unset limit falls back independently (D7); `max_output_tokens >=
+    context_window` refuses (D8, never clamped).
     """
     effective_window = DEFAULT_CONTEXT_WINDOW if context_window is None else context_window
     effective_output = DEFAULT_MAX_OUTPUT_TOKENS if max_output_tokens is None else max_output_tokens
@@ -69,12 +88,84 @@ def allocate(
         if model is not None:
             message += f" for model {model}"
         raise BudgetImpossibleError(message + "; a continuation needs a positive input budget")
-
     room = math.floor((effective_window - effective_output) * CHARS_PER_TOKEN)
+    return effective_window, effective_output, room
+
+
+def allocate(
+    *,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
+    model: str | None = None,
+) -> ContextBudgets:
+    """Size the four continuation slices; pure, so the same inputs give the same budgets.
+
+    Each unset limit falls back to its default independently (D7). After the
+    defaults, `max_output_tokens >= context_window` refuses (D8, never clamped).
+    """
+    _effective_window, _effective_output, room = _window_room(
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        model=model,
+    )
     floors = {name: math.floor(room * fraction) for name, fraction in _SLICE_FRACTIONS}
     return ContextBudgets(
         immediate_text=floors["immediate_text"] + (room - sum(floors.values())),
         referenced_entities=floors["referenced_entities"],
         recent_chapters=floors["recent_chapters"],
         style_hints=floors["style_hints"],
+    )
+
+
+def input_char_budget(
+    *,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
+    model: str | None = None,
+) -> int:
+    """The whole input room in estimated characters; pure, never a token claim."""
+    _effective_window, _effective_output, room = _window_room(
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        model=model,
+    )
+    return room
+
+
+def text_budget(
+    *,
+    context_window: int | None = None,
+    max_output_tokens: int | None = None,
+    overhead_chars: int,
+    model: str | None = None,
+) -> TextBudget:
+    """Separate the token room from the character room left after overhead.
+
+    `overhead_chars` is the finished prompt without user text, measured in
+    rendered characters. Overhead that fills or exceeds the input room refuses
+    with `BudgetImpossibleError`: there is no room for user text, so the call
+    is refused instead of sending an empty or truncated prompt.
+    """
+    effective_window, effective_output, input_chars = _window_room(
+        context_window=context_window,
+        max_output_tokens=max_output_tokens,
+        model=model,
+    )
+    text_chars = input_chars - overhead_chars
+    if text_chars <= 0:
+        message = (
+            f"no room for user text: overhead {overhead_chars} characters fills or exceeds"
+            f" the {input_chars}-character input budget for max_output_tokens {effective_output}"
+            f" and context_window {effective_window}"
+        )
+        if model is not None:
+            message += f" for model {model}"
+        raise BudgetImpossibleError(message)
+    return TextBudget(
+        context_window=effective_window,
+        output_tokens=effective_output,
+        input_tokens=effective_window - effective_output,
+        input_chars=input_chars,
+        overhead_chars=overhead_chars,
+        text_chars=text_chars,
     )

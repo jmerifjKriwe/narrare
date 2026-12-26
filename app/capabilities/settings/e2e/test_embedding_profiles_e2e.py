@@ -258,6 +258,41 @@ def test_an_endpoint_profile_is_created_probed_and_deleted(page: Page) -> None:
     assert_accessible(page)
 
 
+def test_the_endpoint_profile_keeps_its_key_bound_to_its_origin(page: Page) -> None:
+    with embeddings_vendor() as vendor:
+        goto_ai_rules(page)
+        form = _section(page).get_by_test_id("embedding-endpoint-form")
+        expect(form).to_be_visible(timeout=BOOT_TIMEOUT)
+        for label, value in (
+            ("name", "Origin-Profil"),
+            ("baseUrl", f"{vendor.base_url}/v1"),
+            ("apiKey", "sk-embed-origin-1"),
+            ("model", "nomic-embed-text"),
+        ):
+            form.get_by_label(t(f"settings.ai.embedding.endpoint.{label}")).fill(value)
+        form.get_by_test_id("endpoint-submit").click()
+        rows = _section(page).locator('div[data-testid^="embedding-profile-"]')
+        expect(rows).to_have_count(1, timeout=15_000)
+        profile = next(e for e in client_list_profiles() if e["name"] == "Origin-Profil")
+        profile_id = profile["id"]
+        assert profile["has_key"] is True
+        js = (
+            "async ({id, url}) => (await fetch('/api/settings/embedding-profiles/' + id,"
+            " {method: 'PATCH', headers: {'Content-Type': 'application/json'},"
+            " body: JSON.stringify({base_url: url})})).status"
+        )
+        assert page.evaluate(js, {"id": profile_id, "url": "https://other.example.com/v1"}) == 422
+        assert page.evaluate(js, {"id": profile_id, "url": f"{vendor.base_url}/v2"}) == 200
+        goto_ai_rules(page)
+        section = _section(page)
+        refreshed = next(e for e in client_list_profiles() if e["id"] == profile_id)
+        assert refreshed["base_url"] == f"{vendor.base_url}/v2" and refreshed["has_key"] is True
+        row = section.locator('div[data-testid^="embedding-profile-"]', has_text="Origin-Profil")
+        row.get_by_test_id(re.compile(r"embedding-test-")).click()
+        expect(row).to_contain_text(GEPRUEFT_VOR, timeout=15_000)
+    assert_accessible(page)
+
+
 def test_the_phone_face_fits(page: Page) -> None:
     """The port folds: the whole section at 360 x 800 fits both width faces,
     clears the axe floor, and its headings and labels stay reachable —

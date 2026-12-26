@@ -5,7 +5,9 @@ way a ``source_versions`` row comes to exist, and the one writer of
 ``analysis_runs`` and ``run_sources``. Every function takes the caller's
 session and user id and never commits — the job handler's terminal commit is
 the only commit the work rides, so a raise leaves no version, no run, no
-link. The kernel holds the pure pieces these write
+link — except :func:`record_partial_run`, the failed-segment exception that
+opens its own short session and commits the partial run before the handler
+re-raises. The kernel holds the pure pieces these write
 (:mod:`app.kernel.evidence`); knowledge imports the kernel, never the other
 way around.
 
@@ -19,8 +21,8 @@ The check's contract for its run (design §9.1-9.2): one job drives at most
 one run (``analysis_runs.job_id`` is unique, and the handler's first act is
 the look :func:`run_for_job`); a provider run always names its prompt
 identity and its schema; a deterministic analysis carries no prompt and no
-provider facts. The run is flushed before its caller asks the provider, so
-the audit rows can name it, and committed with them.
+provider facts. The run is flushed before its caller asks the provider and
+committed with its aggregated usage snapshot.
 """
 
 from typing import TYPE_CHECKING, NamedTuple
@@ -39,6 +41,7 @@ from app.capabilities.knowledge.models import (
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Scene
+from app.kernel.db.session import Session
 from app.kernel.evidence import (
     CONTEXT_CHARACTERS,
     Ambiguous,
@@ -53,6 +56,7 @@ from app.kernel.evidence import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from app.capabilities.knowledge.usage_snapshot import RunUsageSnapshot
     from app.kernel.jobs.models import Job
     from app.kernel.llm.resolution import ResolvedProvider
 
@@ -247,17 +251,69 @@ async def run_for_job(session: AsyncSession, user_id: UUID, job_id: UUID) -> Ana
     )
 
 
-async def finish_run(session: AsyncSession, run: AnalysisRun, outcome: dict[str, object]) -> None:
-    """Write the run's outcome, once; the caller's commit lands it.
+async def finish_run(
+    session: AsyncSession,
+    run: AnalysisRun,
+    outcome: dict[str, object],
+    *,
+    usage: RunUsageSnapshot,
+) -> None:
+    """Write the run's outcome and its aggregated usage snapshot, once.
 
-    A second write is refused: the outcome is the run's finished truth, and
-    an overwrite would make the idempotency read return a result the run
-    never committed.
+    The caller's terminal commit lands both. A second write is refused: the
+    outcome is the run's finished truth, and the snapshot rides it.
     """
     if run.outcome is not None:
         raise ValueError("the run's outcome is already written")
     run.outcome = outcome
+    run.usage_calls = usage.calls
+    run.usage_errors = usage.errors
+    run.usage_input_tokens = usage.input_tokens
+    run.usage_output_tokens = usage.output_tokens
+    run.usage_cost_usd = usage.cost_usd
+    run.usage_latency_ms = usage.latency_ms
     await session.flush()
+
+
+async def record_partial_run(
+    *,
+    user_id: UUID,
+    job: Job,
+    analysis: str,
+    novel_id: UUID,
+    sources: Sequence[SceneSource],
+    prompt: PromptIdentity,
+    schema: Mapping[str, object],
+    resolved: ResolvedProvider,
+    outcome: dict[str, object],
+    usage: RunUsageSnapshot,
+) -> AnalysisRun:
+    """Write a failed segment's partial run in its own short transaction.
+
+    Called only after the handler's own session rolled back, on the terminal
+    attempt: the run keeps the prompt/schema/model identity, the scene
+    versions it read and the usage snapshot, and its outcome is the partial
+    record the history renders. The fresh session commits before the original
+    provider/answer error is re-raised, so no incomplete finding or suggestion
+    lands from the failed attempt. ``run_id`` is stamped from the run written.
+    """
+    async with Session() as session:
+        versions = await materialise_scenes(session, user_id, sources)
+        run = await start_run(
+            session,
+            user_id,
+            job=job,
+            analysis=analysis,
+            novel_id=novel_id,
+            versions=versions,
+            prompt=prompt,
+            schema=schema,
+            resolved=resolved,
+        )
+        stored = {**outcome, "run_id": str(run.id)}
+        await finish_run(session, run, stored, usage=usage)
+        await session.commit()
+        return run
 
 
 async def attach_evidence(

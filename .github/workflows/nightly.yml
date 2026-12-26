@@ -7,8 +7,8 @@ name: Nightly
 
 on:
   schedule:
-    # Nightly: every capability, every suite — but only when main moved since
-    # the last successful nightly (the gate job decides). 03:17 UTC.
+    # Nightly: the audit runs every night; expensive suites only when main
+    # moved since the last healthy nightly (the gate job decides). 03:17 UTC.
     - cron: "17 3 * * *"
   workflow_dispatch:
     # Manual dispatch never skips: whoever runs it asked for a sweep.
@@ -34,12 +34,12 @@ permissions: {}
 jobs:
   # One cheap job every other job waits for. On a schedule it answers the
   # only question that matters first: is main still where the last
-  # successful nightly left it? Then nothing below runs, because the same
-  # commit has already been tested — no runner minutes, no credits, and
-  # every job below reports skipped. On a manual dispatch it always
-  # proceeds, because whoever dispatched asked for a sweep. On the way out
-  # it resolves the full suite list once, for the e2e matrix to fan out
-  # over.
+  # healthy nightly left it? Then the expensive jobs below skip, because
+  # the same commit has already been tested — no runner minutes, no
+  # credits. The audit is not gated: an advisory can appear while main
+  # stands still. On a manual dispatch the gate always proceeds, because
+  # whoever dispatched asked for a sweep. On the way out it resolves the
+  # full suite list once, for the e2e matrix to fan out over.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -56,15 +56,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" != schedule ]; then
             echo "proceed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # gh api prefixes nothing: a relative path without repos/<owner>/<repo>
           # resolves to api.github.com/actions/... and answers 404.
-          last=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
-          echo "last successful nightly tested: ${last:-none}"
-          if [ -n "$last" ] && [ "$last" = "$GITHUB_SHA" ]; then
+          # Newest completed run only; a red audit alone still tested the rest.
+          run=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?event=schedule&status=completed&per_page=1" --jq '.workflow_runs[0] | "\(.head_sha // "") \(.id // "") \(.conclusion // "")"')
+          read -r last run_id conclusion <<< "$run"
+          healthy=false
+          if [ -n "$last" ] && [ -n "$run_id" ] && [ -n "$conclusion" ]; then
+            if [ "$conclusion" = success ]; then
+              healthy=true
+            else
+              # Sum per-page counts; healthy needs gate success and no other failure.
+              ok=$(gh api --paginate "repos/$GH_REPO/actions/runs/$run_id/jobs?per_page=100" --jq '"\([.jobs[] | select(.name == "gate" and .conclusion == "success")] | length) \([.jobs[] | select(.name != "audit") | select(.conclusion != "success" and .conclusion != "skipped")] | length)"' | awk '{g += $1; f += $2} END {print (g > 0 && f == 0) ? 1 : 0}')
+              if [ "$ok" = 1 ]; then
+                healthy=true
+              fi
+            fi
+          fi
+          echo "last healthy nightly tested: ${last:-none}"
+          if [ "$healthy" = true ] && [ "$last" = "$GITHUB_SHA" ]; then
             echo "proceed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Nightly skipped: main is unchanged since the last successful nightly."
           else
@@ -100,10 +115,9 @@ jobs:
   # PR to ride in on either — and that is the only case this sweep exists
   # for. One export with one pip audit, plus two pnpm audits — root and
   # video; the package name in the report says which side a finding is on.
-  # It reddens the nightly but blocks nothing on the PR path.
+  # It runs every nightly event, unchanged main too, and reddens the nightly.
   audit:
     needs: gate
-    if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -155,7 +169,7 @@ jobs:
       contents: read
     with:
       python-version: "3.14"
-      pnpm-version: "11.5.2"
+      pnpm-version: "11.29.1"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name as ci.yml's caller, so `nightly-result` still names
@@ -254,8 +268,9 @@ jobs:
   # failure while it stays red, and is closed the morning a nightly goes
   # green again. A gate
   # that failed outright is also red news and reports here; the
-  # unchanged-main skip is not (`proceed` empty or 'false' — nothing
-  # below the gate ran, so there is nothing to report). A manual dispatch
+  # unchanged-main skip is not (`proceed` 'false' and audit green — nothing
+  # expensive ran and the audit had nothing red). A red audit on an unchanged
+  # main still reports: it is the one thing that ran. A manual dispatch
   # reports to no one but its own run log; it never touches the issue.
   # The artefact, every night main moved. No push: GHCR carries only what a
   # release promoted, and the build cache keeps the release-time build short.
@@ -303,7 +318,9 @@ jobs:
 
   nightly-result:
     needs: [gate, audit, lint-types, tests, frontend, build, container, e2e-suites]
-    if: always() && github.event_name == 'schedule' && (needs.gate.result != 'success' || needs.gate.outputs.proceed == 'true')
+    if: >-
+      always() && github.event_name == 'schedule' && (needs.gate.result != 'success' ||
+      needs.gate.outputs.proceed == 'true' || needs.audit.result != 'skipped')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -318,6 +335,7 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GATE_RESULT: ${{ needs.gate.result }}
+          PROCEED: ${{ needs.gate.outputs.proceed }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           LINT_TYPES_RESULT: ${{ needs.lint-types.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
@@ -328,6 +346,10 @@ jobs:
         run: |
           failed=""
           note() {
+            # Expected expensive skips on unchanged main; otherwise skipped is red.
+            if [ "$2" = skipped ] && [ "$PROCEED" = false ]; then
+              return
+            fi
             # The new `if` can pass a failed gate through, too; whatever did
             # not end success — failed, cancelled or skipped — is red news.
             if [ "$2" != success ]; then

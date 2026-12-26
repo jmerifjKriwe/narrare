@@ -37,7 +37,9 @@ valid, and release-please sees every conventional commit. A pull request
 that does not meet the standard (typical for drive-by contributions) is
 **squashed**, with a conventional-commit title that becomes the changelog
 entry. Auto-merge is off: a green PR waits for a human to merge it. Direct pushes to
-`main` are fine for documentation-only changes (`*.md`), and the
+`main` are fine for documentation-only changes — a change for which
+`python3 scripts/affected.py --docs-only --worktree` prints `true` (the path
+rule is in [Before You PR](#before-you-pr)) — and the
 `Screenshots` and `Demo videos` workflows push their generated assets
 directly (see [Before You PR](#before-you-pr)). Everything else goes through
 a pull request, because only CI runs the E2E and the web build before the
@@ -161,7 +163,9 @@ change ships as two files in **one commit** — the model change and its revisio
    They prove that upgrading an empty
    database to head equals the models, that the 0.2.0 snapshot bootstraps
    with its prose intact, and that drifted or ahead databases are
-   refused at startup. Operator note: the first bootstrap of an
+   refused by the migration command (`python -m app.kernel.db.migrate`,
+   wrapped by `just db-init`) and, at app startup, by the head verification
+   (`DatabaseNotReady`); startup itself runs no migration. Operator note: the first bootstrap of an
    unversioned database — one with tables but no history — needs
    `CREATE DATABASE` (and extension rights) on the *server*, not just on
    its own database: the comparison replays the baseline revision on a
@@ -202,17 +206,61 @@ changes. Required PR checks cover the full Python and web suites, the build,
 and the affected E2E suites on code PRs. Maintainers may push documentation-only
 changes directly, because the push workflow on `main` does not run browser
 E2E. A change is documentation-only when
-`python3 scripts/affected.py --docs-only --worktree` prints `true`; a Markdown
-file elsewhere in the tree does not count.
+`python3 scripts/affected.py --docs-only --worktree` prints `true`: it counts
+the committed change against the default base plus untracked paths and the
+working tree's net diff against `HEAD` (a staged change that an unstaged edit
+reverts is invisible), requires at least one path, and fails closed to `false`
+for an unreadable base or `--all`/`--none`. For a direct push, verify the state
+that will actually be committed: commit first and run
+`python3 scripts/affected.py --docs-only` without `--worktree` on the clean
+checkout, or inspect the commit's diff against the base. Every path must be
+documentation: files under `docs/` except `docs/demos/`; Markdown files under
+`.github/` or `.agents/`; and the root-level files `README*`, `CHANGELOG.md`,
+`LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `SECURITY.md`,
+`ROADMAP.md`, `REVIEW.md` and `THIRD-PARTY-NOTICES.md`. Any other path —
+including Markdown elsewhere in the tree such as `fuzz/corpus/plain.md`, or
+`uv.lock` — makes the change not documentation-only.
 
-Git hooks are installed by `just dev-setup`. On commit they scan staged changes
-for secrets and check the message. Python files trigger Ruff and Python type
-checks; web and locale files trigger a web typecheck and affected web tests.
-On push, `uv-lock` always checks the lockfile;
-`pyright-full` runs when the push touches Python or dependency files. A feature
-branch push without a PR does not run CI. Bypassing a hook (`--no-verify`) is
-forbidden. A new hook type reaches an existing clone through
-`pre-commit install --install-hooks` once.
+Git hooks are installed by `just dev-setup`. They run in the local checkout,
+not on the commit or pushed tree. Pre-commit stashes unstaged changes before
+running a hook; untracked files remain in the checkout. On commit, `secrets`
+scans the staged blobs and `commit-message` checks the message; staged Python
+files trigger Ruff and `pyright-changed`; web, capability web and locale files
+trigger a web typecheck and `just test-frontend-changed`. That web hook reads
+the checkout (`pass_filenames: false`) after unstaged changes are stashed and
+runs the tests affected by the staged change and any untracked files left in
+the checkout (`vitest run --changed HEAD` follows the dependency graph, so
+unchanged tests can run too). On push, for pre-push on the normal path (a
+remote base exists), pre-commit selects paths changed since the merge base
+with the remote-tracking base, stashes unstaged changes, and runs against the
+checkout: `uv-lock` always runs — its guard refuses a `pyproject.toml` or
+`uv.lock` change staged but not committed, then `uv lock --check` checks the
+checkout pair — and `pyright-full` runs when those paths include Python or
+dependency files, typechecking the checkout's whole project. When there is no
+common ancestor (first push to a fresh or unfetched remote, unrelated
+history), pre-commit selects all tracked paths and does not stash: the
+`uv-lock` guard then refuses even unstaged dependency changes, and
+`pyright-full` reads the dirty working tree, where a local edit can mask a
+type error in the pushed commit. Because pre-push hooks do not check out the
+pushed commit, they check the pushed tree only when the checkout is clean and
+checked out at that commit; staged-but-uncommitted changes, another
+checked-out ref, pushing another ref, or untracked files a whole-project tool
+reads can make them check a different tree. Pull-request CI checks GitHub's
+merge revision (the PR head merged into its base branch, main), not the
+branch tip alone, so a PR behind main is tested together with main's
+changes; CI on a push to main checks the pushed commit. The final proof for a
+branch is PR CI on its merge revision into main; on main it is CI on the
+pushed commit.
+
+CI installs with frozen lockfiles (`uv sync --locked`, `pnpm install
+--frozen-lockfile`) and runs the full Python and web suites. On an ordinary
+change, a root `uv.lock` change is not documentation-only and owes every suite
+in CI as a shared surface, while locally the pre-push hook only checks lock
+consistency and Python types, not the full suites; a release-only PR (all paths
+in the release set) is exempt from the suites. A feature branch push without a
+PR does not run CI. Bypassing a hook (`--no-verify`) is forbidden. A new hook
+type reaches an existing clone through `pre-commit install --install-hooks`
+once.
 
 **The README's images.** When a screen changes, follow the
 [screenshot guide](docs/dev/SCREENSHOTS.md) to refresh the affected images and
@@ -259,7 +307,7 @@ history.
 2. Fill in the PR template (`.github/PULL_REQUEST_TEMPLATE.md`). For UI or
    AI-touching changes, complete the **UX review** section; delete it otherwise.
 3. **PR checklist:**
-   - [ ] `just check` passes (lint + types)
+   - [ ] `just check` passes (all five legs)
    - [ ] Tests pass (`just test`, `just test-frontend`) and the capability E2E
      proof ran (`just test-e2e-local <node>…`; partial or not-run paths named)
    - [ ] Conventional commit, and a real `User-visible:` line for `feat`, `fix`,

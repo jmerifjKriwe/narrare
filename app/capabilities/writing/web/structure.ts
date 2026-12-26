@@ -867,3 +867,97 @@ export function useDeleteSceneComment(
     },
   });
 }
+
+// --- Replaced scenes --------------------------------------------------------
+//
+// The novel's rescue rows are read only on the workspace; the detail text
+// loads when an entry is selected. A restore appends a new scene through
+// the normal scene-read family, so success invalidates the same family the
+// create path does.
+
+/** One rescue row's metadata, as the replaced-scenes list reads it. */
+export type DisplacedScene = components["schemas"]["DisplacedSceneRead"];
+
+/** One rescue row with its stored body, as the preview reads it. */
+type DisplacedSceneDetail = components["schemas"]["DisplacedSceneDetailRead"];
+
+/** The replaced-scenes list key one novel reads and invalidates under. */
+function displacedScenesKey(novelId: string): readonly string[] {
+  return ["writing", "displaced-scenes", novelId];
+}
+
+/** The detail key one rescue row's preview reads under. */
+function displacedSceneDetailKey(novelId: string, versionId: string): readonly string[] {
+  return ["writing", "displaced-scene-detail", novelId, versionId];
+}
+
+/** A novel's rescue rows, newest import first. An answer that is not ok
+ *  throws, so the face holds either the server's rows or the failure --
+ *  never an invented empty list. */
+export function useDisplacedScenesQuery(
+  novelId: string,
+): UseQueryResult<DisplacedScene[]> {
+  return useQuery({
+    queryKey: displacedScenesKey(novelId),
+    enabled: novelId !== "",
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/novels/{novel_id}/displaced-scenes",
+        { params: { path: { novel_id: novelId } } },
+      );
+      if (!response.ok) throw refusedRequest("displaced scenes unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/** One rescue row's stored text, loaded only for the selected entry. */
+export function useDisplacedSceneDetailQuery(
+  novelId: string,
+  versionId: string | null | undefined,
+): UseQueryResult<DisplacedSceneDetail> {
+  return useQuery({
+    queryKey: displacedSceneDetailKey(novelId, versionId ?? ""),
+    enabled: novelId !== "" && versionId !== null && versionId !== undefined && versionId !== "",
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}",
+        {
+          params: {
+            path: { novel_id: novelId, version_id: versionId as string },
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("displaced scene unavailable", response, error);
+      }
+      return data;
+    },
+  });
+}
+
+/** Restoring one rescue row as a new scene in the chosen chapter. The
+ *  POST answers the created scene; success invalidates the scenes, chapter,
+ *  novel and activity family the server write moves. */
+export function useRestoreDisplacedScene(
+  novelId: string,
+): UseMutationResult<Scene, Error, { versionId: string; chapterId: string }> {
+  return useMutation({
+    mutationFn: async ({ versionId, chapterId }: { versionId: string; chapterId: string }) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore",
+        {
+          params: { path: { novel_id: novelId, version_id: versionId } },
+          body: { chapter_id: chapterId },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("displaced scene restore refused", response, error);
+      }
+      return data;
+    },
+    onSuccess: (_scene, { chapterId }) => {
+      invalidateSceneReads(chapterId, novelId);
+    },
+  });
+}

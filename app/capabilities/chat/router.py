@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.capabilities.chat.freechat import FreeChatService
+from app.capabilities.chat.freechat import FreeChatService, fits_profile_budget
 from app.capabilities.chat.interviews import InterviewService
 from app.capabilities.chat.schemas import (
     ChatRequest,
@@ -94,8 +94,8 @@ def _events(
     mid-stream ends with an error frame instead of done: the reader cannot see
     a traceback, and a silent close would look like a finished answer. However
     the stream ends once the provider call has started — done, error,
-    disconnect, cancel — the call is audited (§3.4); a disconnect before it
-    leaves no row, because no call ran.
+    disconnect, cancel — the attempt is booked anonymously (§3.4); a
+    disconnect before it leaves no booking, because no call ran.
     """
     sources = [
         {
@@ -106,7 +106,10 @@ def _events(
         for passage in passages
     ]
     events = audited_stream(
-        resolved, CompletionRequest.user(prompt), user_id=user_id, task_key="chat.ask"
+        resolved,
+        CompletionRequest.user(prompt, max_tokens=resolved.resolved_output_tokens),
+        user_id=user_id,
+        task_key="chat.ask",
     )
     return answer_events(
         events,
@@ -163,7 +166,7 @@ async def ask(
     # Resolution reads the user's profiles on the request's own session, so it
     # must run before the connection goes back. A profile whose key its tier
     # can no longer produce ends the stream with the coded error frame a dead
-    # provider gets — no call ran, so no audit row.
+    # provider gets — no call ran, so no usage booking.
     try:
         resolved = await resolve_provider(service.session, user_id, "chat.ask")
     except KeyUnavailableError:
@@ -186,6 +189,15 @@ async def ask(
         # stream is the surface, so this is not a 409 like the JSON faces.
         return FinalizingStreamingResponse(
             error_events(ErrorCode.LLM_NOT_CONFIGURED),
+            media_type="text/event-stream",
+            headers=SSE_HEADERS,
+        )
+    if not fits_profile_budget(resolved, prompt):
+        # The rendered prompt exceeds the resolved profile's input room (or
+        # its output reserve fills the window): no provider call, no usage row.
+        logger.warning("chat budget refused")
+        return FinalizingStreamingResponse(
+            error_events(ErrorCode.BUDGET_REFUSED),
             media_type="text/event-stream",
             headers=SSE_HEADERS,
         )

@@ -125,7 +125,7 @@ def test_a_check_leaves_its_run_and_its_input(page: Page, installed: Stack) -> N
 
     [
         (
-            run_id,
+            _run_id,
             run_job,
             kind,
             prompt_version,
@@ -147,14 +147,11 @@ def test_a_check_leaves_its_run_and_its_input(page: Page, installed: Stack) -> N
     )
     assert stored_stamps == sorted(stamps)
     assert rows(DATABASE, "SELECT count(*) FROM run_sources") == [(2,)]
-    [(audit_job, audit_run, audit_key)] = rows(
-        DATABASE, "SELECT job_id, run_id, prompt_key FROM llm_calls"
-    )
-    assert (str(audit_job), str(audit_run), audit_key) == (
-        job_id,
-        str(run_id),
-        "knowledge.check-consistency",
-    )
+    assert rows(
+        DATABASE,
+        "SELECT task_key, provider_kind, model, calls, errors FROM llm_usage_daily"
+        " WHERE task_key = 'knowledge.check-consistency'",
+    ) == [("knowledge.check-consistency", "fake", "fake", 1, 0)]
 
 
 def test_a_rerun_on_unchanged_text_adds_no_version(page: Page, installed: Stack) -> None:
@@ -336,18 +333,24 @@ def test_the_check_run_is_readable_through_the_runs_read(page: Page, installed: 
     )
     [finding] = _findings(novel_id)
     assert [ref["id"] for ref in detail["findings"]] == [finding["id"]]
-    [(call_count, latency_sum, in_sum, out_sum, cost_sum)] = rows(
+    (
+        snapshot_calls,
+        snapshot_errors,
+        snapshot_in,
+        snapshot_out,
+        snapshot_cost,
+        snapshot_latency,
+    ) = rows(
         DATABASE,
-        "SELECT count(*), sum(latency_ms), sum(input_tokens), sum(output_tokens),"
-        " sum(cost_usd) FROM llm_calls WHERE run_id = :run_id",
+        "SELECT usage_calls, usage_errors, usage_input_tokens, usage_output_tokens,"
+        " usage_cost_usd, usage_latency_ms FROM analysis_runs WHERE id = :run_id",
         {"run_id": UUID(str(run_id))},
-    )
+    )[0]
     usage = detail["usage"]
-    assert usage["calls"] == call_count
-    assert usage["latency_ms"] == latency_sum
-    assert usage["input_tokens"] == in_sum
-    assert usage["output_tokens"] == out_sum
-    assert usage["cost_usd"] == cost_sum
-    assert usage["errors"] == 0
-    assert len(detail["calls"]) == call_count
-    assert all("prompt_text" not in call for call in detail["calls"])
+    assert usage["calls"] == snapshot_calls
+    assert usage["errors"] == snapshot_errors == 0
+    assert usage["input_tokens"] == snapshot_in
+    assert usage["output_tokens"] == snapshot_out
+    assert usage["cost_usd"] == snapshot_cost
+    assert usage["latency_ms"] == snapshot_latency
+    assert "calls" not in detail

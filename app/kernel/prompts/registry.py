@@ -32,7 +32,7 @@ from uuid import UUID  # noqa: TC003  the dataclass fields evaluate
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the context's field evaluates
 
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the context's field
-from app.kernel.errors import CodedError, ErrorCode, coded, coded_detail
+from app.kernel.errors import CodedError, ErrorCode, SafeError, coded, coded_detail
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider  # noqa: TC001  the context's field
 
 REASONS: tuple[str, ...] = (
@@ -147,7 +147,7 @@ class PromptSpec:
     assemble: Callable[[LiveTestContext], Awaitable[AssembledContext]] | None = None
 
 
-class PromptRenderError(RuntimeError):
+class PromptRenderError(SafeError, RuntimeError):
     """A render refused by name: ``reason`` is one of ``REASONS``, ``detail`` says more.
 
     The reason is what a caller maps — the continuation's error frame, a

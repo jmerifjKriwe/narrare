@@ -9,9 +9,9 @@ from collections.abc import Awaitable, Callable, Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from itertools import zip_longest
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, inspect
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.writing.base import WritingServiceBase
@@ -32,6 +32,9 @@ from app.capabilities.writing.models import (
 from app.capabilities.writing.schemas import (
     DiffHunkRead,
     DiffWordPairRead,
+    DisplacedSceneDetailRead,
+    DisplacedSceneRead,
+    DisplacedSceneRestore,
     SceneCommentCreate,
     SceneCommentRead,
     SceneCommentUpdate,
@@ -399,6 +402,75 @@ class SceneMixin(WritingServiceBase):
         return SceneVersionDetailRead.model_validate(row).model_copy(
             update={"is_live": row.content_hash == body_version(scene.body)}
         )
+
+    @staticmethod
+    def _displaced_read(row: SceneVersion) -> DisplacedSceneRead:
+        """One assigned rescue row as metadata; an unassigned row is absent."""
+        import_id = row.import_id
+        if import_id is None:
+            raise NotFoundError("displaced scene not found")
+        return DisplacedSceneRead(
+            id=row.id,
+            import_id=import_id,
+            source_scene_id=row.scene_id,
+            title=row.source_title,
+            chapter_id=row.source_chapter_id,
+            chapter_title=row.source_chapter_title,
+            position=row.source_position,
+            char_count=row.char_count,
+            content_hash=row.content_hash,
+            created_at=row.created_at,
+        )
+
+    async def list_displaced_scenes(self, novel_id: UUID) -> Sequence[DisplacedSceneRead]:
+        """The novel's assigned rescue rows, newest import first."""
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        rows = await self.scene_versions.list_displaced_for_novel(novel_id)
+        return [self._displaced_read(row) for row in rows]
+
+    async def get_displaced_scene(
+        self, novel_id: UUID, version_id: UUID
+    ) -> DisplacedSceneDetailRead:
+        """One assigned rescue row and its stored text under its novel."""
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        row = await self.scene_versions.get_displaced(novel_id, version_id)
+        if row is None:
+            raise NotFoundError("displaced scene not found")
+        read = self._displaced_read(row)
+        return DisplacedSceneDetailRead(**read.model_dump(), text=row.text)
+
+    async def restore_displaced_scene(
+        self, novel_id: UUID, version_id: UUID, payload: DisplacedSceneRestore
+    ) -> SceneRead:
+        """Restore one rescue row as a new scene in an owned chapter of the novel."""
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        row = await self.scene_versions.get_displaced(novel_id, version_id)
+        if row is None:
+            raise NotFoundError("displaced scene not found")
+        chapter = await self.chapters.get(payload.chapter_id)
+        if chapter is None or chapter.novel_id != novel_id:
+            raise NotFoundError("chapter not found")
+        body = canonicalize(row.text, SCENE_PROFILE_ID).text
+        scene = await self.scenes.create(
+            chapter.id,
+            novel_id,
+            row.source_title or "",
+            body,
+            None,
+            None,
+        )
+        (words,) = await self.scenes.count_words(scene.body)
+        if words:
+            await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), words)
+        await self.session.commit()
+        return self._scene_with_words(scene, words)
 
     async def snapshot_scene(self, scene_id: UUID, payload: SceneVersionCreate) -> SceneVersionRead:
         """Snapshot the live body as a manual version and answer its row.
@@ -1022,33 +1094,92 @@ class SceneMixin(WritingServiceBase):
                     },
                 )
 
+    @staticmethod
+    def _source_chapter_title(chapter: Chapter) -> str:
+        """The chapter title before a revising import overwrites row.title.
+
+        The kernel merge applies the file's title before calling the
+        before-replace hook; the attribute history still carries the
+        committed title the rescue metadata names.
+        """
+        history = inspect(chapter).attrs.title.history
+        if history.deleted:
+            return str(history.deleted[0])
+        return chapter.title
+
+    async def _rescue_displaced_scene(
+        self,
+        scene: Scene,
+        chapter: Chapter,
+        *,
+        import_id: UUID,
+        imported_at: datetime,
+        source_chapter_title: str,
+    ) -> SceneVersion:
+        """Assign a reusable unimported snapshot, or create one rescue row."""
+        digest = content_hash(scene.body)
+        matches = await self.scene_versions.list_unassigned_import_replacements(
+            chapter.novel_id, scene.id, digest
+        )
+        if len(matches) == 1:
+            return await self.scene_versions.assign_import_rescue(
+                matches[0],
+                import_id=import_id,
+                source_title=scene.title,
+                source_chapter_id=chapter.id,
+                source_chapter_title=source_chapter_title,
+                source_position=scene.position,
+                created_at=imported_at,
+            )
+        return await self.scene_versions.create_import_rescue(
+            chapter.novel_id,
+            scene.id,
+            digest,
+            scene.body,
+            len(scene.body),
+            import_id=import_id,
+            source_title=scene.title,
+            source_chapter_id=chapter.id,
+            source_chapter_title=source_chapter_title,
+            source_position=scene.position,
+            created_at=imported_at,
+        )
+
     def _import_lifecycle_hooks(
         self,
     ) -> tuple[
         Callable[[AsyncSession, UUID, Chapter], Awaitable[None]],
         Callable[[AsyncSession, UUID, Chapter, ImportReport], Awaitable[None]],
     ]:
-        """The import-revision anchor hooks (design 6.6), handed to the
-        kernel engine: snapshot each replaced scene before its chapter's
-        scenes are deleted, then answer for every comment of the
-        replaced scenes against the chapter's new scenes in position
-        order. A passage comment with a unique hit re-homes citing a
-        new-scene import-replace snapshot; every comment that does not
-        re-home -- a passage with zero or several hits, and every
-        scene-level note, which has no quote to resolve -- stays on its
-        dead scene id -- passage comments reading derived stale,
-        scene-level notes reading scene_moved only -- and tallies
+        """The import-revision hooks (design 6.6): rescue each replaced scene
+        under the import id before its chapter's scenes are deleted, then
+        answer for every comment of the replaced scenes against the chapter's
+        new scenes in position order. A passage comment with a unique hit
+        re-homes citing a new-scene import-replace snapshot; every comment
+        that does not re-home -- a passage with zero or several hits, and
+        every scene-level note, which has no quote to resolve -- stays on its
+        dead scene id -- passage comments reading derived stale, scene-level
+        notes reading scene_moved only -- and tallies
         ``unanchored_comments`` on the report: reported, never dropped
         (OD-11 A).
         """
+        import_id = uuid4()
+        imported_at = datetime.now(UTC)
         replaced: dict[UUID, list[UUID]] = {}
         snapshots: dict[UUID, SceneVersion] = {}
 
         async def before_replace(_session: AsyncSession, _user_id: UUID, chapter: Chapter) -> None:
-            old_scenes = await self.scenes.list_for_chapter(chapter.id)
+            source_chapter_title = self._source_chapter_title(chapter)
+            old_scenes = await self.scenes.list_for_chapter_fresh(chapter.id)
             replaced[chapter.id] = [old.id for old in old_scenes]
             for old in old_scenes:
-                await self.append_scene_version(old, kind="import-replace")
+                await self._rescue_displaced_scene(
+                    old,
+                    chapter,
+                    import_id=import_id,
+                    imported_at=imported_at,
+                    source_chapter_title=source_chapter_title,
+                )
 
         async def after_replace(
             _session: AsyncSession, _user_id: UUID, chapter: Chapter, report: ImportReport

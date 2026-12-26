@@ -44,9 +44,9 @@ class ModelState:
     and never caps a resolved profile, W8 ruling 5), so the Aufgaben editor
     needs this answer to name — and refuse above — the one limit the provider
     is known to enforce. ``last_error_code``
-    and ``last_error_at`` are the model's newest audit row's, present only
-    when that call failed: a later success clears the mark, because the
-    mark speaks about the *last* call, not the worst.
+    and ``last_error_at`` are the profile's slim safe failure mark, present
+    only when the newest attempt was a coded failure: a later clean or
+    code-less call clears the mark, because it speaks about the *last* call.
     """
 
     in_catalog: bool

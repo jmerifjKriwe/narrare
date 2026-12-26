@@ -8,15 +8,25 @@ surfaces translate; the frames' exact bytes are pinned in
 """
 
 import json
-from collections.abc import AsyncGenerator, Mapping, Sequence  # noqa: TC003
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence  # noqa: TC003
+from contextlib import contextmanager
 from logging import getLogger
+from time import monotonic
 from typing import TYPE_CHECKING, Final
 
-from anyio import CancelScope
+from anyio import CancelScope, fail_after
 from starlette.responses import StreamingResponse
 
 from app.kernel.errors import ErrorCode
-from app.kernel.llm.contract import CompletionEvent, Delta, error_code
+from app.kernel.llm.contract import (
+    CompletionEvent,
+    Delta,
+    Done,
+    IncompleteStreamError,
+    StreamTimeBudgetError,
+    error_code,
+    safe_failure_detail,
+)
 
 if TYPE_CHECKING:
     from starlette.types import Receive, Scope, Send
@@ -27,6 +37,27 @@ logger = getLogger("narrare")
 # The one terminal frame a stream ends with when it delivered its answer:
 # one spelling for every router, so a change in one cannot drift from the other.
 DONE_FRAME: Final = "event: done\ndata: {}\n\n"
+
+
+@contextmanager
+def attempt_budget(deadline: float) -> Generator[None]:
+    """Bound one provider await by the attempt's remaining wall-clock budget.
+
+    ``deadline`` is ``monotonic() + budget`` captured before the provider
+    attempt; every network wait (connecting, response headers, each next
+    chunk) runs inside this guard with the time left, so chunks that keep
+    arriving still end when the total budget expires. Only the guard's own
+    timeout becomes :class:`StreamTimeBudgetError`; caller cancellation
+    propagates unchanged.
+    """
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise StreamTimeBudgetError
+    try:
+        with fail_after(remaining):
+            yield
+    except TimeoutError:
+        raise StreamTimeBudgetError from None
 
 
 def error_frame(code: ErrorCode, **params: str) -> str:
@@ -45,16 +76,14 @@ def failure_frame(failure: BaseException) -> str:
     """The frame for a failure a consumer's ``except`` just caught.
 
     The code comes from the contract's closed vocabulary; a ``model``
-    attribute (``ModelNotFoundError`` carries it) and the failure's own text,
-    when it has one, ride along as the facts behind the sentence. One helper
-    for writing and chat, so both routers spell the dead-provider frame the
-    same way.
+    attribute and only :func:`~app.kernel.llm.contract.safe_failure_detail`
+    ride along as facts — raw provider or SDK text never enters the frame.
     """
     params: dict[str, str] = {}
     model = getattr(failure, "model", None)
     if isinstance(model, str):
         params["model"] = model
-    detail = str(failure)
+    detail = safe_failure_detail(failure)
     if detail:
         params["detail"] = detail
     return error_frame(error_code(failure), **params)
@@ -77,17 +106,20 @@ async def answer_events(
     The prelude goes out first — chat's sources, the live test's context — then
     ``first`` when a route already pulled a delta, then every delta the loop
     reads, in order. ``Usage`` and the provider's own ``Done`` pass silently;
-    a drained stream ends with the one done frame. A failure mid-stream ends
-    with the coded frame — the surfaces translate it: the failure's wire code,
+    the one done frame follows only once that ``Done`` was observed. An
+    iterator that merely ends without it is an incomplete stream and ends
+    with the coded failure frame. A failure mid-stream ends with the coded
+    frame — the surfaces translate it: the failure's wire code,
     the model a missing one names, the detail behind the reader's disclosure;
     one spelling for every router — and is logged under ``log``, the route's
     own message.
 
     The prelude and the primed ``first`` sit inside the ``try``, and the
     audited generator is closed before this generator's close returns:
-    relying on the loop's async-generator finalizer would lose the audit row
+    relying on the loop's async-generator finalizer would lose the anonymous usage booking
     on a disconnect.
     """
+    done = isinstance(first, Done)
     try:
         for frame in prelude:
             yield frame
@@ -96,8 +128,12 @@ async def answer_events(
         async for event in events:
             if isinstance(event, Delta):
                 yield f"data: {json.dumps({'delta': event.text})}\n\n"
+            elif isinstance(event, Done):
+                done = True
+        if not done:
+            raise IncompleteStreamError
     except Exception as failure:
-        logger.exception(log)
+        logger.error("%s: %s", log, error_code(failure))
         yield failure_frame(failure)
     else:
         yield DONE_FRAME

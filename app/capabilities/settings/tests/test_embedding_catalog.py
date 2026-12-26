@@ -504,7 +504,11 @@ async def test_a_damaged_catalog_is_retried_before_it_ends_failed(
     second = await _row(job_id)
     assert second.status == FAILED
     assert second.retry_count == 2
-    assert second.error is not None and "JSON object" in second.error
+    # The loader's foreign text is not stored on the row: the lane keeps only
+    # the failure's category, never the raw loader phrase or damaged body.
+    assert second.error == "RuntimeError"
+    assert "JSON object" not in second.error
+    assert "[]" not in second.error
 
 
 async def test_a_second_download_of_the_same_entry_is_busy(

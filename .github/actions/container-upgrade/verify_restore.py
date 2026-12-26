@@ -7,11 +7,13 @@ pg_restore client. Integration tests run the same script directly against
 isolated local PostgreSQL databases and genuine pg_dump archives.
 
 Connection facts (PGHOST, PGPORT, PGUSER, PGPASSWORD) and NARRE_SECRET_KEY
-come from the environment, never from the command line. The script never logs
-plaintext keys or ciphertext: status output carries only revisions, database
-names and checks. Its snapshot channel may write the synthetic ciphertext to
-the private snapshot file or to stdout redirected by the action into that
-file, never to the job log.
+come from the environment, never from the command line. PGUSER is the
+privileged migration role that owns the upgraded objects and performs the
+restore; no runtime or former single role's credentials are passed here. The
+script never logs plaintext keys or ciphertext: status output carries only
+revisions, database names and checks. Its snapshot channel may write the
+synthetic ciphertext to the private snapshot file or to stdout redirected by
+the action into that file, never to the job log.
 """
 
 from __future__ import annotations
@@ -54,11 +56,14 @@ def uuid_value(value: str) -> UUID:
 
 
 async def connect(database: str) -> asyncpg.Connection:
+    user = os.environ.get("PGUSER", "").strip()
+    if not user:
+        fail("PGUSER is not set; name the privileged migration role in the environment")
     try:
         return await asyncpg.connect(
             host=os.environ.get("PGHOST", "localhost"),
             port=int(os.environ.get("PGPORT", "5432")),
-            user=os.environ.get("PGUSER", "narrare"),
+            user=user,
             password=os.environ.get("PGPASSWORD", ""),
             database=database,
         )
@@ -153,6 +158,16 @@ async def require_fresh_target(database: str) -> None:
         fail(f"restore target {database} is not empty ({tables} table(s))")
 
 
+async def require_restored_owner(database: str) -> None:
+    foreign = await fetchval(
+        database,
+        "SELECT count(DISTINCT tableowner) FROM pg_tables"
+        " WHERE schemaname = 'public' AND tableowner <> current_user",
+    )
+    if int(foreign) != 0:
+        fail(f"restored target {database} has tables owned by a role other than PGUSER")
+
+
 def restore_dump(dump: Path, database: str) -> None:
     if not dump.is_file():
         fail(f"expected dump is missing: {dump}")
@@ -190,6 +205,34 @@ async def capture_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+async def verify_key(args: argparse.Namespace) -> int:
+    """Compare and decrypt the stored provider key after an upgrade.
+
+    This check runs for every upgrade, including a role-only upgrade with no
+    pending revision and therefore no pre-migration dump to restore.
+    """
+    snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    snapshot_key = snapshot.get("api_key")
+    if not isinstance(snapshot_key, str) or not snapshot_key:
+        fail("pre-upgrade snapshot has no provider key")
+    actual_key = await provider_key(args.database, args.provider)
+    if actual_key != snapshot_key:
+        fail("stored provider key differs from the pre-upgrade snapshot")
+    expected_value = Path(args.synthetic_key_file).read_text(encoding="utf-8")
+    secret = os.environ.get("NARRE_SECRET_KEY")
+    if not secret:
+        fail("NARRE_SECRET_KEY is not set; cannot decrypt the synthetic provider key")
+    try:
+        decrypted = Fernet(secret.encode()).decrypt(actual_key.encode()).decode()
+    except Exception as exc:
+        fail(f"synthetic provider key did not decrypt with the test key ({type(exc).__name__})")
+    if decrypted != expected_value:
+        fail("decrypted synthetic provider key does not match the expected test value")
+    print("provider key decrypted")
+    print("provider key verified against pre-upgrade snapshot")
+    return 0
+
+
 async def verify_restore(args: argparse.Namespace) -> int:
     snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
     pre_revision = snapshot.get("revision")
@@ -218,6 +261,7 @@ async def verify_restore(args: argparse.Namespace) -> int:
         fail("source database changed before restore verification: prose is missing")
 
     restore_dump(dump, args.target_db)
+    await require_restored_owner(args.target_db)
 
     target_revision = await revision(args.target_db)
     if target_revision != pre_revision:
@@ -280,6 +324,14 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot_parser.add_argument("--provider", required=True)
     snapshot_parser.add_argument("--out", required=True)
 
+    key_parser = subcommands.add_parser(
+        "verify-key", help="compare and decrypt the stored provider key after upgrade"
+    )
+    key_parser.add_argument("--database", required=True)
+    key_parser.add_argument("--provider", "--provider-id", dest="provider", required=True)
+    key_parser.add_argument("--snapshot", required=True)
+    key_parser.add_argument("--synthetic-key-file", required=True)
+
     verify_parser = subcommands.add_parser(
         "verify-restore", help="restore a dump into a fresh target and prove the state"
     )
@@ -304,6 +356,8 @@ async def run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "snapshot":
         return await capture_snapshot(args)
+    if args.command == "verify-key":
+        return await verify_key(args)
     return await verify_restore(args)
 
 

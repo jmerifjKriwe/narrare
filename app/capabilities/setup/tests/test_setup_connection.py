@@ -34,6 +34,7 @@ from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import onnx as onnx_embeddings
 from app.kernel.embeddings.jobs import handlers as download_handlers
 from app.kernel.embeddings.models import EmbeddingProfile
+from app.kernel.embeddings.openai_compat import OpenAICompatibleEmbeddingProvider
 from app.kernel.jobs.worker import Worker
 from app.kernel.llm.models import LLMProvider, ProviderProfile
 from app.kernel.secrets import load_key
@@ -49,6 +50,7 @@ from app.kernel.testing.vendor import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
+    from uuid import UUID
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -431,6 +433,90 @@ async def test_provisioning_reprobes_a_ready_entry(
     assert (await _rows_of(EmbeddingProfile)) == 0
 
 
+async def test_a_failing_endpoint_probe_hides_sentinels(
+    chat: ChatVendor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Setup's endpoint probe carries a fixed safe sentence, never provider markers."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(OpenAICompatibleEmbeddingProvider, "embed", exploding_embed)
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "api_key": SECRET,
+                        "model": "test-model",
+                    },
+                },
+            },
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "the embedding endpoint failed the probe"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
+    assert (await _rows_of(User)) == 0
+    assert (await _rows_of(EmbeddingProfile)) == 0
+
+
+async def test_a_failing_catalogue_probe_hides_sentinels(
+    source: FilesVendor,
+    chat: ChatVendor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Setup's catalogue re-probe carries a fixed safe sentence, never markers."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    await _make_ready(source)
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(onnx_embeddings.OnnxEmbeddingProvider, "embed", exploding_embed)
+    async with _client() as client:
+        response = await client.post(
+            "/api/setup",
+            json={
+                "novel_title": "Der Nebel",
+                "connection": {
+                    "llm": {
+                        "kind": "openai-chat",
+                        "base_url": chat.base_url,
+                        "api_key": SECRET,
+                        "model": "vendor-max",
+                    },
+                    "embedding": {"catalog_id": ENTRY_ID},
+                },
+            },
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "the embedding model could not be probed"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
+    assert (await _rows_of(User)) == 0
+    assert (await _rows_of(EmbeddingProfile)) == 0
+
+
 async def test_a_missing_key_store_is_the_503(
     source: FilesVendor, chat: ChatVendor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -676,6 +762,28 @@ async def test_a_failed_commit_erases_both_stored_keys(
     assert (await _rows_of(User)) == 0
     assert (await _rows_of(LLMProvider)) == 0
     assert (await _rows_of(EmbeddingProfile)) == 0
+
+
+async def test_a_store_failure_after_the_keychain_write_erases_both_new_keys(
+    embeddings: EmbeddingsVendor,
+    chat: ChatVendor,
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.capabilities.setup.service import store_key as real_store
+
+    def store_then_fail(profile_id: UUID, plaintext: str) -> tuple[str, str | None]:
+        real_store(profile_id, plaintext)
+        raise RuntimeError("the store died after writing")
+
+    monkeypatch.setattr("app.capabilities.setup.service.store_key", store_then_fail)
+    llm = {"kind": "openai-chat", "base_url": chat.base_url, "api_key": SECRET, "model": "m"}
+    embedding = {"base_url": embeddings.base_url, "api_key": SECRET, "model": "m"}
+    body = {"novel_title": "N", "connection": {"llm": llm, "embedding": embedding}}
+    async with _client() as client:
+        with pytest.raises(RuntimeError) as raised:
+            await client.post("/api/setup", json=body)
+    assert memory_keyring.entries == {} and "store died after writing" in str(raised.value)
 
 
 # HeyDeer 079dde64: derived display names are bounded to the name column —

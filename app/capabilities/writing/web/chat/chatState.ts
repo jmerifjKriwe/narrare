@@ -36,12 +36,14 @@ export interface ChatStoppedState {
   regenerate: boolean;
 }
 
-/** A failed turn's face beside the question its retry re-sends. */
+/** A failed turn's face beside the question its retry re-sends, keeping any
+ *  partial answer received before the failure visible for review (never stored). */
 export interface ChatFailureState {
   sessionId: string;
   code: string;
   question: string;
   regenerate: boolean;
+  partial: string;
 }
 
 /** The surface the dock face consumes (the host owns it above the route). */

@@ -2,18 +2,21 @@
 
 A check clicked in the dock settles, and the history section lists its
 run — findings count and usage line against the API's own read, the cost
-against the `llm_calls` audit sum. Opening the row shows the detail the
-read carries (outcome, sources, calls, findings references) and no prompt
-text; the findings reference jumps to its card; and, with the detail
+against the anonymous usage bucket sum. Opening the row shows the detail the
+read carries (outcome, sources, snapshot usage, findings references) and no
+prompt text; the findings reference jumps to its card; and, with the detail
 closed, the card's own door opens the same run even with the extraction
-filter hiding check runs. A second leg pins the honest outcome: a check
-over chapters too long to read files nothing, and the history says so.
+filter hiding check runs. A second leg pins the long-chapter outcome: the
+dialog confirms the multi-call check, the check covers every chapter
+gap-free and the history shows the finding without the old skip note.
 
 The fake provider is the one permitted boundary fake, as in the evidence
 leg whose seeding this suite reuses.
 """
 
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -21,7 +24,6 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.helpers import DATABASE
 from app.capabilities.knowledge.e2e.test_evidence_e2e import (
-    CHAPTER_TITLES,
     _run_check,  # pyright: ignore[reportPrivateUsage]  the evidence leg's own check door
     _seed_two_chapter_novel,  # pyright: ignore[reportPrivateUsage]  the evidence leg's seed
     _settle,  # pyright: ignore[reportPrivateUsage]  the evidence leg's settle
@@ -72,15 +74,19 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
 
     # The API's own read is the expectation: one check run, its findings
-    # reference, at least one audited call, and the usage cost the audit
-    # rows sum to (where the provider reported one).
+    # reference, its snapshot usage and no per-call list, with the cost the
+    # anonymous buckets sum to (where the provider reported one).
     [run] = [r for r in _runs(novel_id) if r["analysis"] == "knowledge.check-consistency"]
     assert run["findings_count"] == 1
     detail = _run_detail(str(run["id"]))
-    assert detail["findings"] and detail["calls"] and len(detail["sources"]) == 2
+    assert detail["findings"] and "calls" not in detail and len(detail["sources"]) == 2
     cost = detail["usage"]["cost_usd"]
     if cost is not None:
-        [(sql_cost,)] = rows(DATABASE, "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls")
+        [(sql_cost,)] = rows(
+            DATABASE,
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_usage_daily"
+            " WHERE task_key = 'knowledge.check-consistency'",
+        )
         assert cost == pytest.approx(float(sql_cost))
 
     befunde = "1 Befund" if run["findings_count"] == 1 else f"{run['findings_count']} Befunde"
@@ -96,7 +102,7 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     if cost is not None:
         expect(row).to_contain_text(f"${cost:.4f}")
 
-    # Opening the row shows the detail: outcome, sources, calls, findings.
+    # Opening the row shows the detail: outcome, sources, snapshot usage, findings.
     row.click()
     detail_box = section.get_by_test_id("knowledge-run-detail")
     expect(detail_box).to_be_visible()
@@ -104,8 +110,7 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(detail_box).to_contain_text(t("knowledge.dock.runSources"))
     expect(detail_box).to_contain_text(detail["sources"][0]["scene_id"][:8])
     expect(detail_box).to_contain_text(_de_number(detail["sources"][0]["char_count"]))
-    expect(detail_box).to_contain_text(t("knowledge.dock.runCallsHeading"))
-    expect(detail_box).to_contain_text(detail["calls"][0]["model"])
+    expect(detail_box).to_contain_text(t("knowledge.dock.runUsage"))
     expect(detail_box).to_contain_text(t("knowledge.dock.runFindingsHeading"))
     reference = detail_box.get_by_role("button", name=detail["findings"][0]["summary"])
     expect(reference).to_be_visible()
@@ -134,26 +139,75 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(chip).to_have_attribute("aria-pressed", "true")
 
 
-def test_a_check_that_skipped_chapters_says_so(page: Page, installed: Stack) -> None:
-    """A check over chapters too long to read files nothing — and the history
-    names the unchecked chapters instead of reading as a clean book."""
-    over = "x" * (BODY_LIMIT + 1)
-    novel_id, _scenes = _seed_two_chapter_novel(over, "y" * (BODY_LIMIT + 1))
+def test_a_long_chapter_check_confirms_and_shows_full_coverage(
+    page: Page, installed: Stack
+) -> None:
+    """A long-chapter check confirms its calls, covers every chapter and
+    shows its coverage in history — never the old skip note."""
+    filler = "über uns " * 2600
+    first = filler + " Mira ist 34. Mira ist 35. Zephir wartet."
+    second = "x" * (BODY_LIMIT + 1)
+    assert first.index("Mira") > BODY_LIMIT
+    novel_id, _scenes = _seed_two_chapter_novel(first, second)
     _open_dock(page, novel_id)
-    _settle(_run_check(page))
+
+    trigger = page.get_by_role("button", name=t("knowledge.check-consistency.title"))
+    with page.expect_response(
+        lambda response: response.url.endswith(f"/api/knowledge/consistency/{novel_id}/plan")
+    ) as preview:
+        trigger.click()
+    plan = preview.value.json()
+    assert plan["planned_calls"] >= 2
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
+    expect(dialog).to_contain_text(t("knowledge.dock.planCheckTitle"))
+    expect(dialog).to_contain_text(t("knowledge.dock.planSegments"))
+    assert_accessible(page)
+    with page.expect_response(
+        lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
+    ) as accepted:
+        dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert accepted.value.status == 202
+    assert accepted.value.request.post_data_json == {"plan_digest": plan["plan_digest"]}
+    job_id: str = accepted.value.json()["job_id"]
+    _settle(job_id)
+
+    finding = page.get_by_test_id("knowledge-finding")
+    expect(finding).to_have_count(1, timeout=SETTLE_TIMEOUT)
+    expect(finding).to_contain_text("Mira: 34 vs. 35")
 
     section = page.get_by_test_id("knowledge-runs")
     row = section.get_by_test_id("knowledge-run")
     expect(row).to_have_count(1, timeout=SETTLE_TIMEOUT)
-    expect(row).to_contain_text("0 Befunde")
-    expect(row).to_contain_text(f"{len(CHAPTER_TITLES)} Kapitel nicht geprüft")
-    expect(page.get_by_test_id("knowledge-finding")).to_have_count(0)
-
+    expect(row).to_contain_text("1 Befund")
+    expect(row).not_to_contain_text("nicht geprüft")
     row.click()
     detail = section.get_by_test_id("knowledge-run-detail")
     expect(detail).to_be_visible()
-    expect(detail).to_contain_text(t("knowledge.dock.runSkippedHeading"))
-    for position, title in enumerate(CHAPTER_TITLES):
-        expect(detail).to_contain_text(f"Kapitel {position + 1}: {title}")
-    # The axe floor runs with the warning ink on the page.
+    expect(detail).to_contain_text(t("knowledge.dock.runFindingsHeading"))
+    expect(detail).not_to_contain_text(t("knowledge.dock.runSkippedHeading"))
+
+    [run] = _runs(novel_id)
+    outcome = run["outcome"]
+    assert outcome["findings"] == 1
+    assert outcome["calls"] >= 2
+    assert "skipped_chapters" not in outcome and "truncated" not in outcome
+    chapter_ids = [
+        row[0]
+        for row in rows(
+            DATABASE,
+            "SELECT id FROM chapters WHERE novel_id = :novel_id ORDER BY position",
+            {"novel_id": UUID(novel_id)},
+        )
+    ]
+    bodies = (first, second)
+    by_chapter: dict[str, list[dict[str, Any]]] = {str(cid): [] for cid in chapter_ids}
+    for segment in outcome["segments"]:
+        by_chapter[segment["chapter_id"]].append(segment)
+    for chapter_id, body in zip(chapter_ids, bodies, strict=True):
+        spans = by_chapter[str(chapter_id)]
+        assert spans and spans[0]["start"] == 0 and spans[-1]["end"] == len(body)
+        for previous, current in pairwise(spans):
+            assert previous["end"] == current["start"]
+        assert "".join(body[s["start"] : s["end"]] for s in spans) == body
     assert_accessible(page)

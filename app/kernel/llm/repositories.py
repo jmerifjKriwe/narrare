@@ -7,15 +7,19 @@ settings HTTP surface (T4) build on; the commit always stays with the caller.
 """
 
 from collections.abc import Sequence  # noqa: TC003
+from datetime import datetime  # noqa: TC003
 from typing import Any
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.kernel.db.base import ScopedRepository
 from app.kernel.llm.models import (
     DEFAULT_OUTPUT_PROFILE,
+    LlmAttemptKey,
     LLMProvider,
+    LlmUsageDaily,
     ProviderProfile,
     TaskAssignment,
 )
@@ -123,6 +127,27 @@ class ProfileRepository(ScopedRepository[ProviderProfile]):
         count = await self.session.scalar(statement)
         return count or 0
 
+    async def mark_last_error(
+        self, profile_id: UUID, *, created_at: datetime, error_code: str | None
+    ) -> None:
+        """Write the slim failure mark under the booking timestamp guard.
+
+        The owner predicate rides the repository; a late-completing older
+        attempt cannot overwrite a newer verdict.
+        """
+        await self.session.execute(
+            update(ProviderProfile)
+            .where(
+                ProviderProfile.id == profile_id,
+                self.owned(),
+                or_(
+                    ProviderProfile.last_error_at.is_(None),
+                    ProviderProfile.last_error_at <= created_at,
+                ),
+            )
+            .values(last_error_code=error_code, last_error_at=created_at)
+        )
+
     async def models_for_provider(self, provider_id: UUID) -> Sequence[str]:
         """The names the user's profiles at this provider answer by, sorted.
 
@@ -137,6 +162,116 @@ class ProfileRepository(ScopedRepository[ProviderProfile]):
         )
         result = await self.session.scalars(statement)
         return result.all()
+
+
+class UsageAccountingRepository(ScopedRepository[LlmAttemptKey]):
+    """The anonymous daily bucket and the opaque attempt-key ledger.
+
+    The booking transaction's data access lives here so the writer holds no
+    hand-written owner predicate; every statement is scoped to one user.
+    """
+
+    model = LlmAttemptKey
+
+    async def insert_attempt_key(self, attempt_id: UUID, created_at: datetime) -> bool:
+        """Insert the opaque attempt key; False when it was already booked."""
+        inserted = await self.session.scalar(
+            pg_insert(LlmAttemptKey)
+            .values(attempt_id=attempt_id, user_id=self.user_id, created_at=created_at)
+            .on_conflict_do_nothing(index_elements=[LlmAttemptKey.attempt_id])
+            .returning(LlmAttemptKey.attempt_id)
+        )
+        return inserted is not None
+
+    async def add_daily_bucket(
+        self,
+        *,
+        day: Any,
+        task_key: str,
+        provider_kind: str,
+        model: str,
+        errors: int,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cost: float | None,
+    ) -> None:
+        """Upsert one additive day/task/provider/model bucket for this user."""
+        insert_bucket = pg_insert(LlmUsageDaily).values(
+            user_id=self.user_id,
+            day=day,
+            task_key=task_key,
+            provider_kind=provider_kind,
+            model=model,
+            calls=1,
+            errors=errors,
+            input_tokens=input_tokens if input_tokens is not None else 0,
+            input_tokens_unknown=1 if input_tokens is None else 0,
+            output_tokens=output_tokens if output_tokens is not None else 0,
+            output_tokens_unknown=1 if output_tokens is None else 0,
+            cost_usd=cost if cost is not None else 0.0,
+            priced_calls=1 if cost is not None else 0,
+        )
+        excluded = insert_bucket.excluded
+        await self.session.execute(
+            insert_bucket.on_conflict_do_update(
+                index_elements=[
+                    LlmUsageDaily.user_id,
+                    LlmUsageDaily.day,
+                    LlmUsageDaily.task_key,
+                    LlmUsageDaily.provider_kind,
+                    LlmUsageDaily.model,
+                ],
+                set_={
+                    "calls": LlmUsageDaily.calls + excluded.calls,
+                    "errors": LlmUsageDaily.errors + excluded.errors,
+                    "input_tokens": LlmUsageDaily.input_tokens + excluded.input_tokens,
+                    "input_tokens_unknown": (
+                        LlmUsageDaily.input_tokens_unknown + excluded.input_tokens_unknown
+                    ),
+                    "output_tokens": LlmUsageDaily.output_tokens + excluded.output_tokens,
+                    "output_tokens_unknown": (
+                        LlmUsageDaily.output_tokens_unknown + excluded.output_tokens_unknown
+                    ),
+                    "cost_usd": LlmUsageDaily.cost_usd + excluded.cost_usd,
+                    "priced_calls": LlmUsageDaily.priced_calls + excluded.priced_calls,
+                },
+            )
+        )
+
+    async def prune_expired_keys(self, cutoff: datetime) -> None:
+        """Delete this user's attempt keys older than the cutoff."""
+        await self.session.execute(
+            delete(LlmAttemptKey).where(
+                LlmAttemptKey.created_at < cutoff, LlmAttemptKey.user_id == self.user_id
+            )
+        )
+
+    async def grouped_daily_rows(self, cutoff: Any) -> Sequence[Any]:
+        """The user's grouped daily bucket rows within the window."""
+        statement = select(
+            LlmUsageDaily.task_key,
+            LlmUsageDaily.model,
+            LlmUsageDaily.provider_kind,
+            func.grouping(LlmUsageDaily.task_key).label("task_grouping"),
+            func.grouping(LlmUsageDaily.model).label("model_grouping"),
+            func.sum(LlmUsageDaily.calls).label("calls"),
+            func.sum(LlmUsageDaily.errors).label("errors"),
+            func.sum(LlmUsageDaily.input_tokens).label("input_tokens"),
+            func.sum(LlmUsageDaily.input_tokens_unknown).label("input_tokens_unknown"),
+            func.sum(LlmUsageDaily.output_tokens).label("output_tokens"),
+            func.sum(LlmUsageDaily.output_tokens_unknown).label("output_tokens_unknown"),
+            func.sum(LlmUsageDaily.cost_usd).label("cost_usd"),
+            func.sum(LlmUsageDaily.priced_calls).label("priced_calls"),
+        ).where(LlmUsageDaily.user_id == self.user_id)
+        if cutoff is not None:
+            statement = statement.where(LlmUsageDaily.day >= cutoff)
+        statement = statement.group_by(
+            func.grouping_sets(
+                tuple_(LlmUsageDaily.task_key),
+                tuple_(LlmUsageDaily.model, LlmUsageDaily.provider_kind),
+            )
+        )
+        return (await self.session.execute(statement)).all()
 
 
 class AssignmentRepository(ScopedRepository[TaskAssignment]):

@@ -15,6 +15,8 @@ private-range fix is made once.
 import ipaddress
 from typing import TYPE_CHECKING
 
+import httpx
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -55,6 +57,23 @@ def _private_ip_literal(name: str) -> bool | None:
     return any(
         address.version == network.version and address in network for network in PRIVATE_NETWORKS
     )
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def endpoint_origin(url: str) -> str:
+    """Normalized scheme, host and effective port; path and default port do not count."""
+    parsed = httpx.URL(url.strip())
+    scheme = parsed.scheme.lower()
+    if not parsed.host:
+        raise ValueError(f"endpoint has no host: {url!r}")
+    host = parsed.host.lower().rstrip(".")
+    host = f"[{host}]" if ":" in host else host
+    port = parsed.port
+    if port == _DEFAULT_PORTS.get(scheme):
+        port = None
+    return f"{scheme}://{host}{f':{port}' if port is not None else ''}"
 
 
 def is_private_endpoint(host: str | None) -> bool:

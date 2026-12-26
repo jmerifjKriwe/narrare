@@ -8,6 +8,40 @@ _scratch
 backups
 coverage.xml
 data
+# Local secrets and state the repository's .gitignore already keeps out of Git
+# never reach the build context either (it is uploaded to the daemon and cached).
+**/.env
+**/.env.local
+**/.env.*.local
+**/*.pem
+**/*.key
+**/*.cert
+docker-compose.override.yml
+**/.narrare
+**/*.narrare
+**/*.dump
+**/*.sql
+**/*.log
+**/logs
+**/.mcp.json
+**/.opencode
+**/opencode.json
+**/.tmp
+**/test-results
+**/test-results.prev-*
+**/test-results-attached-*
+**/.coverage
+**/.coverage.*
+**/coverage.*.xml
+**/junit.xml
+**/htmlcov
+**/.hypothesis
+**/*.tsbuildinfo
+**/.vscode/settings.json
+**/.idea
+**/*.swp
+**/*.swo
+**/.DS_Store
 # The testing helpers and their assets (the tiny test model) stay out of the image.
 app/kernel/testing
 **/__pycache__

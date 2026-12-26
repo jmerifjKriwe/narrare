@@ -223,6 +223,32 @@ def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: S
     assert_accessible(page)
 
 
+def test_the_provider_edit_binds_a_key_to_its_origin(page: Page, installed: Stack) -> None:
+    provider_id = create_provider("Origin-Umzug", "sk-e2e-origin-1")
+    goto_ai_rules(page)
+    card = page.locator('[data-testid="provider-card"]', has_text="Origin-Umzug")
+    card.get_by_role("button", name=t("settings.ai.provider.edit")).click()
+    base_url = card.get_by_label(t("settings.ai.create.baseUrl"))
+    base_url.fill("https://other.example.com/v1")
+    card.get_by_role("button", name=t("settings.ai.save")).click()
+    expect(card.get_by_text(t("settings.refused"))).to_be_visible()
+    row = next(entry for entry in read_providers() if entry["id"] == provider_id)
+    assert (row["base_url"], row["api_key_mask"]) == ("https://llm.example.com/v1", "sk-…in-1")
+    base_url.fill("https://llm.example.com/v2")
+    card.get_by_role("button", name=t("settings.ai.save")).click()
+    expect(card.get_by_text("https://llm.example.com/v2")).to_be_visible()
+    row = next(entry for entry in read_providers() if entry["id"] == provider_id)
+    assert (row["base_url"], row["api_key_mask"]) == ("https://llm.example.com/v2", "sk-…in-1")
+    card.get_by_role("button", name=t("settings.ai.provider.edit")).click()
+    card.get_by_label(t("settings.ai.create.baseUrl")).fill("https://third.example.com/v1")
+    card.get_by_label(t("settings.ai.provider.editKey")).fill("sk-fresh-9z9z")
+    card.get_by_role("button", name=t("settings.ai.save")).click()
+    expect(card.get_by_text("https://third.example.com/v1")).to_be_visible()
+    row = next(entry for entry in read_providers() if entry["id"] == provider_id)
+    assert (row["base_url"], row["api_key_mask"]) == ("https://third.example.com/v1", "sk-…9z9z")
+    assert_accessible(page)
+
+
 def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Stack) -> None:
     """A fake-kind provider's model answers locally: the card's tiles read
     the stored columns (the inference tile's honest 100 % lokal), the test

@@ -13,10 +13,11 @@ the subprocess, the write — raises ``BackupFailed``, so the caller's one
 refusal covers every way a dump cannot be produced. The subprocess is
 bounded by ``NARRE_BACKUP_TIMEOUT`` (seconds, default 300): a ``pg_dump``
 that stalls — or sits at a password prompt — is killed and becomes that
-refusal, not a startup that never returns.
+refusal, not a migration that never returns.
 """
 
 import asyncio
+import re
 import shlex
 import subprocess  # nosec B404
 import sys
@@ -37,7 +38,7 @@ class BackupFailed(RuntimeError):  # noqa: N818  the name is the task interface
 
 
 # Seconds a dump may run before it is killed and the run fails (D5): a
-# stalled pg_dump must not block startup forever.
+# stalled pg_dump must not block the migration forever.
 DEFAULT_BACKUP_TIMEOUT = 300.0
 
 
@@ -61,6 +62,19 @@ def _backup_timeout() -> float:
     return seconds
 
 
+def backup_environment(database_url: str, base: dict[str, str] | None = None) -> dict[str, str]:
+    """The subprocess environment for a dump: the password travels in PGPASSWORD.
+
+    The URL handed to argv never carries the password, so the decoded password
+    is put in ``PGPASSWORD`` only. The environment is never logged.
+    """
+    env = dict(environ if base is None else base)
+    parsed = make_url(database_url)
+    if parsed.password:
+        env["PGPASSWORD"] = parsed.password
+    return env
+
+
 def backup_command(database_url: str, file: Path) -> list[str]:
     """The dump command for one database and one target file.
 
@@ -71,8 +85,10 @@ def backup_command(database_url: str, file: Path) -> list[str]:
     ``dump_database`` accepts either: a written file wins, stdout is taken
     when no file appeared. The URL goes in as the app speaks it and comes
     out as libpq does: ``+asyncpg`` gone, and asyncpg's ``ssl`` option as
-    libpq's ``sslmode`` (CodeRabbit round 3, 2026-11-01) — a template's
-    ``{url}`` gets the same translation.
+    libpq's ``sslmode`` (CodeRabbit round 3, 2026-11-01), and the password
+    removed — ``backup_environment`` carries it in ``PGPASSWORD`` for the
+    subprocess, never in argv. A template's ``{url}`` gets the same
+    translation and the same password-free URL.
 
     A template with a stray brace or an unbalanced quote raises here;
     ``dump_database`` turns that into ``BackupFailed``.
@@ -120,7 +136,11 @@ def _libpq_url(database_url: str) -> str:
         # already an sslmode value. setdefault keeps an sslmode that is
         # present and drops the duplicate ssl either way.
         query.setdefault("sslmode", {"true": "require", "false": "disable"}.get(value, value))
-    stem = url.set(query={}).render_as_string(hide_password=False)
+    # URL.set(password=None) keeps the existing password in SQLAlchemy 2.1;
+    # _replace removes it so the rendered argv URL carries no credentials.
+    stem = url._replace(query={}, password=None).render_as_string(  # pyright: ignore[reportPrivateUsage]
+        hide_password=False
+    )
     if not query:
         return stem
     return f"{stem}?{urlencode(query, quote_via=quote)}"
@@ -133,6 +153,7 @@ def _run_dump(
     timeout: float,
     file: Path,
     file_existed_before: bool,
+    env: dict[str, str],
 ) -> subprocess.CompletedProcess[bytes]:
     """Run the dump command with its stdout streaming into the sink."""
     try:
@@ -148,6 +169,7 @@ def _run_dump(
                     command_line,
                     stdout=sink,
                     stderr=subprocess.PIPE,
+                    env=env,
                     check=False,
                     timeout=timeout,
                 )
@@ -160,7 +182,7 @@ def _run_dump(
                 raise BackupFailed(
                     f"{command_line[0]} did not finish within {timeout:g}s "
                     f"(NARRE_BACKUP_TIMEOUT); a dump that stalls — or sits at a "
-                    "password prompt — is killed here instead of blocking startup"
+                    "password prompt — is killed here instead of blocking the migration"
                 ) from exc
             except OSError as exc:
                 raise BackupFailed(f"{command_line[0]} could not be run: {exc}") from exc
@@ -201,6 +223,7 @@ async def _accept_dump(
     timeout: float,
     file: Path,
     file_existed_before: bool,
+    env: dict[str, str],
 ) -> None:
     """Accept the artifact the run left, or refuse it as no restorable copy.
 
@@ -228,6 +251,7 @@ async def _accept_dump(
             subprocess.run,
             ["pg_restore", "--list", str(artifact)],
             capture_output=True,
+            env=env,
             check=False,
             timeout=timeout,
         )
@@ -261,6 +285,41 @@ async def _accept_dump(
         )
 
 
+# The dump filename's timestamp suffix: ``%Y%m%dT%H%M%S%f``.
+_DUMP_SUFFIX = r"-\d{8}T\d{6}\d{6}\.dump"
+
+
+def _database_filename_component(database: str) -> str:
+    """Encode a database name as one filesystem-safe, injective path component.
+
+    ``quote(..., safe="")`` leaves ASCII letters, digits, ``_``, ``.``, ``-``
+    and ``~`` untouched — ordinary database names keep their exact spelling,
+    so existing plain dumps stay in the same retention group — while ``/``,
+    ``\\``, ``%``, ``?`` and every other separator or special byte become
+    ``%XX``. ``%`` itself is escaped, so distinct database names cannot
+    collide (finding 36 / PR #1536).
+    """
+    return quote(database, safe="")
+
+
+def _retention_pattern(database: str) -> re.Pattern[str]:
+    """Match this database's dumps: current names and legacy query-bearing ones.
+
+    A current name is the encoded database component plus the exact dump
+    timestamp suffix; matching the whole name keeps ``books-`` from claiming
+    ``books-staging-<timestamp>.dump``. Legacy dumps from before query options
+    left filenames used the raw URL tail: for a database without ``/`` that is
+    ``<database>?<query>-<timestamp>.dump``, and they join the same retention
+    group so they count toward ``keep`` and age out instead of surviving
+    forever (finding 36 / PR #1536).
+    """
+    component = re.escape(_database_filename_component(database))
+    patterns = [rf"^{component}{_DUMP_SUFFIX}$"]
+    if "/" not in database:
+        patterns.append(rf"^{re.escape(database)}\?[^/]*{_DUMP_SUFFIX}$")
+    return re.compile("|".join(patterns))
+
+
 def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None:
     """Keep the newest ``keep`` dumps of this database; evict the rest.
 
@@ -271,14 +330,17 @@ def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None
     deliberate, not a silent default (#490).
     """
     keep = max(keep, 1)
-    # Only this database's dumps count: the filename prefix carries the
-    # database, and another stack's dumps sharing the directory are not
-    # eviction victims (CodeRabbit round 1, 2026-11-01).
+    # Only this database's dumps count: the filename carries the encoded
+    # database name plus the exact dump timestamp, with legacy query-bearing
+    # names for the same database included, and another stack's dumps sharing
+    # the directory are not eviction victims (CodeRabbit round 1, 2026-11-01;
+    # finding 36 / PR #1536).
+    pattern = _retention_pattern(database)
     dumps = sorted(
         (
             path
             for path in directory.glob("*.dump")
-            if path != file and path.name.startswith(f"{database}-")
+            if path != file and pattern.fullmatch(path.name)
         ),
         key=lambda path: (path.stat().st_mtime, path.name),
         reverse=True,
@@ -300,12 +362,15 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
     ``pg_restore --list``, so a truncated archive is refused as roundly as
     a non-dump — a write that does not land. The dump is written
     to a ``.partial`` sink and renamed into place only once accepted, so a
-    failed run never leaves a valid-looking ``*.dump`` behind. After a
-    successful dump only the newest ``keep`` dumps *of this database* remain
-    — the filename prefix carries the database, so dumps another stack keeps
-    in the same directory are never eviction victims (CodeRabbit round 1,
-    2026-11-01) — and the dump just written is never its own victim,
-    whatever ``keep`` says.
+    failed run never leaves a valid-looking ``*.dump`` behind. The filename
+    encodes the database name as one filesystem-safe, injective component
+    (``_database_filename_component``), so a name with ``/`` cannot become a
+    subdirectory or escape the directory and distinct names cannot collide.
+    After a successful dump only the newest ``keep`` dumps *of this database*
+    remain — the filename carries the encoded database name, so dumps another
+    stack keeps in the same directory are never eviction victims (CodeRabbit
+    round 1, 2026-11-01; finding 36 / PR #1536) — and the dump just written is
+    never its own victim, whatever ``keep`` says.
 
     The subprocess runs in a worker thread, like the alembic commands: this
     coroutine's loop must stay free. Its stdout streams straight into the
@@ -315,8 +380,24 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise BackupFailed(f"could not create the dump directory {directory}: {exc}") from exc
-    database = database_url.rsplit("/", 1)[-1]
-    file = directory / f"{database}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.dump"
+    try:
+        url = make_url(database_url)
+    except ArgumentError as exc:
+        # SQLAlchemy's, not Python's: an unparseable URL must meet the
+        # module's contract — every failure is BackupFailed — even
+        # though prepare_database never hands one here (latent, direct
+        # callers only).
+        raise BackupFailed(f"the database URL does not parse: {exc}") from exc
+    if not url.database:
+        raise BackupFailed("the database URL names no database")
+    # The filename and the retention group name the database only, encoded
+    # as one filesystem-safe component; connection options (TLS and other
+    # query parameters) are not part of it, so changing them keeps the same
+    # assignment and still matches old dumps (including legacy query-bearing
+    # filenames in retention).
+    database = url.database
+    component = _database_filename_component(database)
+    file = directory / f"{component}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.dump"
     partial = file.with_name(f"{file.name}.partial")
     try:
         try:
@@ -340,6 +421,7 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         # NARRE_BACKUP_TIMEOUT must not leave a file descriptor behind.
         # The acceptance probe's pg_restore runs under the same budget.
         timeout = _backup_timeout()
+        env = backup_environment(database_url)
 
         await asyncio.to_thread(
             _run_dump,
@@ -348,6 +430,7 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
             timeout=timeout,
             file=file,
             file_existed_before=file_existed_before,
+            env=env,
         )
         # Acceptance runs two probes on whichever artifact the run left —
         # the --file form's own target, or the stdout partial when no file
@@ -359,6 +442,7 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
             timeout=timeout,
             file=file,
             file_existed_before=file_existed_before,
+            env=env,
         )
         if artifact is partial:
             replace(partial, file)

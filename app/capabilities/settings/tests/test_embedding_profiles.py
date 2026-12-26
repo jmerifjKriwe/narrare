@@ -12,9 +12,11 @@ re-embed is the user's own next click.
 """
 
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 import keyring
 import pytest
@@ -22,10 +24,11 @@ from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from keyring.backend import KeyringBackend
 from keyring.compat import properties
-from keyring.errors import PasswordDeleteError
+from keyring.errors import KeyringError, PasswordDeleteError
 from sqlalchemy import select
 
 from app.api.main import app
+from app.capabilities.settings import profiles as profiles_module
 from app.capabilities.settings.embedding_service import EmbeddingService
 from app.capabilities.settings.schemas import (
     EmbeddingNotReadyBody,
@@ -53,6 +56,7 @@ from app.kernel.testing.vendor import (
     embeddings_vendor,
     files_vendor,
 )
+from app.kernel.tests.vendor_server import vendor_server
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
@@ -509,6 +513,28 @@ async def test_delete_removes_an_unused_profile(
     response = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
     assert response.status_code == 204
     assert await _list(client) == []
+
+
+async def test_a_failed_erase_on_delete_hides_sentinels(
+    client: AsyncClient,
+    profile: EmbeddingProfile,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A key-store failure while erasing is a fixed 503, never raw backend text."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+
+    def broken_erase(profile_id: UUID) -> None:
+        raise KeyringError(marker)
+
+    monkeypatch.setattr(profiles_module, "erase_key", broken_erase)
+    refused = await client.delete(f"/api/settings/embedding-profiles/{profile.id}")
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "the key store failed while erasing"
+    assert marker_key not in refused.text + caplog.text
+    assert marker_prose not in refused.text + caplog.text
+    assert [row["id"] for row in await _list(client)] == [str(profile.id)]
 
 
 async def test_a_create_refuses_a_remote_endpoint_without_a_key(client: AsyncClient) -> None:
@@ -1024,6 +1050,149 @@ async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
     assert rows == []
 
 
+async def test_a_catalogue_probe_failure_hides_sentinels(
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    pinned_catalog: None,
+    vendor: FilesVendor,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The catalogue probe's 422 carries a fixed sentence, never provider markers."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    marker = f"{marker_key} {marker_prose}"
+    await _download(client, ENTRY_ID)
+
+    async def exploding_embed(
+        self: object, texts: object, role: str = "passage"
+    ) -> list[list[float]]:
+        raise RuntimeError(marker)
+
+    monkeypatch.setattr(onnx_embeddings.OnnxEmbeddingProvider, "embed", exploding_embed)
+    response = await client.post(
+        "/api/settings/embedding-profiles/probe", json={"catalog_id": ENTRY_ID}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "the embedding model could not be probed"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18"},
+        {"data": [None]},
+        {"data": [{"index": 0}]},
+    ],
+)
+async def test_an_endpoint_probe_with_a_wrong_shape_hides_sentinels(
+    client: AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+    payload: object,
+) -> None:
+    """The by-value endpoint probe turns a wrong JSON shape into a fixed sentence."""
+    marker_key, marker_prose = "sk-SENTINEL-KEY-18", "SENTINEL-PROSE-18"
+    with vendor_server(body=json.dumps(payload)) as vendor:
+        response = await client.post(
+            "/api/settings/embedding-profiles/probe",
+            json={"name": "Form", "base_url": vendor.base_url, "model": "m"},
+        )
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert response.json()["error"] == "the embedding endpoint answered an unexpected shape"
+    assert marker_key not in response.text + caplog.text
+    assert marker_prose not in response.text + caplog.text
+
+
+EMBED_ORIGIN_KEY = "sk-embed-origin-marker"
+
+
+async def _create_endpoint_profile(
+    client: AsyncClient, base_url: str, api_key: str | None = None
+) -> str:
+    body: dict[str, object] = {"name": "Origin-Profil", "base_url": base_url, "model": "test-model"}
+    if api_key:
+        body["api_key"] = api_key
+    response = await client.post("/api/settings/embedding-profiles", json=body)
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+async def _stored_profile(profile_id: UUID) -> EmbeddingProfile:
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None
+        return row
+
+
+async def test_embedding_origin_binding(client: AsyncClient, profile: EmbeddingProfile) -> None:
+    path = f"/api/settings/embedding-profiles/{profile.id}"
+    keyed = await client.patch(path, json={"api_key": EMBED_ORIGIN_KEY})
+    assert keyed.status_code == 200, keyed.text
+    before = await _stored_profile(profile.id)
+    for changed in ("http://127.0.0.2:1/v1", "https://127.0.0.1:1/v1", "http://127.0.0.1:2/v1"):
+        for extra in ({}, {"api_key": ""}):
+            refused = await client.patch(path, json={"base_url": changed, **extra})
+            assert refused.status_code == 422, refused.text
+            assert refused.json()["detail"][0]["loc"] == ["body", "base_url"]
+            row = await _stored_profile(profile.id)
+            assert row.base_url == DEAD_ENDPOINT
+            assert (row.api_key, row.api_key_hint) == (before.api_key, before.api_key_hint)
+            assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    cases = (
+        (DEAD_ENDPOINT, "http://127.0.0.1:1/v2/"),
+        ("http://127.0.0.1/v1", "http://127.0.0.1:80/v1"),
+        ("https://api.vendor.example/v1", "https://api.vendor.example:443/v2"),
+    )
+    for old, new in cases:
+        kept_id = await _create_endpoint_profile(client, old, EMBED_ORIGIN_KEY)
+        kept = await client.patch(
+            f"/api/settings/embedding-profiles/{kept_id}", json={"base_url": new}
+        )
+        assert kept.status_code == 200 and kept.json()["base_url"] == new.rstrip("/"), kept.text
+        row = await _stored_profile(UUID(kept_id))
+        assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    new = "sk-neues-ziel"
+    moved = await client.patch(path, json={"base_url": "http://127.0.0.2:1/v1", "api_key": new})
+    assert moved.status_code == 200, moved.text
+    stored = await _stored_profile(profile.id)
+    assert load_key(stored.id, stored.api_key) == new
+    keyless_id = await _create_endpoint_profile(client, DEAD_ENDPOINT)
+    free_path = f"/api/settings/embedding-profiles/{keyless_id}"
+    free = await client.patch(free_path, json={"base_url": "http://localhost:1/v1"})
+    assert free.status_code == 200 and free.json()["base_url"] == "http://localhost:1/v1", free.text
+    assert free.json()["has_key"] is False
+    legacy_id = await _create_endpoint_profile(client, REMOTE, EMBED_ORIGIN_KEY)
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, UUID(legacy_id))
+        assert row is not None
+        row.base_url = None
+        await session.commit()
+    legacy_path = f"/api/settings/embedding-profiles/{legacy_id}"
+    refused = await client.patch(legacy_path, json={"base_url": "https://api.vendor.example/v2"})
+    assert refused.status_code == 422, refused.text
+    ok = await client.patch(legacy_path, json={"base_url": "https://api.openai.com:443/v2"})
+    assert ok.status_code == 200, ok.text
+    row = await _stored_profile(UUID(legacy_id))
+    assert row.base_url == "https://api.openai.com:443/v2"
+    assert load_key(row.id, row.api_key) == EMBED_ORIGIN_KEY
+    with embeddings_vendor() as old, embeddings_vendor() as new:
+        live = await _create_endpoint_profile(client, f"{old.base_url}/v1", EMBED_ORIGIN_KEY)
+        live_path = f"/api/settings/embedding-profiles/{live}"
+        new_url, new_key = f"{new.base_url}/v1", "sk-new-embed-marker"
+        refused = await client.patch(live_path, json={"base_url": new_url})
+        assert refused.status_code == 422, refused.text
+        assert new.received_texts() == []
+        moved = await client.patch(live_path, json={"base_url": new_url, "api_key": new_key})
+        assert moved.status_code == 200, moved.text
+        tested = await client.post(f"{live_path}/test")
+        assert tested.status_code == 200 and tested.json()["ok"] is True
+        assert new.received_texts() and old.received_texts() == []
+        assert new.received_headers()[-1]["authorization"] == f"Bearer {new_key}"
+        assert EMBED_ORIGIN_KEY not in str(new.received_headers())
+
+
 async def test_the_malformed_probe_and_activation_422s_are_declared(
     client: AsyncClient, pinned_catalog: None
 ) -> None:
@@ -1045,3 +1214,62 @@ async def test_the_malformed_probe_and_activation_422s_are_declared(
         for item in response.json()["detail"]:
             assert set(item) <= {"loc", "msg", "type", "input", "ctx"}
             assert "input" in item
+
+
+async def _dead_commit(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("the commit failed")
+
+
+def _profile(key: str) -> EmbeddingProfileCreate:
+    return EmbeddingProfileCreate(name="W", base_url=REMOTE, api_key=key, model="m")
+
+
+async def test_keychain_embedding_create_replace_and_rollback(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    async with Session() as session:
+        service = EmbeddingService(session, LOCAL_USER_ID)
+        created = await service.create(_profile(PRIOR_KEY))
+        assert created.api_key == "" and load_key(created.id, "") == PRIOR_KEY
+        updated, _ = await service.update(created.id, EmbeddingProfileUpdate(api_key=NEW_KEY))
+        assert updated.api_key == "" and updated.api_key_hint == NEW_KEY[-4:]
+    assert load_key(created.id, "") == NEW_KEY
+    assert list(memory_keyring.entries.values()) == [NEW_KEY]
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await EmbeddingService(session, LOCAL_USER_ID).create(_profile("sk-test-fail-9999"))
+        assert list(memory_keyring.entries.values()) == [NEW_KEY]
+        assert len((await session.scalars(select(EmbeddingProfile))).all()) == 1
+    assert "sk-test-fail-9999" not in caplog.text and "sk-test-fail-9999" not in str(raised.value)
+
+
+async def test_fernet_embedding_create_and_replace_failures_leave_state_unchanged(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await EmbeddingService(session, LOCAL_USER_ID).create(_profile(PRIOR_KEY))
+        assert (await session.scalars(select(EmbeddingProfile))).all() == []
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(_profile(PRIOR_KEY))
+        profile_id, original_column = created.id, created.api_key
+    assert original_column and load_key(profile_id, original_column) == PRIOR_KEY
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError) as raised:
+            await EmbeddingService(session, LOCAL_USER_ID).update(
+                profile_id, EmbeddingProfileUpdate(api_key=NEW_KEY)
+            )
+        assert memory_keyring.entries == {}
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None and row.api_key == original_column
+        assert row.api_key_hint == PRIOR_KEY[-4:] and load_key(row.id, row.api_key) == PRIOR_KEY
+    assert all(m not in caplog.text + str(raised.value) for m in (PRIOR_KEY, NEW_KEY))

@@ -30,7 +30,7 @@ populated database, whose pre-upgrade copy is `pg_dump`'s to take and
 `PATH`, and the container image ships 18 for backups).
 
 The embedding models are not part of that toolchain. They are set up in the
-app, under **Settings → AI rules → Einbettung**, and downloaded into the model
+app, under **Settings → AI rules → Embedding**, and downloaded into the model
 directory — in a dev checkout `~/.cache/narrare/models` (`NARRE_MODEL_DIR`
 moves it), in the shipped image the `models` volume. Each catalogue entry
 carries its own measured minimum, and the download refuses a disk that cannot
@@ -64,7 +64,7 @@ server do not collide. See `.env.example` (Dev database ports).
 ## Daily gates
 
 ```bash
-just check                    # lint, types, the brand invariants and the portable design tokens
+just check                    # lint, types, brand invariants, UI token gates and portable design tokens
 just test-file <path>         # one test file or node
 just test-frontend-changed    # the web tests the change reaches
 just test-e2e-local <node>…    # bounded E2E proof: 5-min budget + up to 6 s startup; cleanup may outlast the reply

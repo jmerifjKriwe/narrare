@@ -32,7 +32,7 @@ from app.capabilities.settings.schemas import ModelCreate, ModelUpdate
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.llm.audit import record_call
+from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.models import ERROR, ProviderProfile
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
@@ -762,21 +762,23 @@ async def test_the_connection_test_hits_the_provider_and_audits_settings_test(
     [request] = vendor.received
     assert request["path"] == "/v1/chat/completions"
     assert request["body"]["model"] == "vendor-mini"
+    assert request["body"].get("max_tokens") == 4_096
     assert request["headers"]["authorization"] == f"Bearer {SECRET}"
 
     async with Session() as session:
         row = (
             await session.execute(
                 text(
-                    "SELECT task_key, provider_kind, model, profile_id, status, cost_usd"
-                    " FROM llm_calls"
+                    "SELECT task_key, provider_kind, model, calls, errors, cost_usd,"
+                    " priced_calls FROM llm_usage_daily"
                 )
             )
         ).one()
     assert row.task_key == "settings.test"
-    assert (row.provider_kind, row.model, row.status) == ("openai-chat", "vendor-mini", "ok")
-    assert str(row.profile_id) == str(model["id"])
+    assert (row.provider_kind, row.model) == ("openai-chat", "vendor-mini")
+    assert (row.calls, row.errors) == (1, 0)
     assert row.cost_usd == 0.0  # the vendor is local: free, not unknown
+    assert row.priced_calls == 1
 
 
 async def test_a_failing_connection_test_reports_the_failure_and_audits_it(
@@ -795,9 +797,17 @@ async def test_a_failing_connection_test_reports_the_failure_and_audits_it(
     assert body["error"] is not None
 
     async with Session() as session:
-        row = (await session.execute(text("SELECT status, error FROM llm_calls"))).one()
-    assert row.status == "error"
-    assert row.error is not None
+        row = (
+            await session.execute(
+                text("SELECT calls, errors FROM llm_usage_daily WHERE task_key = 'settings.test'")
+            )
+        ).one()
+        mark = await session.scalar(
+            text("SELECT last_error_code FROM provider_profiles WHERE id = :id"),
+            {"id": UUID(str(model["id"]))},
+        )
+    assert (row.calls, row.errors) == (1, 1)
+    assert mark is not None
 
 
 async def test_a_model_whose_provider_key_is_lost_fails_the_test_by_name(
@@ -844,7 +854,7 @@ async def test_a_stored_fake_model_refuses_the_probe_without_the_switch(
     assert "NARRE_ALLOW_FAKE" in body["error"]
 
     async with Session() as session:
-        calls = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        calls = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert calls == 0
 
 
@@ -1326,29 +1336,24 @@ async def _audit_call(
     status: str | None = None,
     error: str | None = None,
 ) -> None:
-    """One audit row for the model, landed the way the audit's own writer does.
+    """One anonymous attempt booking for the model, its profile mark updated.
 
     ``error_code=None`` with ``status="ok"`` is the clean call; a code always
-    rides an ``error`` row. An explicit ``status``/``error`` overrides the
-    mapping — the consumer-interrupted stream writes an error row with no
-    code and a walk-away sentence, and this is how its shape is planted.
-    The write commits here, the way a finished stream's finalizer would.
+    rides an ``error`` booking. The explicit status override plants a
+    code-less consumer-interrupted attempt.
     """
-    await record_call(
-        session,
+    await book_attempt(
+        attempt_id=uuid4(),
         user_id=LOCAL_USER_ID,
         task_key="writing.continuation",
         provider_kind="fake",
         model="vendor-mini",
         latency_ms=5,
         status=status or ("ok" if error_code is None else ERROR),
-        prompt_text="p",
-        response_text="",
-        error=error if error is not None else (None if error_code is None else "boom"),
         error_code=error_code,
         profile_id=UUID(str(profile_id)),
+        kind="fake",
     )
-    await session.commit()
 
 
 async def test_a_model_reports_its_last_failure(client: AsyncClient) -> None:
@@ -1423,16 +1428,13 @@ async def test_an_interrupted_stream_leaves_the_model_unmarked(client: AsyncClie
     assert row["last_error_at"] is not None
 
 
-async def test_the_failure_mark_reads_three_columns_never_the_whole_row(
+async def test_the_failure_mark_reads_the_profile_columns_without_a_scan(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The failure query is a projection: ``status``, ``error_code``, ``created_at``.
+    """The failure mark is read directly from the profile row, never by query.
 
-    One newest-first query runs per listed model on every settings load, and
-    a revert to a whole-entity ``select(LlmCall)`` would drag ``prompt`` and
-    ``response`` — up to 64 KB each of text no mark reads — across the wire
-    times every model, while staying green. The pin is the statement's own
-    column list, captured where the service runs it.
+    After the anonymous-usage cut there is no per-call table to scan; listing
+    the models reads the profile rows without any extra statement.
     """
     provider = await _create_provider(client)
     model = await _create(client, str(provider["id"]))
@@ -1452,9 +1454,7 @@ async def test_the_failure_mark_reads_three_columns_never_the_whole_row(
         monkeypatch.setattr(session, "execute", spy)
         states = await service.states(pairs)
 
-    [statement] = captured  # one newest-first query per listed model
-    assert set(statement.selected_columns.keys()) == {"status", "error_code", "created_at"}
-    # And the projection still answers: the planted failure marks the row.
+    assert captured == []
     assert states[UUID(str(model["id"]))].last_error_code == "provider-auth"
 
 
@@ -1481,10 +1481,10 @@ async def test_the_model_read_names_whether_the_catalog_prices_it(
     assert unknown["in_catalog"] is False
 
     async with Session() as session:
-        before = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        before = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     listed = (await client.get("/api/settings/models")).json()
     async with Session() as session:
-        after = await session.scalar(text("SELECT count(*) FROM llm_calls"))
+        after = await session.scalar(text("SELECT count(*) FROM llm_usage_daily"))
     assert before == after == 0
     flags = {entry["name"]: entry["in_catalog"] for entry in listed}
     assert flags == {"Known": True, "Unknown": False, "Capped": True}

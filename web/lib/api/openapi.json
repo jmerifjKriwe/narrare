@@ -132,6 +132,65 @@
         "title": "ActivityRead",
         "type": "object"
       },
+      "AnalysisPlanRead": {
+        "description": "One analysis's read-only plan: the retry frame, estimated cost and slices.",
+        "properties": {
+          "analysis": {
+            "title": "Analysis",
+            "type": "string"
+          },
+          "answer_retries": {
+            "title": "Answer Retries",
+            "type": "integer"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "job_attempts": {
+            "title": "Job Attempts",
+            "type": "integer"
+          },
+          "max_calls": {
+            "title": "Max Calls",
+            "type": "integer"
+          },
+          "plan_digest": {
+            "title": "Plan Digest",
+            "type": "string"
+          },
+          "planned_calls": {
+            "title": "Planned Calls",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSegmentRead"
+            },
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "analysis",
+          "planned_calls",
+          "max_calls",
+          "answer_retries",
+          "job_attempts",
+          "estimated_cost_usd",
+          "segments",
+          "plan_digest"
+        ],
+        "title": "AnalysisPlanRead",
+        "type": "object"
+      },
       "ArchiveInvalidRead": {
         "description": "The 422 detail when the archive itself is unreadable or malformed.",
         "properties": {
@@ -1429,6 +1488,24 @@
         "title": "ConsistencyAccepted",
         "type": "object"
       },
+      "ConsistencyRequest": {
+        "description": "The consistency enqueue's optional confirmation digest.",
+        "properties": {
+          "plan_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Digest"
+          }
+        },
+        "title": "ConsistencyRequest",
+        "type": "object"
+      },
       "DefaultProfileBody": {
         "description": "The default handover's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
         "properties": {
@@ -1561,6 +1638,210 @@
           "kind"
         ],
         "title": "DiffWordPairRead",
+        "type": "object"
+      },
+      "DisplacedSceneDetailRead": {
+        "description": "One rescue row with the stored body it keeps.",
+        "properties": {
+          "chapter_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Id"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_scene_id": {
+            "format": "uuid",
+            "title": "Source Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "source_scene_id",
+          "title",
+          "chapter_id",
+          "chapter_title",
+          "position",
+          "char_count",
+          "content_hash",
+          "created_at",
+          "text"
+        ],
+        "title": "DisplacedSceneDetailRead",
+        "type": "object"
+      },
+      "DisplacedSceneRead": {
+        "description": "One rescue row's metadata: a displaced scene kept by a replacing import.\n\n``id`` is the version row id, ``source_scene_id`` the original scene\nid; ``title``, ``chapter_id``, ``chapter_title`` and ``position``\nare the source scene and chapter metadata captured under the book lock.",
+        "properties": {
+          "chapter_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Id"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_scene_id": {
+            "format": "uuid",
+            "title": "Source Scene Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "source_scene_id",
+          "title",
+          "chapter_id",
+          "chapter_title",
+          "position",
+          "char_count",
+          "content_hash",
+          "created_at"
+        ],
+        "title": "DisplacedSceneRead",
+        "type": "object"
+      },
+      "DisplacedSceneRestore": {
+        "description": "The rescue restore body: the owned chapter to append the new scene to.",
+        "properties": {
+          "chapter_id": {
+            "format": "uuid",
+            "title": "Chapter Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter_id"
+        ],
+        "title": "DisplacedSceneRestore",
         "type": "object"
       },
       "DocumentEmptyBody": {
@@ -3184,12 +3465,23 @@
         "type": "object"
       },
       "ExtractionRequest": {
-        "description": "Which chapter of the novel the worker should read.",
+        "description": "Which chapter of the novel the worker should read, and its confirmation.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "plan_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Digest"
           }
         },
         "required": [
@@ -4029,7 +4321,7 @@
         "type": "object"
       },
       "ModelRead": {
-        "description": "A model as every read shows it: its provider named, no key anywhere.\n\nThe key and its mask live on the provider; the model carries none. The\nfour state fields are the settings row's marks, read-only facts:\n``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`\nwith the provider's vendor — no second lookup path), and the\n``last_error_*`` pair is the model's newest audit row, kept only when that\ncall failed, so a later success clears the mark. ``catalog_max_output_tokens``\nis that same lookup's own output ceiling for the model string — beside,\nnever merged into, the model's stored ``max_output_tokens``, whose column\nkeeps its own meaning (the one ceiling a custom choice is bounded by).",
+        "description": "A model as every read shows it: its provider named, no key anywhere.\n\nThe key and its mask live on the provider; the model carries none. The\nfour state fields are the settings row's marks, read-only facts:\n``in_catalog`` is the resolution lookup's own answer (:func:`effective_info`\nwith the provider's vendor — no second lookup path), and the\n``last_error_*`` pair is the profile's slim safe failure mark, kept only\nwhen the newest attempt was a coded failure, so a later clean call clears\nthe mark. ``catalog_max_output_tokens``\nis that same lookup's own output ceiling for the model string — beside,\nnever merged into, the model's stored ``max_output_tokens``, whose column\nkeeps its own meaning (the one ceiling a custom choice is bounded by).",
         "properties": {
           "catalog_max_output_tokens": {
             "anyOf": [
@@ -5214,6 +5506,94 @@
           "limit"
         ],
         "title": "OutputProfileRefusalRead",
+        "type": "object"
+      },
+      "PlanRefusalBody": {
+        "description": "A plan refusal's wire body: the facts nested under ``detail``.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PlanRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PlanRefusalBody",
+        "type": "object"
+      },
+      "PlanRefusalDetail": {
+        "description": "A plan refusal's facts: the stale, budget or prompt-refusal code and sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "proposal-stale",
+              "budget-refused",
+              "prompt-refused"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "PlanRefusalDetail",
+        "type": "object"
+      },
+      "PlannedSegmentRead": {
+        "description": "One planned provider call's slice: which chapter, which span, which call.",
+        "properties": {
+          "call": {
+            "title": "Call",
+            "type": "integer"
+          },
+          "chapter_id": {
+            "format": "uuid",
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter_id",
+          "position",
+          "title",
+          "start",
+          "end",
+          "chars",
+          "call"
+        ],
+        "title": "PlannedSegmentRead",
         "type": "object"
       },
       "PlanningErrorRead": {
@@ -7169,119 +7549,12 @@
         "title": "RemapRequest",
         "type": "object"
       },
-      "RunCallRead": {
-        "description": "One audited provider call's identification: never its prompt or\nresponse text (decision D6).",
-        "properties": {
-          "cost_usd": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cost Usd"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "latency_ms": {
-            "title": "Latency Ms",
-            "type": "integer"
-          },
-          "model": {
-            "title": "Model",
-            "type": "string"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "prompt_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt Key"
-          },
-          "provider_kind": {
-            "title": "Provider Kind",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "task_key": {
-            "title": "Task Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task_key",
-          "prompt_key",
-          "provider_kind",
-          "model",
-          "status",
-          "error_code",
-          "input_tokens",
-          "output_tokens",
-          "cost_usd",
-          "latency_ms",
-          "created_at"
-        ],
-        "title": "RunCallRead",
-        "type": "object"
-      },
       "RunDetailRead": {
-        "description": "One run in full: source metadata, per-call identification and the\nfindings it filed (empty for extraction runs — suggestions carry no\nrun link in 2.1).",
+        "description": "One run in full: source metadata and the findings it filed (empty for\nextraction runs — suggestions carry no run link in 2.1). No per-call\nlist exists after the anonymous-usage cut.",
         "properties": {
           "analysis": {
             "title": "Analysis",
             "type": "string"
-          },
-          "calls": {
-            "items": {
-              "$ref": "#/components/schemas/RunCallRead"
-            },
-            "title": "Calls",
-            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -7450,7 +7723,6 @@
           "usage",
           "created_at",
           "sources",
-          "calls",
           "findings"
         ],
         "title": "RunDetailRead",
@@ -11176,7 +11448,7 @@
         "type": "object"
       },
       "UsageRead": {
-        "description": "One run's usage record, derived from the `llm_calls` audit at read\ntime (contract 2.1, design section 6.3). A figure is NULL when any\ncounted call did not report it — unknown is never read as zero. A\ndeterministic run (no provider call) reads calls/errors 0 with every\nfigure NULL.",
+        "description": "One run's usage record, read from the run's aggregated snapshot\ncolumns (contract 2.1, design section 6.3). A figure is NULL when any\ncounted attempt did not report it — unknown is never read as zero. A\ndeterministic run (no provider call) reads calls/errors 0 with every\nfigure NULL.",
         "properties": {
           "calls": {
             "title": "Calls",
@@ -11243,7 +11515,7 @@
         "type": "object"
       },
       "UsageSummary": {
-        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise (never by a second read racing a committing call).",
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise.",
         "properties": {
           "by_model": {
             "items": {
@@ -12745,6 +13017,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConsistencyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -12779,13 +13068,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
                     }
                   ],
                   "title": "Response 409 Start Consistency Api Knowledge Consistency  Novel Id  Post"
                 }
               }
             },
-            "description": "Setup required, no model serves, or the lane already holds a job"
+            "description": "Setup required, no model serves, the prompt cannot render, the confirmation is stale, or the lane already holds a job"
           },
           "422": {
             "content": {
@@ -12809,6 +13101,91 @@
           }
         },
         "summary": "Start Consistency",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/consistency/{novel_id}/plan": {
+      "get": {
+        "description": "The read-only preview of the whole-novel consistency plan.\n\nResolves the serving provider, loads the owned novel and its chapters,\nscenes and effective canon, renders the effective prompt and computes the\nplan and its digest. Makes no provider call and writes nothing; raise\nHTTP 404 for an absent or unowned novel, HTTP 409 for provider refusals\nor a budget that leaves no user-text room.",
+        "operationId": "preview_consistency_api_knowledge_consistency__novel_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisPlanRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
+                    }
+                  ],
+                  "title": "Response 409 Preview Consistency Api Knowledge Consistency  Novel Id  Plan Get"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, the prompt cannot render, or the analysis does not fit the model's context window"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
+          }
+        },
+        "summary": "Preview Consistency",
         "tags": [
           "knowledge"
         ]
@@ -12842,7 +13219,7 @@
         ]
       },
       "post": {
-        "description": "Ingest a text file. Plain text only; the body is decoded as UTF-8.",
+        "description": "Ingest a text file. Plain text only; the body is decoded as UTF-8.\n\nRead at most MAX_UPLOAD_BYTES + 1 bytes: enough to know the body is too\nlarge without holding or decoding the rest. An oversized upload raises\nDocumentTooLargeError (HTTP 413) before any decoding or ingestion.",
         "operationId": "upload_document_api_knowledge_documents_post",
         "requestBody": {
           "content": {
@@ -13847,13 +14224,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
                     }
                   ],
                   "title": "Response 409 Start Extraction Api Knowledge Extraction  Novel Id  Post"
                 }
               }
             },
-            "description": "Setup required, no model serves, or the lane already holds a job"
+            "description": "Setup required, no model serves, the prompt cannot render, the plan is stale, its budget leaves no room, or the lane already holds a job"
           },
           "422": {
             "content": {
@@ -13877,6 +14257,101 @@
           }
         },
         "summary": "Start Extraction",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/extraction/{novel_id}/plan": {
+      "get": {
+        "description": "The read-only preview of one chapter's extraction plan.\n\nResolves the serving provider, loads the owned novel, chapter and scenes,\nrenders the effective prompt and computes the plan and its digest. Makes\nno provider call and writes nothing; raise HTTP 404 for an absent or\nunowned novel or chapter, HTTP 409 for provider refusals or a budget that\nleaves no user-text room.",
+        "operationId": "preview_extraction_api_knowledge_extraction__novel_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisPlanRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or chapter not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LlmNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusalBody"
+                    }
+                  ],
+                  "title": "Response 409 Preview Extraction Api Knowledge Extraction  Novel Id  Plan Get"
+                }
+              }
+            },
+            "description": "Setup required, no model serves, the prompt cannot render, or the chapter does not fit the model's context window"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
+          }
+        },
+        "summary": "Preview Extraction",
         "tags": [
           "knowledge"
         ]
@@ -16615,7 +17090,7 @@
     },
     "/api/prompts/{key}/live-test": {
       "post": {
-        "description": "Test the draft against the live wire over the capability's real context.\n\nAbsent body (or content) tests the saved effective. The draft passes the\nsave gate before any provider call and is never persisted; the call\nrides the key's task assignment and its own real context assembly; the\nanswer streams and lands only in the audit row the task's calls share.",
+        "description": "Test the draft against the live wire over the capability's real context.\n\nAbsent body (or content) tests the saved effective. The draft passes the\nsave gate before any provider call and is never persisted; the call\nrides the key's task assignment and its own real context assembly; the\nanswer streams and only anonymous usage totals plus the profile's safe\nfailure mark are booked.",
         "operationId": "live_test_prompt_api_prompts__key__live_test_post",
         "parameters": [
           {
@@ -18254,7 +18729,7 @@
     },
     "/api/settings/providers/probe": {
       "post": {
-        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no audit row,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
+        "description": "One short completion against the endpoint the form names, by value.\n\nThe wizard's \"Verbindung prüfen\": stores nothing — no row, no usage booking,\nno keyring write — so the step can test before anything is saved. The\nuser dependency rides every settings route; storing nothing removes the\nsession from this one, not the user. The gate's refusals keep the\ncreate's 422 field detail; a carried key with no place to be stored is\nthe probe problem naming the remedy (the 503 stays provisioning's race\nguard); the probe's own failure is the 200 that carries it, because the\nprobe ran.",
         "operationId": "probe_provider_endpoint_api_settings_providers_probe_post",
         "requestBody": {
           "content": {
@@ -18534,7 +19009,7 @@
     },
     "/api/settings/tasks": {
       "get": {
-        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
+        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never a usage booking. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
         "operationId": "list_tasks_api_settings_tasks_get",
         "responses": {
           "200": {
@@ -20085,6 +20560,202 @@
           }
         },
         "summary": "Create Chapter",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes": {
+      "get": {
+        "description": "List a novel's assigned rescue rows, newest import first (metadata only).",
+        "operationId": "list_displaced_scenes_api_writing_novels__novel_id__displaced_scenes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DisplacedSceneRead"
+                  },
+                  "title": "Response List Displaced Scenes Api Writing Novels  Novel Id  Displaced Scenes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Displaced Scenes",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}": {
+      "get": {
+        "description": "Return one rescue row's metadata and stored text under its novel.",
+        "operationId": "get_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplacedSceneDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel or displaced scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Displaced Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore": {
+      "post": {
+        "description": "Restore a rescue row as a new scene in a chapter of the same novel.",
+        "operationId": "restore_displaced_scene_api_writing_novels__novel_id__displaced_scenes__version_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplacedSceneRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, displaced scene or chapter not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Displaced Scene",
         "tags": [
           "writing"
         ]
