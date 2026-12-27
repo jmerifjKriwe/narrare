@@ -2999,6 +2999,171 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
             await admin.dispose()
 
 
+@pytest.fixture
+def legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    volume = tmp_path / "legacy"
+    volume.mkdir()
+    monkeypatch.setenv("NARRE_LEGACY_PGDATA", str(volume))
+    monkeypatch.delenv("NARRE_NEW_INSTALLATION", raising=False)
+    return volume
+
+
+async def _empty_start_refusal(url: str) -> str:
+    await drop_every_table(url)
+    with pytest.raises(MigrationRefused) as refused:
+        await prepare_database(url, backup=False)
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            assert not await connection.scalar(
+                text("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+            )
+    finally:
+        await engine.dispose()
+    message = str(refused.value)
+    assert f"the database {make_url(url).database} is empty" in message
+    assert "nothing was written" in message
+    assert '"Moving an existing installation from PostgreSQL 17" in docs/user/install.md' in message
+    return message
+
+
+@pytest.mark.parametrize("declaration", [None, "false", "TRUE"])
+async def test_empty_database_without_declaration_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch, declaration: str | None
+) -> None:
+    if declaration is not None:
+        monkeypatch.setenv("NARRE_NEW_INSTALLATION", declaration)
+    message = await _empty_start_refusal(url)
+    assert "nothing declares this as a new installation" in message
+    assert "NARRE_NEW_INSTALLATION=true" in message
+
+
+async def test_empty_database_beside_a_declared_new_installation_boots(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    await drop_every_table(url)
+    await prepare_database(url, backup=False)
+    assert await _version_row(url) == head_revision()
+
+
+@pytest.mark.parametrize("major", ["17", "19"])
+async def test_empty_database_beside_legacy_data_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch, major: str
+) -> None:
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    (legacy / "PG_VERSION").write_text(f"{major}\n")
+    await drop_every_table(url)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP EXTENSION unaccent"))
+        message = await _empty_start_refusal(url)
+        assert f"{legacy} (NARRE_LEGACY_PGDATA) holds PostgreSQL {major}" in message
+        async with engine.connect() as connection:
+            assert not await connection.scalar(
+                text("SELECT 1 FROM pg_extension WHERE extname = 'unaccent'")
+            )
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("operation", ["read", "list"])
+async def test_unreadable_legacy_volume_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    import os
+
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    version = legacy / "PG_VERSION"
+    version.write_text("17\n")
+    read_text = Path.read_text
+    scandir = os.scandir
+
+    def denied_read(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path == version:
+            raise PermissionError
+        return read_text(path, *args, **kwargs)
+
+    def denied_list(path: Any = ".") -> Any:
+        if path == legacy or path == str(legacy):
+            raise PermissionError
+        return scandir(path)
+
+    if operation == "read":
+        monkeypatch.setattr(Path, "read_text", denied_read)
+    else:
+        monkeypatch.setattr(os, "scandir", denied_list)
+    assert "not readable" in await _empty_start_refusal(url)
+
+
+@pytest.mark.parametrize("version", [None, b"1", b"170", b"1x", b" 17", b"17\n18", b"\xff"])
+async def test_legacy_volume_with_an_invalid_version_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch, version: bytes | None
+) -> None:
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    (legacy / "base").mkdir()
+    if version is not None:
+        (legacy / "PG_VERSION").write_bytes(version)
+    assert "not readable" in await _empty_start_refusal(url)
+
+
+async def test_missing_legacy_path_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy.rmdir()
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    assert f"{legacy} (NARRE_LEGACY_PGDATA) is not mounted" in await _empty_start_refusal(url)
+
+
+async def test_declared_new_installation_on_a_database_with_tables_is_refused(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await drop_every_table(url)
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    await prepare_database(url, backup=False)
+    with pytest.raises(MigrationRefused, match="docker compose up -d again"):
+        await prepare_database(url, backup=False)
+
+
+async def test_database_with_tables_boots_with_the_legacy_volume_mounted(
+    url: str, legacy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await drop_every_table(url)
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    await prepare_database(url, backup=False)
+    monkeypatch.delenv("NARRE_NEW_INSTALLATION")
+    (legacy / "PG_VERSION").write_text("17\n")
+    await prepare_database(url, backup=False)
+    assert await _version_row(url) == head_revision()
+
+
+async def test_without_the_legacy_variable_nothing_is_checked(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NARRE_LEGACY_PGDATA", raising=False)
+    await drop_every_table(url)
+    await prepare_database(url, backup=False)
+    monkeypatch.setenv("NARRE_NEW_INSTALLATION", "true")
+    await prepare_database(url, backup=False)
+    assert await _version_row(url) == head_revision()
+
+
+async def test_a_foreign_table_is_refused_by_the_bootstrap_check(url: str, legacy: Path) -> None:
+    await drop_every_table(url)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("CREATE TABLE unrelated (id integer)"))
+        with pytest.raises(MigrationRefused, match="schema matches neither"):
+            await prepare_database(url, backup=False)
+    finally:
+        await engine.dispose()
+
+
 async def test_first_boot_takes_no_dump_of_the_empty_schema(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

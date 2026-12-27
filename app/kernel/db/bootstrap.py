@@ -6,6 +6,8 @@ restorable dump taken first while revisions are pending (design D4-D7).
 import asyncio
 import hashlib
 import logging
+import os
+import re
 from contextlib import suppress
 from os import environ
 from pathlib import Path
@@ -131,6 +133,70 @@ async def _has_tables(connection: AsyncConnection) -> bool:
         text("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public')")
     )
     return bool(present)
+
+
+def legacy_data_version() -> str | None:
+    """Only a successful, empty listing rules out legacy data on a configured mount."""
+    path = environ.get("NARRE_LEGACY_PGDATA")
+    if path is None:
+        return None
+
+    unreadable = "is present and not readable by this container"
+    try:
+        with os.scandir(path) as entries:
+            if next(entries, None) is None:
+                return None
+    except FileNotFoundError as exc:
+        raise MigrationRefused("is not mounted") from exc
+    except OSError as exc:
+        raise MigrationRefused(unreadable) from exc
+
+    try:
+        major = (Path(path) / "PG_VERSION").read_text(encoding="ascii").removesuffix("\n")
+    except (OSError, UnicodeError) as exc:
+        raise MigrationRefused(unreadable) from exc
+    if not re.fullmatch(r"[0-9]{2}", major):
+        raise MigrationRefused(unreadable)
+    return major
+
+
+async def _installation_guard(connection: AsyncConnection) -> None:
+    path = environ.get("NARRE_LEGACY_PGDATA")
+    if path is None:
+        return
+
+    declared = environ.get("NARRE_NEW_INSTALLATION") == "true"
+    db = await connection.scalar(text("SELECT current_database()"))
+    if await _has_tables(connection):
+        if declared:
+            raise MigrationRefused(
+                f"NARRE_NEW_INSTALLATION is set, but the database {db} already holds tables: "
+                "the declaration is only for an empty database. Remove it from .env and run "
+                "docker compose up -d again, so the changed configuration is applied."
+            )
+        return
+
+    guide = '"Moving an existing installation from PostgreSQL 17" in docs/user/install.md'
+    try:
+        major = legacy_data_version()
+    except MigrationRefused as exc:
+        detail = str(exc)
+    else:
+        if major is None:
+            if declared:
+                return
+            raise MigrationRefused(
+                f"the database {db} is empty and nothing declares this as a new installation, "
+                f"so nothing was written. For existing data follow {guide}; for a new installation "
+                'set NARRE_NEW_INSTALLATION=true in .env once, as "New installation" describes.'
+            )
+        detail = f"holds PostgreSQL {major}"
+
+    raise MigrationRefused(
+        f"the database {db} is empty and the legacy data volume at {path} (NARRE_LEGACY_PGDATA) "
+        f"{detail}: starting here would create a new, empty instance beside the existing data, "
+        f"so nothing was written. Follow {guide}."
+    )
 
 
 def _describe(diff: list[Any]) -> str:
@@ -613,6 +679,7 @@ async def prepare_database(
                 text("SELECT pg_advisory_lock(hashtext('narrare_migrations'))")
             )
             try:
+                await _installation_guard(lock_connection)
                 # Process-global by design: env.py takes the URL from the
                 # environment only, and this is the migration command's process,
                 # which owns the variable for its short life — nothing else

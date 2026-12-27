@@ -30,6 +30,8 @@ REQUIRED_EXTENSIONS: tuple[str, ...] = ("vector", "pg_trgm", "unaccent")
 """Every table's DDL assumes these: vector for the embedding columns, pg_trgm for
 the trigram index over ``search_text``, unaccent for the query side's folding."""
 
+PG19_UPGRADE_MARKER_PREFIX = "narrare-pg19-upgrade "
+
 # Postgres SQLSTATE for insufficient_privilege — the extension pre-step's
 # one tolerable failure, because there the platform owns the step (D7).
 INSUFFICIENT_PRIVILEGE = "42501"
