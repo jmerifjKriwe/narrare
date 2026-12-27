@@ -8,14 +8,20 @@ writes that book's override — a reload reads the override back for that
 book and the default for another book and for the Atelier-Standard. The
 novel's author byline is seeded through the writing API and asserted
 byte-identical after every voice save (spec A5: saving a voice profile
-never writes a byline). The section clears the axe floor with the page.
+never writes a byline). A held scope-switch read proves the form rests
+disabled while a book's resolved read is in flight, opens enabled on the
+seeded values, and saves the first edit to that book's row while the
+default stands. The section clears the axe floor with the page.
 """
 
+import contextlib
+import threading
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.settings.e2e.helpers import (
     api_client,
@@ -64,6 +70,13 @@ def _await_profile(novel_id: str | None = None, **fields: Any) -> dict[str, Any]
         time.sleep(0.1)
         row = _read_profile(novel_id)
     raise AssertionError(f"the voice profile never answered {fields!r}; last read: {row!r}")
+
+
+def _seed_profile(**fields: Any) -> None:
+    """Seed the user-wide default voice row through the API, before the page opens."""
+    with api_client() as client:
+        response = client.patch("/api/settings/voice-profile", json=fields)
+    response.raise_for_status()
 
 
 def _set_byline(novel_id: str) -> None:
@@ -162,6 +175,72 @@ def test_the_author_voice_profile_round_trips_per_scope(page: Page, installed: S
     # The byline never moved: saving voice profiles writes no byline (A5).
     assert _read_byline(dead_signal) == BYLINE
     assert_accessible(page)
+
+
+def test_the_scope_switch_holds_the_book_read_until_seeded(page: Page, installed: Stack) -> None:
+    """A scope switch keeps the controls disabled while the book's resolved read
+    is held in flight, then enables them with the seeded values; the first edit
+    saves to that book's row while the default stands."""
+    first_book = create_novel("Dead Signal")
+    second_book = create_novel("Zweites Buch")
+    _seed_profile(diction="Knapp und klar", tense="Präsens")
+
+    goto_settings(page)
+    expect(_scope(page)).to_have_value("")
+    diction = page.get_by_label(DICTION_LABEL)
+    expect(diction).to_have_value("Knapp und klar")
+    expect(diction).to_be_enabled()
+
+    held: list[Route] = []
+    reached = threading.Event()
+
+    def _hold_book_read(route: Route) -> None:
+        request = route.request
+        query = parse_qs(urlparse(request.url).query)
+        if request.method != "GET" or query.get("novel_id") != [first_book]:
+            route.continue_()
+            return
+        reached.set()
+        held.append(route)
+
+    page.route("**/api/settings/voice-profile*", _hold_book_read)
+    try:
+        _scope(page).select_option(value=first_book)
+        assert reached.wait(timeout=10), (
+            "the book's voice-profile GET never reached the route handler"
+        )
+        expect(diction).to_be_disabled()
+        expect(page.get_by_label(TENSE_LABEL)).to_be_disabled()
+        with page.expect_response(
+            lambda answer: (
+                answer.request.method == "GET"
+                and "/api/settings/voice-profile" in answer.url
+                and parse_qs(urlparse(answer.url).query).get("novel_id") == [first_book]
+            )
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 200
+    finally:
+        page.unroute("**/api/settings/voice-profile*", _hold_book_read)
+        for route in held:
+            with contextlib.suppress(Exception):
+                route.continue_()
+
+    expect(diction).to_have_value("Knapp und klar")
+    expect(diction).to_be_enabled()
+    expect(page.get_by_label(TENSE_LABEL)).to_have_value("Präsens")
+
+    diction.fill("Nur für Dead Signal")
+    _save_voice(page)
+    override = _await_profile(first_book, diction="Nur für Dead Signal")
+    assert override["novel_id"] == first_book
+    assert override["tense"] == "Präsens"
+    default = _read_profile()
+    assert default["novel_id"] is None
+    assert default["diction"] == "Knapp und klar"
+    assert default["tense"] == "Präsens"
+    assert second_book != first_book
+    assert _read_profile(second_book)["diction"] == "Knapp und klar"
 
 
 def test_the_voice_section_alone_clears_the_accessibility_floor(
