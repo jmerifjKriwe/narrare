@@ -305,6 +305,20 @@ def test_an_id_declared_more_than_once_in_one_module_names_that_owner() -> None:
         assert not any("['demo', 'demo']" in error for error in errors), errors
 
 
+def test_a_retired_id_cannot_have_two_replacements() -> None:
+    declared = _declared(
+        (_operation(), _operation(id="demo.other")),
+        retired=(
+            RetiredOperation(id="demo.old", replaced_by="demo.action", reason="renamed"),
+            RetiredOperation(id="demo.old", replaced_by="demo.other", reason="moved"),
+        ),
+    )
+    errors = _errors(declared)
+    assert any("demo.old" in error and "declared more than once" in error for error in errors), (
+        errors
+    )
+
+
 def test_a_retired_id_cannot_be_redeclared() -> None:
     declared = _declared(
         (

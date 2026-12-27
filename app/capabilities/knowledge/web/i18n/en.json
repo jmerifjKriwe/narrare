@@ -9,7 +9,7 @@
   "knowledge.canon.overlayBadge": "Volume Overlay",
   "knowledge.canon.promote": "Promote to series canon",
   "knowledge.canon.seriesBadge": "Series Canon",
-  "knowledge.check-consistency.limits": "Chapters exceeding the analysis limit are skipped and listed in the run history.",
+  "knowledge.check-consistency.limits": "Chapters that exceed the analysis limit are checked in full, one section at a time.",
   "knowledge.check-consistency.purpose": "Compares the accepted knowledge of this novel with its manuscript and reports contradictions as findings for review.",
   "knowledge.check-consistency.title": "Run consistency check",
   "knowledge.create.addHint": "Press Enter to add",

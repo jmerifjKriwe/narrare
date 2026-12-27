@@ -574,7 +574,8 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
   const checkDescriptionId = useId();
   const checkReasonId = useId();
   const checkTriggerRef = useRef<HTMLButtonElement>(null);
-  const retryHadFocus = useRef(false);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const retryHadFocus = useRef<boolean | null>(null);
   const diagnosisHeadingRef = useRef<HTMLSpanElement>(null);
   const checkDescription = [
     t(checkOperation.purposeKey),
@@ -728,28 +729,26 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
   const showReason = canShowReason && (unavailableReason !== null || availabilityFailed);
   const previousAvailabilityState = useRef<string | null>(null);
 
-  // Refetch removes the retry button. Restore its lost focus only if the
-  // author hasn't moved to another control while waiting for the answer.
   useEffect(() => {
-    if (!availabilitySettled || !retryHadFocus.current) return;
-    retryHadFocus.current = false;
-    if (checkReady && document.activeElement === document.body) {
-      checkTriggerRef.current?.focus({ preventScroll: true });
-    }
-  }, [availabilitySettled, checkReady]);
+    if (!availabilitySettled) return;
+    const previous = previousAvailabilityState.current;
+    previousAvailabilityState.current = availabilityState;
 
-  // A forbidden answer removes the trigger. Keep the keyboard in this
-  // section even if it was in the confirmation dialog when the answer landed.
-  useEffect(() => {
-    if (
-      availabilityState === "forbidden" &&
-      previousAvailabilityState.current !== null &&
-      previousAvailabilityState.current !== "forbidden"
-    ) {
+    // Refetch removes the retry button. Restore only focus lost with it;
+    // a deliberate move during the request wins even on a forbidden answer.
+    const fromRetry = retryHadFocus.current;
+    retryHadFocus.current = null;
+    if (fromRetry !== null) {
+      if (!fromRetry || document.activeElement !== document.body) return;
+      const target = availabilityState === "forbidden"
+        ? diagnosisHeadingRef
+        : availabilityFailed ? retryButtonRef : checkTriggerRef;
+      target.current?.focus({ preventScroll: true });
+    } else if (availabilityState === "forbidden" && previous !== null && previous !== "forbidden") {
+      // A background refusal also removes the trigger and any confirmation dialog.
       diagnosisHeadingRef.current?.focus({ preventScroll: true });
     }
-    previousAvailabilityState.current = availabilityState;
-  }, [availabilityState]);
+  }, [availabilitySettled, availabilityState, availabilityFailed]);
 
   useEffect(() => {
     if (availabilitySettled && !checkReady) setCheckDialogPlan(null);
@@ -886,6 +885,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
         if (!autoRetry) {
           setCheckDialogPlan(null);
           setCheckPlanError(error);
+          refreshAfterCheckRefusal(error);
           return;
         }
         if (!checkMounted.current) return;
@@ -1280,6 +1280,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
                     {t("knowledge.dock.checkUnevaluated")}
                   </p>
                   <button
+                    ref={retryButtonRef}
                     type="button"
                     onClick={(event) => {
                       retryHadFocus.current = document.activeElement === event.currentTarget;

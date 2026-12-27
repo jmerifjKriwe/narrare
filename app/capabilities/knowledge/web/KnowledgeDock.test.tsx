@@ -1248,6 +1248,14 @@ describe("the check control asks whether the check can run (U2)", () => {
   const PURPOSE = catalogText(de, "knowledge.check-consistency.purpose");
   const LIMITS = catalogText(de, "knowledge.check-consistency.limits");
 
+  it.each([
+    [de, "Kapitel, die das Analyse-Limit überschreiten, werden in mehreren Abschnitten vollständig geprüft."],
+    [en, "Chapters that exceed the analysis limit are checked in full, one section at a time."],
+    [fr, "Les chapitres qui dépassent la limite d’analyse sont vérifiés en entier, section par section."],
+  ] as const)("describes full segmented analysis in each catalog", (catalog, sentence) => {
+    expect(catalogText(catalog, "knowledge.check-consistency.limits")).toBe(sentence);
+  });
+
   it("enables the check only while the answer is ready", async () => {
     let release = (_value: unknown) => {};
     api.GET.mockImplementation((path: string) => {
@@ -1320,7 +1328,12 @@ describe("the check control asks whether the check can run (U2)", () => {
     ).toBeTruthy();
   });
 
-  it.each([false, true])("the retry asks again and never enqueues (focus moved: %s)", async (moveFocus) => {
+  it.each([
+    ["ready", false], ["ready", true],
+    ["unavailable", false], ["unavailable", true],
+    ["forbidden", false], ["forbidden", true],
+    ["error", false], ["error", true],
+  ] as const)("the retry asks again without enqueueing: %s (focus moved: %s)", async (state, moveFocus) => {
     let calls = 0;
     let release = (_value: unknown) => {};
     api.GET.mockImplementation((path: string) => {
@@ -1347,11 +1360,28 @@ describe("the check control asks whether the check can run (U2)", () => {
     await waitFor(() => expect(retry.isConnected).toBe(false));
     const other = screen.getAllByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") })[0]!;
     if (moveFocus) other.focus();
-    await act(async () => release(availabilityRead("ready", null)));
-    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
-    expect(document.activeElement).toBe(moveFocus ? other : trigger);
-    expect(accessibleDescription(trigger)).toBe(`${PURPOSE} ${LIMITS}`);
-    expect(screen.queryByRole("alert")).toBeNull();
+    const answer = state === "error"
+      ? reply.get("/api/operations/{operation_id}/availability", 500, undefined)
+      : availabilityRead(state, state === "unavailable" ? "ai-disabled" : null);
+    await act(async () => release(answer));
+    let target: HTMLElement = trigger;
+    if (state === "error") {
+      target = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.checkAgain") });
+      expect(checkIsDisabled(trigger)).toBe(true);
+    } else if (state === "forbidden") {
+      await waitFor(() => expect(trigger.isConnected).toBe(false));
+      target = screen.getByTestId("knowledge-diagnosis-heading");
+    } else if (state === "unavailable") {
+      await screen.findByText(t("errors.aiDisabled"));
+      expect(checkIsDisabled(trigger)).toBe(true);
+      expect(accessibleDescription(trigger)).toContain(t("errors.aiDisabled"));
+    } else {
+      await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+      expect(accessibleDescription(trigger)).toBe(`${PURPOSE} ${LIMITS}`);
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+    expect(document.activeElement === (moveFocus ? other : target)).toBe(true);
+    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(0);
     expect(availabilityReads()).toBe(2);
     expect(
       api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
@@ -3717,6 +3747,7 @@ describe("the plan preview and confirmation flow", () => {
     expect(
       api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
     ).toHaveLength(2);
+    expect(availabilityReads()).toBe(3);
     expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });

@@ -1876,6 +1876,7 @@ def validate_operations(
                 errors.append(
                     f"{retired.id}: retired id prefix {prefix!r} does not match owner {owner!r}"
                 )
+            owners_by_id.setdefault(retired.id, []).append(owner)
             retired_rows.append((owner, retired))
     for operation_id in sorted(owners_by_id):
         owners = owners_by_id[operation_id]

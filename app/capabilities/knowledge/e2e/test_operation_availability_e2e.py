@@ -240,6 +240,72 @@ def test_a_failed_check_request_keeps_the_start_locked_and_check_again_only_asks
         page.unroute(AVAILABILITY_ROUTE, fail_first)
 
 
+def _retry_after_failure(page: Page, outcome: str) -> None:
+    novel_id = _seed_check_novel()
+    held: list[Route] = []
+    enqueues = _enqueue_requests(page)
+
+    first = True
+
+    def hold(route: Route) -> None:
+        nonlocal first
+        if first:
+            first = False
+            route.abort()
+        else:
+            held.append(route)
+
+    page.route(AVAILABILITY_ROUTE, hold)
+    try:
+        _open_dock(page, novel_id)
+        dock = page.get_by_test_id("knowledge-dock")
+        control = dock.get_by_role("button", name=CHECK_TITLE)
+        retry = dock.get_by_role("button", name=t("knowledge.dock.checkAgain"))
+        expect(control).to_be_disabled()
+        retry.focus()
+        page.keyboard.press("Enter")
+        expect(retry).to_have_count(0)
+        assert len(held) == 1
+        if outcome == "error":
+            held.pop().abort()
+            expect(retry).to_be_focused()
+            expect(control).to_be_disabled()
+        elif outcome == "unavailable":
+            _set_ai(True)
+            held.pop().continue_()
+            expect(control).to_have_accessible_description(
+                re.compile(re.escape(t("errors.aiDisabled")))
+            )
+            expect(control).to_be_disabled()
+            expect(control).to_be_focused()
+        else:
+            delete_novel(novel_id)
+            held.pop().continue_()
+            expect(control).to_have_count(0)
+            expect(dock.get_by_test_id("knowledge-diagnosis-heading")).to_be_focused()
+        assert_accessible(page)
+        assert enqueues == []
+    finally:
+        page.unroute(AVAILABILITY_ROUTE, hold)
+        for route in held:
+            with suppress(Exception):
+                route.continue_()
+        if outcome == "unavailable":
+            _set_ai(False)
+
+
+def test_failed_retry_returns_focus_to_retry(page: Page, installed: Stack) -> None:
+    _retry_after_failure(page, "error")
+
+
+def test_unavailable_retry_focuses_the_disabled_check(page: Page, installed: Stack) -> None:
+    _retry_after_failure(page, "unavailable")
+
+
+def test_forbidden_retry_focuses_the_diagnosis_heading(page: Page, installed: Stack) -> None:
+    _retry_after_failure(page, "forbidden")
+
+
 def test_a_ready_answer_does_not_outlive_a_switched_off_ai(page: Page, installed: Stack) -> None:
     """A ready answer stands while AI is on; switching AI off and focusing
     the window refetches the answer, which disables the control with its

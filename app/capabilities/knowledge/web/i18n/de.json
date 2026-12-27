@@ -9,7 +9,7 @@
   "knowledge.canon.overlayBadge": "Band-Fassung",
   "knowledge.canon.promote": "Zum Reihen-Kanon befördern",
   "knowledge.canon.seriesBadge": "Reihen-Kanon",
-  "knowledge.check-consistency.limits": "Kapitel, die das Analyse-Limit überschreiten, werden übersprungen und in der Laufhistorie aufgeführt.",
+  "knowledge.check-consistency.limits": "Kapitel, die das Analyse-Limit überschreiten, werden in mehreren Abschnitten vollständig geprüft.",
   "knowledge.check-consistency.purpose": "Vergleicht das akzeptierte Wissen dieses Romans mit seinem Manuskript und meldet Widersprüche als Befunde zur Prüfung.",
   "knowledge.check-consistency.title": "Konsistenz prüfen",
   "knowledge.create.addHint": "Mit Enter hinzufügen",
