@@ -55,6 +55,7 @@ def _case(
     index: int = 1,
     split: str = "dev",
     entity_type: str = "character",
+    content_terms: object = (("met", "encountered"), ("Bo",)),
     quote: str = "E\u0301da   met Bo.",
     bodies: list[str] | None = None,
     expect_abstain: bool = False,
@@ -116,12 +117,48 @@ def _case(
                     "name": "Eda",
                     "aliases": [],
                     "tags": [],
-                    "content_terms": [],
+                    "content_terms": content_terms,
                     "relations": [],
                 },
             }
     data["units"] = dict.fromkeys(langs, unit)
     return _write(target / f"{text_id}.json", data)
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        None,
+        [],
+        "night",
+        ["night"],
+        [42],
+        [[]],
+        [["night"], []],
+        [[False]],
+        [[""]],
+        [["night", "   "]],
+        [["night"], ["day", " «…!» "]],
+    ],
+)
+def test_invalid_interview_content_terms_are_rejected_at_load(
+    tmp_path: Path, terms: object
+) -> None:
+    _manifest(tmp_path, INTERVIEW)
+    _case(tmp_path, INTERVIEW, content_terms=terms)
+    with pytest.raises(DatasetError, match=r"text-01\.json.*units\.de\.reference\.content_terms"):
+        load_dataset(tmp_path, "tiny", task=INTERVIEW, split="all")
+
+
+def test_valid_interview_content_groups_survive_loading(tmp_path: Path) -> None:
+    _manifest(tmp_path, INTERVIEW)
+    groups = [[" «Éda!» ", "Eda"], ["met Bo"]]
+    _case(tmp_path, INTERVIEW, content_terms=groups)
+    units = load_dataset(tmp_path, "tiny", task=INTERVIEW, split="all").units
+    assert len(units) == 2
+    for unit in units:
+        reference = unit.payload["reference"]
+        assert isinstance(reference, dict) and reference["content_terms"] == groups
 
 
 @pytest.mark.parametrize("task", [EXTRACT, INTERVIEW])

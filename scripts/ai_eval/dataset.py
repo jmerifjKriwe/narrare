@@ -259,6 +259,19 @@ def _review(file: Path, data: dict[str, object], manifest: _Manifest) -> None:
         )
 
 
+def content_groups(value: object) -> list[list[str]]:
+    """Validate the coverage denominator and every alternative, preserving source spelling."""
+    if not isinstance(value, list) or not value:
+        raise DatasetError("content_terms: expected a non-empty list of groups")
+    for index, group in enumerate(cast("list[object]", value)):
+        if not isinstance(group, list) or not group:
+            raise DatasetError(f"content_terms[{index}]: expected a non-empty list of terms")
+        for offset, term in enumerate(cast("list[object]", group)):
+            if not isinstance(term, str) or not norm(term):
+                raise DatasetError(f"content_terms[{index}][{offset}]: expected a non-empty term")
+    return cast("list[list[str]]", value)
+
+
 def _unit(file: Path, path: str, unit: Unit) -> None:
     payload = unit.payload
     if unit.task == REWRITE:
@@ -274,6 +287,10 @@ def _unit(file: Path, path: str, unit: Unit) -> None:
         if payload.get("entity_type") not in ENTITY_TYPES:
             raise _error(file, f"{path}.entity_type", "unknown entity type")
         _objects(reference.get("relations"), file, f"{ref_path}.relations")
+        try:
+            content_groups(reference.get("content_terms"))
+        except DatasetError as error:
+            raise DatasetError(f"{file}: {ref_path}.{error}") from error
         return
 
     if unit.task == EXTRACTION:
