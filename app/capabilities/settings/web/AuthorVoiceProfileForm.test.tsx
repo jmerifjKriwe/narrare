@@ -277,11 +277,10 @@ describe("the Stimmprofil section", () => {
     renderForm();
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
     fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
-    // The default row carries this tense too, and after a switch the default's
-    // answers can still stand in the loading form: the switch blanks them, and
-    // a seeding effect of the previous scope still pending behind it seeds
-    // them back until the book's read lands. Wait for the addressed scope and
-    // its editable form, never for the value alone.
+    // The default row carries this tense too, but a scope switch blanks the
+    // form and the controls stay disabled until the addressed scope is
+    // seeded. Wait for the addressed scope and its editable form, never for
+    // the value alone.
     await waitFor(() => {
       expect(scopeSelect().value).toBe(BOOK_ID);
       expect(field("settings.voice.narrative.tense").disabled).toBe(false);
