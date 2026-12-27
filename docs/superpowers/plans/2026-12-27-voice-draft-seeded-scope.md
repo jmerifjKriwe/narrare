@@ -188,7 +188,7 @@ Read `seeded` from the draft destructuring and include `!seeded` in:
 - input `disabled` (currently `busy || loading || readFailed || scopeUnavailable`);
 - the `save()` early return;
 - the discard button `disabled` and a discard no-op guard;
-- the scope select `disabled` and submit button `disabled`.
+- the submit button `disabled`; leave the scope select's existing `busy || loading || dirty` guard unchanged so a failed profile read can still switch scope.
 
 - [ ] **Step 2: Update `VoiceProfileCard.tsx` guards**
 
@@ -196,7 +196,7 @@ Include `!draft.seeded` in `disabled` (currently `busy || profile.isPending || r
 
 - [ ] **Step 3: Update the component test note and flow**
 
-In `AuthorVoiceProfileForm.test.tsx:280-284`, replace the comment that says a stale default seed can still stand in the loading form with one stating that controls stay disabled until the addressed scope is seeded. Keep the per-book save test waiting for the addressed scope, editable controls and book values, then immediately editing and saving; no assertion should depend on the old stale-seed behavior.
+In `AuthorVoiceProfileForm.test.tsx:280-284`, replace the comment that says a stale default seed can still stand in the loading form with one stating that controls stay disabled until the addressed scope is seeded. Keep the per-book save test waiting for the addressed scope, editable controls and book values, then immediately editing and saving; no assertion should depend on the old stale-seed behavior. Keep the failed-profile-read test asserting the scope picker stays enabled while the inputs rest.
 
 - [ ] **Step 4: Run the component tests**
 

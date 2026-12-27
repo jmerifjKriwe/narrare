@@ -33,7 +33,7 @@
 
 - Add a `scopeGeneration` ref in `web/lib/voiceDraft.ts`, incremented only by `beginScope()`. Each render captures its generation; the seed effect returns immediately when the captured generation no longer matches. The capture is intentionally not a dependency because adding it would re-run the seed immediately after a standalone `beginScope()`; use the repo's inline `biome-ignore lint/correctness/useExhaustiveDependencies: <reason>` convention.
 - Add `seededKey` state, set to the current `seedKey` whenever a seed or `reseed` commits and cleared by `beginScope()`. Return `seeded: seededKey !== null && seededKey === seedKey`. A missing (404) row counts as seeded; pending and failed reads do not.
-- `AuthorVoiceProfileForm`: include `!seeded` in input `disabled`, the `save()` guard, and the discard/scope-select/submit guards.
+- `AuthorVoiceProfileForm`: include `!seeded` in input `disabled`, the `save()` guard, the discard handler/button, and the submit button. The scope select keeps its existing `busy || loading || dirty` guard so a failed read can still switch to another scope.
 - `VoiceProfileCard`: include `!draft.seeded` in `disabled` and its save guard.
 
 ## Verification
