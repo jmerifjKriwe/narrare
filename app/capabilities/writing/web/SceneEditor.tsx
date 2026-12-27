@@ -147,7 +147,7 @@ import {
   type SinkController,
   type ZenFocusMode,
 } from "./workspace";
-import { SinkProposal } from "./chat/chatSinkState";
+import type { SinkProposal } from "./chat/chatSinkState";
 import {
   BAR_GAP,
   SINK_PROPOSAL,
