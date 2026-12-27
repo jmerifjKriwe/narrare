@@ -7,11 +7,16 @@ languages, ``i18n/*.json`` for the shared text, and
 ``app/capabilities/*/web/i18n/*.json`` for each capability's own text, with
 ``i18n/overlays/formality/*.json`` carrying sparse formal variants. The
 registry and the central catalogs list the same languages, one entry each, so
-nothing declares a language twice. Seventeen views, none hand-edited, all
+nothing declares a language twice. Nineteen views, none hand-edited, all
 committed:
 
 * ``app/generated/capabilities.py`` — the registry ``app/api/main.py``
   cross-checks against the mounted routers at startup;
+* ``app/generated/operations.py`` — the operation registry ``app/api/``
+  reads, beside its comparison with the task, prompt and help inventories;
+* ``web/lib/generated/operations.ts`` — the typed operation view the screens
+  read, with bindings checked against the generated client and text keys
+  against the merged catalog;
 * ``web/lib/generated/capabilities.ts`` — the nav entries the home page renders,
   with title keys the TypeScript compiler checks against the merged catalog;
 * ``app/generated/locales.py`` — the languages, for anything server-side that
@@ -84,11 +89,12 @@ reads is deleted from the Facts schema; a view no consumer reads is deleted
 with it. ``just generate`` runs this after the facts change.
 """
 
+import importlib.util
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import yaml
 
@@ -98,6 +104,10 @@ from app.kernel.interchange import parse_archive
 from app.kernel.interchange.demos import DEMOS as KERNEL_DEMOS
 from app.kernel.interchange.demos import demo_tree
 from app.kernel.language_tag import LANGUAGE_TAG, LANGUAGE_TAG_MAX_LENGTH
+from app.kernel.operations import Effect, Operation, RetiredOperation
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
 
 # The capability whose registry STRUCTURES is: the structures view is that
 # capability's UI contribution — the switcher offers its rows — so it emits
@@ -122,6 +132,15 @@ REQUIRED_DOC_KEYS = (
     "needs.llm",
     "needs.embeddings",
 )
+
+INTERNAL_ONLY_TASKS: dict[str, str] = {}
+"""Reserved explicit-exception list, today empty and pinned by a test.
+
+No exclusions are applied today: `operation_gaps` reads every registry key and
+reports it as described or not yet described. An entry would need its consumer
+and inventory handling added with the first real exception; until then this list
+documents that there is none and has no runtime effect or separate group.
+"""
 
 
 @dataclass(frozen=True)
@@ -163,6 +182,24 @@ class SettingsPage:
     id: str
     path: str
     title_key: str
+
+
+@dataclass(frozen=True)
+class OperationsModule:
+    """One capability's operations.py declaration: active rows and retired IDs."""
+
+    operations: tuple[Operation, ...]
+    retired: tuple[RetiredOperation, ...] = ()
+
+
+@dataclass(frozen=True)
+class OperationGaps:
+    """The four inventory groups the generator prints after writing the views."""
+
+    described: tuple[str, ...]
+    undescribed: tuple[str, ...]
+    help_without_operation: tuple[str, ...]
+    operations_without_help: tuple[str, ...]
 
 
 def registry_locales(root: Path) -> tuple[str, ...]:
@@ -1698,6 +1735,409 @@ def typescript_commands(root: Path) -> str:
     )
 
 
+def load_operations(root: Path, facts: tuple[Facts, ...]) -> dict[str, OperationsModule]:
+    """Load every capability's operations.py declaration on its own.
+
+    Each file is imported by path with importlib.util so a temporary
+    repository loads the same way. A module outside the capability facts, one
+    that fails to import, one without OPERATIONS, or a row of the wrong type
+    stops generation naming the file.
+    """
+    capabilities = root / "app" / "capabilities"
+    if not capabilities.is_dir():
+        return {}
+    known = {entry.id for entry in facts}
+    declared: dict[str, OperationsModule] = {}
+    for folder in sorted(capabilities.iterdir()):
+        source = folder / "operations.py"
+        if not source.is_file():
+            continue
+        if folder.name not in known:
+            raise SystemExit(
+                f"{source}: operations module sits in a folder the capability"
+                f" facts do not list ({folder.name!r})"
+            )
+        module_name = f"_narrare_operations_{folder.name}"
+        spec = importlib.util.spec_from_file_location(module_name, source)
+        if spec is None or spec.loader is None:
+            raise SystemExit(f"{source}: could not load an operations module")
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except Exception as error:
+            raise SystemExit(f"{source}: operations module failed to import: {error}") from error
+        if "OPERATIONS" not in module.__dict__:
+            raise SystemExit(f"{source}: operations module defines no OPERATIONS")
+        raw_operations: object = module.__dict__["OPERATIONS"]
+        if not isinstance(raw_operations, tuple) or any(
+            not isinstance(row, Operation) for row in cast("tuple[object, ...]", raw_operations)
+        ):
+            raise SystemExit(f"{source}: OPERATIONS must be a tuple of Operation rows")
+        operations = cast("tuple[Operation, ...]", raw_operations)
+        raw_retired: object = module.__dict__.get("RETIRED", ())
+        if not isinstance(raw_retired, tuple) or any(
+            not isinstance(row, RetiredOperation) for row in cast("tuple[object, ...]", raw_retired)
+        ):
+            raise SystemExit(f"{source}: RETIRED must contain RetiredOperation rows")
+        retired = cast("tuple[RetiredOperation, ...]", raw_retired)
+        declared[folder.name] = OperationsModule(operations=operations, retired=retired)
+    return declared
+
+
+def task_inventory() -> tuple[str, ...]:
+    """The registered model task keys, read from the live registry."""
+    from app.kernel.llm.resolution import KNOWN_TASK_KEYS
+
+    return tuple(KNOWN_TASK_KEYS)
+
+
+def prompt_inventory() -> dict[str, str]:
+    """Every registered prompt key mapped to the task key it rides."""
+    from app.kernel.prompts import get_registry
+
+    registry = get_registry()
+    keys = registry.keys()
+    return {key: registry.spec(key).task_key for key in keys}
+
+
+def _help_inventory(root: Path) -> tuple[str, ...]:
+    """Every generated help topic's canonical <capability>.<slug> ID."""
+    return tuple(
+        sorted(
+            f"{capability.capability}.{topic.slug}"
+            for capability in scan_help(root)
+            for topic in capability.topics
+        )
+    )
+
+
+def _operation_text_keys(operation: Operation) -> tuple[str, ...]:
+    keys = [f"{operation.id}.title", f"{operation.id}.purpose"]
+    if operation.limits:
+        keys.append(f"{operation.id}.limits")
+    return tuple(keys)
+
+
+def validate_operations(
+    declared: Mapping[str, OperationsModule],
+    *,
+    tasks: Collection[str],
+    prompt_tasks: Mapping[str, str],
+    help_ids: Collection[str],
+    catalog_keys: Mapping[str, Collection[str]],
+) -> list[str]:
+    """Every declaration problem that stops generation, as a list of messages."""
+    errors: list[str] = []
+    task_set = set(tasks)
+    topics = set(help_ids)
+    owners_by_id: dict[str, list[str]] = {}
+    operation_ids: set[str] = set()
+    retired_rows: list[tuple[str, RetiredOperation]] = []
+    for owner in sorted(declared):
+        module = declared[owner]
+        for operation in module.operations:
+            operation_ids.add(operation.id)
+            owners_by_id.setdefault(operation.id, []).append(owner)
+            prefix = operation.id.split(".", 1)[0]
+            if prefix != owner:
+                errors.append(
+                    f"{operation.id}: id prefix {prefix!r} does not match owner {owner!r}"
+                )
+            if operation.task is not None and operation.task not in task_set:
+                errors.append(
+                    f"{operation.id}: task {operation.task!r} is not in the task inventory"
+                )
+            for prompt in operation.prompts:
+                if prompt not in prompt_tasks:
+                    errors.append(
+                        f"{operation.id}: prompt {prompt!r} is not in the prompt registry"
+                    )
+                elif prompt_tasks[prompt] != operation.task:
+                    errors.append(
+                        f"{operation.id}: prompt {prompt!r} belongs to task"
+                        f" {prompt_tasks[prompt]!r}, not {operation.task!r}"
+                    )
+            if (operation.task is None) != (operation.check_target is None):
+                errors.append(f"{operation.id}: check_target and task require each other")
+            if operation.help is not None and operation.help not in topics:
+                errors.append(
+                    f"{operation.id}: help topic {operation.help!r} is not a generated help topic"
+                )
+            for locale in sorted(catalog_keys):
+                present = catalog_keys[locale]
+                for key in _operation_text_keys(operation):
+                    if key not in present:
+                        errors.append(
+                            f"{operation.id}: text key {key!r} missing from locale {locale!r}"
+                        )
+        for retired in module.retired:
+            prefix = retired.id.split(".", 1)[0]
+            if prefix != owner:
+                errors.append(
+                    f"{retired.id}: retired id prefix {prefix!r} does not match owner {owner!r}"
+                )
+            owners_by_id.setdefault(retired.id, []).append(owner)
+            retired_rows.append((owner, retired))
+    for operation_id in sorted(owners_by_id):
+        owners = owners_by_id[operation_id]
+        if len(owners) > 1:
+            unique_owners = sorted(set(owners))
+            if len(unique_owners) == 1:
+                errors.append(
+                    f"{operation_id}: declared more than once by owner {unique_owners[0]!r}"
+                )
+            else:
+                errors.append(f"{operation_id}: declared by owners {unique_owners!r}")
+    for _, retired in retired_rows:
+        if retired.id in operation_ids:
+            errors.append(f"{retired.id}: retired operation ID is declared again")
+        if retired.replaced_by not in operation_ids:
+            errors.append(
+                f"{retired.id}: replacement {retired.replaced_by!r} is not a declared operation"
+            )
+    return errors
+
+
+def operation_gaps(
+    declared: Mapping[str, OperationsModule],
+    tasks: Collection[str],
+    prompts: Mapping[str, str],
+    help_ids: Collection[str],
+) -> OperationGaps:
+    """Sort registry keys, help topics and operations into the four groups."""
+    operations = [
+        operation for owner in sorted(declared) for operation in declared[owner].operations
+    ]
+    described_tasks = {operation.task for operation in operations if operation.task is not None}
+    described_prompts = {prompt for operation in operations for prompt in operation.prompts}
+    described_help = {operation.help for operation in operations if operation.help is not None}
+    described: set[str] = set()
+    undescribed: set[str] = set()
+    help_without_operation: set[str] = set()
+    operations_without_help: set[str] = set()
+    for task in tasks:
+        label = f"task:{task}"
+        (described if task in described_tasks else undescribed).add(label)
+    for prompt in prompts:
+        label = f"prompt:{prompt}"
+        (described if prompt in described_prompts else undescribed).add(label)
+    for help_id in help_ids:
+        label = f"help:{help_id}"
+        (described if help_id in described_help else help_without_operation).add(label)
+    for operation in operations:
+        label = f"operation:{operation.id}"
+        (described if operation.help is not None else operations_without_help).add(label)
+    return OperationGaps(
+        described=tuple(sorted(described)),
+        undescribed=tuple(sorted(undescribed)),
+        help_without_operation=tuple(sorted(help_without_operation)),
+        operations_without_help=tuple(sorted(operations_without_help)),
+    )
+
+
+def _sorted_operations(
+    declared: Mapping[str, OperationsModule],
+) -> list[tuple[str, Operation]]:
+    rows = [
+        (owner, operation) for owner in sorted(declared) for operation in declared[owner].operations
+    ]
+    return sorted(rows, key=lambda row: (row[0], row[1].id))
+
+
+def _sorted_retired(
+    declared: Mapping[str, OperationsModule],
+) -> list[tuple[str, RetiredOperation]]:
+    rows = [(owner, retired) for owner in sorted(declared) for retired in declared[owner].retired]
+    return sorted(rows, key=lambda row: (row[0], row[1].id))
+
+
+def _py_text(value: str | None) -> str:
+    return "None" if value is None else json.dumps(value)
+
+
+def _py_strings(values: Collection[str]) -> str:
+    items = [json.dumps(value) for value in values]
+    if not items:
+        return "()"
+    if len(items) == 1:
+        return f"({items[0]},)"
+    return f"({', '.join(items)})"
+
+
+def _ts_text(value: str | None) -> str:
+    return "null" if value is None else _ts_string(value)
+
+
+def python_operations(declared: Mapping[str, OperationsModule]) -> str:
+    """The app-side view: OperationView rows and retired IDs, sorted."""
+    rows: list[str] = []
+    for owner, operation in _sorted_operations(declared):
+        effects = tuple(str(effect) for effect in operation.effects)
+        limits_key = f"{operation.id}.limits" if operation.limits else None
+        values = [
+            ("id", _py_text(operation.id)),
+            ("owner", _py_text(owner)),
+            ("binding", _py_text(operation.binding)),
+            ("effects", _py_strings(effects)),
+            ("version", str(operation.version)),
+            ("task", _py_text(operation.task)),
+            ("check_target", _py_text(operation.check_target)),
+            ("prompts", _py_strings(operation.prompts)),
+            ("help", _py_text(operation.help)),
+            ("title_key", _py_text(f"{operation.id}.title")),
+            ("purpose_key", _py_text(f"{operation.id}.purpose")),
+            ("limits_key", _py_text(limits_key)),
+        ]
+        body = "".join(f"        {name}={value},\n" for name, value in values)
+        rows.append(f"    OperationView(\n{body}    ),\n")
+    table = (
+        f"OPERATIONS: tuple[OperationView, ...] = (\n{''.join(rows)})\n"
+        if rows
+        else "OPERATIONS: tuple[OperationView, ...] = ()\n"
+    )
+    retired_rows = "".join(
+        "    RetiredOperationView(\n"
+        f"        id={_py_text(retired.id)},\n"
+        f"        replaced_by={_py_text(retired.replaced_by)},\n"
+        f"        reason={_py_text(retired.reason)},\n"
+        "    ),\n"
+        for _, retired in _sorted_retired(declared)
+    )
+    retired_table = (
+        f"RETIRED: tuple[RetiredOperationView, ...] = (\n{retired_rows})\n"
+        if retired_rows
+        else "RETIRED: tuple[RetiredOperationView, ...] = ()\n"
+    )
+    return (
+        '"""Generated by scripts/generate_capabilities.py from app/capabilities/*/operations.py.\n'
+        "\n"
+        "DO NOT EDIT — regenerate with `just generate`.\n"
+        "\n"
+        "The operation registry: one row per declared operation, sorted by\n"
+        "owner and name. Operation metadata only.\n"
+        '"""\n'
+        "\n"
+        "from dataclasses import dataclass\n"
+        "\n"
+        "\n"
+        "@dataclass(frozen=True)\n"
+        "class OperationView:\n"
+        "    id: str\n"
+        "    owner: str\n"
+        "    binding: str\n"
+        "    effects: tuple[str, ...]\n"
+        "    version: int\n"
+        "    task: str | None\n"
+        "    check_target: str | None\n"
+        "    prompts: tuple[str, ...]\n"
+        "    help: str | None\n"
+        "    title_key: str\n"
+        "    purpose_key: str\n"
+        "    limits_key: str | None\n"
+        "\n"
+        "\n"
+        "@dataclass(frozen=True)\n"
+        "class RetiredOperationView:\n"
+        "    id: str\n"
+        "    replaced_by: str\n"
+        "    reason: str\n"
+        "\n"
+        "\n"
+        f"{table}\n"
+        f"{retired_table}"
+    )
+
+
+def typescript_operations(declared: Mapping[str, OperationsModule]) -> str:
+    """The web-side view: typed rows the screens read by operation ID."""
+    operations = _sorted_operations(declared)
+    retired = _sorted_retired(declared)
+    ids = [operation.id for _, operation in operations]
+    id_type = " | ".join(_ts_string(value) for value in ids) if ids else "never"
+    effects_union = " | ".join(_ts_string(effect.value) for effect in Effect)
+    rows: list[str] = []
+    for owner, operation in operations:
+        effects = [str(effect) for effect in operation.effects]
+        effects_literal = "[" + ", ".join(_ts_string(value) for value in effects) + "]"
+        prompts_literal = "[" + ", ".join(_ts_string(value) for value in operation.prompts) + "]"
+        limits_key = f"{operation.id}.limits" if operation.limits else None
+        rows.append(
+            "  {\n"
+            f"    id: {_ts_string(operation.id)},\n"
+            f"    owner: {_ts_string(owner)},\n"
+            f"    binding: {_ts_string(operation.binding)},\n"
+            f"    effects: {effects_literal},\n"
+            f"    version: {operation.version},\n"
+            f"    task: {_ts_text(operation.task)},\n"
+            f"    checkTarget: {_ts_text(operation.check_target)},\n"
+            f"    prompts: {prompts_literal},\n"
+            f"    help: {_ts_text(operation.help)},\n"
+            f"    titleKey: {_ts_string(f'{operation.id}.title')},\n"
+            f"    purposeKey: {_ts_string(f'{operation.id}.purpose')},\n"
+            f"    limitsKey: {_ts_text(limits_key)},\n"
+            "  },\n"
+        )
+    operations_table = (
+        f"export const operations = [\n{''.join(rows)}] as const"
+        " satisfies ReadonlyArray<Operation>;\n"
+        if rows
+        else "export const operations = [] as const satisfies ReadonlyArray<Operation>;\n"
+    )
+    retired_rows = "".join(
+        "  {\n"
+        f"    id: {_ts_string(retired.id)},\n"
+        f"    replacedBy: {_ts_string(retired.replaced_by)},\n"
+        f"    reason: {_ts_string(retired.reason)},\n"
+        "  },\n"
+        for _, retired in retired
+    )
+    retired_table = (
+        f"export const retiredOperations = [\n{retired_rows}] as const"
+        " satisfies ReadonlyArray<RetiredOperation>;\n"
+        if retired_rows
+        else "export const retiredOperations = [] as const"
+        " satisfies ReadonlyArray<RetiredOperation>;\n"
+    )
+    return (
+        "// Generated by scripts/generate_capabilities.py from"
+        " app/capabilities/*/operations.py — DO NOT EDIT.\n"
+        "// The operation registry: one row per declared operation, sorted by\n"
+        "// owner and name. Operation metadata only; regenerate with `just generate`.\n"
+        "//\n"
+        "// as const, no annotation: the binding is checked against the generated\n"
+        "// client's operations interface and the text keys against the merged\n"
+        "// English catalog; absent links are null, never optional.\n"
+        'import type { operations as ApiOperations } from "../api/schema";\n'
+        'import { catalogs } from "./catalogs";\n'
+        "\n"
+        f"export type OperationId = {id_type};\n"
+        "\n"
+        "export interface Operation {\n"
+        "  id: OperationId;\n"
+        "  owner: string;\n"
+        "  binding: keyof ApiOperations;\n"
+        f"  effects: readonly ({effects_union})[];\n"
+        "  version: number;\n"
+        "  task: string | null;\n"
+        "  checkTarget: string | null;\n"
+        "  prompts: readonly string[];\n"
+        "  help: string | null;\n"
+        "  titleKey: keyof typeof catalogs.en;\n"
+        "  purposeKey: keyof typeof catalogs.en;\n"
+        "  limitsKey: keyof typeof catalogs.en | null;\n"
+        "}\n"
+        "\n"
+        "export interface RetiredOperation {\n"
+        "  id: string;\n"
+        "  replacedBy: string;\n"
+        "  reason: string;\n"
+        "}\n"
+        "\n"
+        f"{operations_table}\n"
+        f"{retired_table}"
+    )
+
+
 def scan_recovery(root: Path) -> tuple[tuple[str, str], ...]:
     """The recovery-build convention, discovered from the capability folders.
 
@@ -1902,10 +2342,11 @@ def typescript_demos(root: Path) -> str:
 
 
 def main() -> None:
-    """Validate capability inputs and overwrite the seventeen views from the current directory.
+    """Validate capability inputs and overwrite the nineteen views from the current directory.
 
     Validation may raise SystemExit; file and parse errors propagate. Parent
-    directories are created as needed when writing the views.
+    directories are created as needed when writing the views. After writing,
+    the operation inventory prints its four groups.
     """
     root = Path(".")
     known = locales(root)
@@ -1913,10 +2354,25 @@ def main() -> None:
     loaded = catalogs(root, known)
     overlays = overlay_sources(root, known, loaded)
     loaded_facts: tuple[Facts, ...] = facts(root, known, loaded)
+    declared = load_operations(root, loaded_facts)
+    tasks = task_inventory()
+    prompts = prompt_inventory()
+    help_ids = _help_inventory(root)
+    errors = validate_operations(
+        declared,
+        tasks=tasks,
+        prompt_tasks=prompts,
+        help_ids=help_ids,
+        catalog_keys={locale: set(catalog) for locale, catalog in loaded.items()},
+    )
+    if errors:
+        raise SystemExit("\n".join(errors))
     outputs: dict[str, str] = {
         "app/generated/capabilities.py": python_registry(loaded_facts),
+        "app/generated/operations.py": python_operations(declared),
         "app/generated/locales.py": python_locales(known),
         "web/lib/generated/capabilities.ts": typescript_nav(loaded_facts, root),
+        "web/lib/generated/operations.ts": typescript_operations(declared),
         "web/lib/generated/catalogs.ts": typescript_catalogs(root, known, order),
         "web/lib/generated/overlays.ts": typescript_overlays(known, overlays),
         "web/lib/generated/errorCodes.ts": typescript_error_codes(),
@@ -1941,6 +2397,19 @@ def main() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         print(f"wrote {target}")
+    gaps = operation_gaps(declared, tasks, prompts, help_ids)
+    print("\nOperation inventory:")
+    for heading, entries in (
+        ("Described", gaps.described),
+        ("Not yet described", gaps.undescribed),
+        ("Help topics without an operation", gaps.help_without_operation),
+        ("Operations without a help topic", gaps.operations_without_help),
+    ):
+        print(f"  {heading}:")
+        if not entries:
+            print("    (none)")
+        for entry in entries:
+            print(f"    {entry}")
 
 
 if __name__ == "__main__":

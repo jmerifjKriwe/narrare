@@ -59,7 +59,7 @@
  * own name and type, never an invented verified state.
  */
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Accept, Finding, Suggestion } from "@shell/lib/api/client";
 import { formatNumber } from "@shell/lib/format";
@@ -81,10 +81,14 @@ import {
   useEnqueueExtraction,
   fetchExtractionPlan,
   useJobQuery,
+  operationAvailabilityKey,
+  useOperationAvailability,
+  type OperationAvailability,
   usePendingSuggestionsQuery,
   type AnalysisPlan,
 } from "./knowledgeQuery";
 import { CODE_KEY, aiSetupPath, codeOf } from "@shell/lib/api/errors";
+import { operationById } from "@shell/lib/operations";
 import type { ErrorCode } from "@shell/lib/generated/errorCodes";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
@@ -383,31 +387,59 @@ function SuggestionCard({
   );
 }
 
-/** The face a missing model wears: the shared notice and the one door to
- *  the AI rules. The catalogue's own sentence names what is missing, so the
- *  dock does not repeat it in capability copy. */
-function SetupNotice({ code }: { code: ErrorCode }) {
+/** The face a missing model wears: the shared notice and, where one exists,
+ *  the door to the AI rules. The catalogue's own sentence names what is
+ *  missing, so the dock does not repeat it in capability copy. A lost key
+ *  keeps its own sentence and offers no link: no settings page can remedy it. */
+function SetupNotice({
+  code,
+  persistent = false,
+  id,
+}: {
+  code: ErrorCode;
+  persistent?: boolean;
+  id?: string;
+}) {
   const t = useTranslation();
   const path = aiSetupPath(code);
-  if (path === null) return null;
+  if (path === null && code !== "key-unavailable") return null;
+  const body = (
+    <>
+      <p>{t(CODE_KEY[code])}</p>
+      {path !== null && (
+        <a
+          href={path}
+          className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+        >
+          {t("errors.aiSetup")}
+        </a>
+      )}
+    </>
+  );
+  if (persistent) {
+    // A persistent reason stays associated to the control through
+    // aria-describedby; it is not an alert, so the extraction's own alert
+    // stays the card's one live announcement.
+    return (
+      <div id={id} className="space-y-1 text-meta text-danger">
+        {body}
+      </div>
+    );
+  }
   return (
     <div role="alert" className="space-y-1 text-meta text-danger">
-      <p>{t(CODE_KEY[code])}</p>
-      <a
-        href={path}
-        className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-      >
-        {t("errors.aiSetup")}
-      </a>
+      {body}
     </div>
   );
 }
 
 /** The code of the setup family a failure carried — the codes whose fix
- *  lives in the AI rules, each with its own mapped sentence — or null for
- *  every other failure (the generic face keeps those). */
+ *  lives in the AI rules or, for a lost key, the sentence without a link —
+ *  or null for every other failure (the generic face keeps those). */
 function setupCodeOf(code: ErrorCode | string | null | undefined): ErrorCode | null {
-  return code !== null && code !== undefined && aiSetupPath(code as ErrorCode) !== null
+  return code !== null &&
+    code !== undefined &&
+    (code === "key-unavailable" || aiSetupPath(code as ErrorCode) !== null)
     ? (code as ErrorCode)
     : null;
 }
@@ -446,6 +478,7 @@ function PlanConfirmDialog({
   kind,
   openerId,
   busy,
+  confirmDisabled = false,
   onClose,
   onConfirm,
 }: {
@@ -453,6 +486,7 @@ function PlanConfirmDialog({
   kind: "check" | "extract";
   openerId: string;
   busy: boolean;
+  confirmDisabled?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -516,6 +550,7 @@ function PlanConfirmDialog({
       </div>
       <ConfirmFooter
         busy={busy}
+        confirmDisabled={confirmDisabled}
         confirmTitle={t("knowledge.dock.planConfirm")}
         busyLabel={t("knowledge.dock.planBusy")}
         confirmLabel={t("knowledge.dock.planConfirm")}
@@ -528,10 +563,41 @@ function PlanConfirmDialog({
 }
 
 export function KnowledgeDock() {
-  const t = useTranslation();
-  // The novel is the workspace route's own param — the dock reads the
-  // book it stands beside, never a parsed pathname.
+  // A new novel opens its own dock state, including the dialog and job lanes.
   const { novelId } = useParams({ from: "/novels/$novelId" });
+  return <NovelKnowledgeDock key={novelId} novelId={novelId} />;
+}
+
+function NovelKnowledgeDock({ novelId }: { novelId: string }) {
+  const t = useTranslation();
+  const checkOperation = operationById("knowledge.check-consistency");
+  const checkDescriptionId = useId();
+  const checkReasonId = useId();
+  const checkTriggerRef = useRef<HTMLButtonElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const retryHadFocus = useRef<boolean | null>(null);
+  const diagnosisHeadingRef = useRef<HTMLSpanElement>(null);
+  const checkDescription = [
+    t(checkOperation.purposeKey),
+    ...(checkOperation.limitsKey !== null ? [t(checkOperation.limitsKey)] : []),
+  ].join(" ");
+  const availability = useOperationAvailability(checkOperation.id, novelId);
+  const availabilitySettled = availability.fetchStatus === "idle";
+  const availabilityFailed = availabilitySettled && availability.isError;
+  // A refetch locks execution, but its predecessor still drives visibility
+  // and focus until the new answer arrives.
+  const availabilityState = availability.data?.state ?? null;
+  const checkReady = availabilitySettled && availability.isSuccess && availabilityState === "ready";
+  const unavailableReason =
+    availabilityState === "unavailable" && !availabilityFailed ? availability.data?.reason ?? null : null;
+  const checkSetupErrorVersion = useRef<number | null>(null);
+  const checkMounted = useRef(false);
+  useEffect(() => {
+    checkMounted.current = true;
+    return () => {
+      checkMounted.current = false;
+    };
+  }, []);
   const navigate = useNavigate();
   const findings = useFindingsQuery(novelId);
   const enqueue = useEnqueueCheck(novelId);
@@ -541,6 +607,7 @@ export function KnowledgeDock() {
   const checkPlanQuery = useConsistencyPlanQuery(novelId, false);
   const [checkPlanError, setCheckPlanError] = useState<unknown>(null);
   const [checkDialogPlan, setCheckDialogPlan] = useState<AnalysisPlan | null>(null);
+  const [checkRetrying, setCheckRetrying] = useState(false);
   const acknowledge = useAcknowledgeFinding(novelId);
   const dismiss = useDismissFinding(novelId);
   // The decisions' per-row faces: the observer's own isPending/variables
@@ -631,9 +698,11 @@ export function KnowledgeDock() {
   // poll still answers. A dead poll cannot keep the promise of movement
   // — it unlocks the trigger and names itself instead.
   const checkPollFailed = checkJob.isError;
+  const canResumeCheckPoll = checkPollFailed && !jobGone(checkJob.error);
   const checkPlanBusy = checkPlanQuery.isFetching;
-  const checkBusy =
-    enqueue.isPending || checkPlanBusy || (checkJobId !== null && !checkPollFailed);
+  const checkSubmitting = enqueue.isPending || checkPlanBusy || checkRetrying;
+  const checkBusy = checkSubmitting || (checkJobId !== null && !checkPollFailed);
+  const checkLocked = checkBusy || (!checkReady && !canResumeCheckPoll);
   const checkFailed = checkPlanError !== null || enqueue.isError || checkJobFailed;
   // A lane-busy refusal is not a failure: another tab's check is queued or
   // already reading the novel, so the honest face names that wait.
@@ -651,6 +720,92 @@ export function KnowledgeDock() {
     codeOf(checkPlanError) === "budget-refused" || codeOf(enqueue.error) === "budget-refused";
   const checkPromptRefused =
     codeOf(checkPlanError) === "prompt-refused" || codeOf(enqueue.error) === "prompt-refused";
+  const checkLaneFace = checkFailed && checkLaneBusy;
+  // A gone job cannot be polled again. If availability failed, its retry
+  // is the only way to unlock a fresh start.
+  const checkPollFace = checkPollFailed && !checkFailed && (canResumeCheckPoll || !availabilityFailed);
+  const canShowReason = !checkBusy && !checkLaneFace && !checkPollFace;
+  const showAvailabilityFailure = canShowReason && availabilityFailed;
+  const showReason = canShowReason && (unavailableReason !== null || availabilityFailed);
+  const previousAvailabilityState = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!availabilitySettled) return;
+    const previous = previousAvailabilityState.current;
+    previousAvailabilityState.current = availabilityState;
+
+    // Refetch removes the retry button. Restore only focus lost with it;
+    // a deliberate move during the request wins even on a forbidden answer.
+    const fromRetry = retryHadFocus.current;
+    retryHadFocus.current = null;
+    if (fromRetry !== null) {
+      if (!fromRetry || document.activeElement !== document.body) return;
+      const target = availabilityState === "forbidden"
+        ? diagnosisHeadingRef
+        : availabilityFailed ? retryButtonRef : checkTriggerRef;
+      target.current?.focus({ preventScroll: true });
+    } else if (
+      availabilityState === "forbidden" &&
+      previous !== null &&
+      previous !== "forbidden" &&
+      document.activeElement === document.body
+    ) {
+      // The trigger and its dialog are gone. Keep focus on any surviving action.
+      diagnosisHeadingRef.current?.focus({ preventScroll: true });
+    }
+  }, [availabilitySettled, availabilityState, availabilityFailed]);
+
+  useEffect(() => {
+    if (availabilitySettled && !checkReady) setCheckDialogPlan(null);
+  }, [availabilitySettled, checkReady]);
+
+  // A newer ready answer supersedes setup refusals from either door, but
+  // cannot say anything about a refusal from the lane or a failed job.
+  useEffect(() => {
+    const version = checkSetupErrorVersion.current;
+    if (!checkReady || version === null) return;
+    const answer = queryClient.getQueryState(operationAvailabilityKey(checkOperation.id, novelId));
+    if (answer?.dataUpdatedAt !== availability.dataUpdatedAt || answer.dataUpdateCount === version) {
+      return;
+    }
+    checkSetupErrorVersion.current = null;
+    if (setupCodeOf(codeOf(enqueue.error)) !== null) checkEnqueueReset();
+    if (setupCodeOf(codeOf(checkPlanError)) !== null) setCheckPlanError(null);
+  }, [
+    availability.dataUpdatedAt,
+    checkEnqueueReset,
+    checkOperation.id,
+    checkPlanError,
+    checkReady,
+    enqueue.error,
+    novelId,
+  ]);
+
+  function latestAvailability() {
+    return queryClient.getQueryState<OperationAvailability>(
+      operationAvailabilityKey(checkOperation.id, novelId),
+    );
+  }
+
+  // Async previews must re-read the gate, rather than reuse the render's
+  // readiness from before the request.
+  function canStartCheck(): boolean {
+    const answer = latestAvailability();
+    return (
+      checkMounted.current &&
+      answer?.status === "success" &&
+      answer.fetchStatus === "idle" &&
+      !answer.isInvalidated &&
+      answer.data?.state === "ready"
+    );
+  }
+
+  function refreshAfterCheckRefusal(error: unknown): void {
+    if (setupCodeOf(codeOf(error)) !== null) {
+      checkSetupErrorVersion.current = latestAvailability()?.dataUpdateCount ?? 0;
+    }
+    if (checkMounted.current) void availability.refetch();
+  }
 
   // The wait's end: when the job the refusal named settles, its result is
   // reloaded into the queue it lands in (findings), then the alert leaves.
@@ -711,19 +866,20 @@ export function KnowledgeDock() {
   async function fetchCheckPlan(): Promise<AnalysisPlan | null> {
     const result = await checkPlanQuery.refetch();
     if (result.isError || result.data === undefined) {
-      setCheckPlanError(result.error ?? new Error("no consistency plan"));
+      const error = result.error ?? new Error("no consistency plan");
+      setCheckPlanError(error);
+      if (setupCodeOf(codeOf(error)) !== null) refreshAfterCheckRefusal(error);
       return null;
     }
     setCheckPlanError(null);
     return result.data;
   }
 
-  /** Confirm and enqueue the check: a stale refusal refetches the preview
-   *  and reopens the dialog with the fresh scope instead of starting; a
-   *  fresh single-call plan gets at most one automatic retry, then the
-   *  refusal surfaces instead of looping. Any other refusal closes the dialog
-   *  and keeps the alert face. */
+  /** After a stale refusal, check availability before previewing again.
+   *  A fresh multi-call plan needs confirmation; a single-call plan gets
+   *  at most one automatic retry. Other refusals keep their alert face. */
   async function submitCheck(planDigest: string, autoRetry = true): Promise<void> {
+    if (!canStartCheck()) return;
     try {
       const accepted = await enqueue.mutateAsync({ plan_digest: planDigest });
       adoptCheckJob(accepted.job_id);
@@ -734,16 +890,26 @@ export function KnowledgeDock() {
         if (!autoRetry) {
           setCheckDialogPlan(null);
           setCheckPlanError(error);
+          refreshAfterCheckRefusal(error);
           return;
         }
-        const fresh = await fetchCheckPlan();
-        if (fresh === null) {
-          setCheckDialogPlan(null);
-        } else if (fresh.planned_calls >= 2) {
-          setCheckDialogPlan(fresh);
-        } else {
-          setCheckDialogPlan(null);
-          await submitCheck(fresh.plan_digest, false);
+        if (!checkMounted.current) return;
+        setCheckRetrying(true);
+        try {
+          const current = await availability.refetch();
+          const fresh = current.isSuccess && current.data.state === "ready" && canStartCheck()
+            ? await fetchCheckPlan()
+            : null;
+          if (fresh === null || !canStartCheck()) {
+            setCheckDialogPlan(null);
+          } else if (fresh.planned_calls >= 2) {
+            setCheckDialogPlan(fresh);
+          } else {
+            setCheckDialogPlan(null);
+            await submitCheck(fresh.plan_digest, false);
+          }
+        } finally {
+          setCheckRetrying(false);
         }
         return;
       }
@@ -751,6 +917,7 @@ export function KnowledgeDock() {
       // A lane-busy refusal names the job to wait for; its settle clears the
       // alert. Any other refusal keeps the mutation's own error face.
       setCheckBlockedJobId(laneBusyJobId(error));
+      refreshAfterCheckRefusal(error);
     }
   }
 
@@ -765,11 +932,13 @@ export function KnowledgeDock() {
    *  button again). A multi-call plan asks the preview first and opens
    *  the confirmation dialog; a one-call plan enqueues at once. */
   async function check(): Promise<void> {
-    if (checkJobId !== null && checkJob.isError) {
-      if (!jobGone(checkJob.error)) {
-        void checkJob.refetch();
-        return;
-      }
+    if (checkBusy || availabilityState === "forbidden") return;
+    if (canResumeCheckPoll) {
+      void checkJob.refetch();
+      return;
+    }
+    if (!canStartCheck()) return;
+    if (checkJobId !== null && checkPollFailed) {
       setLaneJob(novelId, "check", null);
       setCheckJobId(null);
     }
@@ -779,7 +948,7 @@ export function KnowledgeDock() {
     setCheckPlanError(null);
     enqueue.reset();
     const plan = await fetchCheckPlan();
-    if (plan === null) return;
+    if (plan === null || !canStartCheck()) return;
     if (plan.planned_calls >= 2) {
       setCheckDialogPlan(plan);
       return;
@@ -1049,7 +1218,14 @@ export function KnowledgeDock() {
           itself without stealing focus. */}
       <section aria-label={t("knowledge.dock.diagnosis")} className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className={CARD_EYEBROW}>{t("knowledge.dock.diagnosis")}</span>
+          <span
+            ref={diagnosisHeadingRef}
+            tabIndex={-1}
+            data-testid="knowledge-diagnosis-heading"
+            className={CARD_EYEBROW}
+          >
+            {t("knowledge.dock.diagnosis")}
+          </span>
           <span
             role="status"
             className={`text-eyebrow font-semibold ${count > 0 ? "text-warning" : "text-muted"}`}
@@ -1057,41 +1233,84 @@ export function KnowledgeDock() {
             {findings.isSuccess ? t("knowledge.dock.openCount", { count }) : "—"}
           </span>
         </div>
-        <button
-          id="knowledge-check-trigger"
-          type="button"
-          onClick={() => void check()}
-          disabled={checkBusy}
-          aria-busy={checkBusy}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
-        >
-          <Icon name="refresh" size={13} />
-          <span>{checkBusy ? t("knowledge.dock.checkBusy") : t("knowledge.dock.check")}</span>
-        </button>
-        {checkFailed &&
-          (checkLaneBusy ? (
-            <p role="alert" className="text-meta text-danger">
-              {t("errors.jobLaneBusy")}
-            </p>
-          ) : checkBudgetRefused ? (
-            <p role="alert" className="text-meta text-danger">
-              {t(CODE_KEY["budget-refused"])}
-            </p>
-          ) : checkPromptRefused ? (
-            <p role="alert" className="text-meta text-danger">
-              {t(CODE_KEY["prompt-refused"])}
-            </p>
-          ) : checkSetupCode !== null ? (
-            <SetupNotice code={checkSetupCode} />
-          ) : (
-            <p role="alert" className="text-meta text-danger">
-              {t("knowledge.dock.checkFailed")}
-            </p>
-          ))}
-        {checkPollFailed && !checkFailed && (
-          <p role="alert" className="text-meta text-danger">
-            {t("knowledge.dock.pollFailed")}
-          </p>
+        {availabilityState !== "forbidden" && (
+          <div
+            className={
+              showAvailabilityFailure
+                ? "flex flex-col gap-2.5 rounded-[var(--radius-surface)] bg-surface p-4 shadow-card"
+                : "space-y-2"
+            }
+          >
+            <button
+              id="knowledge-check-trigger"
+              ref={checkTriggerRef}
+              type="button"
+              onClick={() => void check()}
+              aria-disabled={checkLocked}
+              aria-busy={checkBusy}
+              aria-describedby={[
+                checkDescriptionId,
+                ...(showReason ? [checkReasonId] : []),
+              ].join(" ")}
+              className={`flex w-full items-center justify-center gap-1.5 border font-medium transition-colors aria-disabled:cursor-not-allowed ${FOCUS} ${
+                showAvailabilityFailure
+                  ? "min-h-8 rounded-[var(--radius-control)] border-outline-variant bg-surface-container-high text-label text-muted opacity-70"
+                  : "rounded-[var(--radius-sm)] border-border bg-surface-container-low px-2 py-1.5 text-meta text-foreground hover:bg-surface-container aria-disabled:opacity-60"
+              }`}
+            >
+              {showAvailabilityFailure ? <Icon name="lock" size={15} /> : <Icon name="refresh" size={13} />}
+              <span>{checkBusy ? t("knowledge.dock.checkBusy") : t(checkOperation.titleKey)}</span>
+            </button>
+            <span id={checkDescriptionId} className="sr-only">
+              {checkDescription}
+            </span>
+            {!checkBusy &&
+              (checkLaneFace ? (
+                <p role="alert" className="text-meta text-danger">
+                  {t("errors.jobLaneBusy")}
+                </p>
+              ) : checkPollFace ? (
+                <p role="alert" className="text-meta text-danger">
+                  {t("knowledge.dock.pollFailed")}
+                </p>
+              ) : unavailableReason !== null ? (
+                <SetupNotice
+                  persistent
+                  id={checkReasonId}
+                  code={unavailableReason}
+                />
+              ) : showAvailabilityFailure ? (
+                <>
+                  <p id={checkReasonId} role="alert" className="text-meta leading-relaxed text-muted">
+                    {t("knowledge.dock.checkUnevaluated")}
+                  </p>
+                  <button
+                    ref={retryButtonRef}
+                    type="button"
+                    onClick={(event) => {
+                      retryHadFocus.current = document.activeElement === event.currentTarget;
+                      void availability.refetch();
+                    }}
+                    className={`inline-flex min-h-7 items-center justify-center gap-1.5 self-start rounded-[var(--radius-control)] border border-outline-variant bg-surface px-3 text-label font-medium text-foreground shadow-card transition-colors hover:bg-surface-container-high ${FOCUS}`}
+                  >
+                    <Icon name="refresh" size={14} />
+                    {t("knowledge.dock.checkAgain")}
+                  </button>
+                </>
+              ) : checkFailed ? (
+                checkBudgetRefused ? (
+                  <p role="alert" className="text-meta text-danger">{t(CODE_KEY["budget-refused"])}</p>
+                ) : checkPromptRefused ? (
+                  <p role="alert" className="text-meta text-danger">{t(CODE_KEY["prompt-refused"])}</p>
+                ) : checkSetupCode !== null ? (
+                  <SetupNotice code={checkSetupCode} />
+                ) : (
+                  <p role="alert" className="text-meta text-danger">
+                    {t("knowledge.dock.checkFailed")}
+                  </p>
+                )
+              ) : null)}
+          </div>
         )}
       </section>
 
@@ -1325,14 +1544,15 @@ export function KnowledgeDock() {
         presentFindingIds={new Set(findings.data?.map((finding) => finding.id) ?? [])}
       />
 
-      {checkDialogPlan !== null && (
+      {checkDialogPlan !== null && availabilityState !== "forbidden" && (
         <PlanConfirmDialog
           plan={checkDialogPlan}
           kind="check"
           openerId="knowledge-check-trigger"
-          busy={enqueue.isPending || checkPlanBusy}
+          busy={checkSubmitting}
+          confirmDisabled={!checkReady}
           onClose={() => {
-            if (!enqueue.isPending && !checkPlanBusy) setCheckDialogPlan(null);
+            if (!checkSubmitting) setCheckDialogPlan(null);
           }}
           onConfirm={() => void submitCheck(checkDialogPlan.plan_digest)}
         />

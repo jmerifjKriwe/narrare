@@ -42,6 +42,7 @@ import {
   usePromoteEntity,
   useSourceSearch,
   useUpdateEntity,
+  useOperationAvailability,
   useUpdateVoiceProfile,
   useUploadDocument,
 } from "./knowledgeQuery";
@@ -448,6 +449,82 @@ describe("the analysis preview hooks and confirmed enqueue bodies", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/knowledge/extraction/{novel_id}", {
       params: { path: { novel_id: "n1" } },
       body: { chapter_id: "c2", plan_digest: "extract-digest" },
+    });
+  });
+});
+
+describe("the operation availability hook", () => {
+  const NOVEL_A = "11111111-1111-1111-1111-111111111111";
+  const NOVEL_B = "22222222-2222-2222-2222-222222222222";
+
+  it("asks availability for the described operation and the open novel", async () => {
+    const answer = {
+      operation_id: "knowledge.check-consistency",
+      state: "ready",
+      reason: null,
+    } as const;
+    api.GET.mockResolvedValue(
+      reply.get("/api/operations/{operation_id}/availability", 200, answer),
+    );
+    const hook = renderHook(
+      () => useOperationAvailability("knowledge.check-consistency", NOVEL_A),
+      { wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith(
+      "/api/operations/{operation_id}/availability",
+      {
+        params: {
+          path: { operation_id: "knowledge.check-consistency" },
+          query: { novel_id: NOVEL_A },
+        },
+      },
+    );
+    expect(hook.result.current.data).toEqual(answer);
+  });
+
+  it("keeps no data of the previous novel", async () => {
+    let releaseB = (_value: unknown) => {};
+    api.GET.mockImplementation((path: string, init: { params: { query: { novel_id: string } } }) => {
+      if (path !== "/api/operations/{operation_id}/availability") {
+        throw new Error("unexpected GET: " + path);
+      }
+      const novelId = init.params.query.novel_id;
+      if (novelId === NOVEL_A) {
+        return Promise.resolve(
+          reply.get("/api/operations/{operation_id}/availability", 200, {
+            operation_id: "knowledge.check-consistency",
+            state: "ready",
+            reason: null,
+          } as const),
+        );
+      }
+      return new Promise((resolve) => {
+        releaseB = resolve;
+      });
+    });
+    const hook = renderHook(
+      ({ novelId }: { novelId: string }) =>
+        useOperationAvailability("knowledge.check-consistency", novelId),
+      { wrapper, initialProps: { novelId: NOVEL_A } },
+    );
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(hook.result.current.data?.state).toBe("ready");
+
+    hook.rerender({ novelId: NOVEL_B });
+    expect(hook.result.current.data).toBeUndefined();
+    expect(hook.result.current.isPending).toBe(true);
+    releaseB(
+      reply.get("/api/operations/{operation_id}/availability", 200, {
+        operation_id: "knowledge.check-consistency",
+        state: "unavailable",
+        reason: "ai-disabled",
+      } as const),
+    );
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(hook.result.current.data).toMatchObject({
+      state: "unavailable",
+      reason: "ai-disabled",
     });
   });
 });

@@ -151,7 +151,13 @@ def test_a_long_chapter_check_confirms_and_shows_full_coverage(
     novel_id, _scenes = _seed_two_chapter_novel(first, second)
     _open_dock(page, novel_id)
 
-    page.get_by_role("button", name=t("knowledge.dock.check")).click()
+    trigger = page.get_by_role("button", name=t("knowledge.check-consistency.title"))
+    with page.expect_response(
+        lambda response: response.url.endswith(f"/api/knowledge/consistency/{novel_id}/plan")
+    ) as preview:
+        trigger.click()
+    plan = preview.value.json()
+    assert plan["planned_calls"] >= 2
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
     expect(dialog).to_contain_text(t("knowledge.dock.planCheckTitle"))
@@ -161,6 +167,8 @@ def test_a_long_chapter_check_confirms_and_shows_full_coverage(
         lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
     ) as accepted:
         dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert accepted.value.status == 202
+    assert accepted.value.request.post_data_json == {"plan_digest": plan["plan_digest"]}
     job_id: str = accepted.value.json()["job_id"]
     _settle(job_id)
 
