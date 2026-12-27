@@ -118,10 +118,43 @@ Each failure below applies the standing rules — Owner:
   in PR CI rather than as a local review prerequisite.
 - Evidence lives in `.superpowers/sdd/lane-b-<slug>/` — tree hashes A and B, the
   diff A→B, exact commands and output, review, fix round, re-review — and is not
-  committed.
+  committed. The ledger is unversioned, so it dies with its checkout: a ledger a
+  worktree created during the work is copied byte-identically into the main
+  checkout's `.superpowers/sdd/` before the worktree is removed (`diff -rq`
+  proves the copy).
 
 ## Re-review
 
 - After round 2, review only the new diff. Never repeat a finding already posted.
 - A Lane B fix round gets one scoped re-review of the diff A→B only; there is no
   further round.
+
+## Green before merge
+
+- Only the head commit's `statusCheckRollup` proves a PR green:
+
+  ```
+  gh api graphql -f query='query{repository(owner:"OWNER",name:"REPO"){pullRequest(number:N){mergeStateStatus commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state}}}}}}}}}}'
+  ```
+
+  `gh pr checks` and the PR watch summarise check runs by name and show the
+  newest only, so cancelled duplicate runs keep `release-gates-required` red
+  after the real run passed.
+- Every review-thread reply is a `pull_request_review` event and starts its own
+  release-gates run. The concurrency groups separate the run kinds
+  (`release-gates-<ref>` for `pull_request`, plus `-review` and `-approved`), so
+  a comment never cancels an approval build, but same-kind runs cancel each
+  other, and a `gh run rerun` cancels running siblings of its group: rerun only
+  when no sibling of that group is still running, and rerun the whole run, not
+  `--failed`.
+- Read `conclusion // state` in the jq output (covers `StatusContext` entries
+  like the SonarCloud status); only `SUCCESS`, `SKIPPED` and `NEUTRAL` pass, and
+  running checks carry `conclusion: ""`. On `FAILURE` read the contexts and
+  check the newest run per failing name
+  (`commits/<sha>/check-runs?check_name=<name>`) — a green newest run means the
+  failure is a cancelled duplicate, and its run number comes from `detailsUrl`.
+- Before reporting green, count unresolved `reviewThreads` (`isResolved: false`).
+  Bot comments are not approvals; only an approval of the current release PR's
+  head starts its artifact gates.
+- A Docker Hub `toomanyrequests` pull error on the pgvector image is
+  infrastructure: re-run the job instead of changing code.

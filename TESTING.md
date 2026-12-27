@@ -19,7 +19,9 @@ unit and integration tests exist to make failures cheap to find and fix.
   not a goal; the 90 % floor in the `test-cov` recipe is a ratchet against
   regression, not a number to chase. New logic with state or parsing ships with
   a test in the same commit; review checks that critical logic is not left
-  untested.
+  untested. Measure coverage one run at a time: two concurrent `pytest-cov`
+  processes in the same checkout both write `.coverage` and the totals come out
+  arbitrary — re-check a suspicious total with a single scoped run.
 - **No mocks of the database.** Backend tests run against a real Postgres.
   In-memory fakes drift from production behavior and are not permitted.
 
@@ -232,6 +234,14 @@ development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
 switch is the honest-state leg, where every AI surface reports that no model is
 configured.
 
+**Phantom suites after a branch switch.** Suite discovery counts directories:
+an empty `app/capabilities/<cap>/e2e/` still counts as a suite. Switching away
+from a branch that tracked a suite the target branch lacks deletes the tracked
+files, but the ignored `__pycache__` keeps the directory alive, and the
+real-checkout discovery test in `app/kernel/tests/test_affected.py` goes red in
+`just test` and CI with one suite too many. Remove the leftover with
+`rm -rf app/capabilities/<cap>/e2e`.
+
 Local E2E runs are one at a time per machine: a second start exits 3 naming
 the holder (wait for it or stop it first), ports are allocated per run, and
 orphans from a killed run are reaped by the next run; attach mode is exempt.
@@ -239,6 +249,19 @@ The guard lives in the fixed per-account `/tmp/narrare-e2e-<uid>`
 (independent of `TMPDIR` and `XDG_RUNTIME_DIR`; every session of the same
 account on the machine shares one lock and record set there, different
 accounts are separate), or in `$NARRE_E2E_GUARD_DIR` when that is set.
+
+**Attributing a red E2E run.** Attribute before you suspect the branch: rerun
+the same suites on a clean baseline worktree with the same `--randomly-seed`
+and a fresh database, or run the failed test from `git archive <merge-base>`
+unpacked elsewhere with the main checkout's `.venv` Python — if it fails there
+too, the branch is not the cause. The a11y finding `label-content-name-mismatch`
+on settings pages does not reproduce deterministically across seeds; attribute
+it before treating it as the branch's fault. The stack serves the app from the
+dev server with `NARRE_E2E_NO_HTTP_CACHE=1` (`Cache-Control: no-store`,
+`web/vite.config.ts`) rather than a production build with `vite preview`; the
+reasoning is recorded in the
+[E2E parallel design](docs/superpowers/specs/2026-11-11-e2e-parallel-design.md)
+and `app/kernel/testing/stack.py`.
 
 Every gate that is owed must pass: the targeted local checks and the lane's
 E2E proof before review, the required PR checks before merge. No new gate or
@@ -256,6 +279,14 @@ is governed by
   suite and every E2E stack at its own Postgres; the per-run names are minted
   on whichever server that door opens.
 - Frontend tests mock only the API client; the logic under test runs unmocked.
+- **E2E locale is pinned per context.** `app/capabilities/conftest.py` sets
+  `locale="de-DE"` in `browser_context_args`, so the Playwright `page`/`context`
+  fixtures are stable. A hand-made `browser.new_context(...)` inherits the host
+  locale instead (de on this machine, en-US on the CI runner); the app follows
+  the browser while the seeded user row has no locale, and German selectors
+  (`nav[aria-label="Hauptnavigation"]`) miss only in CI. Reproduce locally with
+  `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`, and always pass `locale="de-DE"` to
+  extra contexts, as `test_setup_e2e.py` and `test_mobile_e2e.py` do.
 - **Frontend wait budgets.** A test file that renders a heavy surface (page
   chrome, router, TipTap) must either call `configure({ asyncUtilTimeout: 5000 })`
   with a one-line reason, or contain no timing-sensitive `findBy`/`waitFor` calls.
