@@ -2318,7 +2318,10 @@ def test_browser_fixture_swallows_a_broken_cdp(
         node = type("N", (), {"nodeid": NODE_A})()
 
         def getfixturevalue(self, name: str) -> object:
-            context = type("C", (), {"new_cdp_session": lambda _self, _p: _BrokenCdp()})()
+            def new_cdp_session(_self: object, _p: object) -> _BrokenCdp:
+                return _BrokenCdp()
+
+            context = type("C", (), {"new_cdp_session": new_cdp_session})()
             return type("P", (), {"context": context})()
 
     # the fixture body itself, without pytest's fixture machinery (the

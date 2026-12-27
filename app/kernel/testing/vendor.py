@@ -109,8 +109,8 @@ def _embed(text: str, width: int) -> list[float]:
 class _Handler(BaseHTTPRequestHandler):
     """Answers the vendor's shape from the server object's mutable width.
 
-    http.server's types are invisible repository-wide (``useLibraryCodeForTypes``),
-    hence ``Any`` on the members.
+    The server object carries the test's state; typeshed types ``self.server`` as
+    ``socketserver.BaseServer``, which has none of it, hence ``Any`` on the members.
     """
 
     protocol_version = "HTTP/1.1"
@@ -350,8 +350,8 @@ class ChatVendor(_VendorBase):
 class _JsonHandler(BaseHTTPRequestHandler):
     """The two moves both wire handlers share: a JSON reply, and the record.
 
-    http.server's types are invisible repository-wide (``useLibraryCodeForTypes``),
-    hence ``Any`` on the members.
+    The server object carries the test's state; typeshed types ``self.server`` as
+    ``socketserver.BaseServer``, which has none of it, hence ``Any`` on the members.
     """
 
     protocol_version = "HTTP/1.1"
