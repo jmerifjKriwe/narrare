@@ -1769,32 +1769,44 @@ describe("the check control asks whether the check can run (U2)", () => {
     expect(screen.queryByText(catalogText(de, "errors.aiDisabled"))).toBeNull();
   });
 
-  it("a forbidden check and its hints are not rendered while the findings stay", async () => {
-    let calls = 0;
-    api.GET.mockImplementation((path: string) => {
-      if (path === AVAILABILITY_PATH) {
-        calls += 1;
-        if (calls === 1) {
-          return Promise.resolve(availabilityRead("ready", null));
-        }
-        return Promise.resolve(availabilityRead("forbidden", null));
+  it.each(["trigger", "dialog", "finding"])(
+    "a forbidden check and its hints disappear while the findings stay (focus: %s)",
+    async (focus) => {
+      let release = (_value: unknown) => {};
+      api.GET.mockImplementation((path: string) => {
+        if (path !== AVAILABILITY_PATH) return baseGet(path);
+        if (availabilityReads() === 1) return Promise.resolve(availabilityRead("ready", null));
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+      checkPlan = planRow({ planned_calls: 2 });
+      await renderDock();
+      const trigger = await screen.findByRole("button", { name: TITLE });
+      await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
+      const findings = await screen.findAllByTestId("knowledge-finding");
+      const action = within(findings[0]!).getByRole("button", { name: t("knowledge.dock.dismiss") });
+      trigger.focus();
+      if (focus === "dialog") {
+        await userEvent.keyboard("{Enter}");
+        const dialog = await screen.findByRole("alertdialog");
+        expect(dialog.contains(document.activeElement)).toBe(true);
       }
-      return baseGet(path);
-    });
-    await renderDock();
-    const trigger = await screen.findByRole("button", { name: TITLE });
-    await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
-    expect(await screen.findAllByTestId("knowledge-finding")).toHaveLength(2);
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-    });
-    await waitFor(() => expect(screen.queryByRole("button", { name: TITLE })).toBeNull());
-    expect(screen.queryByText(PURPOSE, { exact: false })).toBeNull();
-    expect(screen.queryByText(LIMITS, { exact: false })).toBeNull();
-    expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(2);
-    const heading = screen.getByTestId("knowledge-diagnosis-heading");
-    expect(document.activeElement).toBe(heading);
-  });
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => expect(checkIsDisabled(trigger)).toBe(true));
+      if (focus === "finding") action.focus();
+      await act(async () => release(availabilityRead("forbidden", null)));
+      await waitFor(() => expect(trigger.isConnected).toBe(false));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByText(PURPOSE, { exact: false })).toBeNull();
+      expect(screen.queryByText(LIMITS, { exact: false })).toBeNull();
+      expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(2);
+      const heading = screen.getByTestId("knowledge-diagnosis-heading");
+      expect(document.activeElement).toBe(focus === "finding" ? action : heading);
+    },
+  );
 
   it("focus stays on the control across a ready change, and the retry is the next tab stop", async () => {
     let calls = 0;

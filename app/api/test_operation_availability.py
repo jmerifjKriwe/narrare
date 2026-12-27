@@ -242,29 +242,44 @@ async def test_an_operation_without_a_check_answers_404() -> None:
     assert response.status_code == 404, response.text
 
 
-async def test_an_unknown_a_retired_and_an_unmounted_operation_answer_404() -> None:
+async def test_an_unknown_a_retired_and_an_unmounted_operation_answer_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
     retired = RetiredOperationView(
         id="knowledge.retired-check",
         replaced_by="knowledge.check-consistency",
         reason="replaced by the current check",
     )
     assert retired.id not in {operation.id for operation in OPERATIONS}
-    assert retired.id not in {row.id for row in generated_operations.RETIRED}
+    monkeypatch.setattr(generated_operations, "RETIRED", (*generated_operations.RETIRED, retired))
 
     mounted_only = FastAPI()
     mounted_only.include_router(operations_router)
     async with _client() as client:
+        novel = await _create_novel(client)
+        params = {"novel_id": novel["id"]}
+        successor = await client.get(
+            f"/api/operations/{retired.replaced_by}/availability", params=params
+        )
         unknown = await client.get(
             "/api/operations/knowledge.no-such-operation/availability",
-            params={"novel_id": str(uuid4())},
+            params=params,
         )
         old = await client.get(
             f"/api/operations/{retired.id}/availability",
-            params={"novel_id": str(uuid4())},
+            params=params,
         )
     async with _client(mounted_only) as client:
-        unmounted = await _availability(client, str(uuid4()))
+        unmounted = await _availability(client, novel["id"])
 
+    assert successor.status_code == 200, successor.text
+    assert successor.json() == {
+        "operation_id": retired.replaced_by,
+        "state": "ready",
+        "reason": None,
+    }
     assert unknown.status_code == 404, unknown.text
     assert old.status_code == 404, old.text
     assert unmounted.status_code == 404, unmounted.text

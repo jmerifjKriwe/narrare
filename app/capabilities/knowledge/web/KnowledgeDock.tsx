@@ -744,8 +744,13 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
         ? diagnosisHeadingRef
         : availabilityFailed ? retryButtonRef : checkTriggerRef;
       target.current?.focus({ preventScroll: true });
-    } else if (availabilityState === "forbidden" && previous !== null && previous !== "forbidden") {
-      // A background refusal also removes the trigger and any confirmation dialog.
+    } else if (
+      availabilityState === "forbidden" &&
+      previous !== null &&
+      previous !== "forbidden" &&
+      document.activeElement === document.body
+    ) {
+      // The trigger and its dialog are gone. Keep focus on any surviving action.
       diagnosisHeadingRef.current?.focus({ preventScroll: true });
     }
   }, [availabilitySettled, availabilityState, availabilityFailed]);
@@ -1539,7 +1544,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
         presentFindingIds={new Set(findings.data?.map((finding) => finding.id) ?? [])}
       />
 
-      {checkDialogPlan !== null && (
+      {checkDialogPlan !== null && availabilityState !== "forbidden" && (
         <PlanConfirmDialog
           plan={checkDialogPlan}
           kind="check"

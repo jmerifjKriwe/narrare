@@ -73,11 +73,11 @@ def _open_dock(page: Page, novel_id: str) -> None:
     expect(page.get_by_test_id("knowledge-dock")).to_be_visible()
 
 
-def _seed_check_novel() -> str:
+def _seed_check_novel(prefix: str = "") -> str:
     novel = create_novel("Das Signal")
     novel_id = str(novel["id"])
     chapter = create_chapter(novel_id, "Ankunft")
-    write_scene(str(chapter["id"]), "Mira ist 34. Mira ist 35.")
+    write_scene(str(chapter["id"]), prefix + "Mira ist 34. Mira ist 35.")
     return novel_id
 
 
@@ -342,13 +342,24 @@ def test_a_ready_answer_does_not_outlive_a_switched_off_ai(page: Page, installed
         _set_ai(False)
 
 
-def _assert_delayed_refetch_focus(page: Page, final_state: str) -> None:
-    novel_id = _seed_check_novel()
+def _assert_delayed_refetch_focus(page: Page, final_state: str, *, focus: str = "trigger") -> None:
+    novel_id = _seed_check_novel("über uns " * 2600) if focus == "dialog" else _seed_check_novel()
     _open_dock(page, novel_id)
     control = page.get_by_role("button", name=CHECK_TITLE)
     expect(control).to_be_enabled(timeout=SETTLE_TIMEOUT)
+    finding = page.get_by_test_id("knowledge-finding")
+    action = finding.get_by_role("button", name=t("knowledge.dock.dismiss"))
+    if focus == "finding":
+        control.click()
+        expect(finding).to_have_count(1, timeout=SETTLE_TIMEOUT)
+        expect(control).to_be_enabled(timeout=SETTLE_TIMEOUT)
     control.focus()
     expect(control).to_be_focused()
+    dialog = page.get_by_role("alertdialog")
+    if focus == "dialog":
+        page.keyboard.press("Enter")
+        expect(dialog.get_by_role("button", name=t("knowledge.crud.cancel"))).to_be_focused()
+        assert_accessible(page)
 
     held: list[Route] = []
 
@@ -359,9 +370,21 @@ def _assert_delayed_refetch_focus(page: Page, final_state: str) -> None:
     enqueues = _enqueue_requests(page)
     try:
         page.evaluate("window.dispatchEvent(new Event('focus'))")
-        expect(control).to_be_disabled()
-        expect(control).to_be_focused()
-        page.keyboard.press("Enter")
+        if focus == "dialog":
+            expect(
+                dialog.get_by_role("button", name=t("knowledge.dock.planConfirm"))
+            ).to_be_disabled()
+        else:
+            expect(control).to_be_disabled()
+            expect(control).to_be_focused()
+            page.keyboard.press("Enter")
+            if focus == "finding":
+                page.keyboard.press("Tab")
+                expect(
+                    finding.get_by_role("button", name=t("knowledge.dock.acknowledge"))
+                ).to_be_focused()
+                page.keyboard.press("Tab")
+                expect(action).to_be_focused()
         assert len(held) == 1
         if final_state == "forbidden":
             delete_novel(novel_id)
@@ -370,8 +393,13 @@ def _assert_delayed_refetch_focus(page: Page, final_state: str) -> None:
             expect(control).to_be_enabled()
             expect(control).to_be_focused()
         else:
+            expect(dialog).to_have_count(0)
             expect(control).to_have_count(0)
-            expect(page.get_by_test_id("knowledge-diagnosis-heading")).to_be_focused()
+            if focus == "finding":
+                expect(action).to_be_focused()
+            else:
+                expect(page.get_by_test_id("knowledge-diagnosis-heading")).to_be_focused()
+        assert_accessible(page)
         assert enqueues == []
     finally:
         page.unroute(AVAILABILITY_ROUTE, hold)
@@ -386,3 +414,11 @@ def test_a_delayed_ready_refetch_keeps_browser_focus(page: Page, installed: Stac
 
 def test_a_delayed_forbidden_refetch_hands_off_browser_focus(page: Page, installed: Stack) -> None:
     _assert_delayed_refetch_focus(page, "forbidden")
+
+
+def test_a_delayed_forbidden_refetch_preserves_finding_focus(page: Page, installed: Stack) -> None:
+    _assert_delayed_refetch_focus(page, "forbidden", focus="finding")
+
+
+def test_a_delayed_forbidden_refetch_hands_off_dialog_focus(page: Page, installed: Stack) -> None:
+    _assert_delayed_refetch_focus(page, "forbidden", focus="dialog")
