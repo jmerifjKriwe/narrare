@@ -11,7 +11,7 @@ import { DOMSerializer, Fragment, Slice, type Node, type Schema } from "@tiptap/
 import { closeHistory } from "@tiptap/pm/history";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { sceneDocFromText } from "./sceneDoc";
-import { SinkProposal } from "./chat/chatSinkState";
+import type { SinkProposal } from "./chat/chatSinkState";
 import { GHOST_PROSE } from "./ghostFaces";
 
 
