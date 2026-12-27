@@ -6,7 +6,8 @@
  * form) prove the same behaviours through the real surfaces; here the
  * mechanics are pinned once, at the seam both forms share.
  */
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
+import { createElement, useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { listOf, useVoiceDraft, type VoiceDraftSource } from "./voiceDraft";
@@ -33,17 +34,21 @@ const LIST_KEYS = ["catchphrases"] as const;
 function setup(initial: VoiceDraftSource<Row>, seedKey = "scope-1") {
   let source = initial;
   let key = seedKey;
-  const hook = renderHook(() =>
-    useVoiceDraft<Row, F>({
+  const renders: Array<{ seeded: boolean; fields: F }> = [];
+  const hook = renderHook(() => {
+    const draft = useVoiceDraft<Row, F>({
       seedKey: key,
       source,
       empty: EMPTY,
       textKeys: TEXT_KEYS,
       listKeys: LIST_KEYS,
       toFields,
-    }),
-  );
+    });
+    renders.push({ seeded: draft.seeded, fields: draft.fields });
+    return draft;
+  });
   return {
+    renders,
     hook,
     update(next: VoiceDraftSource<Row>) {
       source = next;
@@ -97,6 +102,69 @@ describe("useVoiceDraft — seeding", () => {
     switchScope("scope-2", { status: "ok", row: V2, version: "v1" });
     expect(hook.result.current.fields).toEqual(toFields(V2));
     expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("reports seeded only after the addressed scope's seed lands", () => {
+    const { renders, hook } = setup({ status: "ok", row: V1, version: "v1" });
+    expect(renders[0]).toMatchObject({ seeded: false, fields: EMPTY });
+    expect(renders.at(-1)).toMatchObject({ seeded: true, fields: toFields(V1) });
+    expect(hook.result.current.seeded).toBe(true);
+  });
+
+  it("a scope key change reports unseeded until the new seed commits", () => {
+    const { switchScope, update, hook } = setup({ status: "ok", row: V1, version: "v1" });
+    switchScope("scope-2", { status: "pending" });
+    expect(hook.result.current.seeded).toBe(false);
+    update({ status: "ok", row: V2, version: "v1" });
+    expect(hook.result.current.seeded).toBe(true);
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+  });
+
+  it("beginScope blanks and clears seeded; the next row restores it", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.beginScope());
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    expect(hook.result.current.seeded).toBe(false);
+    update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.seeded).toBe(true);
+  });
+
+  it("reseed marks the current scope seeded before the source catches up", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.reseed(toFields(V2), "v2"));
+    expect(hook.result.current.seeded).toBe(true);
+    update({ status: "pending" });
+    expect(hook.result.current.seeded).toBe(true);
+    update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.seeded).toBe(true);
+  });
+
+  it("a missing row counts as seeded and a failed row does not", () => {
+    const missing = setup({ status: "missing" });
+    expect(missing.hook.result.current.seeded).toBe(true);
+    cleanup();
+    const failed = setup({ status: "failed" });
+    expect(failed.hook.result.current.seeded).toBe(false);
+  });
+
+  it("beginScope in a layout effect stops the same commit's pending seed", () => {
+    const probe: { draft: ReturnType<typeof useVoiceDraft<Row, F>> | null } = { draft: null };
+    function Probe() {
+      const draft = useVoiceDraft<Row, F>({
+        seedKey: "scope-1",
+        source: { status: "ok", row: V1, version: "v1" },
+        empty: EMPTY,
+        textKeys: TEXT_KEYS,
+        listKeys: LIST_KEYS,
+        toFields,
+      });
+      probe.draft = draft;
+      useLayoutEffect(() => draft.beginScope(), [draft.beginScope]);
+      return null;
+    }
+    render(createElement(Probe));
+    expect(probe.draft?.fields).toEqual(EMPTY);
+    expect(probe.draft?.seeded).toBe(false);
   });
 });
 

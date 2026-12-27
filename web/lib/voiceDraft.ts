@@ -170,6 +170,9 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   // read with exactly this key is that stale echo — ignored until a
   // different/newer source is accepted (which clears it).
   const preSaveEchoRef = useRef<string | null>(null);
+  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const scopeGenerationRef = useRef(0);
+  const renderGeneration = scopeGenerationRef.current;
 
   useEffect(() => {
     fieldsRef.current = fields;
@@ -182,7 +185,9 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   // (baseline becomes the new row; locally-dirty fields keep their
   // answers, untouched fields take the new server values). A pending or
   // failed read keeps the last standing answers.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: renderGeneration is the generation captured for this render; adding it to deps would re-run the seed after a standalone beginScope and re-seed the blanked scope.
   useEffect(() => {
+    if (renderGeneration !== scopeGenerationRef.current) return;
     if (source.status === "pending" || source.status === "failed") return;
     const version = source.status === "ok" ? source.version : "none";
     const key = `${seedKey}|${version}`;
@@ -220,6 +225,7 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
         : { seedKey, kind: "missing" };
     // A different/newer source accepted: the pre-save echo is spent.
     preSaveEchoRef.current = null;
+    setSeededKey(seedKey);
     if (scopeSwitch) {
       setBaseline(serverFields);
       setFields(serverFields);
@@ -265,6 +271,7 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
         kind: "row",
         ...parseVersion(version),
       };
+      setSeededKey(savedSeedKey);
       setBaseline(next);
       setFields(next);
     },
@@ -283,6 +290,8 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     seedKeyRef.current = null;
     seededIdentityRef.current = null;
     preSaveEchoRef.current = null;
+    scopeGenerationRef.current += 1;
+    setSeededKey(null);
     setFields(empty);
     setBaseline(empty);
   }, [empty]);
@@ -290,5 +299,15 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   const changes = voiceChangesFor(textKeys, listKeys, fields, baseline);
   const dirty = Object.keys(changes).length > 0;
 
-  return { fields, baseline, setField, changes, dirty, reseed, resetFields, beginScope };
+  return {
+    fields,
+    baseline,
+    setField,
+    changes,
+    dirty,
+    seeded: seededKey !== null && seededKey === seedKey,
+    reseed,
+    resetFields,
+    beginScope,
+  };
 }
