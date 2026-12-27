@@ -299,7 +299,8 @@ describe("the Stimmprofil section", () => {
     // settings.saving, so saveButton() throws and the wait keeps retrying; once
     // it is back, `disabled` reads true here only because the form is no longer
     // dirty — this scope is loaded, readable and available, so the button's
-    // other causes (loading, a failed read, an unavailable book) are ruled out.
+    // other causes (loading, a failed read, an unavailable book, an unseeded
+    // scope) are ruled out.
     await waitFor(() => {
       expect(saveButton().disabled).toBe(true);
       expect(field("settings.voice.narrative.tense").value).toBe("Präsens");

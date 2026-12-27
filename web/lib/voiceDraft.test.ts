@@ -199,8 +199,10 @@ describe("useVoiceDraft — the diff-only save body", () => {
 describe("useVoiceDraft — background refresh", () => {
   it("a dirty draft survives a newer row: dirty fields keep, untouched follow, baseline advances", () => {
     const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    expect(hook.result.current.seeded).toBe(true);
     act(() => hook.result.current.setField("diction", "Entwurf"));
     update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.seeded).toBe(true);
     expect(hook.result.current.fields.diction).toBe("Entwurf");
     expect(hook.result.current.fields.tense).toBe("Präteritum");
     expect(hook.result.current.fields.catchphrases).toBe("c");
@@ -296,8 +298,10 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.baseline).toEqual(toFields(V2));
     expect(hook.result.current.dirty).toBe(false);
     // A newer-stamp row still merges per dirty state (dirty here).
+    expect(hook.result.current.seeded).toBe(true);
     act(() => hook.result.current.setField("diction", "Zweitentwurf"));
     update({ status: "ok", row: V1, version: "row-2|2026-01-03T00:00:00Z" });
+    expect(hook.result.current.seeded).toBe(true);
     expect(hook.result.current.fields.diction).toBe("Zweitentwurf");
     expect(hook.result.current.fields.tense).toBe("Präsens");
     expect(hook.result.current.baseline).toEqual(toFields(V1));
@@ -426,8 +430,10 @@ describe("useVoiceDraft — background refresh", () => {
       row: V1,
       version: "row-1|2026-01-01T00:00:00Z",
     });
+    expect(hook.result.current.seeded).toBe(true);
     act(() => hook.result.current.setField("diction", "Entwurf"));
     update({ status: "ok", row: V2, version: "row-1|2026-01-02T00:00:00Z" });
+    expect(hook.result.current.seeded).toBe(true);
     expect(hook.result.current.fields.diction).toBe("Entwurf");
     expect(hook.result.current.fields.tense).toBe("Präteritum");
     expect(hook.result.current.baseline).toEqual(toFields(V2));
