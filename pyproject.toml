@@ -77,13 +77,10 @@ reportMissingImports = true
 reportMissingTypeStubs = true
 venvPath = "."
 venv = ".venv"
-useLibraryCodeForTypes = false
+useLibraryCodeForTypes = true
 reportUnknownMemberType = true
 reportUnknownVariableType = true
 reportUnknownArgumentType = true
-reportUnknownLambdaType = false
-reportUnknownParameterType = false
-reportMissingParameterType = false
 
 include = ["app", "scripts", "e2e"]
 
