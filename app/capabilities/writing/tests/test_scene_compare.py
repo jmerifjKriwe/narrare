@@ -11,6 +11,12 @@ the lifted source expressions of ``update_scene``, ``recovery_apply_scene`` and
 only the cases the two functions map; the conflict face, the SQL word count and
 the branchings that guard them stay in the service and in its own tests. No
 fixture and no database: the module runs under ``pytest --noconftest``.
+
+The other two tables (25d) carry the word delta of a split and of its undo -- one
+body becomes two, two become one -- and the stamp comparison the proposals make,
+as ``scenes.py`` and ``proposals.py`` answered inline on 2026-12-27 at 84181c5a6:
+evaluated from the lifted source expressions of ``split_scene``,
+``undo_scene_split``, ``create_proposal`` and ``accept_hunk``, pasted the same way.
 """
 
 from collections.abc import Sequence  # noqa: TC003
@@ -19,7 +25,12 @@ from typing import Any
 import pytest
 from pytest import ParameterSet
 
-from app.capabilities.writing.scene_compare import stamp_moved, word_delta
+from app.capabilities.writing.scene_compare import (
+    bodies_delta,
+    stamp_differs,
+    stamp_moved,
+    word_delta,
+)
 
 ALPHA = "Alpha scene text."
 BRAVO = "Bravo replaces the alpha text."
@@ -49,6 +60,23 @@ DELTAS: list[tuple[str, list[int] | None, int]] = [
     ("same-count-is-zero", [4, 4], 0),
     ("no-body-written", None, 0),
 ]
+# case, the repository's counts of the bodies before and after the write, today's delta
+RESHAPES: list[tuple[str, list[int], list[int], int]] = [
+    ("split-gains-words", [3], [2, 4], 3),
+    ("split-loses-words-to-the-title", [9], [5, 3], -1),
+    ("split-at-the-end-keeps-every-word", [9], [9, 0], 0),
+    ("merge-keeps-every-word", [5, 4], [9], 0),
+    ("merge-gains-words", [5, 4], [12], 3),
+    ("merge-loses-words", [5, 4], [6], -3),
+]
+# case, the carried or stored stamp, the committed body, today's differs
+PROPOSAL_STAMPS: list[tuple[str, str | None, str, bool]] = [
+    ("stored-stamp-passes", ALPHA_STAMP, ALPHA, False),
+    ("moved-stamp-refuses", BRAVO_STAMP, ALPHA, True),
+    ("no-stamp-refuses", None, ALPHA, True),
+    ("empty-stamp-refuses", "", ALPHA, True),
+    ("empty-body-stored-stamp-passes", EMPTY_STAMP, "", False),
+]
 
 
 def _named(rows: Sequence[tuple[Any, ...]]) -> list[ParameterSet]:
@@ -68,3 +96,18 @@ def test_stamp_moved(
 def test_word_delta(counts: list[int] | None, delta: int) -> None:
     """The delta is the subtraction of the two counts, zero without a body write."""
     assert word_delta(counts) == delta
+
+
+@pytest.mark.parametrize(("before", "after", "delta"), _named(RESHAPES))
+def test_bodies_delta(before: list[int], after: list[int], delta: int) -> None:
+    """The delta of a split or of its undo is the sum of the counts after the
+    write minus the sum before."""
+    assert bodies_delta(before, after) == delta
+
+
+@pytest.mark.parametrize(("stamp", "body", "differs"), _named(PROPOSAL_STAMPS))
+def test_stamp_differs(stamp: str | None, body: str, differs: bool) -> None:
+    """A carried or stored stamp differs from the body's stamp unless it names
+    that prose; an absent or an empty one always differs -- the proposals have
+    no stamp-less overwrite."""
+    assert stamp_differs(stamp, body) is differs

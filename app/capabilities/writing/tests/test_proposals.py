@@ -261,6 +261,60 @@ async def test_two_sequential_accepts_in_odd_order_compose(
         assert pending.json() == []
 
 
+@pytest.mark.parametrize("operation", ["create", "accept"])
+async def test_create_and_accept_compare_through_the_seam(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """A proposal's creation and its hunk's acceptance each ask the compare seam
+    (``scene_compare``) for the stamp verdict: the symbols the ``proposals``
+    module binds are patched there, and each request is seen asking exactly in
+    today's order -- the creation twice, once before and once after the
+    generation, and never for a delta (it writes no prose); the acceptance once,
+    then the word delta once -- with the carried or stored stamp and the
+    committed prose."""
+    real_stamp_differs, real_word_delta = (
+        proposals_module.stamp_differs,
+        proposals_module.word_delta,
+    )
+    seen: list[tuple[object, ...]] = []
+
+    def stamp_differs(stamp: str | None, body: str) -> bool:
+        seen.append(("stamp_differs", stamp, body))
+        return real_stamp_differs(stamp, body)
+
+    def word_delta(counts: list[int] | None) -> int:
+        seen.append(("word_delta", counts))
+        return real_word_delta(counts)
+
+    _install_stub(monkeypatch, PROPOSED)
+    async with _client() as client:
+        novel_id, _chapter, scene_id, read = await _setup_scene(client)
+        if operation == "create":
+            monkeypatch.setattr(proposals_module, "stamp_differs", stamp_differs)
+            monkeypatch.setattr(proposals_module, "word_delta", word_delta)
+            response = await client.post(
+                _proposals_path(novel_id, scene_id),
+                json={"passage": read["body"], "expected_version": read["body_version"]},
+            )
+            asks = [
+                ("stamp_differs", read["body_version"], BODY),
+                ("stamp_differs", read["body_version"], BODY),
+            ]
+        else:
+            # The proposal that stores the stamp runs unspied: only the accept's asks count.
+            proposal = await _create(client, novel_id, scene_id, read)
+            monkeypatch.setattr(proposals_module, "stamp_differs", stamp_differs)
+            monkeypatch.setattr(proposals_module, "word_delta", word_delta)
+            response = await client.post(
+                _hunk_path(novel_id, scene_id, proposal["id"], proposal["hunks"][0]["id"], "accept")
+            )
+            asks = [("stamp_differs", read["body_version"], BODY), ("word_delta", [6, 6])]
+            assert response.json()["body"] == "Alpha ONE.\n\nBeta two.\n\nGamma three."
+
+    assert response.status_code == (201 if operation == "create" else 200), response.text
+    assert seen == asks
+
+
 async def test_a_decided_hunk_refuses_the_second_decision_on_either_door(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
