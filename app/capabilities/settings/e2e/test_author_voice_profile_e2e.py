@@ -15,7 +15,6 @@ default stands. The section clears the axe floor with the page.
 """
 
 import contextlib
-import threading
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
@@ -192,7 +191,6 @@ def test_the_scope_switch_holds_the_book_read_until_seeded(page: Page, installed
     expect(diction).to_be_enabled()
 
     held: list[Route] = []
-    reached = threading.Event()
 
     def _hold_book_read(route: Route) -> None:
         request = route.request
@@ -200,15 +198,17 @@ def test_the_scope_switch_holds_the_book_read_until_seeded(page: Page, installed
         if request.method != "GET" or query.get("novel_id") != [first_book]:
             route.continue_()
             return
-        reached.set()
         held.append(route)
 
     page.route("**/api/settings/voice-profile*", _hold_book_read)
     try:
         _scope(page).select_option(value=first_book)
-        assert reached.wait(timeout=10), (
-            "the book's voice-profile GET never reached the route handler"
-        )
+        # Wait through Playwright's own pump: the route callback runs on the
+        # same synchronous dispatcher, so a blocking wait can starve it.
+        deadline = time.monotonic() + 10
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert held, "the book's voice-profile GET never reached the route handler"
         expect(diction).to_be_disabled()
         expect(page.get_by_label(TENSE_LABEL)).to_be_disabled()
         with page.expect_response(

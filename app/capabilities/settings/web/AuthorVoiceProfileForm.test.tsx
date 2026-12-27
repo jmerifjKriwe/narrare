@@ -19,6 +19,25 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
+// Pass-through wrapper around the real hook: a test can force `seeded` to
+// false or true while the hook's own query/seed lifecycle stays genuine.
+const voiceDraftOverride = vi.hoisted(() => ({ seeded: null as boolean | null }));
+
+vi.mock("@shell/lib/voiceDraft", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shell/lib/voiceDraft")>();
+  return {
+    ...actual,
+    useVoiceDraft: <Row, F extends Record<string, string>>(
+      config: Parameters<typeof actual.useVoiceDraft<Row, F>>[0],
+    ) => {
+      const draft = actual.useVoiceDraft(config);
+      return voiceDraftOverride.seeded === null
+        ? draft
+        : { ...draft, seeded: voiceDraftOverride.seeded };
+    },
+  };
+});
+
 import type { AuthorVoiceProfile } from "@shell/lib/api/client";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
@@ -133,7 +152,7 @@ function scriptApi() {
 }
 
 function renderForm() {
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <AuthorVoiceProfileForm />
     </QueryClientProvider>,
@@ -162,6 +181,7 @@ beforeEach(() => {
   novelsList = [novel({ id: BOOK_ID, title: "Dead Signal" })];
   profileStatus = 200;
   novelsStatus = 200;
+  voiceDraftOverride.seeded = null;
   scriptApi();
   queryClient.clear();
   applyLocale("de");
@@ -170,6 +190,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  voiceDraftOverride.seeded = null;
   vi.clearAllMocks();
   applyLocale(null);
 });
@@ -366,6 +387,70 @@ describe("the Stimmprofil section", () => {
 
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Aktualisiert"));
     expect(saveButton().disabled).toBe(true);
+  });
+
+  it("keeps draft controls disabled while the addressed scope is unseeded, leaving the scope picker up", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    const view = renderForm();
+    // The query and seed have landed: the real hook rendered its values and
+    // the form is editable before the forced unseeded render.
+    await waitFor(() => {
+      expect(field("settings.voice.core.diction").value).toBe("Standard");
+      expect(field("settings.voice.core.diction").disabled).toBe(false);
+      expect(scopeSelect().disabled).toBe(false);
+    });
+
+    voiceDraftOverride.seeded = false;
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <AuthorVoiceProfileForm />
+      </QueryClientProvider>,
+    );
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+    expect(field("settings.voice.narrative.tense").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "settings.voice.save") }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    // The scope picker keeps its independent guard so a failed read can be
+    // left; being unseeded alone never locks it.
+    expect(scopeSelect().disabled).toBe(false);
+
+    voiceDraftOverride.seeded = true;
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <AuthorVoiceProfileForm />
+      </QueryClientProvider>,
+    );
+    expect(field("settings.voice.core.diction").disabled).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(scopeSelect().disabled).toBe(false);
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Neu" } });
+    expect(saveButton().disabled).toBe(false);
+
+    // A dirtied but unseeded form rests save too, and a direct submit asks
+    // nothing even though the button is disabled.
+    voiceDraftOverride.seeded = false;
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <AuthorVoiceProfileForm />
+      </QueryClientProvider>,
+    );
+    expect(saveButton().disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: catalogText(de, "settings.voice.heading") }));
+    expect(voicePatches().length).toBe(0);
   });
 
   it("a failed profile read keeps the scope picker enabled while the inputs rest", async () => {

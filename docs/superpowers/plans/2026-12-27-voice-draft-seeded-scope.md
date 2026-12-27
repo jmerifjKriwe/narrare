@@ -113,7 +113,7 @@ it("beginScope in a layout effect stops the same commit's pending seed", () => {
 
 - [ ] **Step 2: Run the tests to verify red**
 
-Run: `just test-file web/lib/voiceDraft.test.ts`
+Run: `pnpm --dir web exec vitest run lib/voiceDraft.test.ts`
 Expected: FAIL — `seeded` is undefined, and the layout-`beginScope` probe ends with `V1` fields instead of `EMPTY`.
 
 - [ ] **Step 3: Implement in `web/lib/voiceDraft.ts`**
@@ -157,7 +157,7 @@ Do not add `renderGeneration` to the effect dependency list; keep same-scope ver
 
 - [ ] **Step 4: Run the tests to verify green**
 
-Run: `just test-file web/lib/voiceDraft.test.ts`
+Run: `pnpm --dir web exec vitest run lib/voiceDraft.test.ts`
 Expected: PASS for all existing and new hook tests.
 
 - [ ] **Step 5: Commit after task review is green**
@@ -179,7 +179,7 @@ git commit -m "fix(web): guard voice draft seeding across scope switches"
 
 **Interfaces:**
 - Consumes: `draft.seeded: boolean` from Task 1.
-- Produces: both forms never enable an input, save, discard or scope selector while the current scope is unseeded.
+- Produces: both forms keep draft inputs and save/discard/submit disabled while the current scope is unseeded; the scope selector retains its independent guard so a failed read can be left.
 
 - [ ] **Step 1: Update `AuthorVoiceProfileForm.tsx` guards**
 
@@ -201,8 +201,8 @@ In `AuthorVoiceProfileForm.test.tsx:280-284`, replace the comment that says a st
 - [ ] **Step 4: Run the component tests**
 
 Run:
-- `just test-file app/capabilities/settings/web/AuthorVoiceProfileForm.test.tsx`
-- `just test-file app/capabilities/knowledge/web/VoiceProfileCard.test.tsx`
+- `pnpm --dir web exec vitest run ../app/capabilities/settings/web/AuthorVoiceProfileForm.test.tsx`
+- `pnpm --dir web exec vitest run ../app/capabilities/knowledge/web/VoiceProfileCard.test.tsx`
 
 Expected: PASS for both files, including the per-book save flow and the existing knowledge-card save/merge/404 tests.
 
@@ -229,8 +229,8 @@ git commit -m "fix(web): keep voice forms disabled until their scope is seeded"
 
 Add a test that:
 1. Seeds the default voice profile and two novels, opens `/settings`, and confirms the default form is editable.
-2. Registers `page.route("**/api/settings/voice-profile*", handler)` before switching scope. The handler holds only the `GET` whose query carries the book's `novel_id`, appending the `Route` to a `held` list and signalling a `threading.Event`; all other requests call `route.continue_()`.
-3. Selects the book scope, waits for the held request, and asserts the profile input is disabled while the read is in flight.
+2. Registers `page.route("**/api/settings/voice-profile*", handler)` before switching scope. The handler holds only the `GET` whose query carries the book's `novel_id`, appending the `Route` to a `held` list; all other requests call `route.continue_()`.
+3. Selects the book scope, waits for the held request with a bounded `page.wait_for_timeout(50)` loop (keeping Playwright's synchronous dispatcher pumping), and asserts the profile input is disabled while the read is in flight.
 4. Releases the held route with `route.continue_()` inside `page.expect_response(...)`, unroutes in `finally` with suppressed cleanup, and asserts the input becomes enabled only with the book's seeded value.
 5. Immediately enters a distinct first edit, saves, and asserts the book's profile API row carries it while the default row is unchanged.
 
@@ -250,8 +250,8 @@ git commit -m "test(e2e): hold the voice profile read across a scope switch"
 
 ### Final verification
 
-- [ ] Run `just test-file web/lib/voiceDraft.test.ts`
-- [ ] Run `just test-file app/capabilities/settings/web/AuthorVoiceProfileForm.test.tsx`
-- [ ] Run `just test-file app/capabilities/knowledge/web/VoiceProfileCard.test.tsx`
+- [ ] Run `pnpm --dir web exec vitest run lib/voiceDraft.test.ts`
+- [ ] Run `pnpm --dir web exec vitest run ../app/capabilities/settings/web/AuthorVoiceProfileForm.test.tsx`
+- [ ] Run `pnpm --dir web exec vitest run ../app/capabilities/knowledge/web/VoiceProfileCard.test.tsx`
 - [ ] Run `just test-e2e-file app/capabilities/settings/e2e/test_author_voice_profile_e2e.py`
 - [ ] Run the gated check: `heavy-slot run "issue-1569 check" -- just check`
