@@ -80,7 +80,7 @@ runs:
         )
         docker run -d --name smoke-pg --network narrare-smoke \
           --env-file "$work/pg.env" \
-          pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+          pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837
         pg_up=""
         for _ in $(seq 1 60); do
           if docker exec smoke-pg pg_isready -U narrare -d narrare >/dev/null 2>&1; then

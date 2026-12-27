@@ -52,7 +52,7 @@ class Pin:
 
     Two images can share `owner/image@digest` on the same kind of line. The
     one that belongs to another upstream tag marks its site instead — a
-    trailing `# pg18` names the pin that owns it — and that pin's pattern
+    trailing `# pg17` names the pin that owns it — and that pin's pattern
     requires the marker. The marker, not the digest, is the discriminator:
     bumping either image leaves the sibling's sites matching, where excluding
     by value would redden the sibling pin on every legitimate bump.
@@ -119,39 +119,38 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/demo-videos.yml", 1),
             # The measurement pilot records against its own service block.
             (".github/workflows/e2e-map-pilot.yml", 1),
-            # Two pg17 refs in the shared gates file (e2e and readiness): the
-            # other carries the `# pg18` marker and belongs to the pin below.
-            (".github/workflows/_container-gates.yml", 2),
+            # E2E, prepared server and readiness.
+            (".github/workflows/_container-gates.yml", 3),
             (".github/actions/container-smoke/action.yml", 1),
+        ),
+        # `image:` sites and the bare ref a `docker run` line carries, minus
+        # refs marked for other majors. A quoted YAML scalar is the same
+        # carrier, so the value's quotes are optional.
+        pattern=(
+            r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
+            r"(?![^\n]*#[ \t]*pg1[78]\b)"
+        ),
+        upstream=("docker", "pgvector/pgvector", "1.0.0-pg19"),
+    ),
+    Pin(
+        name="pgvector-pg17",
+        files=(
             (".github/actions/container-upgrade/action.yml", 1),
             ("docker-compose.dev.yml", 2),
             ("docker-compose.release.yml", 1),
         ),
-        # `image:` sites and the bare ref a `docker run` line carries, minus
-        # the prepared-server ref its own pin claims by marker. A quoted YAML
-        # scalar is the same carrier, so the value's quotes are optional.
         pattern=(
             r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
-            r"(?![^\n]*#[ \t]*pg18\b)"
+            r"['\"]?[ \t]+#[ \t]*pg17\b"
         ),
         upstream=("docker", "pgvector/pgvector", "pg17"),
-    ),
-    Pin(
-        name="pgvector-pg18",
-        files=((".github/workflows/_container-gates.yml", 1),),
-        # The prepared-server topology: PostgreSQL 18, superuser provisioning.
-        pattern=(
-            r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
-            r"['\"]?[ \t]+#[ \t]*pg18\b"
-        ),
-        upstream=("docker", "pgvector/pgvector", "pg18"),
     ),
     Pin(
         name="postgres",
         files=((".github/workflows/_container-gates.yml", 1),),
         # A plain PostgreSQL, refused by name where pgvector is missing.
-        pattern=r"^[ \t]+(?:image:[ \t]*)?['\"]?postgres:17@(sha256:[0-9a-f]{64})",
-        upstream=("docker", "library/postgres", "17"),
+        pattern=r"^[ \t]+(?:image:[ \t]*)?['\"]?postgres:19@(sha256:[0-9a-f]{64})",
+        upstream=("docker", "library/postgres", "19"),
     ),
     Pin(
         name="just",

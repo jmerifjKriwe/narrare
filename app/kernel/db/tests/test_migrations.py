@@ -2258,7 +2258,7 @@ async def test_two_version_rows_are_refused(url: str) -> None:
 async def _require_matching_pg_toolchain(database_url: str) -> None:
     """Require pg_dump/pg_restore on PATH and at the server's major version."""
     if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
-        pytest.fail("pg_dump/pg_restore are not on PATH — install postgresql-client-17")
+        pytest.fail("pg_dump/pg_restore missing from PATH — match the server major version")
 
     # The toolchain must match the server's major version, not merely exist:
     # a wrong-major pg_dump passes `which()` and dies only at runtime (#491).

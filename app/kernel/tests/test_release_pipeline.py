@@ -1215,9 +1215,11 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
             "ext-incomplete",
         },
         CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
-        # The upgrade action names both containers per run from its token.
-        CONTAINER_UPGRADE: {'"$app"', '"$pg"'},
+        # The upgrade action names its app per run from its token.
+        CONTAINER_UPGRADE: {'"$app"'},
     }[workflow]
+    if workflow == CONTAINER_UPGRADE:
+        assert '"$pg"' not in names, "the pgvector server is not an app container"
     assert expected <= names, (
         f"{workflow.name}: detached app containers changed; "
         f"update the guard if intentional: {names}"
