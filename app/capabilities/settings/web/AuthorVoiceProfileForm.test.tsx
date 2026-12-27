@@ -31,7 +31,12 @@ import { AuthorVoiceProfileForm } from "./AuthorVoiceProfileForm";
 
 const api = apiMock();
 
-configure({ asyncUtilTimeout: 5000 });
+// Four seconds, under vitest's five: a wait whose condition never arrives
+// reports its own last assertion instead of a bare test timeout. The waits
+// here stay far below it: tests measured in this file took up to 337 ms (a
+// cold first test in an idle run), 299 ms for the per-book save test under
+// coverage with three busy cores beside it.
+configure({ asyncUtilTimeout: 4000 });
 
 const BOOK_ID = "22222222-2222-4222-8222-222222222222";
 
@@ -235,7 +240,13 @@ describe("the Stimmprofil section", () => {
     renderForm();
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
     fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
-    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    // The addressed scope and its editable form, never the value alone: the
+    // default row carries it too (see the per-book save test below).
+    await waitFor(() => {
+      expect(scopeSelect().value).toBe(BOOK_ID);
+      expect(field("settings.voice.core.diction").disabled).toBe(false);
+      expect(field("settings.voice.core.diction").value).toBe("Standard");
+    });
     expect(screen.getAllByText("Dead Signal").length).toBeGreaterThanOrEqual(2);
   });
 
@@ -266,7 +277,16 @@ describe("the Stimmprofil section", () => {
     renderForm();
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
     fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
-    await waitFor(() => expect(field("settings.voice.narrative.tense").value).toBe("Präteritum"));
+    // The default row carries this tense too, and after a switch the default's
+    // answers can still stand in the loading form: the switch blanks them, and
+    // a seeding effect of the previous scope still pending behind it seeds
+    // them back until the book's read lands. Wait for the addressed scope and
+    // its editable form, never for the value alone.
+    await waitFor(() => {
+      expect(scopeSelect().value).toBe(BOOK_ID);
+      expect(field("settings.voice.narrative.tense").disabled).toBe(false);
+      expect(field("settings.voice.narrative.tense").value).toBe("Präteritum");
+    });
 
     fireEvent.change(field("settings.voice.narrative.tense"), { target: { value: "Präsens" } });
     fireEvent.click(saveButton());
@@ -274,11 +294,19 @@ describe("the Stimmprofil section", () => {
     const [, init] = voicePatches()[0] as [string, WireInit];
     expect(init.params).toEqual({ query: { novel_id: BOOK_ID } });
     expect(init.body).toEqual({ tense: "Präsens" });
-    // Post-save reload (onSettled re-asks the scope): the fields seeded
-    // from the default survive the tense-only book save, never blanked.
-    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    // Post-save reload (onSettled re-asks the scope): the saved row stands in
+    // the form, and the fields seeded from the default survive the tense-only
+    // book save, never blanked. While the mutation is pending the button wears
+    // settings.saving, so saveButton() throws and the wait keeps retrying; once
+    // it is back, `disabled` reads true here only because the form is no longer
+    // dirty — this scope is loaded, readable and available, so the button's
+    // other causes (loading, a failed read, an unavailable book) are ruled out.
+    await waitFor(() => {
+      expect(saveButton().disabled).toBe(true);
+      expect(field("settings.voice.narrative.tense").value).toBe("Präsens");
+    });
+    expect(field("settings.voice.core.diction").value).toBe("Standard");
     expect(field("settings.voice.core.catchphrases").value).toBe("Hör zu.");
-    expect(field("settings.voice.narrative.tense").value).toBe("Präsens");
   });
 
   it("discard restores the baseline and frees the scope picker; a pristine save asks nothing", async () => {
