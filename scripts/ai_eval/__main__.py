@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import math
+import os
 import socket
+import stat
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -39,6 +42,12 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     prove = commands.add_parser("prove", allow_abbrev=False)
     prove.add_argument("target", choices=["harness"])
+    validate = commands.add_parser("validate", allow_abbrev=False)
+    validate.add_argument("record", type=Path)
+    export_requests = commands.add_parser("export-requests", allow_abbrev=False)
+    export_requests.add_argument("--dataset", required=True)
+    export_requests.add_argument("--task", required=True, choices=c.TASK_KEYS)
+    export_requests.add_argument("--split", required=True, choices=c.SPLITS)
     run = commands.add_parser("run", allow_abbrev=False)
     run.add_argument("--dataset", required=True)
     run.add_argument("--task", required=True, choices=c.TASK_KEYS)
@@ -91,7 +100,7 @@ def _guard(args: argparse.Namespace) -> None:
             or any(ord(ch) <= 32 for ch in args.base_url)
         ):
             raise ValueError("invalid_target")
-    if args.adapter != "fake" or args.provider is not None:
+    if args.adapter not in ("fake", "openai-compatible") or args.provider is not None:
         raise ValueError("unsupported_adapter")
 
 
@@ -206,25 +215,180 @@ async def _run(args: argparse.Namespace) -> int:
         }.items()
         if value is not None
     }
-    record = await _fake(
-        data,
-        args.task,
-        args.variant,
-        repetitions=args.repetitions,
-        limit=args.max_calls,
-        declared=declared,
-        note=args.note,
-        raw=args.keep_raw,
-    )
+    if args.adapter == "openai-compatible":
+        from .adapters.openai_compatible import OpenAICompatibleAdapter
+
+        adapter = OpenAICompatibleAdapter(args.base_url or "", args.model or "")
+        limit = (
+            args.max_calls
+            if args.max_calls is not None
+            else runner.planned_calls(data, args.task, args.repetitions, adapter)
+        )
+        record = await adapter.run(
+            data,
+            repetitions=args.repetitions,
+            variant=args.variant,
+            code_version="unknown",
+            declared=declared,
+            scorers={"domain": "1", "hygiene": "1"},
+            max_calls=limit,
+            note=args.note,
+            keep_raw=args.keep_raw,
+        )
+    else:
+        record = await _fake(
+            data,
+            args.task,
+            args.variant,
+            repetitions=args.repetitions,
+            limit=args.max_calls,
+            declared=declared,
+            note=args.note,
+            raw=args.keep_raw,
+        )
     path = runner.write_record(record, args.out)
     print(f"errors={record['totals']['n_error']} record={path}")
+    return 0
+
+
+async def export_requests(dataset_id: str, task: str, split: str) -> int:
+    """Record one request body per unit of the selected split under stand-in."""
+    if task not in (c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW) or split not in ("dev", "heldout"):
+        raise ValueError("invalid_request_export")
+    data = load_dataset(FIXTURES, dataset_id, task=task, split=split)
+    answer = '{"reply":"Synthetic export.","slots":{}}' if task == c.INTERVIEW else '{"items":[]}'
+    from .adapters.app import AppAdapter
+    from .adapters.openai_compatible import request_record
+
+    split_fd = _open_export_split(dataset_id, split)
+    try:
+        for unit in data.units:
+            name = f"{unit.case_id}.json"
+            try:
+                info = os.stat(name, dir_fd=split_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                raise ValueError("unsafe_export_path") from None
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                raise ValueError("unsafe_export_path")
+        payloads: list[tuple[str, dict[str, object]]] = []
+        with AppAdapter(task, provider="stand-in", stand_in_answers=(answer,)) as adapter:
+            for unit in data.units:
+                before = len(adapter.requests)
+                await adapter.run_unit(unit, 1)
+                recorded = adapter.requests[before:]
+                if len(recorded) != 1 or not isinstance(recorded[0].get("body"), dict):
+                    raise runner.IsolationError("request_capture_failed")
+                observed = adapter.observed
+                values = {
+                    key: observed[key]["value"]
+                    for key in ("prompt_key", "prompt_version", "schema_version")
+                }
+                if not all(isinstance(value, str) and value for value in values.values()):
+                    raise runner.IsolationError("request_metadata_missing")
+                payload = request_record(
+                    case_id=unit.case_id,
+                    text_id=unit.text_id,
+                    lang=unit.lang,
+                    prompt_key=str(values["prompt_key"]),
+                    prompt_fingerprint=str(values["prompt_version"]),
+                    schema_fingerprint=str(values["schema_version"]),
+                    body=recorded[0]["body"],
+                )
+                payloads.append((unit.case_id, payload))
+        for case_id, payload in payloads:
+            content = (
+                json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
+                + "\n"
+            )
+            try:
+                fd = os.open(
+                    f"{case_id}.json",
+                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+                    0o644,
+                    dir_fd=split_fd,
+                )
+            except OSError:
+                raise ValueError("unsafe_export_path") from None
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(content)
+    finally:
+        os.close(split_fd)
+    print(f"requests={len(payloads)}")
+    return len(payloads)
+
+
+def _open_export_child(parent_fd: int, name: str, *, create: bool) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        return os.open(name, flags, dir_fd=parent_fd)
+    except FileNotFoundError:
+        if not create:
+            raise ValueError("unsafe_export_path") from None
+        try:
+            os.mkdir(name, 0o755, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+        except OSError:
+            raise ValueError("unsafe_export_path") from None
+        try:
+            return os.open(name, flags, dir_fd=parent_fd)
+        except OSError:
+            raise ValueError("unsafe_export_path") from None
+    except OSError:
+        raise ValueError("unsafe_export_path") from None
+
+
+def _open_export_split(dataset_id: str, split: str) -> int:
+    if (
+        not dataset_id
+        or Path(dataset_id).name != dataset_id
+        or dataset_id in (".", "..")
+        or split not in ("dev", "heldout")
+    ):
+        raise ValueError("unsafe_export_path")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        base_fd = os.open(FIXTURES, flags)
+    except OSError:
+        raise ValueError("unsafe_export_path") from None
+    try:
+        dataset_fd = _open_export_child(base_fd, dataset_id, create=False)
+        try:
+            requests_fd = _open_export_child(dataset_fd, "requests", create=True)
+            try:
+                return _open_export_child(requests_fd, split, create=True)
+            finally:
+                os.close(requests_fd)
+        finally:
+            os.close(dataset_fd)
+    finally:
+        os.close(base_fd)
+
+
+def _validate_command(record: Path) -> int:
+    from .validate import validate_file
+
+    result = validate_file(record, datasets_root=FIXTURES)
+    print(result.verdict)
+    if result.problems:
+        print(", ".join(result.problems), file=sys.stderr)
+        return 2
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _arguments(argv)
-        return asyncio.run(prove_harness() if args.command == "prove" else _run(args))
+        if args.command == "prove":
+            return asyncio.run(prove_harness())
+        if args.command == "validate":
+            return _validate_command(args.record)
+        if args.command == "export-requests":
+            asyncio.run(export_requests(args.dataset, args.task, args.split))
+            return 0
+        return asyncio.run(_run(args))
     except runner.IsolationError:
         print("isolation_violation", file=sys.stderr)
         return 1

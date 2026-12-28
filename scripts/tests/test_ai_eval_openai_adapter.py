@@ -1,0 +1,650 @@
+"""Prove the portable adapter and the exported development requests offline."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+from copy import deepcopy
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from scripts.ai_eval import __main__ as cli
+from scripts.ai_eval import contract as c
+from scripts.ai_eval import runner
+from scripts.ai_eval.adapters import openai_compatible as portable_module
+from scripts.ai_eval.adapters.openai_compatible import OpenAICompatibleAdapter
+from scripts.ai_eval.dataset import load_dataset
+from scripts.ai_eval.describe import compare
+from scripts.ai_eval.validate import validate_file
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from scripts.ai_eval.contract import RunRecord
+    from scripts.ai_eval.dataset import Dataset, Unit
+
+pytestmark = pytest.mark.timeout(30)
+FIXTURES = runner.repository_root() / "scripts/ai_eval/fixtures"
+REQUESTS = FIXTURES / "knowledge-v1/requests/dev"
+EMPTY = '{"items":[]}'
+INTERVIEW_EMPTY = '{"reply":"What else should we know?","slots":{},"relations":[]}'
+
+
+def dataset(task: str) -> Dataset:
+    return load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev")
+
+
+def export_path(case_id: str, root: Path = REQUESTS) -> Path:
+    return root / f"{case_id}.json"
+
+
+def load_export(case_id: str) -> dict[str, object]:
+    return json.loads(export_path(case_id).read_text(encoding="utf-8"))
+
+
+def canonical_sha256(value: object) -> str:
+    content = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(content).hexdigest()
+
+
+def reference_item(unit: Unit) -> dict[str, object]:
+    reference = cast("dict[str, object]", unit.payload["reference"])
+    entities = cast("list[dict[str, object]]", reference["entities"])
+    entity = next(row for row in entities if row["required"])
+    return {
+        "name": entity["name"],
+        "type": entity["type"],
+        "description": None,
+        "relations": [],
+    }
+
+
+def valid_record(tmp_path: Path, record: RunRecord) -> None:
+    path = runner.write_record(record, tmp_path)
+    assert validate_file(path, datasets_root=FIXTURES).problems == ()
+
+
+async def run_adapter(
+    adapter: OpenAICompatibleAdapter, data: Dataset, *, variant: str = "portable"
+) -> RunRecord:
+    return await adapter.run(
+        data,
+        repetitions=1,
+        variant=variant,
+        code_version="unknown",
+        declared={},
+        scorers={"domain": "1", "hygiene": "1"},
+        max_calls=len(data.units),
+    )
+
+
+def test_a_run_needs_an_explicit_base_url_and_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for base_url, model in (
+        ("", "synthetic-model"),
+        ("http://127.0.0.1:9/v1", ""),
+        ("http://127.0.0.1:9/v1", "   "),
+    ):
+        with pytest.raises(ValueError, match="missing_target"):
+            OpenAICompatibleAdapter(base_url, model)
+    for url in ("https://outside.invalid/v1", "http://localhost@outside.invalid/v1"):
+        with pytest.raises(ValueError, match="invalid_target"):
+            OpenAICompatibleAdapter(url, "synthetic-model")
+    from app.kernel.testing.vendor import chat_vendor
+
+    with chat_vendor() as vendor:
+        for extra in (
+            [],
+            ["--base-url", vendor.base_url],
+            ["--model", "synthetic-model"],
+            ["--base-url", "https://outside.invalid/v1", "--model", "synthetic-model"],
+        ):
+            args = [
+                "run",
+                "--dataset",
+                "knowledge-v1",
+                "--task",
+                c.EXTRACTION,
+                "--split",
+                "dev",
+                "--adapter",
+                "openai-compatible",
+                "--variant",
+                "portable",
+                "--out",
+                str(tmp_path),
+                *extra,
+            ]
+            assert cli.main(args) == 2
+        assert vendor.received == []
+    captured = capsys.readouterr()
+    assert vendor.base_url not in captured.out + captured.err
+
+
+async def test_the_replayed_request_carries_roles_schema_and_streaming(
+    tmp_path: Path,
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = dataset(c.EXTRACTION)
+    unit = data.units[0]
+    exported = load_export(unit.case_id)
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(vendor.received) == len(data.units) == 12
+        assert {entry["path"] for entry in vendor.received} == {"/v1/chat/completions"}
+        for index, entry in enumerate(vendor.received):
+            sent = entry["body"]
+            exported_unit = load_export(data.units[index].case_id)
+            body = exported_unit["body"]
+            assert isinstance(body, dict)
+            assert sent == {**body, "model": "synthetic-model"}
+            assert [m["role"] for m in sent["messages"]] == ["user"]
+            assert all(isinstance(m["content"], str) and m["content"] for m in sent["messages"])
+            assert sent["response_format"]["type"] == "json_schema"
+            assert (
+                sent["response_format"]["json_schema"]["schema"]
+                == (body["response_format"]["json_schema"]["schema"])
+            )
+            assert sent["stream"] is True
+            assert sent["stream_options"] == {"include_usage": True}
+    sent = vendor.received[0]["body"]
+    body = exported["body"]
+    assert isinstance(body, dict)
+    assert adapter.kind == "openai-compatible"
+    assert adapter.form == "portable-raw"
+    assert adapter.max_calls_per_unit == 1
+    execution = record["execution"]
+    assert execution["kind"] == "openai-compatible"
+    assert execution["form"] == "portable-raw"
+    assert execution["stream"] is True
+    assert execution["repair_retry"] is False
+    assert "portable_without_repair_or_retry" in record["limitations"]
+    assert record["prompt"] == {
+        "key": exported["prompt_key"],
+        "fingerprint": exported["prompt_fingerprint"],
+    }
+    assert record["output_schema"] == {"fingerprint": exported["schema_fingerprint"]}
+    assert record["model"]["id"] == "synthetic-model"
+    assert record["model"]["origin"]["id"] == "observed"
+    assert record["model"]["provider_kind"] == "openai-compatible"
+    assert record["model"]["origin"]["provider_kind"] == "observed"
+    assert record["settings"]["json_schema_mode"] == "json_schema"
+    assert record["settings"]["origin"]["json_schema_mode"] == "observed"
+    if "max_tokens" in body:
+        assert record["settings"]["max_output_tokens"] == body["max_tokens"]
+        assert record["settings"]["origin"]["max_output_tokens"] == "observed"
+    if "temperature" in body:
+        assert record["settings"]["temperature"] == body["temperature"]
+        assert record["settings"]["origin"]["temperature"] == "observed"
+    for key in ("postgres", "pgvector", "schema_revision", "lock_sha256"):
+        assert record["environment"][key] is None
+        assert record["environment"]["origin"][key] == "unknown"
+    assert record["cases"][0]["prompt_version"] == exported["prompt_fingerprint"]
+    assert record["cases"][0]["schema_version"] == exported["schema_fingerprint"]
+    product = deepcopy(record)
+    product["execution"].update(kind="app", form="product")
+    with pytest.raises(ValueError, match="execution\\.form"):
+        compare(record, product, allow=("execution.form", "execution.kind", "execution.path"))
+    valid_record(tmp_path, record)
+
+
+async def test_a_streamed_answer_is_assembled_and_scored(tmp_path: Path) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = dataset(c.EXTRACTION)
+    unit = data.units[0]
+    answer = json.dumps({"items": [reference_item(unit)]}, ensure_ascii=False)
+    with chat_vendor() as vendor:
+        vendor.set_answer(answer)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(vendor.received) == len(data.units) == 12
+    case = record["cases"][0]
+    assert case["outcome"] == "ok"
+    assert case["error_code"] is None
+    assert case["attempts"] == 1
+    assert case["calls_complete"] is True
+    assert len(case["calls"]) == 1
+    call = case["calls"][0]
+    assert call["role"] == "primary"
+    assert call["outcome"] == "ok"
+    assert call["http_status"] == 200
+    assert call["input_tokens"] == 12
+    assert call["output_tokens"] == 7
+    assert call["cost_usd"] is None
+    assert call["error_code"] is None
+    assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
+    assert case["scores"]["json_valid"] == 1
+    assert case["scores"]["precision"] == 1
+    assert case["scores"]["answer_chars"] == len(answer)
+    assert record["totals"]["input_tokens"] == 12 * 12
+    assert record["totals"]["output_tokens"] == 7 * 12
+    assert all(item["outcome"] == "ok" for item in record["cases"])
+    valid_record(tmp_path, record)
+
+
+async def test_an_interview_answer_without_a_proposal_is_an_abstention(
+    tmp_path: Path,
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = dataset(c.INTERVIEW)
+    with chat_vendor() as vendor:
+        vendor.set_answer(INTERVIEW_EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+    assert len(record["cases"]) == 12
+    assert all(case["outcome"] == "abstain" for case in record["cases"])
+    assert all("no_proposal" in case["hints"] for case in record["cases"])
+    assert all(case["scores"]["json_valid"] == 1 for case in record["cases"])
+    assert all(case["scores"]["task_success"] == 0 for case in record["cases"])
+    valid_record(tmp_path, record)
+
+
+async def test_a_stream_without_usage_reports_unknown_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    original = vendor_module._chat_frames  # pyright: ignore[reportPrivateUsage]
+
+    def without_usage(*, done_line: bool, answer: tuple[str, ...]) -> str:
+        return "\n\n".join(
+            part
+            for part in original(done_line=done_line, answer=answer).split("\n\n")
+            if not part.startswith('data: {"choices":[],"usage":')
+        )
+
+    monkeypatch.setattr(vendor_module, "_chat_frames", without_usage)
+    data = dataset(c.EXTRACTION)
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+    assert len(record["cases"]) == 12
+    assert all(case["outcome"] == "abstain" for case in record["cases"])
+    assert all(case["calls_complete"] is True for case in record["cases"])
+    assert all(
+        call["outcome"] == "ok" and call["input_tokens"] is None and call["output_tokens"] is None
+        for case in record["cases"]
+        for call in case["calls"]
+    )
+    assert record["totals"]["input_tokens"] is None
+    assert record["totals"]["output_tokens"] is None
+    assert record["totals"]["unknown_token_cases"] == 12
+    assert record["totals"]["cost_complete"] is False
+    valid_record(tmp_path, record)
+
+
+async def test_a_stream_without_a_finish_frame_is_ok_with_the_closed_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    original = vendor_module._chat_frames  # pyright: ignore[reportPrivateUsage]
+
+    def without_finish(*, done_line: bool, answer: tuple[str, ...]) -> str:
+        return "\n\n".join(
+            part
+            for part in original(done_line=done_line, answer=answer).split("\n\n")
+            if '"finish_reason"' not in part
+        )
+
+    monkeypatch.setattr(vendor_module, "_chat_frames", without_finish)
+    data = dataset(c.EXTRACTION)
+    answer = json.dumps({"items": [reference_item(data.units[0])]}, ensure_ascii=False)
+    with chat_vendor() as vendor:
+        vendor.set_answer(answer)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(record["cases"]) == 12
+        assert all(case["outcome"] == "ok" for case in record["cases"])
+        assert all("incomplete_stream" in case["hints"] for case in record["cases"])
+        assert all(case["scores"]["json_valid"] == 1 for case in record["cases"])
+        valid_record(tmp_path, record)
+        vendor.set_answer("This is not JSON.")
+        second = await run_adapter(
+            OpenAICompatibleAdapter(vendor.base_url, "synthetic-model"), data, variant="broken"
+        )
+        assert all(case["outcome"] == "error" for case in second["cases"])
+        assert all(case["error_code"] == "invalid_json" for case in second["cases"])
+        assert all("incomplete_stream" not in case["hints"] for case in second["cases"])
+        valid_record(tmp_path, second)
+
+
+@pytest.mark.parametrize(
+    ("task", "answer"),
+    [
+        (c.EXTRACTION, '{"reply":"No items.","slots":{}}'),
+        (c.CONSISTENCY, '{"items":"not an array"}'),
+        (c.INTERVIEW, '{"items":[]}'),
+    ],
+)
+async def test_valid_json_with_the_wrong_answer_shape_is_wrong_shape(
+    task: str, answer: str, tmp_path: Path
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = dataset(task)
+    with chat_vendor() as vendor:
+        vendor.set_answer(answer)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(vendor.received) == 12
+    assert len(record["cases"]) == 12
+    assert all(case["outcome"] == "error" for case in record["cases"])
+    assert all(case["error_code"] == "wrong_shape" for case in record["cases"])
+    assert all(case["calls_complete"] is True for case in record["cases"])
+    for case in record["cases"]:
+        [call] = case["calls"]
+        assert call["outcome"] == "error"
+        assert call["error_code"] == "wrong_shape"
+        assert case["scores"]["json_valid"] is None
+        assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
+    valid_record(tmp_path, record)
+
+
+async def test_a_wrong_path_or_status_is_a_transport_error(tmp_path: Path) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = dataset(c.EXTRACTION)
+    with chat_vendor() as vendor:
+        adapter = OpenAICompatibleAdapter(vendor.base_url + "/wrong", "synthetic-model")
+        record = await run_adapter(adapter, data, variant="wrong-path")
+        assert len(record["cases"]) == 12
+        assert all(case["outcome"] == "error" for case in record["cases"])
+        assert all(case["error_code"] == "refused" for case in record["cases"])
+        for case in record["cases"]:
+            assert case["calls_complete"] is True
+            [call] = case["calls"]
+            assert call["outcome"] == "error"
+            assert call["http_status"] == 404
+            assert call["error_code"] == "refused"
+        valid_record(tmp_path, record)
+
+        vendor.refuse_requests(401)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data, variant="wrong-status")
+        assert len(record["cases"]) == 12
+        assert all(case["error_code"] == "refused" for case in record["cases"])
+        for case in record["cases"]:
+            assert case["calls_complete"] is True
+            [call] = case["calls"]
+            assert call["outcome"] == "error"
+            assert call["http_status"] == 401
+            assert call["error_code"] == "refused"
+        valid_record(tmp_path, record)
+
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    adapter = OpenAICompatibleAdapter(f"http://127.0.0.1:{port}/v1", "synthetic-model")
+    record = await run_adapter(adapter, data, variant="transport")
+    assert len(record["cases"]) == 12
+    assert all(case["outcome"] == "error" for case in record["cases"])
+    assert all(case["error_code"] == "refused" for case in record["cases"])
+    for case in record["cases"]:
+        assert case["calls_complete"] is True
+        [call] = case["calls"]
+        assert call["http_status"] is None
+        assert call["error_code"] == "refused"
+    valid_record(tmp_path, record)
+
+
+async def test_invalid_json_is_an_error_not_a_repaired_answer(tmp_path: Path) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    answer = 'Here is JSON:\n```json\n{"items": []}\n```'
+    data = dataset(c.EXTRACTION)
+    with chat_vendor() as vendor:
+        vendor.set_answer(answer)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(vendor.received) == 12
+    assert len(record["cases"]) == 12
+    assert all(case["outcome"] == "error" for case in record["cases"])
+    assert all(case["error_code"] == "invalid_json" for case in record["cases"])
+    for case in record["cases"]:
+        assert case["calls_complete"] is True
+        assert len(case["calls"]) == 1
+        assert case["calls"][0]["outcome"] == "error"
+        assert case["calls"][0]["error_code"] == "invalid_json"
+        assert case["scores"]["json_valid"] is None
+        assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
+    assert record["totals"]["error_rate"] == 1
+    valid_record(tmp_path, record)
+
+
+def _fixture_copy(tmp_path: Path, folder: str = "fixtures") -> Path:
+    root = tmp_path / folder
+    shutil.copytree(
+        FIXTURES / "knowledge-v1",
+        root / "knowledge-v1",
+        ignore=shutil.ignore_patterns("requests"),
+    )
+    return root
+
+
+@pytest.mark.parametrize("task", [c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW])
+async def test_the_committed_requests_match_a_new_export(
+    task: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _fixture_copy(tmp_path)
+    monkeypatch.setattr(cli, "FIXTURES", root)
+    written = await cli.export_requests("knowledge-v1", task, "dev")
+    data = load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev")
+    assert written == len(data.units) == 12
+    fresh = root / "knowledge-v1/requests/dev"
+    expected = {f"{unit.case_id}.json" for unit in data.units}
+    assert {path.name for path in fresh.iterdir()} == expected
+    for unit in data.units:
+        generated = (fresh / f"{unit.case_id}.json").read_bytes()
+        committed_path = export_path(unit.case_id)
+        assert committed_path.is_file()
+        assert generated == committed_path.read_bytes()
+        payload = json.loads(generated)
+        assert set(payload) == {
+            "case_id",
+            "text_id",
+            "lang",
+            "prompt_key",
+            "prompt_fingerprint",
+            "schema_fingerprint",
+            "body",
+            "sha256",
+        }
+        assert payload["case_id"] == unit.case_id
+        assert payload["text_id"] == unit.text_id
+        assert payload["lang"] == unit.lang
+        assert payload["prompt_key"] == task
+        assert payload["sha256"] == canonical_sha256(payload["body"])
+
+
+def test_the_development_export_contains_no_heldout_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _fixture_copy(tmp_path)
+    monkeypatch.setattr(cli, "FIXTURES", root)
+    dev = load_dataset(FIXTURES, "knowledge-v1", task=c.EXTRACTION, split="dev")
+    heldout = load_dataset(FIXTURES, "knowledge-v1", task=c.EXTRACTION, split="heldout")
+    assert not {u.case_id for u in dev.units} & {u.case_id for u in heldout.units}
+    assert asyncio.run(cli.export_requests("knowledge-v1", c.EXTRACTION, "dev")) == len(dev.units)
+    fresh = root / "knowledge-v1/requests/dev"
+    assert {path.name for path in fresh.iterdir()} == {f"{u.case_id}.json" for u in dev.units}
+    assert not any((fresh / f"{u.case_id}.json").exists() for u in heldout.units)
+    assert not (root / "knowledge-v1/requests/heldout").exists()
+    for task in (c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW):
+        for unit in load_dataset(FIXTURES, "knowledge-v1", task=task, split="heldout").units:
+            assert not export_path(unit.case_id).exists()
+    assert (
+        cli.main(
+            [
+                "export-requests",
+                "--dataset",
+                "knowledge-v1",
+                "--task",
+                c.EXTRACTION,
+                "--split",
+                "all",
+            ]
+        )
+        == 2
+    )
+
+
+async def test_request_preparation_is_scoped_to_the_dataset_and_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    root = _fixture_copy(tmp_path)
+    dev = root / "knowledge-v1/requests/dev"
+    dev.mkdir(parents=True)
+    shutil.copytree(FIXTURES / "knowledge-v1/requests/dev", dev, dirs_exist_ok=True)
+    poisoned = root / "knowledge-v1/requests/heldout"
+    poisoned.mkdir(parents=True)
+    (poisoned / "ext-01-de.json").write_text("{not json", encoding="utf-8")
+    foreign = root / "other/requests/dev"
+    foreign.mkdir(parents=True)
+    (foreign / "ext-01-de.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(portable_module, "FIXTURES", root)
+    data = load_dataset(root, "knowledge-v1", task=c.EXTRACTION, split="dev")
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+        assert len(vendor.received) == len(data.units) == 12
+    assert len(record["cases"]) == 12
+    assert adapter.conditions().prompt["key"] == c.EXTRACTION
+    valid_record(tmp_path, record)
+    with pytest.raises(ValueError, match="invalid_request"):
+        adapter.prepare(c.EXTRACTION, dataset_id="knowledge-v1", split="heldout")
+
+
+async def test_export_refuses_symlinks_below_the_dataset_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for position in ("requests", "target"):
+        root = _fixture_copy(tmp_path, position)
+        outside = tmp_path / position / "outside"
+        outside.mkdir(parents=True)
+        if position == "requests":
+            (root / "knowledge-v1/requests").symlink_to(outside, target_is_directory=True)
+        else:
+            dev = root / "knowledge-v1/requests/dev"
+            dev.mkdir(parents=True)
+            (dev / "ext-01-de.json").symlink_to(outside / "target.json")
+        monkeypatch.setattr(cli, "FIXTURES", root)
+        with pytest.raises(ValueError, match="unsafe_export_path"):
+            await cli.export_requests("knowledge-v1", c.EXTRACTION, "dev")
+        assert list(outside.iterdir()) == []
+
+
+def test_only_an_explicit_heldout_export_writes_heldout_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _fixture_copy(tmp_path)
+    monkeypatch.setattr(cli, "FIXTURES", root)
+    heldout = load_dataset(FIXTURES, "knowledge-v1", task=c.EXTRACTION, split="heldout")
+    assert asyncio.run(cli.export_requests("knowledge-v1", c.EXTRACTION, "heldout")) == len(
+        heldout.units
+    )
+    assert {p.name for p in (root / "knowledge-v1/requests/heldout").iterdir()} == {
+        f"{u.case_id}.json" for u in heldout.units
+    }
+    assert not (root / "knowledge-v1/requests/dev").exists()
+
+
+ISOLATED_PROBE = """
+import importlib.util
+import runpy
+import sys
+
+root = sys.argv[1]
+sys.path.insert(0, root)
+assert importlib.util.find_spec("app") is None
+sys.argv = ["scripts.ai_eval", *sys.argv[2:]]
+try:
+    runpy.run_module("scripts.ai_eval", run_name="__main__")
+except SystemExit as exc:
+    raise SystemExit(exc.code)
+"""
+
+
+def isolated(copy: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        key: value for key, value in os.environ.items() if key not in ("PYTHONPATH", "VIRTUAL_ENV")
+    }
+    return subprocess.run(  # noqa: S603 - fixed synthetic stress probe
+        [sys.executable, "-I", "-c", ISOLATED_PROBE, str(copy), *arguments],
+        cwd=copy,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=25,
+        check=False,
+    )
+
+
+def test_the_core_runs_without_the_app_in_isolated_mode(tmp_path: Path) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    copy = tmp_path / "portable"
+    package = copy / "scripts" / "ai_eval"
+    shutil.copytree(
+        runner.repository_root() / "scripts" / "ai_eval",
+        package,
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (copy / "scripts" / "__init__.py").write_text("", encoding="utf-8")
+    assert not copy.resolve().is_relative_to(runner.repository_root().resolve())
+    out = tmp_path / "records"
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        result = isolated(
+            copy,
+            "run",
+            "--dataset",
+            "knowledge-v1",
+            "--task",
+            c.EXTRACTION,
+            "--split",
+            "dev",
+            "--adapter",
+            "openai-compatible",
+            "--variant",
+            "portable",
+            "--base-url",
+            vendor.base_url,
+            "--model",
+            "synthetic-model",
+            "--out",
+            str(out),
+        )
+        assert result.returncode == 0, result.stderr
+        [record_path] = list(out.glob("*.json"))
+        validated = isolated(copy, "validate", str(record_path))
+        assert validated.returncode == 0, validated.stderr
+        assert validated.stdout.strip() == "consistent"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["execution"]["form"] == "portable-raw"
+    assert len(record["cases"]) == 12
+    assert all(case["calls_complete"] for case in record["cases"])
+    assert importlib.util.find_spec("app") is not None

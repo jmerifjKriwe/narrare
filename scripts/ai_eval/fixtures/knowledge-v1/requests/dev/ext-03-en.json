@@ -1,0 +1,94 @@
+{
+  "body": {
+    "max_tokens": 4096,
+    "messages": [
+      {
+        "content": "PURPOSE: extract-entities\n\nExtract the entities that appear in the chapter below. For each one judge a type — character|location|faction|object|system|timeline|event|generic — and write a one-sentence description of its role. Then, for each entity, name the relations it has to the other entities you found: a relation names its target entity and carries a short type (for example \"related_to\", \"member_of\", \"located_in\"). Answer with a JSON object containing an \"items\" array of objects {\"name\": string, \"type\": string, \"description\": string, \"relations\": [{\"target\": string, \"type\": string}]} and nothing else: no prose around it, no commentary. Every entity carries its relations array, empty when it proposes none. Answer with {\"items\": []} when the chapter proposes no entity.\n\nChapter: After the Applause\nText:\nSOURCE: Last night’s glitter still lay on the stage. A little rose with every bow and stuck to the sweat on Lio’s forehead. “Encore!” somebody bellowed. Lio looked up at the box. There sat Orsa in her best dress, her shoes propped on the rail. The green light over the exit was the only light left in the entire Tivoli. A single note rose from the pit. No violin could play that low, not even the famous Nightingale with its black body.\n",
+        "role": "user"
+      }
+    ],
+    "model": "chat-stand-in",
+    "response_format": {
+      "json_schema": {
+        "name": "answer",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "relations": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "target": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "type": {
+                    "enum": [
+                      "character",
+                      "location",
+                      "faction",
+                      "object",
+                      "system",
+                      "timeline",
+                      "event",
+                      "generic"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "description",
+                  "relations"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "json_schema"
+    },
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "case_id": "ext-03-en",
+  "lang": "en",
+  "prompt_fingerprint": "d0759f61278a4aede5f72de981342d67e48744f1645067dc23f932a4afae328b",
+  "prompt_key": "knowledge.extract-entities",
+  "schema_fingerprint": "7495215db6367924746289ac8530d1e278434756399751b8195d47f3ae87d6c2",
+  "sha256": "5938bfe4247f0e75539c3fb308cc93ff5a82e1c4eefb55787a707deef2887d8c",
+  "text_id": "ext-03"
+}
