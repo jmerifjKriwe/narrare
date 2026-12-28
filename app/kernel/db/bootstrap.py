@@ -27,6 +27,7 @@ from app.kernel.db.catalog import diff_against_models
 from app.kernel.db.revisions import (
     DUPLICATE_CATALOG,
     INSUFFICIENT_PRIVILEGE,
+    PG19_UPGRADE_MARKER_PREFIX,
     UNDEFINED_TABLE,
     MigrationOutcome,
     MigrationRefused,
@@ -35,6 +36,8 @@ from app.kernel.db.revisions import (
     ensure_extensions,
     head_revision,
     register_models,
+    server_refusal,
+    supports_server,
 )
 
 if TYPE_CHECKING:
@@ -197,6 +200,114 @@ async def _installation_guard(connection: AsyncConnection) -> None:
         f"{detail}: starting here would create a new, empty instance beside the existing data, "
         f"so nothing was written. Follow {guide}."
     )
+
+
+async def require_supported_server(connection: AsyncConnection) -> None:
+    """Refuse a server that is not this release's PostgreSQL 19."""
+    raw = await connection.scalar(text("SHOW server_version_num"))
+    try:
+        version_num = int(str(raw))
+    except ValueError as exc:
+        raise MigrationRefused(
+            f"the server reported no usable server_version_num ({raw!r})"
+        ) from exc
+    if not supports_server(version_num):
+        raise MigrationRefused(server_refusal(version_num))
+
+
+async def promotion_marker(connection: AsyncConnection) -> str | None:
+    """The PostgreSQL 19 migration marker on the current database, if any."""
+    marker = await connection.scalar(
+        text(
+            "SELECT shobj_description(oid, 'pg_database') FROM pg_database"
+            " WHERE datname = current_database()"
+        )
+    )
+    if not isinstance(marker, str) or not marker.startswith(PG19_UPGRADE_MARKER_PREFIX):
+        return None
+    return marker
+
+
+_OPEN_MARKER_STAGES = frozenset(
+    {"scratch", "restored", "previous", "abandoned", "discarded", "migrated"}
+)
+_THREE_FIELD_STAGES = frozenset(
+    {"migrating", "promoted", "released", "returned", "stale", "abandoned", "discarded", "migrated"}
+)
+_TWO_FIELD_STAGES = frozenset({"scratch", "restored", "previous"})
+_KNOWN_MARKER_STAGES = _OPEN_MARKER_STAGES | {
+    "migrating",
+    "promoted",
+    "released",
+    "returned",
+    "stale",
+}
+
+
+async def promotion_guard(connection: AsyncConnection, *, entry_point: str) -> None:
+    marker = await promotion_marker(connection)
+    if marker is None:
+        return
+    db = await connection.scalar(text("SELECT current_database()"))
+    parts = marker.removeprefix(PG19_UPGRADE_MARKER_PREFIX).split()
+    stage = parts[0] if parts else ""
+    if stage in _THREE_FIELD_STAGES and len(parts) != 3:
+        stage = ""
+    if stage in _TWO_FIELD_STAGES and len(parts) != 2:
+        stage = ""
+    if not stage or stage not in _KNOWN_MARKER_STAGES:
+        raise MigrationRefused(
+            f"the database {db} holds an unrecognized migration marker ({marker}), so nothing "
+            "was written. Inspect it with upgrade_postgres_17_to_19.sh status."
+        )
+    if stage in _OPEN_MARKER_STAGES:
+        raise MigrationRefused(_open_migration_refusal(str(db), stage, parts[1]))
+    if stage == "migrating":
+        expected = environ.get("NARRE_MIGRATION_VERIFY")
+        if entry_point == "migration" and expected == parts[1]:
+            return
+        raise MigrationRefused(_open_migration_refusal(str(db), stage, parts[1]))
+    if stage == "promoted":
+        expected = environ.get("NARRE_MIGRATION_VERIFY")
+        if entry_point == "runtime" and expected == parts[1]:
+            return
+        raise MigrationRefused(
+            f"the database {db} holds a migration that awaits its decision (promoted "
+            f"{parts[1]}, not released), so the application is not started and nothing was "
+            'written. Decide with release or return-to-17 as "Your decision" in '
+            "docs/user/install.md describes."
+        )
+    if stage == "released":
+        return
+    if stage == "returned":
+        raise MigrationRefused(
+            f"the database {db} was returned to PostgreSQL 17 on {parts[2]} and is no instance "
+            "to start: it is kept for recovery only. Start a new migration with "
+            "upgrade_postgres_17_to_19.sh, or remove it yourself once nothing depends on it."
+        )
+    raise MigrationRefused(
+        f"the database {db} holds a takeover whose source changed after its dump (stale "
+        f"{parts[2]}), so it is not started. Run upgrade_postgres_17_to_19.sh again for a new "
+        "migration."
+    )
+
+
+def _open_migration_refusal(db: str, stage: str, run: str) -> str:
+    return (
+        f"the database {db} belongs to an open migration ({stage} {run}), so it is not started "
+        "and nothing was written. Continue or resolve it with upgrade_postgres_17_to_19.sh."
+    )
+
+
+async def runtime_startup_checks(database_url: str) -> None:
+    """Check the server version and migration marker before the app serves."""
+    engine = create_async_engine(database_url, hide_parameters=True)
+    try:
+        async with engine.connect() as connection:
+            await require_supported_server(connection)
+            await promotion_guard(connection, entry_point="runtime")
+    finally:
+        await engine.dispose()
 
 
 def _describe(diff: list[Any]) -> str:
@@ -679,7 +790,9 @@ async def prepare_database(
                 text("SELECT pg_advisory_lock(hashtext('narrare_migrations'))")
             )
             try:
+                await require_supported_server(lock_connection)
                 await _installation_guard(lock_connection)
+                await promotion_guard(lock_connection, entry_point="migration")
                 # Process-global by design: env.py takes the URL from the
                 # environment only, and this is the migration command's process,
                 # which owns the variable for its short life — nothing else

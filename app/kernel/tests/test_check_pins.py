@@ -43,7 +43,7 @@ def test_reads_every_pin_from_the_tree() -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["pip-audit"].current)
     assert re.fullmatch(r"v\d+\.\d+\.\d+", states["syft"].current)
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["just"].current)
-    # Eleven blocks across nine files, one digest: read_pins raises otherwise.
+    # Fifteen sites across eleven files, one digest: read_pins raises otherwise.
     assert states["pgvector"].current.startswith("sha256:")
     assert states["postgres"].current.startswith("sha256:")
 
@@ -202,6 +202,9 @@ def test_the_pgvector_pin_reads_every_live_carrier() -> None:
         ".github/workflows/e2e-map-pilot.yml": 1,
         ".github/workflows/_container-gates.yml": 3,
         ".github/actions/container-smoke/action.yml": 1,
+        "docker-compose.dev.yml": 2,
+        "docker-compose.release.yml": 1,
+        ".github/actions/container-upgrade/action.yml": 1,
     }
 
 
@@ -236,28 +239,26 @@ def test_the_pg17_marker_route_is_read_by_its_own_pin() -> None:
     assert states["pgvector"].current != states["pgvector-pg17"].current
     assert _pg17_pin().upstream == ("docker", "pgvector/pgvector", "pg17")
     assert dict(_pg17_pin().files) == {
-        ".github/actions/container-upgrade/action.yml": 1,
-        "docker-compose.dev.yml": 2,
-        "docker-compose.release.yml": 1,
+        ".github/workflows/_container-gates.yml": 1,
     }
 
 
-def test_a_drifted_pg17_ref_disagrees_with_compose(tmp_path: Path) -> None:
+def test_a_drifted_pg17_ref_is_read_from_its_carrier(tmp_path: Path) -> None:
     pin = _pg17_pin()
     _copy_pin_files(pin, tmp_path)
-    carrier = tmp_path / ".github/actions/container-upgrade/action.yml"
-    carrier.write_text(
-        re.sub(
-            r"sha256:[0-9a-f]{64} # pg17",
-            "sha256:" + "0" * 64 + " # pg17",
-            carrier.read_text(encoding="utf-8"),
-            count=1,
-        ),
-        encoding="utf-8",
+    carrier = tmp_path / ".github/workflows/_container-gates.yml"
+    drifted = "sha256:" + "0" * 64
+    rewritten = re.sub(
+        r"sha256:[0-9a-f]{64} # pg17",
+        drifted + " # pg17",
+        carrier.read_text(encoding="utf-8"),
+        count=1,
     )
+    carrier.write_text(rewritten, encoding="utf-8")
 
-    with pytest.raises(check_pins.PinError, match="disagreeing"):
-        check_pins.read_pins(tmp_path, pins=(pin,))
+    state = check_pins.read_pins(tmp_path, pins=(pin,))[0]
+
+    assert state.current == drifted
 
 
 @pytest.mark.parametrize("marker", ["# pg17", "#pg17", "#\tpg17", "# pg18", "#pg18", "#\tpg18"])
@@ -267,11 +268,17 @@ def test_the_pgvector_pin_excludes_marked_refs(marker: str) -> None:
 
 
 def test_a_markerless_pgvector_ref_would_enter_the_pgvector_pin(tmp_path: Path) -> None:
-    name = ".github/actions/container-upgrade/action.yml"
+    name = ".github/workflows/_container-gates.yml"
     original = (ROOT / name).read_text(encoding="utf-8")
-    unmarked = re.sub(r" # pg17[^\n]*", "", original)
-    assert unmarked != original
-    (tmp_path / "a.yml").write_text(unmarked, encoding="utf-8")
+    marker_line = re.search(
+        r"^[ \t]+pgvector/pgvector@sha256:[0-9a-f]{64} # pg17[^\n]*$",
+        original,
+        flags=re.MULTILINE,
+    )
+    assert marker_line is not None
+    unmarked = re.sub(r" # pg17[^\n]*", "", marker_line.group(0))
+    assert unmarked != marker_line.group(0)
+    (tmp_path / "a.yml").write_text(unmarked + "\n", encoding="utf-8")
     pin = replace(_pgvector_pin(), files=(("a.yml", 1),))
     expected = check_pins.read_pins(ROOT, pins=(_pg17_pin(),))[0].current
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == expected
@@ -325,7 +332,7 @@ def test_a_quoted_image_value_is_read_by_read_pins_and_the_guard(
             "image: " + quote + r"\1" + quote,
         ),
         (
-            ".github/actions/container-upgrade/action.yml",
+            ".github/workflows/_container-gates.yml",
             r"^([ \t]+)(pgvector/pgvector@sha256:[0-9a-f]{64})([ \t]+# pg17\b.*)$",
             r"\1" + quote + r"\2" + quote + r"\3",
         ),

@@ -32,6 +32,9 @@ the trigram index over ``search_text``, unaccent for the query side's folding.""
 
 PG19_UPGRADE_MARKER_PREFIX = "narrare-pg19-upgrade "
 
+REQUIRED_SERVER_MAJOR = 19
+MAX_SERVER_MAJOR = 19
+
 # Postgres SQLSTATE for insufficient_privilege — the extension pre-step's
 # one tolerable failure, because there the platform owns the step (D7).
 INSUFFICIENT_PRIVILEGE = "42501"
@@ -58,6 +61,23 @@ class MigrationOutcome:
 def default_config() -> Config:
     """The repo's alembic.ini; the URL arrives via NARRE_DATABASE_URL in env.py."""
     return Config(str(ALEMBIC_INI))
+
+
+def supports_server(version_num: int) -> bool:
+    """Whether a PostgreSQL `server_version_num` is this release's one server."""
+    return REQUIRED_SERVER_MAJOR * 10000 <= version_num < (MAX_SERVER_MAJOR + 1) * 10000
+
+
+def server_refusal(version_num: int) -> str:
+    """The refusal naming the supported server and the guide for an older one."""
+    major = version_num // 10000
+    return (
+        f"the server runs PostgreSQL {major} (server_version_num {version_num}); this release "
+        f"runs on PostgreSQL {REQUIRED_SERVER_MAJOR} only, as server_version_num "
+        f"{REQUIRED_SERVER_MAJOR * 10000} up to but excluding "
+        f"{(MAX_SERVER_MAJOR + 1) * 10000}. Moving an older server is described under "
+        '"Moving your own server to PostgreSQL 19" in docs/user/install.md.'
+    )
 
 
 async def ensure_extensions(database_url: str) -> None:

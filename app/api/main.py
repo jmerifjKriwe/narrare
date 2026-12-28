@@ -33,6 +33,7 @@ from app.api import error_handlers, static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, hostnames_of, validate_configuration
+from app.kernel.db.bootstrap import runtime_startup_checks
 from app.kernel.db.roles import verify_database_ready
 from app.kernel.db.session import CONFIG, DATABASE_URL, Session, engine
 from app.kernel.jobs.router import router as jobs_router
@@ -189,6 +190,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     started: list[StartupHook] = []
     ctx: StartupContext | None = None
     try:
+        await runtime_startup_checks(DATABASE_URL)
         await verify_database_ready(DATABASE_URL)
         validate_configuration()
         handlers = _job_handlers()

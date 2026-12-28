@@ -122,6 +122,9 @@ PINS: tuple[Pin, ...] = (
             # E2E, prepared server and readiness.
             (".github/workflows/_container-gates.yml", 3),
             (".github/actions/container-smoke/action.yml", 1),
+            ("docker-compose.dev.yml", 2),
+            ("docker-compose.release.yml", 1),
+            (".github/actions/container-upgrade/action.yml", 1),
         ),
         # `image:` sites and the bare ref a `docker run` line carries, minus
         # refs marked for other majors. A quoted YAML scalar is the same
@@ -134,11 +137,7 @@ PINS: tuple[Pin, ...] = (
     ),
     Pin(
         name="pgvector-pg17",
-        files=(
-            (".github/actions/container-upgrade/action.yml", 1),
-            ("docker-compose.dev.yml", 2),
-            ("docker-compose.release.yml", 1),
-        ),
+        files=((".github/workflows/_container-gates.yml", 1),),
         pattern=(
             r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
             r"['\"]?[ \t]+#[ \t]*pg17\b"

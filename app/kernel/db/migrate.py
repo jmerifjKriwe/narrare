@@ -56,7 +56,9 @@ from app.kernel.db.revisions import (
     ALEMBIC_INI,
     DUPLICATE_CATALOG,
     INSUFFICIENT_PRIVILEGE,
+    MAX_SERVER_MAJOR,
     REQUIRED_EXTENSIONS,
+    REQUIRED_SERVER_MAJOR,
     UNDEFINED_TABLE,
     MigrationOutcome,
     MigrationRefused,
@@ -67,6 +69,8 @@ from app.kernel.db.revisions import (
     head_revision,
     missing_extensions,
     register_models,
+    server_refusal,
+    supports_server,
 )
 from app.kernel.db.roles import (
     DatabaseNotReady,
@@ -100,7 +104,9 @@ __all__ = [
     "ALEMBIC_INI",
     "DUPLICATE_CATALOG",
     "INSUFFICIENT_PRIVILEGE",
+    "MAX_SERVER_MAJOR",
     "REQUIRED_EXTENSIONS",
+    "REQUIRED_SERVER_MAJOR",
     "UNDEFINED_TABLE",
     "DatabaseNotReady",
     "MigrationConfigurationError",
@@ -127,6 +133,8 @@ __all__ = [
     "prepare_database",
     "register_models",
     "resolve_migration_settings",
+    "server_refusal",
+    "supports_server",
     "verify_database_ready",
 ]
 
