@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session as OrmSession
 from app.kernel.db import testsupport
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterator
 
 DATABASE = testsupport.test_database()
 os.environ["NARRE_DATABASE_URL"] = testsupport.url_for(DATABASE)
@@ -112,20 +113,28 @@ def test_the_cli_is_a_dry_run_unless_write_is_given() -> None:
 
 
 @pytest.fixture(scope="session")
-def normalizer_schema() -> None:
+def normalizer_schema() -> Iterator[None]:
     """The run's test database, rebuilt from the models for the write tests.
 
     ``scripts/tests`` has no conftest of its own; app/conftest.py names the
     same per-run database in a full run, while ``just test-file`` collects this
     module alone. The module names it before the session module reads its URL
     at import, then ensures and rebuilds it here like the suites under ``app/``.
+    Attached runs refuse before touching the database, because the live
+    instance's one database is never reset. A standalone run drops the database
+    it created on teardown; in a full run app/conftest.py's session finish owns
+    the drop.
     """
     from asyncio import run
 
     from app.kernel.db.init import reset_schema
 
+    testsupport.require_unattached("the normalizer write tests")
     testsupport.ensure_database(DATABASE)
     run(reset_schema(testsupport.url_for(DATABASE)))
+    yield
+    if "app.conftest" not in sys.modules:
+        testsupport.drop_run_databases()
 
 
 @pytest.fixture
