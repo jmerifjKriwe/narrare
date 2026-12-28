@@ -169,13 +169,13 @@ def _sign_probability(better: int, worse: int) -> float:
     return min(1.0, 2 * tail / 2**n)
 
 
-def _interval(differences: list[float]) -> Interval | None:
-    """Central 95% percentile bootstrap of the paired mean."""
-    n = len(differences)
+def bootstrap_interval(values: list[float]) -> Interval | None:
+    """Central 95% percentile bootstrap of a mean over independent cases."""
+    n = len(values)
     if n < MIN_PAIRS_FOR_INTERVAL:
         return None
     rng = Random(0)  # noqa: S311 - reproducible resampling only
-    means = (fmean(rng.choices(differences, k=n)) for _ in range(2000))
+    means = (fmean(rng.choices(values, k=n)) for _ in range(2000))
     cuts = quantiles(means, n=40, method="inclusive")
     return Interval(cuts[0], cuts[-1])
 
@@ -199,7 +199,7 @@ def _summary(metric: str, pairs: list[Pair]) -> Summary:
     worse = sum(value < 0 for value in differences)
     if metric in _LOWER_IS_BETTER:
         better, worse = worse, better
-    interval = _interval(differences)
+    interval = bootstrap_interval(differences)
     return Summary(
         pairs=pairs,
         n_pairs_evaluable=len(differences),

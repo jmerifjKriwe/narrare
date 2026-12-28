@@ -45,15 +45,15 @@ SECRET_PATTERNS = (
 _DISPLAY_FIELDS = frozenset(f"model.{key}" for key in c.MODEL_FACTS if key != "provider_kind")
 
 
-def _has_secret(value: object) -> bool:
+def has_secret(value: object) -> bool:
     if isinstance(value, str):
         return any(pattern.search(value) for pattern in SECRET_PATTERNS)
     if isinstance(value, dict):
         return any(
-            _has_secret(k) or _has_secret(v) for k, v in cast("dict[str,object]", value).items()
+            has_secret(k) or has_secret(v) for k, v in cast("dict[str,object]", value).items()
         )
     if isinstance(value, list):
-        return any(_has_secret(item) for item in cast("list[object]", value))
+        return any(has_secret(item) for item in cast("list[object]", value))
     return False
 
 
@@ -113,10 +113,12 @@ def _boolean(value: object) -> bool:
     return type(value) is bool
 
 
-def _scorers(values: dict[str, str]) -> bool:
-    return all(
-        publish_label(name) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", version)
-        for name, version in values.items()
+def valid_scorer_versions(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        publish_label(name)
+        and isinstance(version, str)
+        and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", version)
+        for name, version in cast("dict[object, object]", value).items()
     )
 
 
@@ -164,7 +166,7 @@ EXPORT_PATTERNS: dict[str, Rule] = {
     "environment.hardware_class": lambda s: s in ("cpu", "gpu", "unknown"),
     "environment.ram_gb": _number,
     "repetitions": _positive,
-    "scorers": _scorers,
+    "scorers": valid_scorer_versions,
     "public_key": _hex,
     "cases[].case_id": _pattern("[a-z]+-[0-9]{2}-(de|en|fr)"),
     "cases[].text_id": _pattern("[a-z]+-[0-9]{2}"),
@@ -229,13 +231,13 @@ def _content(data: dict[str, Any], prefix: str = "", path: str = "") -> list[str
         field = path + key
         rule = prefix + key
         if rule in EXPORT_PATTERNS:
-            if rule not in _DISPLAY_FIELDS and _has_secret(value):
+            if rule not in _DISPLAY_FIELDS and has_secret(value):
                 problems.append(f"secret:{field}")
             if not EXPORT_PATTERNS[rule](value):
                 problems.append(f"invalid_content:{field}")
         elif rule == "totals.metrics":
             for metric, stats in value.items():
-                if _has_secret(metric):
+                if has_secret(metric):
                     problems.append("secret:totals.metrics.<field>")
                 if metric not in c.METRICS:
                     problems.append("invalid_content:totals.metrics.<field>")

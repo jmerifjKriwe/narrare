@@ -744,7 +744,8 @@ def totals(cases: Sequence[CaseResult]) -> Totals:
     }
 
 
-_ENVIRONMENT_CONDITIONS = ("postgres", "pgvector", "schema_revision", "lock_sha256")
+DATABASE_STATE_FIELDS = ("postgres", "pgvector", "schema_revision")
+_ENVIRONMENT_CONDITIONS = (*DATABASE_STATE_FIELDS, "lock_sha256")
 _DIRECT_CONDITIONS = (
     "dataset",
     "task",

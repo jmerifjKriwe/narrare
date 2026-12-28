@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest, TextProvider
     from app.kernel.testing.vendor import ChatVendor
 
+    from ..scoring import Values
+
 
 _CASE_FACTS = (
     "prompt_key",
@@ -260,7 +262,7 @@ class _BoundedProvider:
         product = self.product
         product.started_calls += 1
         product.claim_calls += 1
-        if product.claim_calls > 2:
+        if product.claim_calls > min(2, BOUNDS[product.task]):
             raise IsolationError("call_bound_exceeded")
         if product.fail_first_attempt and product.claim == 1 and product.claim_calls == 2:
             raise RuntimeError("synthetic_claim_failure")
@@ -282,6 +284,7 @@ class _Product:
         from app.capabilities.chat import turns
         from app.capabilities.knowledge.consistency import FINDINGS_SCHEMA
         from app.capabilities.knowledge.extraction import ENTITIES_SCHEMA
+        from app.capabilities.writing.proposals import REWRITE_TASK_KEY
         from app.kernel.auth import LOCAL_USER_ID
         from app.kernel.db.session import Session
         from app.kernel.evidence.hashing import configuration_hash, schema_fingerprint
@@ -292,18 +295,24 @@ class _Product:
             c.EXTRACTION: ENTITIES_SCHEMA,
             c.CONSISTENCY: FINDINGS_SCHEMA,
             c.INTERVIEW: turns.INTERVIEW_SCHEMA,
-        }[self.task]
+        }.get(self.task)
+        task_key = {
+            c.INTERVIEW: turns.CHAT_KEY,
+            c.REWRITE: REWRITE_TASK_KEY,
+        }.get(self.task, self.task)
         async with Session() as session:
-            resolved = await resolve_provider(
-                session, LOCAL_USER_ID, turns.CHAT_KEY if self.task == c.INTERVIEW else self.task
-            )
+            resolved = await resolve_provider(session, LOCAL_USER_ID, task_key)
             if not isinstance(resolved, ResolvedProvider):
                 raise IsolationError("provider_not_configured")
-            fingerprint = await prompt_fingerprint(session, LOCAL_USER_ID, self.task, novel_id)
+            fingerprint = (
+                await prompt_fingerprint(session, LOCAL_USER_ID, self.task, novel_id)
+                if schema is not None
+                else None
+            )
         return {
             "prompt_key": self.task,
             "prompt_version": fingerprint,
-            "schema_version": schema_fingerprint(schema),
+            "schema_version": schema_fingerprint(schema) if schema is not None else None,
             "provider_kind": resolved.kind,
             "model": resolved.model,
             "model_revision": None,
@@ -415,10 +424,14 @@ class _Product:
     async def operation(
         self, client: AsyncClient, payload: dict[str, Any], *, preview: bool
     ) -> dict[str, Any]:
-        novel_id, chapter_id = await self._seed(client, payload)
         self.events.clear()
         self.started_calls = 0
         self.claim_calls = 0
+        if self.task == c.REWRITE:
+            if preview:
+                raise IsolationError("unsupported_preview")
+            return await self._rewrite(client, payload)
+        novel_id, chapter_id = await self._seed(client, payload)
         if self.task == c.INTERVIEW:
             if preview:
                 raise IsolationError("unsupported_preview")
@@ -618,23 +631,7 @@ class _Product:
         facts: dict[str, Any],
         usage: dict[str, Any],
     ) -> dict[str, Any]:
-        if self.claim_calls > 2 or self.started_calls > BOUNDS[self.task]:
-            raise IsolationError("call_bound_exceeded")
-        calls: list[c.CallRecord] = [
-            {
-                "seq": index,
-                "role": ("attempt" if attempts > 1 else "primary" if index == 1 else "retry"),
-                "outcome": event["status"],
-                "http_status": None,
-                "latency_ms": event["latency_ms"],
-                "input_tokens": event["input_tokens"],
-                "output_tokens": event["output_tokens"],
-                "cost_usd": event["cost"],
-                "error_code": event["error_code"],
-            }
-            for index, event in enumerate(self.events, start=1)
-        ]
-        booked = await self._bookings()
+        calls, booked, complete = await self._capture_calls(attempts)
         if prediction is None:
             outcome = "error"
         elif any(
@@ -659,7 +656,7 @@ class _Product:
             [],
             elapsed,
             attempts,
-            bool(calls) and booked == len(calls) == self.started_calls,
+            complete,
             calls,
             {},
             None,
@@ -671,6 +668,129 @@ class _Product:
             "output": output._asdict(),
             "observed": _with_origins(facts),
             "usage_snapshot": usage,
+            "booked_calls": booked,
+        }
+
+    async def _capture_calls(self, attempts: int) -> tuple[list[c.CallRecord], int, bool]:
+        if self.claim_calls > min(2, BOUNDS[self.task]) or self.started_calls > BOUNDS[self.task]:
+            raise IsolationError("call_bound_exceeded")
+        calls: list[c.CallRecord] = [
+            {
+                "seq": index,
+                "role": ("attempt" if attempts > 1 else "primary" if index == 1 else "retry"),
+                "outcome": event["status"],
+                "http_status": None,
+                "latency_ms": event["latency_ms"],
+                "input_tokens": event["input_tokens"],
+                "output_tokens": event["output_tokens"],
+                "cost_usd": event["cost"],
+                "error_code": event["error_code"],
+            }
+            for index, event in enumerate(self.events, start=1)
+        ]
+        booked = await self._bookings()
+        return calls, booked, bool(calls) and booked == len(calls) == self.started_calls
+
+    async def _rewrite(self, client: AsyncClient, payload: dict[str, Any]) -> dict[str, Any]:
+        from app.capabilities.writing import proposals
+        from app.capabilities.writing.textdiff import apply_hunks
+        from app.kernel.content import canonicalize
+        from app.kernel.content.profiles import SCENE_PROFILE_ID
+        from app.kernel.evidence.hashing import configuration_hash
+
+        self.claim = 1
+        passage: str = payload["passage"]
+        novel = await _json(client, "POST", "/api/writing/novels", json={"title": "Rewrite proof"})
+        chapter = await _json(
+            client, "POST", f"/api/writing/novels/{novel['id']}/chapters", json={"title": "Passage"}
+        )
+        scene = await _json(
+            client, "POST", f"/api/writing/chapters/{chapter['id']}/scenes", json={"body": passage}
+        )
+        facts: dict[str, Any] = dict.fromkeys(_CASE_FACTS)
+        facts["prompt_key"] = self.task
+        require = proposals.require_provider
+
+        async def metered(*args: Any, **kwargs: Any):
+            resolved = await require(*args, **kwargs)
+            facts.update(
+                provider_kind=resolved.kind,
+                model=resolved.model,
+                model_config_hash=configuration_hash(resolved),
+            )
+            return replace(
+                resolved, provider=cast("TextProvider", _BoundedProvider(resolved.provider, self))
+            )
+
+        async def audit(**kwargs: Any) -> None:
+            if kwargs["task_key"] != proposals.REWRITE_TASK_KEY:
+                raise IsolationError("wrong_audit_task")
+            await self._audit(**kwargs)
+
+        started = monotonic()
+        with (
+            patch.object(proposals, "require_provider", metered),
+            patch.object(proposals, "book_attempt", audit),
+        ):
+            try:
+                response = await client.post(
+                    f"/api/writing/novels/{novel['id']}/scenes/{scene['id']}/proposals",
+                    json={
+                        "passage": passage,
+                        "instruction": payload["instruction"],
+                        "expected_version": scene["body_version"],
+                    },
+                )
+                result = response.json() if response.is_success else None
+            except IsolationError:
+                raise
+            except Exception:
+                result = None
+        elapsed = round((monotonic() - started) * 1000)
+        calls, booked, complete = await self._capture_calls(1)
+        outcome = "error"
+        answer = None
+        scores: Values = {}
+        if result is not None:
+            proposal = result["proposal"]
+            if proposal is None:
+                answer, outcome = passage, "unchanged"
+            else:
+                answer = apply_hunks(
+                    proposal["base_passage"],
+                    [
+                        (hunk["base_start"], hunk["base_end"], hunk["replacement"])
+                        for hunk in proposal["hunks"]
+                    ],
+                )
+                outcome = "ok"
+                for field in ("prompt_version", "schema_version"):
+                    facts[field] = proposal[field]
+            canonical = canonicalize(answer, SCENE_PROFILE_ID).text
+            scores = {
+                "canonical_stable": int(canonical == answer),
+                "canonical_delta_chars": abs(len(canonical) - len(answer)),
+            }
+        output = UnitOutput(
+            None,
+            answer,
+            outcome,
+            "task_failed" if outcome == "error" else None,
+            [],
+            elapsed,
+            1,
+            complete,
+            calls,
+            scores,
+            None,
+            facts["prompt_version"],
+            facts["schema_version"],
+            None,
+        )
+        return {
+            "output": output._asdict(),
+            "observed": _with_origins(facts),
+            "usage_snapshot": {},
             "booked_calls": booked,
         }
 
@@ -697,9 +817,10 @@ def _configure(stack: ExitStack, start: dict[str, Any], ports: set[int]) -> Chat
         url = stand.base_url
         model, key = "chat-stand-in", "stand-in-not-a-key"
         answers = start["answers"] or [
-            '{"reply":"No proposal.","slots":{}}'
-            if start["task"] == c.INTERVIEW
-            else '{"items":[]}'
+            {
+                c.INTERVIEW: '{"reply":"No proposal.","slots":{}}',
+                c.REWRITE: "Synthetische Antwort.",
+            }.get(start["task"], '{"items":[]}')
         ]
         original = vendor._chat_frames  # pyright: ignore[reportPrivateUsage]
         index = 0

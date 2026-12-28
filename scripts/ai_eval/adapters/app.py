@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from ..dataset import Dataset, Unit
 
-BOUNDS = {c.EXTRACTION: 4, c.CONSISTENCY: 4, c.INTERVIEW: 2}
+BOUNDS = {c.EXTRACTION: 4, c.CONSISTENCY: 4, c.INTERVIEW: 2, c.REWRITE: 1}
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 DB_PREFIX = "narrare_ai_eval"
 
@@ -355,7 +355,7 @@ class AppAdapter:
                 "path": variant,
                 "code_version": code_version,
                 "stream": True,
-                "repair_retry": True,
+                "repair_retry": self.task != c.REWRITE,
             },
             declared=declarations,
             scorers=scorers,
@@ -368,6 +368,23 @@ class AppAdapter:
             record["limitations"] = list(
                 dict.fromkeys([*record["limitations"], "calls_not_persisted"])
             )
+        if self.task == c.REWRITE:
+            versions = next(
+                (case for case in record["cases"] if case["prompt_version"] is not None), None
+            )
+            record["prompt"] = (
+                {"key": c.REWRITE, "fingerprint": versions["prompt_version"]}
+                if versions is not None
+                else {"key": None, "fingerprint": None}
+            )
+            record["output_schema"] = {
+                "fingerprint": versions["schema_version"] if versions is not None else None
+            }
+            if any(case["outcome"] == "unchanged" for case in record["cases"]):
+                record["limitations"] = list(
+                    dict.fromkeys([*record["limitations"], "versions_not_recorded_for_unchanged"])
+                )
+            record["compatibility_key"] = c.compatibility_key(record)
         return record
 
     def _unit(self, op: str, unit: Unit, repetition: int = 1) -> dict[str, Any]:
@@ -401,6 +418,7 @@ class AppAdapter:
             self.observed[key] != value
             for key, value in self._baseline.items()
             if key != config
+            and not (self.task == c.REWRITE and key in ("prompt_version", "schema_version"))
             and (output.outcome != "error" or self.observed[key]["value"] is not None)
         ):
             raise IsolationError("mixed_product_conditions")

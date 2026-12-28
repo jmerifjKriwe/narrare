@@ -73,6 +73,24 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     report = commands.add_parser("report", allow_abbrev=False)
     report.add_argument("--root", type=Path, default=REPORTS)
     report.add_argument("--local", action="store_true")
+    human = commands.add_parser("human", allow_abbrev=False)
+    review = human.add_subparsers(dest="review", required=True)
+    rewrite = review.add_parser("prepare-rewrite", allow_abbrev=False)
+    for side in ("a", "b"):
+        rewrite.add_argument(f"run_{side}", type=Path, help="Local rewrite run record.")
+        rewrite.add_argument(f"raw_dir_{side}", type=Path, help="Root supplied to run --keep-raw.")
+    rewrite.add_argument("--raters", type=int, default=1)
+    knowledge = review.add_parser("prepare-knowledge", allow_abbrev=False)
+    knowledge.add_argument("run", type=Path, help="Local knowledge run record.")
+    knowledge.add_argument("raw_dir", type=Path, help="Root supplied to run --keep-raw.")
+    knowledge.add_argument("--n", type=int, required=True)
+    tally = review.add_parser("tally", allow_abbrev=False)
+    tally.add_argument("dir", type=Path)
+    for subcommand in (rewrite, knowledge, tally):
+        subcommand.add_argument("--out", type=Path, required=True)
+    for subcommand in (rewrite, knowledge):
+        subcommand.add_argument("--seed", type=int, required=True)
+        subcommand.description = "Prepare a sheet in an existing private mode-0700 directory."
     export_requests = commands.add_parser("export-requests", allow_abbrev=False)
     export_requests.add_argument("--dataset", required=True)
     export_requests.add_argument("--task", required=True, choices=c.TASK_KEYS)
@@ -129,7 +147,10 @@ def _guard(args: argparse.Namespace) -> None:
             or any(ord(ch) <= 32 for ch in args.base_url)
         ):
             raise ValueError("invalid_target")
-    if args.adapter not in ("fake", "openai-compatible") or args.provider is not None:
+    if args.adapter == "app" and args.task == c.REWRITE:
+        if args.provider not in ("fake", "stand-in", "environment") or args.max_calls is None:
+            raise ValueError("invalid_app_plan")
+    elif args.adapter not in ("fake", "openai-compatible") or args.provider is not None:
         raise ValueError("unsupported_adapter")
 
 
@@ -261,7 +282,28 @@ async def _run(args: argparse.Namespace) -> int:
         }.items()
         if value is not None
     }
-    if args.adapter == "openai-compatible":
+    if args.adapter == "app":
+        from .adapters.app import AppAdapter
+
+        with AppAdapter(
+            args.task,
+            provider=args.provider,
+            base_url=args.base_url,
+            model=args.model,
+            api_key_env=args.api_key_env,
+        ) as adapter:
+            record = await adapter.run(
+                data,
+                repetitions=args.repetitions,
+                variant=args.variant,
+                code_version="unknown",
+                declared=declared,
+                scorers={"domain": "1", "hygiene": "1"},
+                max_calls=args.max_calls,
+                note=args.note,
+                keep_raw=args.keep_raw,
+            )
+    elif args.adapter == "openai-compatible":
         from .adapters.openai_compatible import OpenAICompatibleAdapter
 
         adapter = OpenAICompatibleAdapter(args.base_url or "", args.model or "")
@@ -497,6 +539,41 @@ def _report_command(root: Path, local: bool) -> int:
     return 0
 
 
+def _human_command(args: argparse.Namespace) -> int:
+    from . import human
+
+    try:
+        if args.review == "prepare-rewrite":
+            path = human.prepare_rewrite(
+                args.run_a,
+                args.raw_dir_a,
+                args.run_b,
+                args.raw_dir_b,
+                raters=args.raters,
+                seed=args.seed,
+                out_dir=args.out,
+            )
+        elif args.review == "prepare-knowledge":
+            path = human.prepare_knowledge(
+                args.run,
+                args.raw_dir,
+                n=args.n,
+                seed=args.seed,
+                out_dir=args.out,
+            )
+        else:
+            result = human.tally(args.dir)
+            path = args.out
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
+                stream.write("\n")
+    except human.HumanError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    print(f"review={path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _arguments(argv)
@@ -520,6 +597,8 @@ def main(argv: list[str] | None = None) -> int:
             return _comparison_command(args.a, args.b, tuple(args.allow), args.out)
         if args.command == "report":
             return _report_command(args.root, args.local)
+        if args.command == "human":
+            return _human_command(args)
         if args.command == "export-requests":
             asyncio.run(export_requests(args.dataset, args.task, args.split))
             return 0

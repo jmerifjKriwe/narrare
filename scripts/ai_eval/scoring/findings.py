@@ -43,12 +43,10 @@ def _locates(quotes: list[list[Span]], pair: list[list[Span]]) -> bool:
     return bool(sides[0] and sides[1] and len(sides[0] | sides[1]) >= 2)
 
 
-def score(
-    items: Sequence[Row] | None, reference: Row, sources: Sequence[str], *, outcome: str
-) -> Score:
-    if outcome != "ok" or not items:
-        return finish(CONSISTENCY, reference, "abstain" if outcome == "ok" else outcome, {}, [])
-
+def locate(
+    items: Sequence[Row], reference: Row, sources: Sequence[str]
+) -> tuple[dict[int, int], list[list[int]], int, int]:
+    """Share the exact evidence matching between the scorer and the private check."""
     bodies = list(map(norm, sources))
     refs: list[Row] = reference["findings"]
     pairs = [[_spans(q, bodies) for q in ref["quotes"]] for ref in refs]
@@ -64,7 +62,17 @@ def score(
                 evidence.append(spans)
         options.append([i for i, pair in enumerate(pairs) if _locates(evidence, pair)])
 
-    matches = assignment(options)
+    return assignment(options), options, valid, total
+
+
+def score(
+    items: Sequence[Row] | None, reference: Row, sources: Sequence[str], *, outcome: str
+) -> Score:
+    if outcome != "ok" or not items:
+        return finish(CONSISTENCY, reference, "abstain" if outcome == "ok" else outcome, {}, [])
+
+    refs: list[Row] = reference["findings"]
+    matches, options, valid, total = locate(items, reference, sources)
     hints: list[str] = []
     hits = 0
     for i, ref in matches.items():

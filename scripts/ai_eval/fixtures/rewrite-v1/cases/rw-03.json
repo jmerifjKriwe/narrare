@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-03",
+  "title": "Inventar für den Sommer",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Von dem Sommer blieben in der Werkstatt drei Dinge. Zuerst der grüne Zollstock, den Vater immer auf den falschen Zentimeter eingestellt ließ. Dann ein Glas mit Schrauben, dessen Deckel er aus Höflichkeit vor störrischen Gewinden nie fest zudrehte. Zuletzt der kleine Schemel am Fenster. Er trug zwei blanke Stellen auf dem Brett, wo ich mir beim Warten die Fersen gerieben hatte. Alles andere konnte der Händler mitnehmen.",
+      "instruction": "Schreibe im trockenen Ton eines Inventarverzeichnisses. Lass die Zuneigung der Erzählerin nur durch die Gegenstände und ihre Reihenfolge erkennen."
+    }
+  }
+}
