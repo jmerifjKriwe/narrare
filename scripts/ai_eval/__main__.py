@@ -1,4 +1,4 @@
-"""Advisory AI evaluation command. Only the offline harness is available."""
+"""Advisory AI evaluation commands."""
 
 from __future__ import annotations
 
@@ -13,14 +13,27 @@ import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NoReturn, cast
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from . import contract as c
 from . import runner
 from .dataset import load_dataset
-from .describe import compare
+from .describe import check_comparable, compare
+from .export import ExportWriteError, export
+from .report import (
+    REPORTS,
+    build_local_report,
+    build_report,
+    changed_paths,
+    comparison_json,
+    comparison_table,
+    dependency_changes,
+    load_curated,
+    write_report,
+)
+from .validate import read_checked, validate_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -28,7 +41,7 @@ if TYPE_CHECKING:
     from .dataset import Dataset
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-RUNS = Path("docs/superpowers/reports/ai-eval/runs")
+RUNS = REPORTS / "runs"
 
 
 class _Parser(argparse.ArgumentParser):
@@ -44,6 +57,22 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     prove.add_argument("target", choices=["harness"])
     validate = commands.add_parser("validate", allow_abbrev=False)
     validate.add_argument("record", type=Path)
+    validate.add_argument(
+        "--channel", choices=("local", "published", "submissions"), default="local"
+    )
+    projection = commands.add_parser("export", allow_abbrev=False)
+    projection.add_argument("record", type=Path)
+    projection.add_argument("--out", type=Path, default=REPORTS / "published")
+    projection.add_argument("--publish-model")
+    projection.add_argument("--publish-fact", nargs=2, action="append", default=[])
+    comparison = commands.add_parser("compare", allow_abbrev=False)
+    comparison.add_argument("a", type=Path)
+    comparison.add_argument("b", type=Path)
+    comparison.add_argument("--allow", nargs="+", action="extend", default=[])
+    comparison.add_argument("--out", type=Path)
+    report = commands.add_parser("report", allow_abbrev=False)
+    report.add_argument("--root", type=Path, default=REPORTS)
+    report.add_argument("--local", action="store_true")
     export_requests = commands.add_parser("export-requests", allow_abbrev=False)
     export_requests.add_argument("--dataset", required=True)
     export_requests.add_argument("--task", required=True, choices=c.TASK_KEYS)
@@ -134,7 +163,10 @@ async def _fake(
             "stream": False,
             "repair_retry": False,
         },
-        declared=declared or {},
+        declared={
+            "python": f"{sys.version_info.major}.{sys.version_info.minor}",
+            **(declared or {}),
+        },
         scorers={"domain": "1", "hygiene": "1"},
         limitations=[],
         note=note,
@@ -177,19 +209,33 @@ def _offline_proof() -> Generator[Callable[[], None]]:
 
 
 async def prove_harness() -> int:
-    """Prove the local contract and comparison on development data only."""
+    """Prove the local and public contracts on development data only."""
     with _offline_proof() as check, TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        published = root / "published"
+        count = 0
         for task in (c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW):
             data = load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev")
             records: list[c.RunRecord] = []
             for behaviour in ("empty", "broken"):
                 record = await _fake(data, task, behaviour)
                 check()
-                path = runner.write_record(record, Path(tmp))
+                path = runner.write_record(record, root / "runs")
+                if validate_file(path, datasets_root=FIXTURES).problems:
+                    raise ValueError("invalid_harness_record")
+                projection = export(path, datasets_root=FIXTURES, out_dir=published)
+                if validate_file(projection, datasets_root=FIXTURES, channel="published").problems:
+                    raise ValueError("invalid_harness_projection")
                 print("validated", path.name)
                 records.append(record)
+                count += 1
             result = compare(*records, allow=("execution.path",))
             print(f"compared cases={result.n_cases}")
+        markdown = build_report(published, root / "submissions", [], datasets_root=FIXTURES)
+        if markdown.count("| published |") != count:
+            raise ValueError("invalid_harness_report")
+        write_report(markdown, root / "RESULTS.md")
+        print(f"reported proofs={count}")
     return 0
 
 
@@ -367,14 +413,87 @@ def _open_export_split(dataset_id: str, split: str) -> int:
         os.close(base_fd)
 
 
-def _validate_command(record: Path) -> int:
-    from .validate import validate_file
-
-    result = validate_file(record, datasets_root=FIXTURES)
+def _validate_command(record: Path, channel: str) -> int:
+    result = validate_file(record, datasets_root=FIXTURES, channel=channel)
     print(result.verdict)
     if result.problems:
         print(", ".join(result.problems), file=sys.stderr)
         return 2
+    return 0
+
+
+def _comparison_command(a: Path, b: Path, allow: tuple[str, ...], out: Path | None) -> int:
+    checked_a, raw_a = read_checked(a, datasets_root=FIXTURES, channel="local")
+    checked_b, raw_b = read_checked(b, datasets_root=FIXTURES, channel="local")
+    if checked_a.problems or checked_b.problems:
+        for side, checked in (("A", checked_a), ("B", checked_b)):
+            if checked.problems:
+                print(f"{side}: {', '.join(checked.problems)}", file=sys.stderr)
+        return 2
+    left, right = cast("c.RunRecord", raw_a), cast("c.RunRecord", raw_b)
+    differences = check_comparable(left, right, allow=())
+    permitted = set(c.LEAF_PATHS).intersection(allow)
+    allowed = tuple(path for path in differences if path in permitted)
+    problems = [path for path in differences if path not in permitted]
+    if set(allow) - permitted:
+        problems.append("invalid_allowance")
+    if problems:
+        safe = dict.fromkeys(
+            "scorers.<field>" if problem.startswith("scorers.") else problem for problem in problems
+        )
+        print(f"refused: {', '.join(safe)}", file=sys.stderr)
+        if allowed:
+            print(f"Allowed differences: {', '.join(allowed)}", file=sys.stderr)
+        return 2
+    result = compare(left, right, allow=allow)
+    uncontrolled: dict[str, object] = {}
+    if {"execution.code_version", "environment.lock_sha256"}.intersection(allow):
+        code_a, code_b = left["execution"]["code_version"], right["execution"]["code_version"]
+        try:
+            uncontrolled.update(changed_paths(code_a, code_b))
+            uncontrolled["dependency_changes"] = dependency_changes(code_a, code_b)
+        except ValueError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+    if out is not None:
+        if out.resolve() in (a.resolve(), b.resolve()):
+            raise ValueError("unsafe_output")
+        write_report(comparison_json(result, allow=allowed, uncontrolled=uncontrolled), out)
+    if allowed:
+        print(f"Allowed differences: {', '.join(allowed)}")
+    if uncontrolled:
+        print("Uncontrolled changes (between recorded Git commits):")
+        print(json.dumps(uncontrolled, sort_keys=True))
+    print(
+        comparison_table(
+            result,
+            consistency=left["task"] == c.CONSISTENCY,
+            calls_incomplete=any(
+                not case["calls_complete"] for record in (left, right) for case in record["cases"]
+            ),
+        )
+    )
+    return 0
+
+
+def _report_command(root: Path, local: bool) -> int:
+    manifest = root / "curated.json"
+    curated = (
+        load_curated(manifest, datasets_root=FIXTURES)
+        if manifest.exists() or manifest.is_symlink()
+        else []
+    )
+    published, submissions = root / "published", root / "submissions"
+    if local:
+        print(
+            build_local_report(
+                root / "runs", published, submissions, curated, datasets_root=FIXTURES
+            ),
+            end="",
+        )
+    else:
+        markdown = build_report(published, submissions, curated, datasets_root=FIXTURES)
+        write_report(markdown, root / "RESULTS.md")
     return 0
 
 
@@ -384,7 +503,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "prove":
             return asyncio.run(prove_harness())
         if args.command == "validate":
-            return _validate_command(args.record)
+            return _validate_command(args.record, args.channel)
+        if args.command == "export":
+            facts = dict(args.publish_fact)
+            if len(facts) != len(args.publish_fact):
+                raise ValueError("duplicate_publish_fact")
+            export(
+                args.record,
+                datasets_root=FIXTURES,
+                out_dir=args.out,
+                publish_model=args.publish_model,
+                publish_facts=facts,
+            )
+            return 0
+        if args.command == "compare":
+            return _comparison_command(args.a, args.b, tuple(args.allow), args.out)
+        if args.command == "report":
+            return _report_command(args.root, args.local)
         if args.command == "export-requests":
             asyncio.run(export_requests(args.dataset, args.task, args.split))
             return 0
@@ -394,6 +529,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
+    except ExportWriteError:
+        print("export_write_failed", file=sys.stderr)
+        return ExportWriteError.exit_code
     except ValueError, FileNotFoundError, PermissionError, NotADirectoryError, FileExistsError:
         print("refused", file=sys.stderr)
         return 2
