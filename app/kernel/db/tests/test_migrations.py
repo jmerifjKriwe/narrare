@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import threading
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from os import environ, pathsep, utime
 from pathlib import Path
@@ -38,7 +37,7 @@ from alembic.script import ScriptDirectory
 from cryptography.fernet import Fernet
 from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError, ProgrammingError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.auth import LOCAL_USER_ID
@@ -46,7 +45,6 @@ from app.kernel.db import backup as backup_module
 from app.kernel.db import migrate as migrate_module
 from app.kernel.db import testsupport
 from app.kernel.db.backup import BackupFailed, backup_command, dump_database
-from app.kernel.db.bootstrap import promotion_marker, runtime_startup_checks
 from app.kernel.db.init import reset_schema
 from app.kernel.db.migrate import (
     UNDEFINED_TABLE,
@@ -63,12 +61,11 @@ from app.kernel.db.revisions import (
     server_refusal,
     supports_server,
 )
-from app.kernel.db.roles import DatabaseNotReady, verify_database_ready
 from app.kernel.db.testsupport import drop_every_table
 from app.kernel.secrets import KeyUnavailableError, load_key, save_key
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Iterator
+    from collections.abc import Iterator
     from typing import IO
 
     from alembic.config import Config
@@ -3174,13 +3171,8 @@ async def test_a_foreign_table_is_refused_by_the_bootstrap_check(url: str, legac
 
 
 # ---------------------------------------------------------------------------
-# PostgreSQL 19 requirement, compose guard markers and bound verification
+# PostgreSQL 19 requirement
 # ---------------------------------------------------------------------------
-
-PG19_PREFIX = "narrare-pg19-upgrade "
-PROMOTION_RUN = "0123456789abcdef0123456789abcdef"
-PROMOTION_UTC = "20261228T120000000000Z"
-OTHER_RUN = "fedcba9876543210fedcba9876543210"
 
 
 def test_server_major_is_exactly_19() -> None:
@@ -3197,315 +3189,6 @@ def test_server_major_is_exactly_19() -> None:
     newer = server_refusal(200000)
     assert "190000" in newer and "200000" in newer
     assert "20" in newer
-
-
-async def _set_database_comment(url: str, comment: str | None) -> None:
-    database = (make_url(url).database or "").replace('"', '""')
-    value = "NULL" if comment is None else "'" + comment.replace("'", "''") + "'"
-    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
-    try:
-        async with engine.connect() as connection:
-            await connection.exec_driver_sql(f'COMMENT ON DATABASE "{database}" IS {value}')
-    finally:
-        await engine.dispose()
-
-
-async def _database_admin(url: str, action: str) -> None:
-    database = (make_url(url).database or "").replace('"', '""')
-    engine = create_async_engine(testsupport.admin_url("postgres"), isolation_level="AUTOCOMMIT")
-    try:
-        async with engine.connect() as connection:
-            await connection.exec_driver_sql(f'ALTER DATABASE "{database}" {action}')
-    finally:
-        await engine.dispose()
-
-
-@asynccontextmanager
-async def _pg19_marker(url: str, marker: str | None) -> AsyncGenerator[None]:
-    await _set_database_comment(url, marker)
-    try:
-        yield
-    finally:
-        await _set_database_comment(url, None)
-
-
-async def _replay_to(url: str, revision: str) -> None:
-    await drop_every_table(url)
-    await asyncio.to_thread(command.upgrade, alembic_config(url), revision)
-
-
-def _previous_revision() -> str:
-    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
-    assert revision is not None
-    previous = revision.down_revision
-    if isinstance(previous, tuple):
-        previous = previous[0]
-    assert isinstance(previous, str)
-    return previous
-
-
-async def _boot_runtime(url: str) -> None:
-    await runtime_startup_checks(url)
-    await verify_database_ready(url)
-
-
-async def test_an_unreleased_promotion_refuses_a_regular_start(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    previous = _previous_revision()
-    await _replay_to(url, previous)
-    marker = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    try:
-        async with _pg19_marker(url, marker):
-            with pytest.raises(MigrationRefused) as refused:
-                await prepare_database(url, backup=False)
-            assert "awaits its decision" in str(refused.value)
-            assert PROMOTION_RUN in str(refused.value)
-            with pytest.raises(MigrationRefused) as runtime_refused:
-                await runtime_startup_checks(url)
-            assert "awaits its decision" in str(runtime_refused.value)
-            assert await _version_row(url) == previous
-    finally:
-        await _replay_to(url, "head")
-
-
-async def test_the_bound_verification_start_is_allowed(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-    async with _pg19_marker(url, marker):
-        await _boot_runtime(url)
-        engine = create_async_engine(url)
-        try:
-            async with engine.connect() as connection:
-                assert await promotion_marker(connection) == marker
-                assert await connection.scalar(text("SELECT 1")) == 1
-        finally:
-            await engine.dispose()
-
-
-async def test_the_verification_start_reads_only(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-    try:
-        async with _pg19_marker(url, marker):
-            await _database_admin(url, "SET default_transaction_read_only = on")
-            try:
-                await _boot_runtime(url)
-                engine = create_async_engine(url)
-                try:
-                    async with engine.connect() as connection:
-                        assert (
-                            await connection.scalar(text("SHOW default_transaction_read_only"))
-                            == "on"
-                        )
-                        with pytest.raises(SQLAlchemyError) as failed:
-                            await connection.execute(
-                                text("CREATE TABLE read_only_probe (id integer)")
-                            )
-                        assert "read-only" in str(failed.value).lower()
-                finally:
-                    await engine.dispose()
-            finally:
-                await _database_admin(url, "RESET default_transaction_read_only")
-            previous = _previous_revision()
-            engine = create_async_engine(url)
-            try:
-                async with engine.begin() as connection:
-                    await connection.execute(
-                        text("UPDATE alembic_version SET version_num = :revision"),
-                        {"revision": previous},
-                    )
-            finally:
-                await engine.dispose()
-            with pytest.raises(DatabaseNotReady) as refused:
-                await _boot_runtime(url)
-            message = str(refused.value)
-            assert previous in message and head_revision() in message
-    finally:
-        await _replay_to(url, "head")
-
-
-async def test_the_bound_migration_run_upgrades_a_migrating_database(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _replay_to(url, _previous_revision())
-    marker = f"{PG19_PREFIX}migrating {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-    async with _pg19_marker(url, marker):
-        outcome = await prepare_database(url, backup=False)
-        assert outcome.to_revision == head_revision()
-        assert await _version_row(url) == head_revision()
-
-
-async def test_the_migration_run_is_refused_on_a_promoted_database(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-    async with _pg19_marker(url, marker):
-        with pytest.raises(MigrationRefused, match="awaits its decision"):
-            await prepare_database(url, backup=False)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_a_released_promotion_boots(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}released {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, marker):
-        await _boot_runtime(url)
-        outcome = await prepare_database(url, backup=False)
-        assert outcome.from_revision == head_revision()
-        assert await _version_row(url) == head_revision()
-
-
-async def test_a_returned_promotion_is_refused(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}returned {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, marker):
-        with pytest.raises(MigrationRefused) as refused:
-            await prepare_database(url, backup=False)
-        message = str(refused.value)
-        assert f"returned to PostgreSQL 17 on {PROMOTION_UTC}" in message
-        assert "kept for recovery only" in message
-        assert "upgrade_postgres_17_to_19.sh" in message
-        with pytest.raises(MigrationRefused) as runtime_refused:
-            await runtime_startup_checks(url)
-        assert "kept for recovery only" in str(runtime_refused.value)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_a_stale_promotion_is_refused(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    await _replay_to(url, "head")
-    marker = f"{PG19_PREFIX}stale {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, marker):
-        with pytest.raises(MigrationRefused) as refused:
-            await prepare_database(url, backup=False)
-        message = str(refused.value)
-        assert "changed after its dump" in message
-        assert f"(stale {PROMOTION_UTC})" in message
-        assert "Run upgrade_postgres_17_to_19.sh again for a new migration." in message
-        with pytest.raises(MigrationRefused) as runtime_refused:
-            await runtime_startup_checks(url)
-        assert "changed after its dump" in str(runtime_refused.value)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_a_database_without_marker_boots(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    await _replay_to(url, "head")
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, None):
-        await _boot_runtime(url)
-        outcome = await prepare_database(url, backup=False)
-        assert outcome.from_revision == head_revision()
-        engine = create_async_engine(url)
-        try:
-            async with engine.connect() as connection:
-                assert await promotion_marker(connection) is None
-        finally:
-            await engine.dispose()
-    async with _pg19_marker(url, "ordinary database comment"):
-        await _boot_runtime(url)
-        engine = create_async_engine(url)
-        try:
-            async with engine.connect() as connection:
-                assert await promotion_marker(connection) is None
-        finally:
-            await engine.dispose()
-
-
-@pytest.mark.parametrize(
-    ("stage", "marker"),
-    [
-        ("scratch", f"{PG19_PREFIX}scratch {PROMOTION_RUN}"),
-        ("restored", f"{PG19_PREFIX}restored {PROMOTION_RUN}"),
-        ("previous", f"{PG19_PREFIX}previous {PROMOTION_RUN}"),
-        ("abandoned", f"{PG19_PREFIX}abandoned {PROMOTION_RUN} {PROMOTION_UTC}"),
-        ("discarded", f"{PG19_PREFIX}discarded {PROMOTION_RUN} {PROMOTION_UTC}"),
-        ("migrated", f"{PG19_PREFIX}migrated {PROMOTION_RUN} a→b"),
-    ],
-)
-async def test_an_open_migration_marker_is_refused(
-    url: str,
-    monkeypatch: pytest.MonkeyPatch,
-    stage: str,
-    marker: str,
-) -> None:
-    await _replay_to(url, "head")
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, marker):
-        with pytest.raises(MigrationRefused) as refused:
-            await prepare_database(url, backup=False)
-        assert "open migration" in str(refused.value)
-        assert stage in str(refused.value)
-        with pytest.raises(MigrationRefused) as runtime_refused:
-            await runtime_startup_checks(url)
-        assert "open migration" in str(runtime_refused.value)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_mismatched_markers_and_entry_points_are_refused(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _replay_to(url, "head")
-    promoted = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    migrating = f"{PG19_PREFIX}migrating {PROMOTION_RUN} {PROMOTION_UTC}"
-    async with _pg19_marker(url, promoted):
-        monkeypatch.setenv("NARRE_MIGRATION_VERIFY", OTHER_RUN)
-        with pytest.raises(MigrationRefused, match="awaits its decision"):
-            await runtime_startup_checks(url)
-        with pytest.raises(MigrationRefused, match="awaits its decision"):
-            await prepare_database(url, backup=False)
-        monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-        with pytest.raises(MigrationRefused, match="awaits its decision"):
-            await prepare_database(url, backup=False)
-    async with _pg19_marker(url, migrating):
-        monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-        with pytest.raises(MigrationRefused, match="open migration"):
-            await prepare_database(url, backup=False)
-        monkeypatch.setenv("NARRE_MIGRATION_VERIFY", OTHER_RUN)
-        with pytest.raises(MigrationRefused, match="open migration"):
-            await prepare_database(url, backup=False)
-        monkeypatch.setenv("NARRE_MIGRATION_VERIFY", PROMOTION_RUN)
-        with pytest.raises(MigrationRefused, match="open migration"):
-            await runtime_startup_checks(url)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_an_unrecognized_migration_marker_is_refused(
-    url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _replay_to(url, "head")
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    async with _pg19_marker(url, f"{PG19_PREFIX}surprise {PROMOTION_RUN}"):
-        with pytest.raises(MigrationRefused, match="unrecognized migration marker"):
-            await prepare_database(url, backup=False)
-        with pytest.raises(MigrationRefused, match="unrecognized migration marker"):
-            await runtime_startup_checks(url)
-        assert await _version_row(url) == head_revision()
-
-
-async def test_the_installation_check_runs_before_the_promotion_check(
-    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    marker = f"{PG19_PREFIX}promoted {PROMOTION_RUN} {PROMOTION_UTC}"
-    monkeypatch.setenv("NARRE_LEGACY_PGDATA", str(tmp_path / "missing-legacy"))
-    monkeypatch.delenv("NARRE_NEW_INSTALLATION", raising=False)
-    try:
-        await drop_every_table(url)
-        async with _pg19_marker(url, marker):
-            with pytest.raises(MigrationRefused, match="is not mounted"):
-                await prepare_database(url, backup=False)
-    finally:
-        await _replay_to(url, "head")
 
 
 async def test_first_boot_takes_no_dump_of_the_empty_schema(

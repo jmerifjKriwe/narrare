@@ -30,8 +30,6 @@ REQUIRED_EXTENSIONS: tuple[str, ...] = ("vector", "pg_trgm", "unaccent")
 """Every table's DDL assumes these: vector for the embedding columns, pg_trgm for
 the trigram index over ``search_text``, unaccent for the query side's folding."""
 
-PG19_UPGRADE_MARKER_PREFIX = "narrare-pg19-upgrade "
-
 REQUIRED_SERVER_MAJOR = 19
 MAX_SERVER_MAJOR = 19
 

@@ -20,11 +20,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
-from app.kernel.db.bootstrap import (
-    current_revision,
-    promotion_guard,
-    require_supported_server,
-)
+from app.kernel.db.bootstrap import current_revision, require_supported_server
 from app.kernel.db.revisions import MigrationRefused, head_revision
 from app.kernel.db.url import MigrationConfigurationError, resolve_migration_url
 
@@ -638,7 +634,6 @@ async def retire_former_role(
     try:
         async with guard_engine.connect() as connection:
             await require_supported_server(connection)
-            await promotion_guard(connection, entry_point="migration")
     finally:
         await guard_engine.dispose()
     runtime_engine = create_async_engine(runtime_url, hide_parameters=True)

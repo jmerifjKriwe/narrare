@@ -251,34 +251,27 @@ take your own copy before an upgrade.
   readable by the container; nothing was written. The new compose file never
   initialises a second empty instance beside existing data. Follow [Moving an
   existing installation from PostgreSQL
-  17](install.md#moving-an-existing-installation-from-postgresql-17). Only a
-  deliberate new installation beside another project sets the declaration.
-- **"awaits its decision".** The database holds a promoted migration that was
-  not released. Until `release` the migrated database directory belongs to the
-  tool's maintenance user, so the regular database service exits on it and the
-  app is not started; a stopped maintenance container changes nothing. `docker
-  compose -f docker-compose.release.yml up -d` and an app restart are refused
-  with "awaits its decision" and nothing is reachable on the port. Decide with
-  `release` or `return-to-17` as [Your
-  decision](install.md#moving-an-existing-installation-from-postgresql-17)
-  describes; never start the previous file by hand while the migration is
-  open.
-- **"changed after its dump".** The source control record changed after the
-  dump, so the promoted database is marked `stale` and is not started. The
-  usual cause is that the old stack ran after the migration began. Run
-  `scripts/upgrade_postgres_17_to_19.sh upgrade` again for a new migration; it
-  discards the dump and repeats the comparison.
-- **"returned to PostgreSQL 17".** The PostgreSQL 19 database was returned to
-  PostgreSQL 17 and is kept for recovery only; it is no instance to start.
-  Start a new migration with `upgrade_postgres_17_to_19.sh upgrade`, or remove
-  the database yourself once nothing depends on it. The old stack is started by
-  `return-to-17`, not by hand.
+  17](install.md#moving-an-existing-installation-from-postgresql-17) to dump
+  the old database and restore it into `pgdata19`. Only a deliberate new
+  installation beside another project sets the declaration.
+- **The PostgreSQL 17 dump does not restore.** A dump taken with
+  `standard_conforming_strings = off` does not load properly on PostgreSQL 19,
+  which forces the setting on. Take a fresh dump from the still unchanged 17
+  installation with the setting on and restore it into the still empty `pgdata19`
+  database with `pg_restore --exit-on-error --single-transaction --no-owner
+  --no-acl`, as [Moving an existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17) describes.
+  A restore error rolls the transaction back, leaving the database empty and
+  the old volume untouched; an archive from a different role or older tool may
+  need compatible clients. Never restore into a database that already holds
+  tables — start from a fresh `pgdata19`.
 - **The server-version refusal.** This release starts on PostgreSQL 19 only and
   refuses any other server by name (the message names `PostgreSQL 19` and the
   server's version, with the version bounds). A PostgreSQL 17 server must be
   moved first as [Moving your own server to PostgreSQL
   19](install.md#moving-your-own-server-to-postgresql-19) describes; a compose
-  installation uses the migration tool above.
+  installation follows [Moving an existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17).
 - **The image reports "in 18+, these Docker images".** The PostgreSQL 18+ image
   expects its data under `/var/lib/postgresql/<major>/docker` with the volume
   mounted at `/var/lib/postgresql`; the old compose file mounted the volume at
@@ -288,16 +281,14 @@ take your own copy before an upgrade.
   17](install.md#moving-an-existing-installation-from-postgresql-17); the new
   file mounts `pgdata19` at `/var/lib/postgresql` and runs the database as
   `999:999`.
-- **The work directory is gone while a migration is open.** `status` alone
-  still reads the catalog and names the marker. `upgrade`, `release` and
-  `return-to-17` refuse until the tool's recovery packages from
-  `--evidence-dir` are at hand: name that directory again, and the tool
-  restores the work directory from the package of the run the catalog names,
-  verifies the package and the bindings, and continues where the catalogs show
-  the run. Without a matching package every mode but `status` refuses. When
-  the handover was interrupted and the catalog is unreadable, only the verified
-  package proves the release; without it every mode but `status` refuses and
-  the volumes stay as they are. There is no manual way back.
+- **The old PostgreSQL 17 volume is still there.** That is deliberate: the new
+  compose file mounts `pgdata` read-only at `/legacy-pgdata` and nothing
+  deletes it. Keep it, the old compose file and the dump until a daily copy of
+  the 19 database was restored successfully on PostgreSQL 19 in an independent
+  restore check; removing it afterwards is your deliberate decision. Until the
+  new installation accepts writes you can return to the old stack as [Moving an
+  existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17) describes.
 
 The exact commands are under [Upgrading](install.md#upgrading),
 [Database roles, rotation and rollback](install.md#database-roles-rotation-and-rollback),

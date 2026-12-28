@@ -140,8 +140,8 @@ services:
       NARRE_NEW_INSTALLATION: ${NARRE_NEW_INSTALLATION:-}
     volumes:
       - backups:/backups
-      # The PostgreSQL 17 data of an installation that has not run the
-      # migration tool: read-only, and empty on a new installation.
+      # The PostgreSQL 17 data of an existing installation: read-only, and
+      # empty on a new installation. Kept until an operator's deliberate act.
       - pgdata:/legacy-pgdata:ro
     depends_on:
       postgres:

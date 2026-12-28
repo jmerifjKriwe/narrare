@@ -184,8 +184,6 @@ def test_the_release_compose_declares_the_move_and_the_postgres_19_layout() -> N
     assert "pgdata:/legacy-pgdata:ro" in migrate["volumes"]
     assert migrate["environment"]["NARRE_LEGACY_PGDATA"] == "/legacy-pgdata"
     assert migrate["environment"]["NARRE_NEW_INSTALLATION"] == "${NARRE_NEW_INSTALLATION:-}"
-    assert "NARRE_MIGRATION_VERIFY" not in migrate["environment"]
-    assert "NARRE_MIGRATION_VERIFY" not in app["environment"]
     assert "NARRE_MIGRATION_DATABASE_URL" not in app["environment"]
     assert "archives:/archives" in app["volumes"]
     assert compose["services"]["postgres"]["volumes"] == ["pgdata19:/var/lib/postgresql"]

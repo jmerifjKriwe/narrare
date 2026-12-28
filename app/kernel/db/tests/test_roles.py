@@ -192,16 +192,6 @@ def _migration_env(
     return env
 
 
-GUARD_RUN = "0123456789abcdef0123456789abcdef"
-GUARD_UTC = "20261228T120000000000Z"
-GUARD_PREFIX = "narrare-pg19-upgrade "
-
-
-async def _set_database_marker(database: str, marker: str | None) -> None:
-    value = "NULL" if marker is None else "'" + marker.replace("'", "''") + "'"
-    await _server_execute(f'COMMENT ON DATABASE "{database}" IS {value}', database=database)
-
-
 async def _alter_role_password(role: str, password: str) -> None:
     engine = create_async_engine(
         testsupport.admin_url("postgres"), isolation_level="AUTOCOMMIT", hide_parameters=True
@@ -980,160 +970,52 @@ async def test_retire_only_after_runtime_probe_and_documented_rollback() -> None
             await _drop_role(role)
 
 
-async def test_retire_refuses_marker_states_without_changing_the_role(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    roles: list[str] = []
-    former = _role_name("former")
-    former_password = f"former-{token_hex(6)}"
-    runtime = _role_name("app")
-    runtime_password = f"rt-{token_hex(6)}"
-    monkeypatch.delenv("NARRE_MIGRATION_VERIFY", raising=False)
-    try:
-        await _create_role(former, password=former_password)
-        roles.append(former)
-        async with _isolated_database(prefix="roles_retire_guard") as (
-            database,
-            database_url,
-        ):
-            roles.append(runtime)
-            await migrate_database(
-                resolve_migration_settings(_migration_env(database_url, runtime, runtime_password)),
-                backup=False,
-            )
-            runtime_url = _with_credentials(database_url, user=runtime, password=runtime_password)
-            markers = {
-                f"promoted {GUARD_RUN} {GUARD_UTC}": "awaits its decision",
-                f"returned {GUARD_RUN} {GUARD_UTC}": "kept for recovery only",
-                f"stale {GUARD_RUN} {GUARD_UTC}": "changed after its dump",
-                f"scratch {GUARD_RUN}": "open migration",
-                f"restored {GUARD_RUN}": "open migration",
-                f"previous {GUARD_RUN}": "open migration",
-                f"abandoned {GUARD_RUN} {GUARD_UTC}": "open migration",
-                f"discarded {GUARD_RUN} {GUARD_UTC}": "open migration",
-                f"migrating {GUARD_RUN} {GUARD_UTC}": "open migration",
-                f"migrated {GUARD_RUN} a→b": "open migration",
-            }
-            try:
-                for marker, expected in markers.items():
-                    await _set_database_marker(database, GUARD_PREFIX + marker)
-                    try:
-                        with pytest.raises(MigrationRefused) as refused:
-                            await retire_former_role(
-                                privileged_url=database_url,
-                                runtime_url=runtime_url,
-                                former_role=former,
-                            )
-                        assert expected in str(refused.value)
-                        assert await _role_can_login(former)
-                    finally:
-                        await _set_database_marker(database, None)
-                # A matching verification run ID does not make the migration
-                # entry point's retire allowed on a promoted database.
-                await _set_database_marker(
-                    database, GUARD_PREFIX + f"promoted {GUARD_RUN} {GUARD_UTC}"
-                )
-                monkeypatch.setenv("NARRE_MIGRATION_VERIFY", GUARD_RUN)
-                with pytest.raises(MigrationRefused, match="awaits its decision"):
-                    await retire_former_role(
-                        privileged_url=database_url,
-                        runtime_url=runtime_url,
-                        former_role=former,
-                    )
-                assert await _role_can_login(former)
-            finally:
-                await _set_database_marker(database, None)
-    finally:
-        for role in roles:
-            await _drop_role(role)
+def test_retire_checks_the_server_before_any_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """retire refuses a non-19 server on its first connection, before probes or writes."""
+    events: list[str] = []
+    engines: list[_GuardEngine] = []
 
+    class _GuardConnection:
+        async def __aenter__(self) -> object:
+            events.append("guard-connect")
+            return object()
 
-def test_retire_cli_refuses_promoted_database_without_changing_role(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    roles: list[str] = []
-    runtime = _role_name("app")
-    former = _role_name("former")
-    runtime_password = f"rt-{token_hex(6)}"
-    former_password = f"former-{token_hex(6)}"
-    database_name = testsupport.test_database(f"roles_cli_retire_{token_hex(3)}")
-    try:
-        testsupport.ensure_database(database_name)
-        asyncio.run(_create_role(former, password=former_password))
-        roles.append(former)
-        database_url = testsupport.url_for(database_name)
-        env = {
-            "NARRE_MIGRATION_DATABASE_URL": database_url,
-            "NARRE_DB_USER": runtime,
-            "NARRE_DB_PASSWORD": runtime_password,
-            "NARRE_BACKUP_DIR": str(tmp_path / "backups"),
-            "NARRE_MIGRATION_BACKUP": "skip",
-            "NARRE_DATABASE_URL": _with_credentials(
-                database_url, user=former, password=former_password
-            ),
-        }
-        assert main(["migrate"], env=env) == 0
-        roles.append(runtime)
-        capsys.readouterr()
+        async def __aexit__(self, *exc: object) -> None:
+            events.append("guard-close")
+
+    class _GuardEngine:
+        disposed = False
+
+        def connect(self) -> _GuardConnection:
+            return _GuardConnection()
+
+        async def dispose(self) -> None:
+            self.disposed = True
+            events.append("guard-dispose")
+
+    def _engine(*args: object, **kwargs: object) -> _GuardEngine:
+        engine = _GuardEngine()
+        engines.append(engine)
+        return engine
+
+    async def _refused(_connection: object) -> None:
+        events.append("server-check")
+        raise MigrationRefused(server_refusal(170006))
+
+    monkeypatch.setattr("app.kernel.db.roles.create_async_engine", _engine)
+    monkeypatch.setattr("app.kernel.db.roles.require_supported_server", _refused)
+
+    with pytest.raises(MigrationRefused, match="PostgreSQL 19"):
         asyncio.run(
-            _set_database_marker(database_name, GUARD_PREFIX + f"promoted {GUARD_RUN} {GUARD_UTC}")
-        )
-        env["NARRE_DATABASE_URL"] = _with_credentials(
-            database_url, user=runtime, password=runtime_password
-        )
-        assert main(["retire", "--former", former], env=env) == 1
-        captured = capsys.readouterr()
-        assert "migration refused" in captured.err
-        assert "awaits its decision" in captured.err
-        assert runtime_password not in captured.out + captured.err
-        assert former_password not in captured.out + captured.err
-        assert asyncio.run(_role_can_login(former))
-    finally:
-        asyncio.run(_set_database_marker(database_name, None))
-        testsupport.drop_database(database_name)
-        for role in roles:
-            asyncio.run(_drop_role(role))
-
-
-async def test_retire_runs_the_server_guard_before_changing_the_role(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    roles: list[str] = []
-    former = _role_name("former")
-    former_password = f"former-{token_hex(6)}"
-    runtime = _role_name("app")
-    runtime_password = f"rt-{token_hex(6)}"
-    try:
-        await _create_role(former, password=former_password)
-        roles.append(former)
-        async with _isolated_database(prefix="roles_retire_server") as (
-            _database,
-            database_url,
-        ):
-            roles.append(runtime)
-            await migrate_database(
-                resolve_migration_settings(_migration_env(database_url, runtime, runtime_password)),
-                backup=False,
+            retire_former_role(
+                privileged_url="postgresql+asyncpg://owner:secret@db:5432/narrare",
+                runtime_url="postgresql+asyncpg://runtime:rt@db:5432/narrare",
+                former_role="narrare",
             )
-            runtime_url = _with_credentials(database_url, user=runtime, password=runtime_password)
-
-            async def _server_refused(_connection: object) -> None:
-                raise MigrationRefused(server_refusal(170006))
-
-            monkeypatch.setattr("app.kernel.db.roles.require_supported_server", _server_refused)
-
-            with pytest.raises(MigrationRefused) as refused:
-                await retire_former_role(
-                    privileged_url=database_url,
-                    runtime_url=runtime_url,
-                    former_role=former,
-                )
-            assert "PostgreSQL 19" in str(refused.value)
-            assert "17" in str(refused.value)
-            assert await _role_can_login(former)
-    finally:
-        for role in roles:
-            await _drop_role(role)
+        )
+    assert events == ["guard-connect", "server-check", "guard-close", "guard-dispose"]
+    assert len(engines) == 1
+    assert engines[0].disposed is True
 
 
 async def test_verify_database_ready_strict_role_check() -> None:

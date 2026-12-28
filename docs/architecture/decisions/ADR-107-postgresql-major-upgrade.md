@@ -1,7 +1,7 @@
 # ADR-107 — Move installations to PostgreSQL 19 by explicit dump and restore
 
-> **Status:** 🔄 Proposed — independent re-review and release approval outstanding
-> **Date:** 2026-12-24 (planning decisions 2026-12-23)
+> **Status:** ⛔ Superseded by the owner decision of 2026-12-28 — the automated migration tool, its promotion marker/guard and staged entry-point machinery were removed; the release still runs on PostgreSQL 19 only and compose installations migrate manually as documented in [docs/user/install.md](../../user/install.md). The planning body below is the historical record.
+> **Date:** 2026-12-24 (planning decisions 2026-12-23; tool dropped 2026-12-28)
 > **Deciders:** Product owner (decisions of 2026-12-23); coordinated plan with isolated pilot diagnostics (2026-12-24)
 > **Supersedes:** none
 > **Related:** *Narrare v3 architecture design* (2026-12-22), “Authority, compatibility and acceptance”; [PostgreSQL 19 migration design](../../superpowers/specs/2026-12-23-postgresql-19-design.md), [ADR-103](ADR-103-schema-migrations.md), [standing constraints](../../_shared/CONSTRAINTS.md)
@@ -13,11 +13,11 @@
 Narrare runs on PostgreSQL 17 today with pgvector and schema migrations owned by
 Alembic through the application (ADR-103). The 2026-12-23 owner decisions make
 the release after the switch run on PostgreSQL 19 exactly: the app refuses
-every other server by name, moves installations with a separately started
-migration tool, and permits a return to 17 only until one explicit `release`
-lifts write protection. After `release` the database is secured by a proven
-backup and the old volume is kept until an independent restore succeeded on 19.
-The planning mandate is not approval to run the tool on real data.
+every other server by name, and installations move by manual dump and restore
+(the originally planned automated tool with its promotion marker and `release`
+boundary was dropped by the owner on 2026-12-28). The old volume is kept until
+an independent restore succeeded on 19 or the operator deliberately removes it.
+The planning body below records the superseded automated design.
 
 The pilot diagnostics (run `pg19diag-bb62107b`, 2026-12-24) ran D1–D14 on
 throwaway resources, synthetic data and own images only; the production code
@@ -278,14 +278,15 @@ support adds an unapproved compatibility surface.
 ## Decision
 
 **We choose Option A for the architecture**, with the decisions of 2026-12-23:
-the release runs on PostgreSQL 19 exactly; a compose installation moves with
-the separately started tool `scripts/upgrade_postgres_17_to_19.sh`; a return to
-17 is possible only before `release`, and after `release` there is no return
-migration; the old volume is never deleted automatically and is kept until an
-independent backup was restored on 19; every change of database state starts a
+the release runs on PostgreSQL 19 exactly; a compose installation moves by
+manual dump and restore into `pgdata19` (the separately started automated tool
+planned here was dropped by the owner on 2026-12-28); returning before writes
+is possible with the untouched old volume; the old volume is never deleted
+automatically and is kept until an independent backup was restored on 19 or
+the operator deliberately removes it; every change of database state starts a
 new evaluation baseline (A8). A single container with an operator's PostgreSQL
-is not migrated by the tool; the guide documents its transition and the app
-refuses the old server by name.
+is moved manually as the guide documents, and the app refuses the old server by
+name.
 
 **F1 (class S, major-independent by derivation):** the documented restore
 command as `app` was measured to fail on a prepared server for 17→19; 17→17 and
@@ -436,8 +437,8 @@ job log nor D7.
   acceptance and task start conditions. Task 1 awaits review, ADR acceptance
   and commit; Tasks 4–6 are stopped by F1. Tasks 2 and 3 need their own start
   decisions.
-- Files and interfaces belong to the plan: `scripts/upgrade_postgres_17_to_19.sh`,
-  `app/kernel/db/revisions.py`, `app/kernel/db/bootstrap.py`,
+- Files and interfaces belong to the plan: `scripts/upgrade_postgres_17_to_19.sh`
+  (removed 2026-12-28), `app/kernel/db/revisions.py`, `app/kernel/db/bootstrap.py`,
   `docker-compose.release.yml`, `docker-compose.dev.yml`,
   `docs/user/install.md`, `docs/user/troubleshooting.md`,
   `docs/dev/QUICKSTART.md`, and their tests. No product code or migration was

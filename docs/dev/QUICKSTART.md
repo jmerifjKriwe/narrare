@@ -65,28 +65,43 @@ server do not collide. See `.env.example` (Dev database ports).
 
 The development databases now run on PostgreSQL 19. A database written by 17
 stays in the old `<project>_postgres_data` volume; keep it and move its data in
-this order rather than deleting it. Before changing to the new compose file,
-dump it:
+this order rather than deleting it. Stop the dev app (not PostgreSQL) and keep
+the old 17 server running for the dump. Run every block in `postgres` with
+`docker compose exec` so the configured container is used instead of a host
+port:
 
 ```bash
-pg_dump --format=custom --no-owner -U narrare -d narrare_v2_dev > narrare_v2_dev.dump
+set -euo pipefail
+docker compose -f docker-compose.dev.yml up -d --wait postgres
+docker compose -f docker-compose.dev.yml exec -T postgres \
+  pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner > narrare_v2_dev.dump
+test -s narrare_v2_dev.dump
+docker compose -f docker-compose.dev.yml exec -T postgres \
+  pg_restore --list < narrare_v2_dev.dump > /dev/null
+docker compose -f docker-compose.dev.yml down
 ```
 
-After the change, start only the new `postgres` service and restore into its
-still empty database, then bring the schema to head with `just dev-setup`:
+Only after a non-empty, listed dump exists, switch to the new compose file.
+Start only the new `postgres` service, prove its database is still empty, and
+restore inside the container before bringing the schema to head with
+`just dev-setup`:
 
 ```bash
+set -euo pipefail
 docker compose -f docker-compose.dev.yml up -d --wait postgres
-pg_restore --exit-on-error --single-transaction --no-owner -U narrare -d narrare_v2_dev < narrare_v2_dev.dump
+test "$(docker compose -f docker-compose.dev.yml exec -T postgres \
+  psql -U narrare -d narrare_v2_dev -qAt -c \
+  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0
+docker compose -f docker-compose.dev.yml exec -T postgres \
+  pg_restore --exit-on-error --single-transaction --no-owner -U narrare -d narrare_v2_dev < narrare_v2_dev.dump
 just dev-setup
 ```
 
-The pilot measured this restore and `.venv/bin/python -m app.kernel.db.init`
-(the equivalent of `just db-init`) only on a candidate compose file with the
-host ports omitted; the delivered development compose file and the real `just
-db-init` remain to be proved (F7). Discard the old database separately:
+The old volume is not deleted automatically. Keep it until the restored
+development database looks right; when you deliberately no longer need it,
+remove it with `docker volume rm <project>_postgres_data`.
 `docker compose -f docker-compose.dev.yml down -v` removes `postgres_data_19`
-only, and the old volume goes with `docker volume rm <project>_postgres_data`.
+too, so use it only when discarding the new database as well.
 
 ## Daily gates
 
