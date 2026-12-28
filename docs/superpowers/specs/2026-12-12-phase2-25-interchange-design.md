@@ -288,12 +288,14 @@ Implementation waits for these calls. Tasks name the decisions they require.
   saved without properties) to keep the data pure inverts the feature's
   purpose; the chosen source is asserted per fixture.
 - D10 — ePub structure mapping. Options: (a) spine order = chapter order,
-  one spine document = one chapter, nav/toc titles name chapters when
-  present (else D9 fallback), Heading 1/2 inside a document split scenes
-  like D1; (b) toc entries = chapters regardless of spine; (c) whole book
-  = one chapter. Recommendation: (a) — the spine is the reading order every
-  reader honors, and toc-less EPUBs still import sensibly. This is a
-  product decision recorded here, not in a test name.
+  one spine document with prose or a heading = one chapter (an image-only
+  cover document opens none; its images stay the named loss with that part
+  as source), nav/toc titles name chapters when present (else D9
+  fallback), Heading 1/2 inside a document split scenes like D1; (b) toc
+  entries = chapters regardless of spine; (c) whole book = one chapter.
+  Recommendation: (a) — the spine is the reading order every reader
+  honors, and toc-less EPUBs still import sensibly. This is a product
+  decision recorded here, not in a test name.
 - D11 — Wave size. ROADMAP.md:117 wants one small wave per contract; this
   plan carries 8 tasks. Options: (a) one contract wave of 8 tasks with a
   natural split seam after Task 4 (both formats of the two library-based

@@ -4,9 +4,12 @@ refuses a novel with no chapters by name (ArchiveError): the EPUB spec's
 spine needs at least one document, and an empty book would be delivered as
 if it were the novel. The reader mirrors it: the container pre-scans
 (container.py) before anything opens the ZIP, the spine is the chapter
-order, one spine document is one chapter, and its toc/nav entry names the
-chapter when one points at the document - else the document's own Heading
-1, else the D9 chain's answer. Heading 1/2 inside a document split scenes
+order, each spine document with prose or a heading is one chapter, and its
+toc/nav entry names the chapter when one points at the document - else the
+document's own Heading 1, else the D9 chain's answer. A spine document
+with no prose and no heading element (an image-only cover page) opens no
+chapter; its images remain the named loss with the document as source.
+Heading 1/2 inside a document split scenes
 like the docx reader's D1: the first Heading 1 is the chapter's name (a
 second one is a scene, never a second chapter), an empty Heading 2 the
 untitled scene among several, content before the first Heading 2 the
@@ -20,7 +23,8 @@ text before the entity-safe parser runs, so no word vanishes into an
 unresolved reference. Scaffolding - the OCF part, the package, nav, NCX,
 stylesheets, unreferenced media - is not content and counts nothing.
 
-One spine document per chapter, the D1 mirror: Heading 1 the chapter,
+One spine document with prose or a heading per chapter, the D1 mirror:
+Heading 1 the chapter,
 Heading 2 the titled scene, scene prose the scene-prose/2 subset
 mapped onto XHTML (paragraphs, <br/> hard breaks, <em>/<strong>,
 <ul>/<ol> per list - every <ol> is its own element, so its count restarts
@@ -79,6 +83,7 @@ import re
 import uuid
 import zipfile
 from datetime import UTC, datetime
+from enum import StrEnum
 from html.entities import html5
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import unquote
@@ -408,6 +413,27 @@ class _SceneBuild:
         self.title = title
         self.explicit = explicit
         self.blocks: list[Block] = []
+
+
+def _scene_has_content(built: _SceneBuild) -> bool:
+    """Whether a built scene carries anything into the chapter body."""
+    return bool(built.blocks or built.title or built.explicit)
+
+
+class _DocumentStatus(StrEnum):
+    """What one spine document becomes on import."""
+
+    CHAPTER = "chapter"
+    EMPTY_HEADING = "empty-heading"
+    COVER = "cover"
+
+
+class _ChapterDocument(NamedTuple):
+    """One spine document read: its status, title candidate and scenes."""
+
+    status: _DocumentStatus
+    title: str
+    scenes: list[_SceneBuild]
 
 
 def _local(element: Any) -> str:
@@ -941,8 +967,8 @@ def _block_nodes(element: Any, losses: LossLedger, source: str, depth: int = 0) 
 
 def _chapter_scenes(
     body: Any, losses: LossLedger, source: str, taken_title: str
-) -> tuple[str, list[_SceneBuild]]:
-    """One spine document as its chapter title candidate and its scenes.
+) -> _ChapterDocument:
+    """One spine document as its status, chapter title candidate and scenes.
 
     The first Heading 1 names the chapter (D10: one document is one chapter;
     content before it is the first, untitled scene). Every later Heading 1
@@ -950,7 +976,10 @@ def _chapter_scenes(
     scene among several (D7). Everything else lands in the open scene. When
     the toc already named the chapter, the document's own Heading 1 is
     prose instead - kept only when it differs from the toc's answer and
-    carries more words than it, never repeating the title."""
+    carries more words than it, never repeating the title. A document with
+    neither prose nor a heading element is a COVER (no chapter); an empty
+    Heading 1 is EMPTY_HEADING and still opens its chapter under the title
+    chain, the recorded round-trip boundary."""
     scenes: list[_SceneBuild] = []
     chapter_title = ""
     seen_heading = False
@@ -1020,26 +1049,36 @@ def _chapter_scenes(
                 child_blocks = _join_break(scene().blocks, child_blocks)
             scene().blocks.extend(child_blocks)
     flush()
-    return chapter_title, scenes
+    if chapter_title or any(_scene_has_content(built) for built in scenes):
+        status = _DocumentStatus.CHAPTER
+    elif seen_heading:
+        status = _DocumentStatus.EMPTY_HEADING
+    else:
+        status = _DocumentStatus.COVER
+    return _ChapterDocument(status, chapter_title, scenes)
 
 
 def read_epub(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list[LossWarning]]:
     """EPUB bytes as the hub archive plus the named losses (D10/D2/D9).
 
     The container pre-scans before anything opens the ZIP (container.py); the
-    spine is the chapter order and each spine document one chapter, named by
-    its toc/nav entry when one points at the document, else its own Heading
-    1, else the D9 chain's answer (dc:title, then the upload's file name
-    stem, then the named untitled refusal). dc:creator and dc:language are
+    spine is the chapter order and each spine document with prose or a
+    heading is one chapter, named by its toc/nav entry when one points at
+    the document, else its own Heading 1, else the D9 chain's answer
+    (dc:title, then the upload's file name stem, then the named untitled
+    refusal). A spine document with no prose and no heading element (an
+    image-only cover page) opens no chapter; its images stay the named
+    image loss with the document as source. dc:creator and dc:language are
     present or absent, never invented - a language rides only when the hub's
     own tag grammar accepts it, an unusable one is omitted, not mangled, and
     the undetermined tag "und" reads as the absence it states. The
-    spine's own non-content entries (a spined NCX, a cover page) are skipped
-    without a count, and so is the nav document in the spine; a linear="no"
-    XHTML CONTENT document is no chapter, but its leaving the reading order
-    is counted - the book's words never vanish silently; the same counts a
-    content document the spine never reaches; a spine that names no content
-    document at all refuses by name, an empty book is not the novel.
+    spine's own non-content entries (a spined NCX, a spined image) are
+    skipped without a count, and so is the nav document in the spine; a
+    linear="no" XHTML CONTENT document is no chapter, but its leaving the
+    reading order is counted - the book's words never vanish silently; the
+    same counts a content document the spine never reaches; a spine that
+    names no content document, or only dropped covers, refuses by name, an
+    empty book is not the novel.
     Every expected read or parse failure of the open and the walk refuses as
     the named container error; nothing raw escapes."""
     infos = scan_zip(data)
@@ -1058,6 +1097,7 @@ def read_epub(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list
     toc_titles = _toc_titles(parts, manifest, package_dir)
     losses = LossLedger()
     chapters: list[ChapterFile] = []
+    saw_content_document = False
     for ref in spine:
         item = manifest.get(ref.idref)
         if not ref.linear:
@@ -1095,28 +1135,30 @@ def read_epub(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list
             raise ContainerRefusedError(
                 ErrorCode.CONTAINER_INVALID, item.href, "the manifest href names no document"
             )
+        saw_content_document = True
         body = _document_body(_markup_part(parts, document_path), document_path)
-        chapter_title, scenes = _chapter_scenes(
-            body, losses, document_path, toc_titles.get(document_path) or ""
-        )
+        document = _chapter_scenes(body, losses, document_path, toc_titles.get(document_path) or "")
+        if document.status is _DocumentStatus.COVER:
+            continue
         sections = [
             (built.title, blocks_body(built.blocks))
-            for built in scenes
-            if built.blocks or built.title or built.explicit
+            for built in document.scenes
+            if _scene_has_content(built)
         ]
         chapters.append(
             ChapterFile(
-                title=toc_titles.get(document_path) or chapter_title or title,
+                title=toc_titles.get(document_path) or document.title or title,
                 position=len(chapters),
                 body=join_scene_sequence(sections),
             )
         )
     if not chapters:
-        raise ContainerRefusedError(
-            ErrorCode.CONTAINER_INVALID,
-            package_path,
-            "the spine names no content document - an empty book is not the novel",
+        reason = (
+            "the spine names no content chapter - every content document is a cover page"
+            if saw_content_document
+            else "the spine names no content document - an empty book is not the novel"
         )
+        raise ContainerRefusedError(ErrorCode.CONTAINER_INVALID, package_path, reason)
     spined = {ref.idref for ref in spine}
     for identifier, item in manifest.items():
         # A content document the spine never reaches is the one skip left -

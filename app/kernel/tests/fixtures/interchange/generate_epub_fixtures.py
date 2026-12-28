@@ -1,7 +1,7 @@
 """Generate the ePub import fixtures for the interchange reader tests.
 
 Run: uv run python app/kernel/tests/fixtures/interchange/generate_epub_fixtures.py
-Regenerates the five committed EPUBs beside this script - structure is
+Regenerates the six committed EPUBs beside this script - structure is
 golden, bytes are not (ZIP entries carry no wall clock here, but the point
 stands: these files are inputs, never artifacts of the reader under test).
 
@@ -26,6 +26,9 @@ What each fixture is for (design D10/D2/D9):
   with it), audio (media) - plus an anchor and a blockquote with and
   without paragraph children (the aggregate's words still land, bare
   quoted text included) and a span (the transparent wrapper).
+- cover-page.epub     the spine opens with an image-only cover document
+  the nav names "Cover", followed by the real first chapter: the cover is
+  no chapter, and its image is the named loss with the part as source.
 - hostile.epub        a valid book whose one entry declares far more
   uncompressed bytes than the cap allows while staying tiny compressed:
   the pre-scan refuses before any library opens the container, and the
@@ -285,6 +288,42 @@ _write(
             ("EPUB/kapitel.xhtml", _CH_L),
             ("EPUB/bilder/fleck.png", _PNG),
             ("EPUB/stil.css", b"body { font-family: serif }"),
+        ]
+    ),
+)
+
+# -- cover-page.epub: an image-only cover spine document is no chapter --
+
+opf_path = "EPUB/content.opf"
+
+_COVER_PAGE = _chapter("", '<img src="cover.png" alt="Cover"/>')
+_CH_COVER_AFTER = _chapter("Kapitel eins", "<p>Nach dem Cover beginnt die Geschichte.</p>")
+_NAV_COVER = [("Cover", "cover.xhtml"), ("Kapitel eins", "chapter.xhtml")]
+_MANIFEST_COVER = (
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="c1" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="cover-img" href="cover.png" media-type="image/png"/>'
+)
+_SPINE_COVER = '<itemref idref="cover"/><itemref idref="c1"/>'
+_write(
+    "cover-page.epub",
+    _zip(
+        [
+            ("mimetype", MIMETYPE),
+            ("META-INF/container.xml", _container(opf_path)),
+            (
+                "EPUB/content.opf",
+                _package(
+                    "<dc:title>Mit Cover</dc:title><dc:language>de</dc:language>",
+                    _MANIFEST_COVER,
+                    _SPINE_COVER,
+                ),
+            ),
+            ("EPUB/nav.xhtml", _nav(_NAV_COVER)),
+            ("EPUB/cover.xhtml", _COVER_PAGE),
+            ("EPUB/chapter.xhtml", _CH_COVER_AFTER),
+            ("EPUB/cover.png", _PNG),
         ]
     ),
 )

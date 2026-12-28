@@ -22,11 +22,12 @@ What the readers understand:
   the scene prose — paragraphs, hard breaks, emphasis and strong runs,
   lists, thematic breaks — is taken over. Tables drop, and the report says
   so.
-- **ePub.** The spine is the chapter order, one content document one
-  chapter, and the same heading rule splits the scenes inside a chapter. A
-  chapter that carries no title of its own comes back under the book's
-  title. Tables, images, scripts and embedded media drop, and the report
-  names every class with its count.
+- **ePub.** The spine is the chapter order, one content document with
+  prose or a heading one chapter, and the same heading rule splits the
+  scenes inside a chapter. An image-only cover page opens no chapter; its
+  image is reported as a lost image. A chapter that carries no title of its
+  own comes back under the book's title. Tables, images, scripts and
+  embedded media drop, and the report names every class with its count.
 - **Narrare archive.** The format an export writes (below): the whole book
   with its knowledge entries, moved between instances with conflicts
   reported.

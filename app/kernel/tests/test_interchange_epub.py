@@ -577,6 +577,16 @@ def test_reader_counts_every_named_loss_of_the_fixture() -> None:
     assert "Ein Link mit Worten" in body
 
 
+def test_reader_an_image_only_cover_spine_document_opens_no_chapter() -> None:
+    """A spine document that is only an image is a dropped cover, not a
+    chapter: the named image loss stays with the part as its source, and
+    even its nav title cannot open an empty chapter beside the real one."""
+    archive, warnings = _read_fixture("cover-page.epub")
+    assert [chapter.title for chapter in archive.chapters] == ["Kapitel eins"]
+    assert "Nach dem Cover beginnt die Geschichte." in archive.chapters[0].body
+    assert warnings == [LossWarning("image", 1, "EPUB/cover.xhtml")]
+
+
 def test_reader_reads_the_writer_back() -> None:
     """The D7 mirror: write_epub's bytes read back as the same chapters,
     scenes and subset prose - and no losses, since the writer emits nothing
@@ -912,6 +922,32 @@ def test_reader_an_image_only_spine_is_refused_by_name() -> None:
         read_epub(data)
     assert refused.value.code == ErrorCode.CONTAINER_INVALID
     assert "names no content document" in refused.value.reason
+
+
+def test_reader_an_all_cover_spine_is_refused_by_name() -> None:
+    """Every content document is an image-only cover: the book still has no
+    chapter, refused by name instead of delivered as an empty novel."""
+    manifest = (
+        '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="img" href="cover.png" media-type="image/png"/>'
+    )
+    cover = (
+        b'<?xml version="1.0" encoding="utf-8"?>'
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+        b'<img src="cover.png" alt="Cover"/></body></html>'
+    )
+    data = _epub_zip(
+        {
+            "EPUB/content.opf": _probe_package(manifest, '<itemref idref="cover"/>'),
+            "EPUB/cover.xhtml": cover,
+            "EPUB/cover.png": b"png",
+        }
+    )
+    with pytest.raises(ContainerRefusedError) as refused:
+        read_epub(data)
+    assert refused.value.code == ErrorCode.CONTAINER_INVALID
+    assert "names no content chapter" in refused.value.reason
+    assert "cover" in refused.value.reason
 
 
 def test_reader_markup_suffixes_match_case_insensitively() -> None:
