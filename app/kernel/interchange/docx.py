@@ -1121,8 +1121,7 @@ def _walk_body(
         if not _numbering_removed(paragraph) and (
             style in {"List Bullet", "List Number"} or _num_id(paragraph) is not None
         ):
-            # Template list styles, style-bound and direct numbering alike
-            # are list items; the numbering definition shapes them.
+            # Template list styles, style-bound and direct numbering alike are items.
             if isinstance(block, Paragraph):
                 depth = _list_depth(paragraph, style_levels)
                 ordered = _numbering_ordered(formats, paragraph, depth)

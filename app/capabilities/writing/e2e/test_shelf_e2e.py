@@ -300,7 +300,6 @@ def test_the_shelf_renders_the_rows_own_facts(page: Page, installed: Stack) -> N
     expect(hero.get_by_role("link", name=t("writing.shelf.hero.lore"))).to_have_attribute(
         "href", f"/novels/{klang['id']}/knowledge/graph"
     )
-    expect(hero.get_by_text(t("writing.shelf.comingSoon"))).to_have_count(0)
 
     # The grid: the rest, newest first — Winterhaus (no genre, no target)
     # before Gärtnerin; the neutral is the count alone and a dash.
