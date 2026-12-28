@@ -56,7 +56,13 @@ function refusalStatus(error: Error): number | undefined {
 
 export function SeriesCanvasPage() {
   const { seriesId } = routeApi.useParams();
-  const detail = useSeriesDetailQuery(seriesId);
+  // The series id the delete succeeded on: compared against the route's
+  // current id so a param change can never inherit a stale disable. While
+  // it matches, the canvas reads stand gated and the pending window
+  // before navigation never refetches the gone row.
+  const [deletedSeriesId, setDeletedSeriesId] = useState<string | null>(null);
+  const deleted = deletedSeriesId === seriesId;
+  const detail = useSeriesDetailQuery(seriesId, deleted);
   const t = useTranslation();
   usePageTitle(detail.data?.title ?? t("writing.series.titleLabel"));
 
@@ -85,7 +91,14 @@ export function SeriesCanvasPage() {
       </div>
     );
   } else {
-    body = <SeriesCanvas key={detail.data.id} detail={detail.data} />;
+    body = (
+      <SeriesCanvas
+        key={detail.data.id}
+        detail={detail.data}
+        deleted={deleted}
+        onDeleted={() => setDeletedSeriesId(seriesId)}
+      />
+    );
   }
 
   return (
@@ -106,7 +119,15 @@ export function SeriesCanvasPage() {
   );
 }
 
-function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
+function SeriesCanvas({
+  detail,
+  deleted,
+  onDeleted,
+}: {
+  detail: SeriesDetail;
+  deleted: boolean;
+  onDeleted: () => void;
+}) {
   const t = useTranslation();
   const navigate = useNavigate();
   const updateSeries = useUpdateSeries();
@@ -117,7 +138,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const [saveError, setSaveError] = useState<"duplicate" | "failed" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
-  const canon = useSeriesCanonQuery(detail.id);
+  const canon = useSeriesCanonQuery(detail.id, deleted);
   const [canonChoice, setCanonChoice] = useState<"demote" | "delete">("demote");
   const [demoteTargetId, setDemoteTargetId] = useState(detail.volumes?.[0]?.id ?? "");
   const [deleteBlocked, setDeleteBlocked] = useState<{
@@ -177,6 +198,9 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
     }
     deleteSeries.mutate(variables, {
       onSuccess: () => {
+        // Gate the reads before the dialog close re-renders mounted
+        // observers and before navigation unmounts them (#1460).
+        onDeleted();
         setConfirmOpen(false);
         void navigate({ to: "/" });
       },
@@ -347,7 +371,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         )}
       </section>
 
-      <SeriesVoicePanel seriesId={detail.id} />
+      <SeriesVoicePanel seriesId={detail.id} deleted={deleted} />
 
       <footer className="border-t border-rule pt-6">
         <Button variant="destructive" size="md" onClick={openDelete}>
@@ -617,9 +641,9 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
  *  own row and ahead of the global tier — unless a volume opted out
  *  in its book settings. The draft stands local until Speichern; a
  *  gate refusal keeps it and shows the error line. */
-function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
+function SeriesVoicePanel({ seriesId, deleted }: { seriesId: string; deleted: boolean }) {
   const t = useTranslation();
-  const prompt = useSeriesPromptQuery(seriesId);
+  const prompt = useSeriesPromptQuery(seriesId, deleted);
   const savePrompt = useSaveSeriesPrompt();
   const resetPrompt = useResetSeriesPrompt();
   const [draft, setDraft] = useState<string | null>(null);
