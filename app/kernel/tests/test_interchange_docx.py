@@ -1099,11 +1099,6 @@ def _add_style(
     return style
 
 
-def _set_style_num_id(document: Any, name: str, num_id: int) -> None:
-    style: Any = document.styles[name]
-    style._element.pPr.numPr.numId.set(_W_VAL, str(num_id))
-
-
 def test_reader_reads_the_definitions_start() -> None:
     """A foreign numbering definition whose level begins at 5: the list is
     counted from 5 — w:start read beside the numFmt that already decides
@@ -1135,10 +1130,10 @@ def test_reader_reads_start_and_format_inside_a_full_level_override() -> None:
     assert _body(document) == "6. erster"
 
 
-def test_reader_a_style_based_on_list_number_inherits_its_start() -> None:
+def test_reader_a_style_based_on_a_numbered_style_inherits_its_start() -> None:
     document = _doc()
-    _set_style_num_id(document, "List Number", _numbering_with_start(document, 6))
-    _add_style(document, "AbgeleiteteNummer", base="List Number")
+    _add_style(document, "BasisNummer", num_id=_numbering_with_start(document, 6))
+    _add_style(document, "AbgeleiteteNummer", base="BasisNummer")
     _para(document, "erster", style="AbgeleiteteNummer")
     assert _body(document) == "6. erster"
 
@@ -1157,13 +1152,18 @@ def test_reader_a_nested_foreign_bullet_style_stays_unordered() -> None:
     assert _body(document) == "- gepunktet"
 
 
-def test_reader_style_linked_levels_follow_pstyle_associations() -> None:
+@pytest.mark.parametrize("inherit", [False, True])
+def test_reader_style_linked_levels_follow_pstyle_associations(inherit: bool) -> None:
     document = _doc()
     num_id = _numbering_instance(
         document, [(0, 1, "decimal", "Step"), (1, 5, "decimal", "Substep")]
     )
-    _add_style(document, "Step", num_id=num_id)
-    _add_style(document, "Substep", num_id=num_id)
+    if inherit:
+        _add_style(document, "Step", num_id=num_id, level=0)
+        _add_style(document, "Substep", base="Step")
+    else:
+        _add_style(document, "Step", num_id=num_id)
+        _add_style(document, "Substep", num_id=num_id)
     _para(document, "outer", style="Step")
     _para(document, "inner", style="Substep")
     assert _body(document) == "1. outer\n\n    5. inner"
@@ -1173,8 +1173,8 @@ def test_reader_style_linked_levels_follow_pstyle_associations() -> None:
 def test_reader_counting_formats_stay_ordered(fmt: str) -> None:
     document = _doc()
     num_id = _numbering_instance(document, [(0, 1, fmt, None)], (0, 5, fmt))
-    _set_style_num_id(document, "List Number", num_id)
-    _para(document, "erster", style="List Number")
+    _add_style(document, "Zaehler", num_id=num_id)
+    _para(document, "erster", style="Zaehler")
     assert _body(document) == "5. erster"
 
 

@@ -684,17 +684,17 @@ def _list_depth(paragraph: Any, style_levels: dict[int, dict[str, int]] | None =
         if level is not None:
             return level
     chain = _style_chain(paragraph)
-    for _, style_numbering in chain:
-        if style_numbering is not None:
-            level = _numbering_level(style_numbering)
-            if level is not None:
-                return level
     num_id = _num_id(paragraph)
     if num_id is not None and style_levels:
         associations = style_levels.get(num_id, {})
         for style_id, _ in chain:
             if style_id in associations:
                 return associations[style_id]
+    for _, style_numbering in chain:
+        if style_numbering is not None:
+            level = _numbering_level(style_numbering)
+            if level is not None:
+                return level
     return 0
 
 
