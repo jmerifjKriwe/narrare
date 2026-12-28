@@ -1026,6 +1026,18 @@ def _numbering_with_start(document: Any, start: int, *, override: int | None = N
     return num_id
 
 
+def _doc() -> Any:
+    document = Document()
+    _heading(document, "Kapitel", 1)
+    return document
+
+
+def _body(document: Any) -> str:
+    archive, warnings = read_docx(_save(document), source_name="probe.docx")
+    assert warnings == []
+    return archive.chapters[0].body
+
+
 def _w_element(tag: str, **attributes: str) -> Any:
     element = cast("Any", OxmlElement)(tag)
     for name, value in attributes.items():
@@ -1033,72 +1045,63 @@ def _w_element(tag: str, **attributes: str) -> Any:
     return element
 
 
-def _numbering_with_full_level_override(
+def _numbering_instance(
     document: Any,
-    *,
-    start: int,
-    fmt: str = "decimal",
-    base_start: int = 1,
-    base_fmt: str = "decimal",
-    level: int = 0,
-    start_override: int | None = None,
+    levels: list[tuple[int, int, str, str | None]],
+    override: tuple[int, int, str] | None = None,
 ) -> int:
-    """One numbering instance whose w:lvlOverride carries a full w:lvl."""
     numbering: Any = document.part.numbering_part.element
     abstracts = numbering.findall(qn("w:abstractNum"))
     abstract_id = max((int(a.get(qn("w:abstractNumId"))) for a in abstracts), default=0) + 1
     abstract = _w_element("w:abstractNum", abstractNumId=str(abstract_id))
-    base_level = _w_element("w:lvl", ilvl=str(level))
-    base_level.append(_w_element("w:start", val=str(base_start)))
-    base_level.append(_w_element("w:numFmt", val=base_fmt))
-    abstract.append(base_level)
-    first_num = numbering.find(_W_NUM)
-    if first_num is not None:
-        first_num.addprevious(abstract)
-    else:
-        numbering.append(abstract)
+    for level, start, fmt, style_id in levels:
+        lvl = _w_element("w:lvl", ilvl=str(level))
+        lvl.append(_w_element("w:start", val=str(start)))
+        lvl.append(_w_element("w:numFmt", val=fmt))
+        if style_id is not None:
+            lvl.append(_w_element("w:pStyle", val=style_id))
+        abstract.append(lvl)
+    numbering.insert(0, abstract)
     nums = numbering.findall(_W_NUM)
     num_id = max((int(num.get(_W_NUMID)) for num in nums), default=0) + 1
     num = _w_element("w:num", numId=str(num_id))
     num.append(_w_element("w:abstractNumId", val=str(abstract_id)))
-    level_override = _w_element("w:lvlOverride", ilvl=str(level))
-    if start_override is not None:
-        level_override.append(_w_element("w:startOverride", val=str(start_override)))
-    full_level = _w_element("w:lvl", ilvl=str(level))
-    full_level.append(_w_element("w:start", val=str(start)))
-    full_level.append(_w_element("w:numFmt", val=fmt))
-    level_override.append(full_level)
-    num.append(level_override)
+    if override is not None:
+        level, start, fmt = override
+        level_override = _w_element("w:lvlOverride", ilvl=str(level))
+        full_level = _w_element("w:lvl", ilvl=str(level))
+        full_level.append(_w_element("w:start", val=str(start)))
+        full_level.append(_w_element("w:numFmt", val=fmt))
+        level_override.append(full_level)
+        num.append(level_override)
     numbering.append(num)
     return num_id
 
 
-def _add_numbered_style(document: Any, name: str, num_id: int, *, level: int | None = None) -> Any:
-    """A non-template paragraph style bound to the numbering instance."""
+def _add_style(
+    document: Any,
+    name: str,
+    *,
+    num_id: int | None = None,
+    level: int | None = None,
+    base: str | None = None,
+) -> Any:
     style = document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
-    properties = style._element.get_or_add_pPr()
-    numbering = cast("Any", OxmlElement)("w:numPr")
-    if level is not None:
-        ilvl = cast("Any", OxmlElement)("w:ilvl")
-        ilvl.set(_W_VAL, str(level))
-        numbering.append(ilvl)
-    reference = cast("Any", OxmlElement)("w:numId")
-    reference.set(_W_VAL, str(num_id))
-    numbering.append(reference)
-    properties.append(numbering)
+    if base is not None:
+        style.base_style = document.styles[base]
+    if num_id is not None:
+        properties = style._element.get_or_add_pPr()
+        numbering = cast("Any", OxmlElement)("w:numPr")
+        if level is not None:
+            numbering.append(_w_element("w:ilvl", val=str(level)))
+        numbering.append(_w_element("w:numId", val=str(num_id)))
+        properties.append(numbering)
     return style
 
 
 def _set_style_num_id(document: Any, name: str, num_id: int) -> None:
     style: Any = document.styles[name]
-    reference: Any = style._element.pPr.numPr.numId
-    reference.set(_W_VAL, str(num_id))
-
-
-def _add_based_style(document: Any, name: str, base: str) -> Any:
-    style = document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
-    style.base_style = document.styles[base]
-    return style
+    style._element.pPr.numPr.numId.set(_W_VAL, str(num_id))
 
 
 def test_reader_reads_the_definitions_start() -> None:
@@ -1125,103 +1128,60 @@ def test_reader_the_instances_start_override_wins() -> None:
     assert "7. erster" in archive.chapters[0].body
 
 
-def test_reader_reads_the_start_inside_a_full_level_override() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_full_level_override(document, start=6, level=1)
-    item = _para(document, "erster")
-    _set_num_pr(item, num_id, 1)
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "6. erster"
-
-
-def test_reader_reads_the_format_inside_a_full_level_override() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_full_level_override(
-        document, start=1, fmt="decimal", base_fmt="bullet"
-    )
-    item = _para(document, "erster")
-    _set_num_pr(item, num_id, 0)
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "1. erster"
-
-
-def test_reader_reads_a_style_only_lists_start_from_its_styles_instance() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_start(document, 6)
-    _set_style_num_id(document, "List Number", num_id)
-    _para(document, "erster", style="List Number")
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "6. erster"
-
-
-def test_reader_a_foreign_style_bound_to_numbering_is_a_numbered_list() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_full_level_override(document, start=6, level=1)
-    _add_numbered_style(document, "Fremdliste", num_id, level=1)
-    _para(document, "erster", style="Fremdliste")
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "6. erster"
+def test_reader_reads_start_and_format_inside_a_full_level_override() -> None:
+    document = _doc()
+    num_id = _numbering_instance(document, [(1, 1, "bullet", None)], (1, 6, "decimal"))
+    _set_num_pr(_para(document, "erster"), num_id, 1)
+    assert _body(document) == "6. erster"
 
 
 def test_reader_a_style_based_on_list_number_inherits_its_start() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_start(document, 6)
-    _set_style_num_id(document, "List Number", num_id)
-    _add_based_style(document, "AbgeleiteteNummer", "List Number")
+    document = _doc()
+    _set_style_num_id(document, "List Number", _numbering_with_start(document, 6))
+    _add_style(document, "AbgeleiteteNummer", base="List Number")
     _para(document, "erster", style="AbgeleiteteNummer")
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "6. erster"
+    assert _body(document) == "6. erster"
 
 
 def test_reader_a_style_based_on_list_bullet_stays_unordered() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    _add_based_style(document, "AbgeleitetePunkte", "List Bullet")
+    document = _doc()
+    _add_style(document, "AbgeleitetePunkte", base="List Bullet")
     _para(document, "gepunktet", style="AbgeleitetePunkte")
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "- gepunktet"
+    assert _body(document) == "- gepunktet"
 
 
 def test_reader_a_nested_foreign_bullet_style_stays_unordered() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    _add_numbered_style(document, "Fremdpunkte", _style_num_id_of(document, "List Bullet"), level=1)
+    document = _doc()
+    _add_style(document, "Fremdpunkte", num_id=_style_num_id_of(document, "List Bullet"), level=1)
     _para(document, "gepunktet", style="Fremdpunkte")
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "- gepunktet"
+    assert _body(document) == "- gepunktet"
 
 
-def test_reader_start_override_wins_over_a_full_levels_start() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    num_id = _numbering_with_full_level_override(document, start=6, start_override=7)
-    item = _para(document, "erster")
-    _set_num_pr(item, num_id, 0)
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "7. erster"
+def test_reader_style_linked_levels_follow_pstyle_associations() -> None:
+    document = _doc()
+    num_id = _numbering_instance(
+        document, [(0, 1, "decimal", "Step"), (1, 5, "decimal", "Substep")]
+    )
+    _add_style(document, "Step", num_id=num_id)
+    _add_style(document, "Substep", num_id=num_id)
+    _para(document, "outer", style="Step")
+    _para(document, "inner", style="Substep")
+    assert _body(document) == "1. outer\n\n    5. inner"
+
+
+@pytest.mark.parametrize("fmt", ["decimalZero", "decimalFullWidth", "decimalHalfWidth"])
+def test_reader_counting_formats_stay_ordered(fmt: str) -> None:
+    document = _doc()
+    num_id = _numbering_instance(document, [(0, 1, fmt, None)], (0, 5, fmt))
+    _set_style_num_id(document, "List Number", num_id)
+    _para(document, "erster", style="List Number")
+    assert _body(document) == "5. erster"
 
 
 def test_reader_keeps_a_zero_start_like_the_epub_reader() -> None:
-    document = Document()
-    _heading(document, "Kapitel", 1)
-    item = _para(document, "null")
-    _set_num_pr(item, _numbering_with_start(document, 0), 0)
-    archive, warnings = read_docx(_save(document), source_name="probe.docx")
-    assert warnings == []
-    assert archive.chapters[0].body == "0. null"
+    document = _doc()
+    _set_num_pr(_para(document, "null"), _numbering_with_start(document, 0), 0)
+    assert _body(document) == "0. null"
 
 
 def test_reader_clamps_a_foreign_list_depth() -> None:
