@@ -184,9 +184,9 @@ def _fresh_numbering(document: DocxDocument, start: int, depth: int) -> int:
     reference = cast("Any", OxmlElement)("w:abstractNumId")
     reference.set(qn("w:val"), str(abstract_id))
     num.append(reference)
-    if start > 1:
+    if start != 1:
         override = cast("Any", OxmlElement)("w:lvlOverride")
-        override.set(qn("w:ilvl"), str(depth))
+        override.set(qn("w:ilvl"), str(min(depth, _WORD_LEVELS - 1)))
         begin = cast("Any", OxmlElement)("w:startOverride")
         begin.set(qn("w:val"), str(start))
         override.append(begin)
@@ -639,19 +639,37 @@ def _style_name(paragraph: Any) -> str:
     return style.name if style is not None else ""
 
 
-def _list_depth(paragraph: Any) -> int:
-    """The paragraph's numbering level, clamped to the levels Word defines:
-    a foreign or damaged ilvl past the top level is one list too deep, never
-    a walk into recursion."""
-    properties = paragraph._p.find(_W_PPR)  # pyright: ignore[reportPrivateUsage]
-    if properties is None:
-        return 0
-    numbering = properties.find(_W_NUMPR)
-    if numbering is None:
-        return 0
+def _style_num_prs(paragraph: Any) -> list[Any]:
+    """The style's w:numPr blocks, nearest w:basedOn first, cycle-bounded."""
+    try:
+        style: Any = paragraph.style
+    except KeyError:
+        return []
+    found: list[Any] = []
+    seen: set[str] = set()
+    while style is not None and len(seen) < _MAX_INLINE_NESTING:
+        key = str(getattr(style, "style_id", None) or id(style))
+        if key in seen:
+            break
+        seen.add(key)
+        element = getattr(style, "_element", None)
+        if element is not None:
+            properties = element.find(_W_PPR)
+            numbering = properties.find(_W_NUMPR) if properties is not None else None
+            if numbering is not None:
+                found.append(numbering)
+        try:
+            style = style.base_style
+        except KeyError, AttributeError:
+            break
+    return found
+
+
+def _numbering_level(numbering: Any) -> int | None:
+    """One numPr's clamped w:ilvl, or None when it carries none."""
     level = numbering.find(_W_ILVL)
     if level is None:
-        return 0
+        return None
     try:
         parsed = int(level.get(_W_VAL) or 0)
     except ValueError:
@@ -659,24 +677,48 @@ def _list_depth(paragraph: Any) -> int:
     return min(max(parsed, 0), _WORD_LEVELS - 1)
 
 
-def _num_id(paragraph: Any) -> int | None:
-    """The numbering instance a paragraph binds directly; None when its
-    numbering comes from the style alone (or not at all). numId 0 is Word's
-    own "numbering removed" marker — a paragraph that explicitly turns its
-    style's numbering off is no list item, so 0 reads as absent."""
+def _style_num_id_for(paragraph: Any) -> int | None:
+    """The numbering instance the paragraph's style chain binds, or None."""
+    for numbering in _style_num_prs(paragraph):
+        reference = numbering.find(_W_NUMID)
+        if reference is None:
+            continue
+        try:
+            return int(reference.get(_W_VAL) or "") or None
+        except ValueError:
+            return None
+    return None
+
+
+def _list_depth(paragraph: Any) -> int:
+    """The numbering level, clamped to Word's levels; a direct ilvl wins,
+    else the style's own (through w:basedOn)."""
     properties = paragraph._p.find(_W_PPR)  # pyright: ignore[reportPrivateUsage]
-    if properties is None:
-        return None
-    numbering = properties.find(_W_NUMPR)
-    if numbering is None:
-        return None
-    reference = numbering.find(_W_NUMID)
-    if reference is None:
-        return None
-    try:
-        return int(reference.get(_W_VAL) or "") or None
-    except ValueError:
-        return None
+    numbering = properties.find(_W_NUMPR) if properties is not None else None
+    if numbering is not None:
+        level = _numbering_level(numbering)
+        if level is not None:
+            return level
+    for style_numbering in _style_num_prs(paragraph):
+        level = _numbering_level(style_numbering)
+        if level is not None:
+            return level
+    return 0
+
+
+def _num_id(paragraph: Any) -> int | None:
+    """The numbering instance a paragraph binds directly or through its
+    style; numId 0 is Word's "numbering removed" marker and reads as absent."""
+    properties = paragraph._p.find(_W_PPR)  # pyright: ignore[reportPrivateUsage]
+    numbering = properties.find(_W_NUMPR) if properties is not None else None
+    if numbering is not None:
+        reference = numbering.find(_W_NUMID)
+        if reference is not None:
+            try:
+                return int(reference.get(_W_VAL) or "") or None
+            except ValueError:
+                return None
+    return _style_num_id_for(paragraph)
 
 
 def _numbering_removed(paragraph: Any) -> bool:
@@ -700,20 +742,37 @@ _ORDERED_FORMATS = frozenset(
 definition can name (a bullet above all) draws no number."""
 
 
+def _level_format(level: Any) -> str | None:
+    """One w:lvl's numFmt value, or None when the level names no format."""
+    fmt = level.find(_W_NUMFMT)
+    if fmt is None:
+        return None
+    return fmt.get(_W_VAL) or ""
+
+
+def _level_start(level: Any) -> int | None:
+    """One w:lvl's w:start, or None when it carries none or an unreadable one."""
+    begin = level.find(_W_START)
+    if begin is None:
+        return None
+    try:
+        return int(begin.get(_W_VAL) or "")
+    except ValueError:
+        return None
+
+
 def _numbering_formats(
     document: Any,
 ) -> tuple[dict[int, dict[int, str]], dict[int, dict[int, int]]]:
     """numId to ilvl to numFmt, and numId to ilvl to start, read from the
     numbering part's own XML.
 
-    A foreign template numbers paragraphs directly (numPr without the
-    template's list styles); the definition's format, not the style, tells
-    bullet from number. The start rides the same read — the definition's
-    w:start, overridden where the instance carries its own
-    w:startOverride — so a list's beginning arrives with its shape, never
-    reset to 1 silently. A part the package does not carry — or one this
-    reading cannot open — answers empty, and every lookup falls to the
-    defaults below (ordered, counted from 1).
+    A foreign template numbers paragraphs directly; the definition's format,
+    not the style, tells bullet from number. w:lvlOverride applies to its
+    instance: a full w:lvl overrides the level's format and start where it
+    names them, and w:startOverride wins for the start. A missing or
+    unreadable part answers empty, and lookups fall to the defaults
+    (ordered, counted from 1).
     """
     try:
         numbering = document.part.numbering_part.element
@@ -729,15 +788,12 @@ def _numbering_formats(
                 index = int(level.get(_W_ILVL) or 0)
             except ValueError:
                 continue
-            fmt = level.find(_W_NUMFMT)
+            fmt = _level_format(level)
             if fmt is not None:
-                levels[index] = fmt.get(_W_VAL) or ""
-            begin = level.find(_W_START)
+                levels[index] = fmt
+            begin = _level_start(level)
             if begin is not None:
-                try:
-                    level_starts[index] = int(begin.get(_W_VAL) or "")
-                except ValueError:
-                    continue
+                level_starts[index] = begin
         abstracts[abstract.get(_W_ABSTRACT_ID) or ""] = levels
         abstract_starts[abstract.get(_W_ABSTRACT_ID) or ""] = level_starts
     formats: dict[int, dict[int, str]] = {}
@@ -751,18 +807,26 @@ def _numbering_formats(
         if reference is None:
             continue
         key = reference.get(_W_VAL) or ""
-        formats[num_id] = abstracts.get(key, {})
+        formats[num_id] = dict(abstracts.get(key, {}))
         starts[num_id] = dict(abstract_starts.get(key, {}))
         for override in num.findall(_W_LVL_OVERRIDE):
             try:
                 index = int(override.get(_W_ILVL) or 0)
             except ValueError:
                 continue
-            begin = override.find(_W_START_OVERRIDE)
-            if begin is None:
+            level = override.find(_W_LVL)
+            if level is not None:
+                fmt = _level_format(level)
+                if fmt is not None:
+                    formats[num_id][index] = fmt
+                begin = _level_start(level)
+                if begin is not None:
+                    starts[num_id][index] = begin
+            override_begin = override.find(_W_START_OVERRIDE)
+            if override_begin is None:
                 continue
             try:
-                starts[num_id][index] = int(begin.get(_W_VAL) or "")
+                starts[num_id][index] = int(override_begin.get(_W_VAL) or "")
             except ValueError:
                 continue
     return formats, starts
@@ -770,34 +834,35 @@ def _numbering_formats(
 
 def _list_start(starts: dict[int, dict[int, int]], paragraph: Any) -> int:
     """The numbering instance's own beginning — the start override or the
-    definition's w:start, at the paragraph's level; a start below 1 clamps
-    there, Word counts from 1."""
+    definition's w:start, at the paragraph's level. A negative start clamps
+    to 0, the floor the ePub reader also uses; 0 is kept."""
     num_id = _num_id(paragraph)
     if num_id is None:
         return 1
-    return max(starts.get(num_id, {}).get(_list_depth(paragraph), 1), 1)
+    return max(starts.get(num_id, {}).get(_list_depth(paragraph), 1), 0)
 
 
 def _numbering_ordered(formats: dict[int, dict[int, str]], paragraph: Any) -> bool:
-    """Bullet or number for a directly numbered paragraph: the definition's
-    own format decides. Without a readable definition the ordered list is
-    the convention a manuscript's direct numbering carries — the list
-    structure survives either way."""
+    """Bullet or number: the definition's format decides (a format missing
+    at a depth falls back to the nearest defined one), else the style's
+    convention: a List Bullet style unordered, anything else ordered."""
     num_id = _num_id(paragraph)
-    if num_id is None:
-        return True
-    fmt = formats.get(num_id, {}).get(_list_depth(paragraph))
-    if fmt is None:
-        return True
-    return fmt in _ORDERED_FORMATS
+    if num_id is not None:
+        levels = formats.get(num_id, {})
+        depth = _list_depth(paragraph)
+        fmt = levels.get(depth)
+        if fmt is None and levels:
+            nearest = min(levels, key=lambda level: (abs(level - depth), level))
+            fmt = levels[nearest]
+        if fmt is not None:
+            return fmt in _ORDERED_FORMATS
+    return _style_name(paragraph) != "List Bullet"
 
 
 def _list_key(paragraph: Any, style: str) -> str:
-    """Which numbering instance the list paragraph rides: a direct numId is
-    the instance, a style-bound paragraph its style. Two adjacent runs on
-    DIFFERENT instances are distinct lists — the writer binds one fresh
-    instance per ordered list, and the reader keeps them apart, so a count
-    restarts where the document restarts it."""
+    """The list paragraph's effective numbering instance (direct or through
+    its style), else its style name. Different instances are distinct lists,
+    so a count restarts where the document restarts it."""
     num_id = _num_id(paragraph)
     return f"num:{num_id}" if num_id is not None else f"style:{style}"
 
@@ -1067,17 +1132,11 @@ def _walk_body(
         if not _numbering_removed(paragraph) and (
             style in {"List Bullet", "List Number"} or _num_id(paragraph) is not None
         ):
-            # The template's list styles and a foreign template's direct
-            # numbering alike: the paragraph is a list item. Its shape —
-            # bullet or number, which instance — comes from the styles, and
-            # for direct numbering from the numbering definition itself.
+            # Template list styles, a foreign style bound to numbering, and
+            # direct numbering alike are list items; the numbering definition
+            # shapes them, falling back to the style's convention.
             if isinstance(block, Paragraph):
-                if style == "List Number":
-                    ordered = True
-                elif style == "List Bullet":
-                    ordered = False
-                else:
-                    ordered = _numbering_ordered(formats, paragraph)
+                ordered = _numbering_ordered(formats, paragraph)
                 section.open_list_item(
                     _list_depth(paragraph),
                     ordered,

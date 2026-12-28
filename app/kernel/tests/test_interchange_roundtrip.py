@@ -183,6 +183,19 @@ def test_docx_round_trip_keeps_an_ordered_lists_start_number() -> None:
     assert "5. fuenf" in body and "6. sechs" in body and "7. sieben" in body
 
 
+def test_docx_round_trip_keeps_a_zero_start_number() -> None:
+    """The DOCX mirror keeps a list starting at 0: the writer's fresh
+    instance carries the zero override and the reader keeps it."""
+    source = NovelArchive(
+        title="Zaehler",
+        chapters=[_chapter("Zaehler", 0, ("", _scene("0. null\n1. eins")))],
+    )
+    reimported, warnings = read_docx(write_docx(source), source_name="zaehler.docx")
+    assert warnings == []
+    body = _scenes(reimported, "Zaehler")[0][1]
+    assert "0. null" in body and "1. eins" in body
+
+
 def test_epub_round_trip_keeps_an_ordered_lists_start_number() -> None:
     """The ePub mirror keeps the start number too: every <ol> its own
     element, so a list beginning at 5 re-imports counted from 5."""
