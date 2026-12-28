@@ -21,13 +21,13 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [Docker](https://docs.docker.com/get-docker/) with Compose,
 [just](https://just.systems/) 1.58.0 (pinned in
 [`.mise.toml`](../../.mise.toml): `mise install` gets it, or download the
-1.58.0 release binary if you do not use mise), and the PostgreSQL 17
+1.58.0 release binary if you do not use mise), and the PostgreSQL 19
 command-line client
-(`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests and the
+(`postgresql-client-19`: `pg_dump`/`pg_restore` — the migration tests and the
 release snapshots use them, and they are needed before the first upgrade of a
 populated database, whose pre-upgrade copy is `pg_dump`'s to take and
 `pg_restore`'s to bring back; nothing shipped depends on the tools being on
-`PATH`, and the container image ships 18 for backups).
+`PATH`, and the container image ships 19 for backups).
 
 The embedding models are not part of that toolchain. They are set up in the
 app, under **Settings → AI rules → Embedding**, and downloaded into the model
@@ -60,6 +60,33 @@ Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
 `NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
 `NARRE_E2E_WEB_PORT`) to disjoint values so the compose stacks and the test
 server do not collide. See `.env.example` (Dev database ports).
+
+### Development databases written by PostgreSQL 17
+
+The development databases now run on PostgreSQL 19. A database written by 17
+stays in the old `<project>_postgres_data` volume; keep it and move its data in
+this order rather than deleting it. Before changing to the new compose file,
+dump it:
+
+```bash
+pg_dump --format=custom --no-owner -U narrare -d narrare_v2_dev > narrare_v2_dev.dump
+```
+
+After the change, start only the new `postgres` service and restore into its
+still empty database, then bring the schema to head with `just dev-setup`:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d --wait postgres
+pg_restore --exit-on-error --single-transaction --no-owner -U narrare -d narrare_v2_dev < narrare_v2_dev.dump
+just dev-setup
+```
+
+The pilot measured this restore and `.venv/bin/python -m app.kernel.db.init`
+(the equivalent of `just db-init`) only on a candidate compose file with the
+host ports omitted; the delivered development compose file and the real `just
+db-init` remain to be proved (F7). Discard the old database separately:
+`docker compose -f docker-compose.dev.yml down -v` removes `postgres_data_19`
+only, and the old volume goes with `docker volume rm <project>_postgres_data`.
 
 ## Daily gates
 

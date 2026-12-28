@@ -185,7 +185,7 @@ change ships as two files in **one commit** — the model change and its revisio
    revision>');` — so the next release's gate exercises the versioned replay
    (the recorded revision, upgraded) directly instead of the 0.2.0 fixture's
    baseline stamp.
-   `pg_dump` comes from `postgresql-client-17` (the container image ships 18
+   `pg_dump` comes from `postgresql-client-19` (the container image ships 19
    for backups) — see [Getting Started](#getting-started).
 6. **Commit both files together** — the commit message states *why* the
    schema changed; one that does not is a review finding.
