@@ -1,0 +1,64 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-02",
+  "split": "dev",
+  "title": "Salt Yard",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Umweg nach Süden",
+      "entity_type": "location",
+      "text": "Nimm den Salzhof als Ort auf. Er liegt in Karr und hat nur einen Eingang. Die Händler nennen ihn auch Nadelöhr.",
+      "reference": {
+        "name": "Salzhof",
+        "aliases": [
+          "Nadelöhr"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Karr"
+          ],
+          [
+            "einen Eingang"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Karr",
+            "type": "located_in"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "The Long Way South",
+      "entity_type": "location",
+      "text": "Add Salt Yard as a location. It’s in Karr and has just one entrance. The traders also call it the Needle’s Eye.",
+      "reference": {
+        "name": "Salt Yard",
+        "aliases": [
+          "Needle’s Eye"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Karr"
+          ],
+          [
+            "one entrance"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Karr",
+            "type": "located_in"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "knowledge-v1",
+  "version": 1,
+  "languages": [
+    "de",
+    "en"
+  ],
+  "tasks": {
+    "knowledge.extract-entities": {},
+    "knowledge.check-consistency": {},
+    "knowledge.entity-interview": {}
+  },
+  "review": "single",
+  "independent_ai_review": {
+    "model": "openai/gpt-6.3-astra",
+    "date": "2026-12-28",
+    "scope": "Independent check of the initial references before corrections. No human domain review or second rating."
+  },
+  "rights": {
+    "origin": "AI-generated in OpenCode with openai/gpt-6.3-astra for this evaluation, including both language versions and their references.",
+    "statement": "Original synthetic work created for Narrare and redistributed under the repository’s MIT license. No third-party material, personal data or user manuscripts were used.",
+    "confirmations": [
+      {
+        "contributor": "OpenCode (openai/gpt-6.3-astra)",
+        "date": "2026-12-28",
+        "statement": "Original synthetic work created for Narrare and redistributed under the repository’s MIT license. No third-party material, personal data or user manuscripts were used."
+      }
+    ]
+  }
+}

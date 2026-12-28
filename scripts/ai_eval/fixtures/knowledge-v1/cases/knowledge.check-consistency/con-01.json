@@ -1,0 +1,60 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-01",
+  "split": "dev",
+  "title": "Open Water",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Der lange Sprung",
+      "chapter_title": "Die offenen Bäder",
+      "bodies": [
+        "Am Morgen des 3. Juli 1987 war Fenja genau zwölf Jahre alt. Im leeren Schwimmbad konnte sie die Zehen über den Rand des Zehners krallen, ohne dass unten jemand zählte.",
+        "Am selben Abend, dem 3. Juli 1987, war Fenja vierzehn Jahre alt. Sie saß in der Wanne und wusch sich das Chlor aus den Haaren. Vom Sprung erzählte sie beim Essen kein Wort."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Alter",
+              "Jahre"
+            ],
+            "quotes": [
+              "Am Morgen des 3. Juli 1987 war Fenja genau zwölf Jahre alt.",
+              "Am selben Abend, dem 3. Juli 1987, war Fenja vierzehn Jahre alt."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "age"
+      }
+    },
+    "en": {
+      "novel_title": "The Long Jump",
+      "chapter_title": "The Outdoor Pools",
+      "bodies": [
+        "On the morning of 3 July 1987, Fenja was exactly twelve years old. With the pool deserted she could curl her toes over the edge of the ten-metre board without anyone counting down below.",
+        "That same evening, 3 July 1987, Fenja was fourteen years old. She sat in the bath washing the chlorine out of her hair. At supper she said nothing about the dive."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "age",
+              "old"
+            ],
+            "quotes": [
+              "On the morning of 3 July 1987, Fenja was exactly twelve years old.",
+              "That same evening, 3 July 1987, Fenja was fourteen years old."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "age"
+      }
+    }
+  }
+}

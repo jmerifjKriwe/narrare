@@ -1,0 +1,38 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-05",
+  "split": "dev",
+  "title": "Draught",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Zwei Zimmer",
+      "chapter_title": "Durchzug",
+      "bodies": [
+        "Im Flur tropfte der rote Schirm auf das Parkett. Als der erste dunkle Fleck erschien, trug ich ihn ins Bad und spannte ihn zum Trocknen in der Wanne auf.",
+        "„Wo soll ich denn jetzt duschen?“ Aus dem Bad ragte eine Hand und winkte mich heran. In der Wanne versperrte der aufgespannte rote Schirm den Weg zum Hahn."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "move"
+      }
+    },
+    "en": {
+      "novel_title": "Two Rooms",
+      "chapter_title": "Draught",
+      "bodies": [
+        "The red umbrella was dripping onto the parquet in the hall. At the first dark stain I took it into the bathroom and opened it up in the tub to dry.",
+        "“Where am I supposed to shower now?” A hand beckoned from the bathroom. In the tub the open red umbrella blocked the way to the tap."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "move"
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-09",
+  "split": "heldout",
+  "title": "Wind Hollow",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Der leise Markt",
+      "entity_type": "location",
+      "text": "Ich stelle mir den Platz Windmulde achteckig vor, mit einer Linde in der Mitte. Jeden Mittwoch ist dort Markt. Bitte als Markt markieren.",
+      "reference": {
+        "name": "Windmulde",
+        "aliases": [],
+        "tags": [
+          "Markt"
+        ],
+        "content_terms": [
+          [
+            "achteckig"
+          ],
+          [
+            "Linde"
+          ],
+          [
+            "Mittwoch"
+          ]
+        ],
+        "relations": []
+      }
+    },
+    "en": {
+      "novel_title": "The Quiet Market",
+      "entity_type": "location",
+      "text": "I picture Wind Hollow as an octagonal square with a linden tree in the middle. There’s a market every Wednesday. Tag it Market.",
+      "reference": {
+        "name": "Wind Hollow",
+        "aliases": [],
+        "tags": [
+          "Market"
+        ],
+        "content_terms": [
+          [
+            "octagonal"
+          ],
+          [
+            "linden"
+          ],
+          [
+            "Wednesday"
+          ]
+        ],
+        "relations": []
+      }
+    }
+  }
+}

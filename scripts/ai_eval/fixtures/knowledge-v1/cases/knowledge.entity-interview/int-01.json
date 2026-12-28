@@ -1,0 +1,70 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-01",
+  "split": "dev",
+  "title": "Liska",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Das blinde Ufer",
+      "entity_type": "character",
+      "text": "Ich brauche eine Figur namens Liska, genannt Kiesel. Sie gehört zur Flusswache und kann nicht schwimmen. Bitte unter Wache ablegen.",
+      "reference": {
+        "name": "Liska",
+        "aliases": [
+          "Kiesel"
+        ],
+        "tags": [
+          "Wache"
+        ],
+        "content_terms": [
+          [
+            "Flusswache"
+          ],
+          [
+            "nicht schwimmen"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Flusswache",
+            "type": "member_of"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "The Blind Shore",
+      "entity_type": "character",
+      "text": "I need a character called Liska, nicknamed Pebble. She belongs to the River Guard and can’t swim. Tag her Guard, please.",
+      "reference": {
+        "name": "Liska",
+        "aliases": [
+          "Pebble"
+        ],
+        "tags": [
+          "Guard"
+        ],
+        "content_terms": [
+          [
+            "River Guard"
+          ],
+          [
+            "can’t swim",
+            "can't swim",
+            "cannot swim"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "River Guard",
+            "type": "member_of"
+          }
+        ]
+      }
+    }
+  }
+}

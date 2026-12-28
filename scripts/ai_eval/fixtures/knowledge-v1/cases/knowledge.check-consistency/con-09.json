@@ -1,0 +1,38 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-09",
+  "split": "heldout",
+  "title": "Patterns",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Kleider für den Winter",
+      "chapter_title": "Schnittmuster",
+      "bodies": [
+        "Mit neun kam Evi auf Zehenspitzen gerade so an den Riegel. Sie stieß das Fenster auf und ließ die Papierschnipsel in den Hof segeln.",
+        "Sieben Jahre später, an ihrem sechzehnten Geburtstag, musste Evi sich bücken, um durch dasselbe Fenster zu steigen. Mit einem Ärmel blieb sie am Riegel hängen."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "change"
+      }
+    },
+    "en": {
+      "novel_title": "Winter Clothes",
+      "chapter_title": "Patterns",
+      "bodies": [
+        "At nine Evi could just reach the latch on tiptoe. She pushed the window open and let the scraps of paper sail into the yard.",
+        "Seven years later, on her sixteenth birthday, Evi had to duck to climb through the same window. One sleeve caught on the latch."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "change"
+      }
+    }
+  }
+}
