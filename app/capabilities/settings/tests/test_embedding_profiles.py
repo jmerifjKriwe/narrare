@@ -28,6 +28,7 @@ from keyring.errors import KeyringError, PasswordDeleteError
 from sqlalchemy import select
 
 from app.api.main import app
+from app.capabilities.settings import probing
 from app.capabilities.settings import profiles as profiles_module
 from app.capabilities.settings.embedding_service import EmbeddingService
 from app.capabilities.settings.schemas import (
@@ -805,6 +806,26 @@ async def test_the_probe_refuses_a_remote_endpoint_without_a_key(client: AsyncCl
     )
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "api_key"]
+
+
+async def test_a_probe_without_a_base_url_is_refused_even_past_the_gate(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate refuses the missing URL first (the test above). Were it ever to
+    let one through, the probe refuses by name instead of building an endpoint
+    out of nothing — a no-op double of the gate stands in for that day."""
+
+    def open_gate(**_gate: object) -> None:
+        return None  # the gate that lets everything through
+
+    monkeypatch.setattr(probing, "gate_endpoint", open_gate)
+    with pytest.raises(
+        RuntimeError, match="the endpoint gate let a probe through without a base URL"
+    ):
+        await client.post(
+            "/api/settings/embedding-profiles/probe",
+            json={"name": "Form", "model": "m"},
+        )
 
 
 async def test_a_never_checked_row_answers_null_stamps(

@@ -35,7 +35,7 @@ import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
 from cryptography.fernet import Fernet
-from sqlalchemy import Uuid, event, text
+from sqlalchemy import ForeignKeyConstraint, UniqueConstraint, Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -462,6 +462,92 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
     message = str(refused.value)
     assert "fk_llm_attempt_keys_user_id_users" in message
     assert "llm_attempt_keys" in message
+
+
+class _NameReadOnce:
+    """A named constraint whose name answers one more read and is gone after
+    that: the double that walks the comparison past the filter meant to keep a
+    nameless constraint from ever reaching it."""
+
+    _stored: str | None = None
+    _reads_left: int | None = None
+
+    @property
+    def name(self) -> str | None:
+        if self._reads_left is None:
+            return self._stored
+        left, self._reads_left = self._reads_left, self._reads_left - 1
+        return self._stored if left >= 0 else None
+
+    @name.setter
+    def name(self, value: str | None) -> None:
+        self._stored = value
+
+    def lose_the_name_after_one_read(self) -> None:
+        self._reads_left = 0
+
+
+class _ForeignLosingItsName(_NameReadOnce, ForeignKeyConstraint):
+    pass
+
+
+class _UniqueLosingItsName(_NameReadOnce, UniqueConstraint):
+    pass
+
+
+async def test_a_foreign_key_that_lost_its_name_is_refused_by_name(url: str) -> None:
+    """The comparison keeps named constraints only, so ``None`` never reaches
+    the catalog. A constraint whose name is gone by the time it is compared is
+    refused by name rather than looked up under ``None``."""
+    from sqlalchemy import MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        md = MetaData()
+        for table in Base.metadata.sorted_tables:
+            table.to_metadata(md)
+        guard = _ForeignLosingItsName(["user_id"], ["users.id"], name="fk_llm_attempt_keys_guard")
+        md.tables["llm_attempt_keys"].append_constraint(guard)
+        guard.lose_the_name_after_one_read()
+        async with engine.connect() as connection:
+            with pytest.raises(
+                RuntimeError, match="a nameless foreign key reached the catalog comparison"
+            ):
+                await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
+
+
+async def test_a_unique_constraint_that_lost_its_name_is_refused_by_name(url: str) -> None:
+    """The unique side of the same guard: a name withdrawn between the list and
+    the comparison is refused by name, never compared as ``None``."""
+    from sqlalchemy import MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        md = MetaData()
+        for table in Base.metadata.sorted_tables:
+            table.to_metadata(md)
+        guard = _UniqueLosingItsName("email", name="uq_users_email_guard")
+        md.tables["users"].append_constraint(guard)
+        guard.lose_the_name_after_one_read()
+        async with engine.connect() as connection:
+            with pytest.raises(
+                RuntimeError, match="a nameless unique constraint reached the catalog comparison"
+            ):
+                await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
 
 
 async def test_catalog_check_constraints_compare_by_name_not_definition(url: str) -> None:

@@ -589,6 +589,39 @@ async def test_a_resume_without_range_support_restarts_from_zero(
     assert len(landed) == _pinned(tiny_entry, tiny_entry.model_file).bytes
 
 
+@pytest.mark.parametrize("extra", [0, 1024], ids=["as-big-as-the-pin", "bigger-than-the-pin"])
+async def test_a_partial_that_is_not_the_pin_is_dropped_and_fetched_clean(
+    tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path, extra: int
+) -> None:
+    """A partial the size of the pin or bigger whose bytes are not the pin's is
+    content the source changed: never resumable. It is dropped and the download
+    starts clean — no ``Range``, nothing appended behind foreign bytes.
+    """
+    model = _pinned(tiny_entry, tiny_entry.model_file)
+    stale = tmp_path / tiny_entry.id / ".partial" / tiny_entry.model_file
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"\xff" * (model.bytes + extra))
+    async with httpx.AsyncClient() as client:
+        result = await download_entry(
+            tiny_entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+        )
+    model_request = next(
+        request for request in vendor.requests if request.path.endswith("model.onnx")
+    )
+    assert "Range" not in model_request.headers
+    assert [(file.path, file.bytes, file.sha256) for file in result.files] == [
+        (file.path, file.bytes, file.sha256) for file in tiny_entry.files
+    ]
+    assert entry_state(tiny_entry, tmp_path) == "ready"
+    landed = (tmp_path / tiny_entry.id / tiny_entry.model_file).read_bytes()
+    assert len(landed) == model.bytes
+
+
 async def test_a_full_multifile_download_lands_all_three(
     tiny_multifile_entry: CatalogEntry, multifile_vendor: FilesVendor, tmp_path: Path
 ) -> None:

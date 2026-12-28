@@ -1410,6 +1410,27 @@ def test_record_refuses_an_incomplete_recording(
     assert not (tmp_path / "pilot.json").exists()
 
 
+def test_record_refuses_an_attached_run_that_holds_no_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attached runs (NARRE_E2E_ATTACH) join a running machine's stack and hold
+    no lock of their own; the record needs one to hand the pytest child, so it
+    refuses before a single suite runs."""
+
+    @contextmanager
+    def attached_guard(
+        _workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], None]]:
+        yield {"NARRE_E2E_ATTACH": "1"}, None
+
+    monkeypatch.setattr(e2e_map_record.entry, "_run_guard", attached_guard)
+    with pytest.raises(RuntimeError, match="attached runs"):
+        e2e_map_record.record(
+            ["notes"], out=tmp_path / "pilot.json", source_commit="a" * 40, now=NOW
+        )
+    assert not (tmp_path / "pilot.json").exists()
+
+
 def test_record_publishes_when_complete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The full record() path over a seeded record dir: run, build, publish."""
     record_dir = tmp_path / "rec"
