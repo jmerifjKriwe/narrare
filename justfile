@@ -116,6 +116,12 @@ typecheck:
 embed-eval *args:
     uv run python -m scripts.embedding_eval "$@"
 
+# Run the AI evaluation suite (advisory, not a gate; a real endpoint is named explicitly and must be local).
+[positional-arguments]
+[group("Tests")]
+ai-eval *args:
+    uv run python -m scripts.ai_eval "$@"
+
 # xdist by default: each worker mints its own per-run test database
 # (app/kernel/db/testsupport.py), so workers never truncate each other's
 # tables. Memory is read as test-e2e reads it (MemAvailable), with its own
