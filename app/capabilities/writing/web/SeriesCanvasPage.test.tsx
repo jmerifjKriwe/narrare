@@ -9,7 +9,7 @@
  * client is mocked at its module boundary; the real stack's proof is
  * the E2E leg.
  */
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -99,6 +99,7 @@ let deleteTargetOnly = false;
 let deleteMixedBlockers = false;
 let deleteTargetMulti = false;
 let canonGetStatus = 200;
+let seriesDeleted = false;
 
 function canonRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -137,15 +138,18 @@ function novelReply(overrides: Partial<Novel> = {}): Novel {
 function mockApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/prompts/{key}") {
+      if (seriesDeleted) {
+        return reply.get("/api/prompts/{key}", 404, { detail: "prompt unavailable" });
+      }
       return reply.get("/api/prompts/{key}", 200, promptDetail());
     }
     if (path === "/api/knowledge/series/{series_id}/entities") {
-      if (canonGetStatus !== 200) {
+      if (canonGetStatus !== 200 || seriesDeleted) {
         return reply.get("/api/knowledge/series/{series_id}/entities", 404, { detail: "canon unavailable" });
       }
       return reply.get("/api/knowledge/series/{series_id}/entities", 200, canonRows);
     }
-    if (getStatus !== 200) {
+    if (getStatus !== 200 || seriesDeleted) {
       return reply.get("/api/writing/series/{series_id}", 404, { detail: "series not found" });
     }
     return reply.get("/api/writing/series/{series_id}", 200, structuredClone(detailState));
@@ -286,18 +290,20 @@ function mockApi() {
           ],
         });
       }
+      seriesDeleted = true;
       return reply.delete("/api/writing/series/{series_id}", 204, undefined);
     }
     throw new Error(`unexpected DELETE: ${path}`);
   });
 }
 
-function renderCanvas() {
+function renderCanvas(options: { homeLoader?: () => Promise<void> } = {}) {
   mockApi();
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
+    ...(options.homeLoader === undefined ? {} : { loader: options.homeLoader }),
     component: () => <p>shelf home</p>,
   });
   const seriesRoute = createRoute({
@@ -348,6 +354,7 @@ beforeEach(() => {
   deleteMixedBlockers = false;
   deleteTargetMulti = false;
   canonGetStatus = 200;
+  seriesDeleted = false;
 });
 
 afterEach(() => {
@@ -460,8 +467,22 @@ describe("the series canvas", () => {
   });
 
   it("deletes the series through its confirm and lands on the shelf", async () => {
-    const router = renderCanvas();
+    let releaseHome: () => void = () => {};
+    const homePending = new Promise<void>((resolve) => {
+      releaseHome = resolve;
+    });
+    const router = renderCanvas({ homeLoader: () => homePending });
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    await screen.findByTestId("series-canon-empty");
+    await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
+    const detailPath = "/api/writing/series/{series_id}";
+    const canonPath = "/api/knowledge/series/{series_id}/entities";
+    const promptPath = "/api/prompts/{key}";
+    const getCount = (path: string) =>
+      api.GET.mock.calls.filter(([called]) => called === path).length;
+    const detailBefore = getCount(detailPath);
+    const canonBefore = getCount(canonPath);
+    const promptBefore = getCount(promptPath);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
@@ -473,6 +494,24 @@ describe("the series canvas", () => {
       within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
     );
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    // The deferred home loader keeps navigation pending, so the canvas
+    // stays mounted while delete success re-renders its observers: flush
+    // the pending render/effects and check the gone reads stay gated.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("shelf home")).toBeNull();
+    expect(getCount(detailPath)).toBe(detailBefore);
+    expect(getCount(canonPath)).toBe(canonBefore);
+    expect(getCount(promptPath)).toBe(promptBefore);
+    expect(screen.getByLabelText(catalogText(de, "writing.series.titleLabel"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.series.loading"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.series.loadError"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.series.canon.loadError"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.series.voice.error"))).toBeNull();
+    releaseHome();
     expect(await screen.findByText("shelf home")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/");
   });
