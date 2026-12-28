@@ -541,7 +541,8 @@ def _seed_canon(api: httpx.Client, title: str, prose: str, accept_order: list[st
     enqueued = api.post(f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": chapter_id})
     enqueued.raise_for_status()
     job = wait_for_job(api, enqueued.json()["job_id"])
-    assert job["status"] == "done", f"the extraction job ended {job['status']}"
+    if job["status"] != "done":
+        raise RuntimeError(f"the extraction job ended {job['status']}")
     suggestions = api.get(f"/api/knowledge/novels/{novel_id}/suggestions")
     suggestions.raise_for_status()
     rank = {name: index for index, name in enumerate(accept_order)}
@@ -810,7 +811,8 @@ def _seed_writing(api: httpx.Client) -> tuple[str, str, str]:
     enqueued = api.post(f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": cast})
     enqueued.raise_for_status()
     job = wait_for_job(api, enqueued.json()["job_id"])
-    assert job["status"] == "done", f"the extraction job ended {job['status']}"
+    if job["status"] != "done":
+        raise RuntimeError(f"the extraction job ended {job['status']}")
     suggestions = api.get(f"/api/knowledge/novels/{novel_id}/suggestions")
     suggestions.raise_for_status()
     rank = {name: index for index, name in enumerate(["Mira", "Kavic", "Vulcan"])}

@@ -134,10 +134,12 @@ async def normalize(novel_id: UUID | None, *, write: bool) -> list[Change]:
                 if row is None:
                     continue
                 if change.kind == "scene":
-                    assert isinstance(row, Scene)
+                    if not isinstance(row, Scene):
+                        raise RuntimeError(f"{change.row_id} did not load as a Scene")
                     row.body = change.after
                 else:
-                    assert isinstance(row, Entity)
+                    if not isinstance(row, Entity):
+                        raise RuntimeError(f"{change.row_id} did not load as an Entity")
                     row.content = change.after
             await session.commit()
     return changes

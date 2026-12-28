@@ -71,7 +71,8 @@ class EmbeddingProbeMixin(EmbeddingServiceBase):
         started = monotonic()
         base_url = payload.base_url.rstrip("/") if payload.base_url else None
         gate_endpoint(base_url=base_url, has_key=bool(payload.api_key))
-        assert base_url is not None  # the gate refuses the absence above
+        if base_url is None:  # the gate refuses the absence above
+            raise RuntimeError("the endpoint gate let a probe through without a base URL")
         if payload.api_key and not can_store_key():
             # §5.6: a probe that carries a key checks the store first and
             # reports its absence as the probe problem — not as a 503 the
