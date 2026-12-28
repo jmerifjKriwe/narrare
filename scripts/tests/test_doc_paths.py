@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -577,6 +580,85 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
     ):
         if term not in prose:
             pytest.fail(f"missing restore precaution: {term}")
+
+
+def test_prepared_restore_verifies_before_switch_and_has_no_fallback() -> None:
+    restore = _read(INSTALL_DOC).partition("## Restoring")[2]
+    prepared = " ".join(restore.partition("#### Platform-owned extensions")[2].split())
+    _ordered(
+        prepared,
+        "fresh empty database",
+        "migration role",
+        "independent",
+        "pg_restore --list",
+        "reference.list",
+        "filtered.list",
+        "sha256sum --check",
+        "pg_restore --exit-on-error --single-transaction --no-owner --no-acl",
+        '-L "$work/filtered.list"',
+        "effective privileges",
+        "before switching",
+        "runtime grants",
+    )
+    assert "--no-comments" not in restore
+    assert "never retry" in prepared.lower()
+
+
+def test_prepared_restore_filters_only_verified_extension_comments(tmp_path: Path) -> None:
+    prepared = _read(INSTALL_DOC).partition("#### Platform-owned extensions")[2]
+    code = prepared.partition("<<'PY'\n")[2].partition("\nPY\n")[0]
+    assert code, "missing prepared restore inventory check"
+    reference = tmp_path / "reference.list"
+    original = tmp_path / "original.list"
+    filtered = tmp_path / "filtered.list"
+    # Review the Python excerpt before allowing a changed manual to execute in CI.
+    program = (code + "\n").encode()
+    reviewed = "493bf49f709adb9d1bd1118398fa52ac33c06bf98371b376175a08e130bd6f24"
+    if hashlib.sha256(program).hexdigest() != reviewed:
+        pytest.fail("review the prepared restore example before running it")
+
+    def filter_list() -> int:
+        return subprocess.run(  # noqa: S603  # fixed isolated Python, reviewed stdin, no shell
+            [sys.executable, "-I", "-S", "-", str(reference), str(original), str(filtered)],
+            cwd=tmp_path,
+            input=program,
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    header = b"; Archive\n\n"
+    table = b"10; 1259 42 TABLE public novels narrare\n"
+    data = b"11; 0 42 TABLE DATA public novels narrare\n"
+    comments = (
+        b"12; 0 0 COMMENT - EXTENSION pg_trgm \n"
+        b"13; 0 0 COMMENT - EXTENSION unaccent \n"
+        b"14; 0 0 COMMENT - EXTENSION vector \n"
+    )
+    valid = header + table + comments + data
+    reference.write_bytes(valid.replace(b" 42 ", b" 77 "))
+    for invalid in (
+        valid.replace(table, b""),
+        valid.replace(b"pg_trgm", b"vector"),
+        valid.replace(b"unaccent", b"unknown"),
+        valid.replace(b"11;", b"10;"),
+        valid.replace(b"11;", b"wrong;"),
+        valid.replace(b"TABLE DATA", b"UNKNOWN"),
+        valid.replace(b"novels", b"other"),
+        valid + b"15; 0 0 COMMENT public TABLE novels narrare\n",
+        valid + b"15; 1259 44 TABLE public other narrare\n",
+        valid + b"15; 1259 42 TABLE public novels narrare\n",
+    ):
+        original.write_bytes(invalid)
+        assert filter_list() != 0
+        assert not filtered.exists()
+    original.write_bytes(valid)
+    assert filter_list() == 0
+    assert filtered.read_bytes() == header + table + data
+    assert original.read_bytes() == valid
+    filtered.unlink()
+    reference.unlink()
+    assert filter_list() != 0
+    assert not filtered.exists()
 
 
 def test_external_restore_handles_app_host_loss() -> None:

@@ -972,7 +972,10 @@ reconcile changes first.
 
 ### Your own PostgreSQL server
 
-For a single container, use the same scripts with these substitutions:
+For a single container, use the same scripts with these substitutions.
+If the platform owns the extensions, first read
+[Platform-owned extensions](#platform-owned-extensions) below: the database
+creation, ownership requirements and restore command differ.
 
 - Resolve the **effective** connection first: `NARRE_DATABASE_URL` overrides
   the individual settings. Use a clean client shell with `PGHOST`, `PGPORT`,
@@ -1001,7 +1004,7 @@ For a single container, use the same scripts with these substitutions:
 - Substitute your role for every `-U narrare` and your app database for
   `-d narrare` and both literal `narrare` names in the rename statement.
   Use simple lowercase identifiers that are not reserved words. The role
-  needs read access, database ownership, `CREATEDB` and permission to
+  on a self-managed server needs read access, database ownership, `CREATEDB` and permission to
   create the required extensions.
 - On a replacement database server, check `pg_database` from maintenance.
   Only if the original name is confirmed absent, create an empty database
@@ -1021,3 +1024,91 @@ For a single container, use the same scripts with these substitutions:
   For a 16 server take daily dumps and restore with 16 clients. Test any
   different combination separately; older schemas may also need different
   read-only queries. Stop on incompatibility.
+
+#### Platform-owned extensions
+
+When the platform owns `pg_trgm`, `unaccent` and `vector`, an ordinary
+restore can fail on `COMMENT ON EXTENSION`. Keep the writer isolation,
+connection checks and recovery checks above. Replace **both** `createdb`
+and the unfiltered restore in the script with the procedure below. Have
+the DBA create a fresh empty database named by `$target` from `template0`,
+with compatible encoding, locale and extension versions. Confirm its identity,
+the three platform owners and absence of other application objects. Verify
+`session_user` and `current_user` are the intended non-superuser migration role
+with `CONNECT` and schema `USAGE, CREATE`. Use that login as `PGUSER` for
+restore and inspection. Never grant migration rights to the runtime login.
+
+Obtain an independent, DBA-reviewed inventory: use a known-good reference
+dump from the same schema revision, owners, extensions, dump options and
+tool versions. Check its full `pg_restore --list` against the approved schema
+and catalog, including tables, data entries, constraints, indexes, sequences
+and grants. Save that list as `reference.list` and set `reference` to its
+absolute path. Never build it from the archive being recovered. Stop if the
+inventory is unavailable or unverified. Only use trusted backups: a list
+cannot authenticate SQL or data. Check the archive against the hash recorded
+at backup and keep both inputs read-only, inaccessible to other writers.
+
+Run in the stopped script with Python 3 and GNU coreutils. Keep the original
+archive and both lists for review. The check compares every entry in order,
+including object type, identity, owner and multiplicity, allowing dump IDs
+and object OIDs to vary. Missing, duplicate, malformed, unknown or unexpected
+entries and any additional comment must stop the restore. Never retry by
+dropping more lines or changing owners.
+
+```bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+echo "Protected restore evidence: $work"
+sha256sum "$archive" > "$work/archive.sha256"
+pg_restore --list "$archive" > "$work/original.list"
+cp -- "$reference" "$work/reference.list"
+python3 - "$work/reference.list" "$work/original.list" "$work/filtered.list" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+def inspect(path):
+    ids, entries, kept, comments = set(), [], [], []
+    for line in path.read_bytes().splitlines(keepends=True):
+        if line.startswith(b";") or line == b"\n":
+            kept.append(line)
+            continue
+        match = re.fullmatch(rb"([1-9][0-9]*); ([0-9]+) [0-9]+ ([^\r\n\x00]+)\n", line)
+        if not match or match[1] in ids:
+            raise SystemExit("Malformed entry or duplicate dump ID")
+        ids.add(match[1])
+        entry = match[3].rstrip(b" ")
+        entries.append((match[2], entry))
+        if entry.startswith(b"COMMENT"):
+            comments.append(entry)
+        else:
+            kept.append(line)
+    required = [b"COMMENT - EXTENSION " + name for name in (b"pg_trgm", b"unaccent", b"vector")]
+    if sorted(comments) != required:
+        raise SystemExit("Missing, duplicate or unexpected comment")
+    return entries, kept
+
+reference, original, filtered = map(Path, sys.argv[1:])
+expected, _ = inspect(reference)
+actual, lines = inspect(original)
+if actual != expected:
+    raise SystemExit("Archive inventory mismatch")
+with filtered.open("xb") as output:
+    output.writelines(lines)
+PY
+chmod 400 "$work"/*.list
+sha256sum --check "$work/archive.sha256"
+pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  -L "$work/filtered.list" -U "$PGUSER" -d "$target" "$archive"
+```
+
+Resume at `query()` with the migration login. Compare revision, table sets,
+row counts and content, indexes, sequence values, ownership and effective
+privileges against the backup record, accounting for the new owner and omitted
+ACLs. Confirm extension ownership is unchanged. Complete the read-only, job
+and key checks **before switching**. On any failure keep the old database
+authoritative and stop. Have the DBA perform the atomic switch from the
+maintenance database if the login cannot rename databases. Run the migration
+command above to reapply runtime grants and default privileges. Verify actual
+runtime access and absence of schema creation rights before starting the app.
