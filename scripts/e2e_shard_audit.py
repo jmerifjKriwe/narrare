@@ -78,8 +78,8 @@ class LegStats:
         return len(self.durations)
 
     @property
-    def median(self) -> int:
-        return round(statistics.median(self.durations))
+    def median(self) -> float:
+        return float(statistics.median(self.durations))
 
     @property
     def maximum(self) -> int:
@@ -92,8 +92,9 @@ class Audit:
     findings: tuple[str, ...]
 
 
-def format_duration(seconds: int) -> str:
-    minutes, remainder = divmod(max(0, seconds), 60)
+def format_duration(seconds: float) -> str:
+    total = max(0, int(seconds + 0.5))
+    minutes, remainder = divmod(total, 60)
     return f"{minutes}:{remainder:02d}"
 
 
@@ -227,6 +228,13 @@ def audit(legs: Sequence[Leg], expected: Mapping[str, int] | None = None) -> Aud
         by_capability.setdefault(item.capability, []).append(item)
 
     findings: list[str] = []
+    for capability in sorted(policy):
+        want = int(policy[capability])
+        if want > 1 and capability not in by_capability:
+            findings.append(
+                f"`{capability}` has no successful recent leg for any of its {want} "
+                "configured shards."
+            )
     for capability in sorted(by_capability):
         rows = by_capability[capability]
         total = rows[0].total
@@ -294,7 +302,8 @@ def format_report(result: Audit) -> str:
     else:
         parts.append("No findings.")
     parts.append(
-        f"Thresholds: sharded legs within {BALANCE_RATIO:.2f}x of each other and at most "
+        f"Thresholds: imbalanced when max/min median exceeds {BALANCE_RATIO:.2f}x with more "
+        f"than {format_duration(MIN_IMBALANCE_SECONDS)} spread; sharded legs at most "
         f"{format_duration(SHARDED_SLOW_SECONDS)} median; unsharded suites at most "
         f"{format_duration(UNSHARDED_SPLIT_SECONDS)} median."
     )

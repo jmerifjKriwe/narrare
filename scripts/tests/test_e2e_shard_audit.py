@@ -104,7 +104,9 @@ def test_audit_is_clean_for_balanced_policy_rows() -> None:
     result = e2e_shard_audit.audit(legs, {"writing": 4, "knowledge": 2})
 
     assert result.findings == ()
-    assert "No findings." in e2e_shard_audit.format_report(result)
+    report = e2e_shard_audit.format_report(result)
+    assert "No findings." in report
+    assert "with more than 0:30 spread" in report
 
 
 def test_audit_flags_imbalanced_shards_and_reports_both_medians() -> None:
@@ -174,6 +176,29 @@ def test_audit_flags_policy_drift_and_missing_shards() -> None:
     assert missing.findings == ("`knowledge` has no successful recent leg for shard(s) 2.",)
 
 
+def test_audit_flags_a_configured_suite_with_no_successful_legs() -> None:
+    legs = [
+        _leg("writing", 1, 4, 240),
+        _leg("writing", 2, 4, 245),
+        _leg("writing", 3, 4, 250),
+        _leg("writing", 4, 4, 255),
+    ]
+
+    result = e2e_shard_audit.audit(legs, {"writing": 4, "knowledge": 2})
+
+    assert result.findings == (
+        "`knowledge` has no successful recent leg for any of its 2 configured shards.",
+    )
+
+
+def test_audit_preserves_fractional_medians_for_threshold_comparisons() -> None:
+    unsharded = [_leg("chat", 1, 1, 210, run_id=1), _leg("chat", 1, 1, 211, run_id=2)]
+    result = e2e_shard_audit.audit(unsharded, {})
+
+    assert len(result.findings) == 1
+    assert "median 3:31 exceeds the 3:30 unsharded split threshold" in result.findings[0]
+
+
 def test_fetch_legs_reads_jobs_for_each_run_through_the_injected_api() -> None:
     calls: list[str] = []
 
@@ -222,6 +247,10 @@ def test_main_json_contract_and_errors(
     legs = [
         _leg("knowledge", 1, 2, 100),
         _leg("knowledge", 2, 2, 300),
+        _leg("writing", 1, 4, 200),
+        _leg("writing", 2, 4, 210),
+        _leg("writing", 3, 4, 220),
+        _leg("writing", 4, 4, 230),
     ]
     seen: dict[str, object] = {}
 
