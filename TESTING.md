@@ -189,6 +189,11 @@ submission; the PR checks are required before merge.
   A third argument selects one shard of whole spec files for reproduction,
   e.g. `just test-e2e writing 2 1/4`. The local guard still allows one run at
   a time, and a shard is a reproduction aid, never a reduced proof.
+  Shards are partitioned by measured per-file seconds in `SPEC_WEIGHTS` in
+  `scripts/e2e_matrix.py`; a new spec file in a sharded capability needs an
+  entry there. The every-other-Monday `E2E shard audit`
+  workflow reports leg drift and unsharded split candidates in its run log,
+  step summary and `ci/e2e-shards` issue.
   The writing suite's built-delivery nodes prove `web/dist` and need
   `just build` first; a missing build fails those nodes loudly naming the
   command, never skips them (CI builds the web app before the writing E2E).

@@ -183,6 +183,71 @@ def test_matrix_entries_expands_policy_and_defaults(
         e2e_matrix.matrix_entries(["writing"])
 
 
+def test_knowledge_policy_expands_to_two_shards() -> None:
+    entries = e2e_matrix.matrix_entries(["knowledge"])
+
+    assert entries == [
+        {"capability": "knowledge", "shard": 1, "shard_total": 2},
+        {"capability": "knowledge", "shard": 2, "shard_total": 2},
+    ]
+
+
+def test_every_sharded_spec_file_has_a_measured_weight() -> None:
+    for capability, total in e2e_matrix.SHARD_COUNTS.items():
+        if total <= 1:
+            continue
+        files = e2e_matrix.discover_spec_files([e2e_matrix.ROOT / e2e_matrix.suite_dir(capability)])
+        keys = {path.resolve().relative_to(e2e_matrix.ROOT).as_posix() for path in files}
+        assert keys <= set(e2e_matrix.SPEC_WEIGHTS), (
+            f"{capability} has spec files without a measured weight: "
+            f"{sorted(keys - set(e2e_matrix.SPEC_WEIGHTS))}"
+        )
+
+
+def test_measured_weights_balance_every_sharded_capability() -> None:
+    for capability, total in e2e_matrix.SHARD_COUNTS.items():
+        if total <= 1:
+            continue
+        files = e2e_matrix.discover_spec_files([e2e_matrix.ROOT / e2e_matrix.suite_dir(capability)])
+        weights = e2e_matrix.file_weights(files)
+        shards = [
+            e2e_matrix.partition_spec_files(files, weights, shard, total)
+            for shard in range(1, total + 1)
+        ]
+        loads = [sum(weights[path] for path in shard) for shard in shards]
+        target = sum(weights.values()) / total
+
+        flattened = [path for shard in shards for path in shard]
+        assert sorted(flattened) == sorted(files)
+        assert len(flattened) == len(set(flattened)) == len(files)
+        assert max(loads) <= target * 1.05, (capability, loads)
+
+
+def test_missing_measured_weight_fails_closed_for_a_sharded_capability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(e2e_matrix, "SPEC_WEIGHTS", {})
+
+    with pytest.raises(ValueError, match="missing measured weight for knowledge"):
+        e2e_matrix.matrix_entries(["knowledge"])
+
+
+def test_shard_paths_uses_the_measured_partition_for_knowledge() -> None:
+    root = str(e2e_matrix.ROOT / e2e_matrix.suite_dir("knowledge"))
+    files = e2e_matrix.discover_spec_files([e2e_matrix.ROOT / e2e_matrix.suite_dir("knowledge")])
+    weights = e2e_matrix.file_weights(files)
+    expected = {
+        shard: [
+            path.as_posix() for path in e2e_matrix.partition_spec_files(files, weights, shard, 2)
+        ]
+        for shard in (1, 2)
+    }
+
+    assert e2e_matrix.shard_paths([root], "1/2") == expected[1]
+    assert e2e_matrix.shard_paths([root], "2/2") == expected[2]
+    assert len(expected[1]) + len(expected[2]) == len(files)
+
+
 def test_main_cli_contract(capsys: pytest.CaptureFixture[str]) -> None:
     assert e2e_matrix.main(['["chat"]']) == 0
     captured = capsys.readouterr()

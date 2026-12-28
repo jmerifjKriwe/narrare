@@ -82,6 +82,9 @@ import {
   useProseSink,
   useReorderChapters,
   useReorderScenes,
+  useSeriesCanonQuery,
+  useSeriesDetailQuery,
+  useSeriesPromptQuery,
   useSessionWords,
   useStoryboardQuery,
   useUpdateChapter,
@@ -375,6 +378,87 @@ describe("the scene reads", () => {
 });
 
 // --- Task 13: the write seam — the tree's CRUD doors and reorder ----------
+
+describe("the series reads", () => {
+  function wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  }
+
+  const seriesReads = [
+    {
+      name: "detail",
+      queryKey: ["series", "se1"],
+      read: (deleted: boolean) => useSeriesDetailQuery("se1", deleted),
+    },
+    {
+      name: "canon",
+      queryKey: ["series", "se1", "canon"],
+      read: (deleted: boolean) => useSeriesCanonQuery("se1", deleted),
+    },
+    {
+      name: "prompt",
+      queryKey: ["series", "se1", "prompt"],
+      read: (deleted: boolean) => useSeriesPromptQuery("se1", deleted),
+    },
+  ];
+
+  function mockSeriesReads() {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/writing/series/{series_id}") {
+        return reply.get("/api/writing/series/{series_id}", 200, {
+          id: "se1",
+          title: "Tiefsee-Chroniken",
+          description: null,
+          created_at: "2026-11-01T10:00:00Z",
+          updated_at: "2026-11-02T10:00:00Z",
+          volume_count: 0,
+          canon_count: 0,
+          volumes: [],
+        });
+      }
+      if (path === "/api/knowledge/series/{series_id}/entities") {
+        return reply.get("/api/knowledge/series/{series_id}/entities", 200, []);
+      }
+      if (path === "/api/prompts/{key}") {
+        return reply.get("/api/prompts/{key}", 200, {
+          bundled_content: "Bundled {{ tail }}",
+          variables: [],
+          override: null,
+          effective_content: "Bundled {{ tail }}",
+        });
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+  }
+
+  it.each(seriesReads)("the $name read with deleted=true on mount issues no fetch", ({ read }) => {
+    const { result } = renderHook(() => read(true), { wrapper });
+    expect(result.current.isPending).toBe(true);
+    expect(api.GET).not.toHaveBeenCalled();
+  });
+
+  it.each(seriesReads)(
+    "the $name read issues no additional fetch when deleted flips true",
+    async ({ queryKey, read }) => {
+      mockSeriesReads();
+      const { result, rerender } = renderHook(
+        ({ deleted }: { deleted: boolean }) => read(deleted),
+        { wrapper, initialProps: { deleted: false } },
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(api.GET).toHaveBeenCalledTimes(1);
+      // Evict the cached row as the delete write does, then rerender: an
+      // ungated observer would rebuild the query and refetch the gone row.
+      queryClient.removeQueries({ queryKey });
+      rerender({ deleted: true });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.isPending).toBe(true);
+      expect(api.GET).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 
 describe("movedIds — the whole order one drag asks for", () => {
   const ids = ["a", "b", "c", "d"];
