@@ -1257,3 +1257,81 @@ def test_a_skipped_expensive_job_is_still_red_when_the_run_owes_the_suite(tmp_pa
 
     assert "failed=true" in output
     assert "tests (skipped)" in output
+
+
+def _audit_workflow() -> dict[str, Any]:
+    return _load_yaml(WORKFLOWS / "e2e-shard-audit.yml")
+
+
+def test_the_e2e_shard_audit_workflow_is_advisory_and_issues_its_report() -> None:
+    workflow = _audit_workflow()
+    schedule = workflow["on"]["schedule"]
+    assert schedule == [{"cron": "37 8 * * 1"}]
+    assert "workflow_dispatch" in workflow["on"]
+
+    job = workflow["jobs"]["audit"]
+    assert job["permissions"] == {
+        "actions": "read",
+        "contents": "read",
+        "issues": "write",
+    }
+    checkout = next(
+        step for step in _steps(job) if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout["if"] == "steps.guard.outputs.run == 'true'"
+    assert checkout["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+    assert checkout["with"]["persist-credentials"] == "false"
+
+    audit_step = _step_with_id(job, "audit")
+    assert audit_step["if"] == "steps.guard.outputs.run == 'true'"
+    assert audit_step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert audit_step["env"]["GH_REPO"] == "${{ github.repository }}"
+    run = str(audit_step["run"])
+    assert "python3 scripts/e2e_shard_audit.py --json" in run
+    assert "GITHUB_STEP_SUMMARY" in run
+    assert "body<<BODY" in run
+
+    issue_step = next(step for step in _steps(job) if "failure-issue" in str(step.get("uses", "")))
+    assert issue_step["if"] == "steps.guard.outputs.run == 'true'"
+    assert issue_step["with"]["label"] == "ci/e2e-shards"
+    assert issue_step["with"]["body"] == "${{ steps.audit.outputs.body }}"
+    assert issue_step["with"]["failed"] == "${{ steps.audit.outputs.failed }}"
+
+
+@pytest.mark.parametrize(
+    ("event", "week_parity", "expected"),
+    [
+        ("schedule", 0, "true"),
+        ("schedule", 1, "false"),
+        ("workflow_dispatch", 1, "true"),
+    ],
+)
+def test_the_e2e_shard_audit_guard_runs_every_other_week_and_on_dispatch(
+    tmp_path: Path,
+    event: str,
+    week_parity: int,
+    expected: str,
+) -> None:
+    guard = _step_with_id(_audit_workflow()["jobs"]["audit"], "guard")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_date = fake_bin / "date"
+    fake_date.write_text("#!/bin/sh\nprintf '%s\\n' \"$FAKE_NOW\"\n", encoding="utf-8")
+    fake_date.chmod(0o755)
+    week = 100 + week_parity
+    env = {
+        **os.environ,
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_OUTPUT": str(output),
+        "FAKE_NOW": str(week * 604800),
+        "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+    }
+
+    completed = _run_step(str(guard["run"]), env=env, cwd=tmp_path)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert f"run={expected}" in output.read_text(encoding="utf-8")
+    if event == "schedule" and week_parity == 1:
+        assert "skipping this week" in completed.stdout
