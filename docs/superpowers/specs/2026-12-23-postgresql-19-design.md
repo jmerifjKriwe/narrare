@@ -119,12 +119,11 @@ and dump-side `pg_dump --no-comments` remain untested.
   the migration role. That example is distinct from the historical F1 probe
   as `app` on a prepared server. Preserve the role/grant contract in the guide
   amendment and test the actual effective privileges in F1's separate proof.
-- The historical D5 evidence condition for Task 2 is accepted; Task 2 still
-  awaits review/routing. Task 3 awaits explicit start authorization.
-  Tasks 4–6 remain stopped by F1. Task 5 also needs the
-  Task 2 pins, Task 3 guard, Task 4 tool and both A5/D7 logs; Task 6 proves
-  the integrated path alongside A5 and keeps the workflow `settings` smoke.
-  Task 7 needs all task evidence and independent whole-branch review.
+- The coordinator accepted the separate F1 proof after the guide and tests
+  landed locally at `e630dc1b`. This lifts the implementation stop. Task 5
+  still needs Task 4 and both A5/D7 logs; Task 6 proves the integrated path
+  alongside A5 and keeps the workflow `settings` smoke. Task 7 needs all task
+  evidence and independent whole-branch review.
 
 ## Guarantees
 
@@ -158,18 +157,23 @@ verified entries unchanged and in order. Pass the resulting list via
 retry by dropping more entries. `--no-comments` is a historical comparator,
 not an operator alternative: it suppresses object comments wholesale.
 
-**Still due before Tasks 4–6:** amend the prepared-server instructions in
-`docs/user/install.md` and the matching documentation test, and record a
-separate F1 proof on disposable resources. Use the specified 17-made
-historical-shaped app dump and identically prepared empty 19 targets with
-platform-owned extensions and non-superuser `app`. Witness the raw command fail
-at `pg_trgm` with 0 tables and the filtered restore succeed on its own target
-with equal content, expected ownership mapping and actual effective privileges.
-The source plan's `--no-comments` control uses another fresh target and the same
-TOC precondition; it does not qualify as the chosen path. On a separate fresh
-target and archive, prove that an unexpected comment or object refuses before
-restore and leaves the target empty. Record commands, outcomes and comparisons.
-Task 6 X-H2 is the later regression proof and cannot lift its own start gate.
+The accepted separate pre-gate proof used the historical sample
+(`dd4b8de714ac`, 39 tables) on disposable 17.12 → 19.0 servers. The raw
+command as `app` failed at `pg_trgm` with zero tables; selective restoration
+retained 288 of 291 entries and reproduced content, ownership mapping and
+effective privileges. An unexpected object or comment blocked restoration.
+Task 6 X-H2 supplies the regression proof.
+
+For the split-role Compose path, Task 4 also passes `--no-acl` with the
+verified list, restores as the database owner, recreates the standard
+runtime relation grants and compares raw owners and ACLs before migration.
+The migration command then provisions the runtime login and grants.
+The opt-in `prepared_restore_matrix` in
+`scripts/tests/test_upgrade_postgres_17_to_19.py` exercises this path with
+a six-table synthetic fixture (182 → 179 entries) and separately exercises
+prepared-server restoration as `app` on 17 → 17, 17 → 19 and 19 → 19
+(one table, 9 → 6 entries). These small fixtures do not prove the full
+application upgrade.
 
 ### F2/F3 — fingerprint and mandatory negative probes
 
@@ -191,18 +195,74 @@ and verify the representative data through the application.
   Raw definitions are authoritative. The IN-list differences on
   `notes.ck_notes_ck_notes_note_type` and
   `voice_profiles.ck_voice_profiles_subject_kind` were observed; their names,
-  presence and reduced diff do not prove semantic equality. No CHECK rewrite
-  is approved here. Until narrowly demonstrated and explicitly approved,
-  refuse differing definitions, including suspected deparse-only differences.
-- Require separate red probes for a changed column's nullability, a changed
-  CHECK predicate, changed allowed values under the same name, and an
-  unexpected added or removed object. Require the otherwise equivalent
-  fixture to compare green before claiming restore equivalence. These
-  comparator probes and the equivalent control are open.
+  presence and reduced diff do not prove semantic equality.
+
+#### Task 4 coordinator amendment
+
+The only exception to raw comparison is the pair of measured grammars below.
+Match the table, constraint, column (`notes.note_type` or
+`voice_profiles.subject_kind`), CHECK type, validation and enforcement flags.
+Parse a nonempty array of single-quoted strings with doubled quote escapes,
+wrapped exactly in the fixed varchar and text casts shown for 17 or 19.
+Compare the sets of SQL-unquoted strings. Empty lists, E-strings, dollar
+quoting, extra casts, functions, expressions, other columns or constraints
+and trailing tokens all fall back to raw equality. A changed predicate,
+added, removed or replaced literal, changed column nullability or unexpected
+catalog object must fail comparison.
+
+##### Measured E3 deparse
+
+```bash
+set -euo pipefail
+p=pg19t4-$(cut -c1-12 /proc/sys/kernel/random/uuid)
+echo "$p"
+ids=()
+cleanup() {
+ for id in "${ids[@]}"; do docker rm -fv "$id"; done
+ for kind in container volume network; do echo "$kind remaining:"; docker "$kind" ls $([[ $kind != container ]] || echo -a) --filter name="$p" -q; done
+}
+trap cleanup EXIT
+sql(){ docker exec -i "$p-$1" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$2"; }
+for v in 17 19; do
+ mount=/var/lib/postgresql
+ digest=982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837
+ if [[ $v = 17 ]]; then mount+=/data; digest=b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd; fi
+ id=$(docker run --pull never --network none --tmpfs "$mount:size=256m" --name "$p-$v" -e POSTGRES_HOST_AUTH_METHOD=trust -d pgvector/pgvector@sha256:"$digest")
+ ids+=("$id")
+ docker inspect --format '{{.Id}} {{.HostConfig.NetworkMode}} {{json .NetworkSettings.Ports}} {{json .Mounts}}' "$id"
+ for i in {1..45}; do docker exec "$id" pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done
+ sql "$v" "show server_version"
+done
+sql 17 "create table notes(note_type varchar(16) not null constraint ck_notes_ck_notes_note_type check(note_type IN ('idea','concept','question','other'))); create table voice_profiles(subject_kind varchar(16) not null constraint ck_voice_profiles_subject_kind check(subject_kind IN ('author','character')))"
+docker exec "$p-17" pg_dump -U postgres -Fc --no-owner postgres | docker exec -i "$p-19" pg_restore -U postgres --no-owner --exit-on-error --single-transaction -d postgres
+for v in 17 19; do echo "$v"; sql "$v" "select conrelid::regclass,conname,pg_get_constraintdef(oid) from pg_constraint where contype='c' and connamespace='public'::regnamespace order by conname"; done
+```
+
+Exit 0
+
+```text
+pg19t4-813d7426-eac
+12bf29482d1bb41ac1e04148742a56399b36f6f2825051db3f55e5b37d7266fd none {} []
+17.12 (Debian 17.12-1.pgdg12+1)
+1cd94b61d8b36622ac1d1257de9a0c17579f356d9356cc63d126bcd860faa81d none {} []
+19.0 (Debian 19.0-2.pgdg13+1)
+17
+notes|ck_notes_ck_notes_note_type|CHECK (((note_type)::text = ANY ((ARRAY['idea'::character varying, 'concept'::character varying, 'question'::character varying, 'other'::character varying])::text[])))
+voice_profiles|ck_voice_profiles_subject_kind|CHECK (((subject_kind)::text = ANY ((ARRAY['author'::character varying, 'character'::character varying])::text[])))
+19
+notes|ck_notes_ck_notes_note_type|CHECK (((note_type)::text = ANY (ARRAY[('idea'::character varying)::text, ('concept'::character varying)::text, ('question'::character varying)::text, ('other'::character varying)::text])))
+voice_profiles|ck_voice_profiles_subject_kind|CHECK (((subject_kind)::text = ANY (ARRAY[('author'::character varying)::text, ('character'::character varying)::text])))
+12bf29482d1bb41ac1e04148742a56399b36f6f2825051db3f55e5b37d7266fd
+1cd94b61d8b36622ac1d1257de9a0c17579f356d9356cc63d126bcd860faa81d
+container remaining:
+volume remaining:
+network remaining:
+
+```
 
 ## Procedure
 
-The separate tool's planned entry point is `scripts/upgrade_postgres_17_to_19.sh`
+The separate tool's entry point is `scripts/upgrade_postgres_17_to_19.sh`
 from the installation directory. Modes are `upgrade`, `status`, `release` and
 `return-to-17`; all take `--work-dir` (default `./pg19-upgrade`) and may use
 `--evidence-dir` (required for `upgrade`, outside the installation).
@@ -217,7 +277,7 @@ exit 2 is usage. No credentials in arguments, reports or state.
 | A — identify | Resolve both files to the same project and retain volume bindings (database, backups, models, archives); bind the exact old file, app digest, physical 17 volume, version and system identifier without starting a server, using a read-only mount. Check free space and refuse ambiguity. |
 | B — quiesce/dump | Check 17, installed extensions, `standard_conforming_strings=on` and no queued/running jobs before stopping and again under exclusive maintenance. Abort transactions on stop; reject other mounts/backends. `--network none`, label `narrare.pg19-upgrade.legacy`, local socket via `docker exec`. Set reversible read-only default, make and validate the custom dump and source fingerprint, stop cleanly and bind the hash to the control record. |
 | C — switch/admit | New `pgdata19` at `/var/lib/postgresql`, image default `/var/lib/postgresql/19/docker`. Admit by the phase C admission rule below and refuse foreign or released targets. |
-| D — restore | Create/reuse only bound, tool-owned scratch with matching locale/encoding; no other active restore. Use the ordinary restore for the authorized Compose role or the chosen F1 procedure for a prepared server. Verify source/target fingerprints and decryption; rebuild scratch once after comparison failure, then refuse with both fingerprints retained. |
+| D — restore | Create/reuse only bound, tool-owned scratch with matching locale/encoding; no other active restore. Use the verified list and split-role restore described above. Verify source/target fingerprints and decryption; rebuild scratch once after comparison failure, then refuse with both fingerprints retained. |
 | M — migrate | Run the bound one-shot migration service in the target namespace against scratch, with its separate migration/runtime roles and service mounts. Write state/file evidence first and `migrating`/`migrated` markers last with revision, target OID and digest. Incomplete M rebuilds only the bound scratch via D. |
 | E — promote | Recheck target ID/OID, app stopped, exclusive mounts, revision and fresh fingerprint; require the word `promote`. In one transaction set the read-only default, rename any previous DB aside and stamp it, rename scratch to live and stamp `promoted`. Drift discards the tool's scratch and refuses. |
 | F — verify | Bound verification container, promoted DB, separate unprivileged runtime role, update check off, no published port. `/api/ready` returns 200, compare representative reads and full before/after fingerprint, prove no jobs or outbound provider/update requests and no route from the project network. Stop verifier, store bound report; wait for explicit `release` or `return-to-17`. |
@@ -248,6 +308,15 @@ container, Compose file hashes and bound images. Verify manifest and bindings
 before use. Refuse a missing, ambiguous, untrusted or foreign package,
 including admission evidence of another run. A catalog marker alone never
 authorizes a change; another 17 volume is never unlocked.
+
+For lost work, an explicit external `--evidence-dir` may locate a moved
+archive. Check the regular, non-symlink tar against the selected package
+hash, validate its members, manifest, state and previous Compose copy in
+private staging, and match the run, project and state and manifest hashes.
+Only then journal the resolved location with the same bindings. Replay uses
+that location even after a partial installation of work files. Relocating
+again during replay requires the exact tar selected by the journal. The
+live installation checks still precede any database decision.
 
 With an unreadable catalog the only mutating paths are `upgrade` completing
 an interrupted phase C transfer under the admission rule below, and `release`
@@ -327,7 +396,8 @@ cluster.
 ### Release resume rule
 
 `release` checks the source offline and again while holding it exclusively in
-maintenance. A changed record marks the target stale. While holding source
+maintenance. A changed control record marks the target stale without asserting
+that user data changed. While holding source
 exclusivity, commit the target default reset and `released` comment together.
 Before removing either maintenance container, validate and package the
 released marker evidence from run ID and `RELEASED_UTC`. An interruption before
@@ -345,11 +415,59 @@ Stop and remove any remaining maintenance containers. Verify no other mounts or
 `postmaster.pid`; hand ownership to uid 999 **cluster first, parent last**,
 then verify mode `0700`, start the regular stack and confirm the sample read.
 
-`return-to-17` stamps `returned` on 19 first; stop target maintenance and the
+If an interruption leaves only the live `promoted` marker, validate its
+timestamp, run, bound target identifier and database OID and publish the
+promotion evidence before replacing that marker. `return-to-17` then stamps
+`returned` on 19; stop target maintenance and the
 new stack; recheck the original system identifier and reset the original
 database default in isolated legacy maintenance. Stop maintenance, then start
 the validated previous Compose file and exact app digest and read the sample
 scenes. Record each step before the next. Preserve both volumes.
+
+### Task 4 process-interruption matrix
+
+The CLI tests in `scripts/tests/test_upgrade_postgres_17_to_19.py` use a private
+Docker command double and a filesystem write interceptor. Each scenario
+traces the writes the CLI actually reaches. A matrix cell starts from the
+same fixture and exits the CLI immediately **before** or **after** the named
+operation, bypassing normal cleanup. Name each occurrence separately, even
+when successive publications replace the same file. Archive boundaries use
+stable names independent of the run UUID. Bounded shards partition every
+before/after pair without changing the per-test timeout. The rerun checks
+the state, manifest and recovery package hashes. For release and return
+(including lost work), the double records every Compose start across both
+invocations. At each start and at completion, check the exact catalog
+marker with run and decision time, parent and cluster owners, both database
+read-only defaults, the selected stack and absence of maintenance containers.
+Release requires the recorded release time before startup, both owners 999,
+and only 19 writable. Return requires step 3 at startup, both owners 1999,
+only 17 writable, and step 5 at completion. The double models database
+defaults through SET, RESET and rename; it does not exercise PostgreSQL
+sessions, role overrides or filesystem permissions. A missing required write
+or an unreached cut fails the matrix; an expected refusal needs a tested exit.
+
+| Transition | Persistent write boundaries | Expected continuation; non-applicable boundaries |
+| --- | --- | --- |
+| Identify / fresh run | Previous Compose copy, initial state and its publication (below); cleanup of a verified leftover container | Re-evaluate resolved bindings; no catalog write, ownership transfer, or volume creation during identify. |
+| Quiesce / dump | Previous Compose stop, legacy start, read-only default, dump to partial and final rename, source fingerprint and TOC, legacy stop/remove | Recheck exclusivity; only a published and matching dump can be reused. A stopped Compose source has no Compose stop to repeat. |
+| Target switch / admission inspection | Volume creation and target directory setup if absent; for an existing empty cluster, inspector start/stop/remove, admission publication, parent and cluster ownership changes; maintenance start/restart and target binding publication | For an interrupted inspector, require the current run's label, image, mount, user, restart policy, volume labels and offline ownership, and exclusive attachment. Remove only that inspector and repeat admission from disk. No UID 999 exception for normal maintenance or release/return. Rebuild admission evidence only through the admission rule. |
+| Restore / fingerprint | Scratch create/drop, scratch/restored/discarded comments, temporary restore list, restore transaction, ACL/role writes where needed, target fingerprint publication | An uncommitted restore may be rebuilt; a committed restore still marked `scratch` is also rebuilt, through the same bound scratch path. Sampling and COPY itself do not persist a fingerprint. |
+| Migration / promotion / verification | Migration state and comments, migration participant, migrated fingerprint; atomic promotion transaction and evidence; verification participant start/stop/remove and report publication | State, marker and fingerprint must agree before promotion. The promotion transaction contains all renames and comments: intermediate statements are not durable boundaries, and absent `book` omits the previous database rename. Resume a committed promotion without renaming again. |
+| Phase publication | Pending archive replacement, journal replacement, archive replacement, all extracted phase files and `state.env`, manifest, pointer, journal retirement; predecessor artifacts are removed only while publishing the successor | The journal selects an entire bound package for replay until the pointer is published. Unjournaled staging files have no authority. The dump (possibly retained across a crash) has its own acceptance record. |
+| Release | Legacy hold, atomic release transaction, release evidence, both maintenance stops/removals, handover cluster then parent, Compose start | Step 5 before removal; later writes replay from bound offline evidence. A subsequent source control-record mismatch before the transaction can mark the run stale; run `upgrade` again. |
+| Return 1–5 | (1) `returned` comment and evidence; (2) target stop/remove and new Compose stop; (3) legacy start, reset and stop/remove; (4) previous Compose start; (5) completion after the sample read. Each step publishes state. | Repeat only the permitted continuation. A sample read is not a write. Neither release evidence nor ownership handover belongs to return. |
+| Lost-work package restoration | Prepare journal from the bound pointer and verified package before installing any work files; work files, state and manifest, pointer and journal retirement | A second invocation replays even if `state.env` was already installed. An unjournaled pending archive cannot replace the bound package. No dump is recovered. Status uses private preview files only. |
+| Size refusal with stopped Compose source | Measure inside isolated maintenance; stop/remove only that exclusive, verified holder on oversize | No Compose stop, protection change or dump. Maintenance cleanup is repeatable after an interruption; the stopped source remains available for manual backup and restore. |
+
+The matrix covers observable process exits with the fake, not device
+power loss, internal PostgreSQL transaction boundaries or a live daemon
+still executing a command when its client disappears. Disposable staging
+files and read-only inspections do not establish state. Physical writes
+inside `pg_dump`, tar extraction and recursive `chown` are not individually
+intercepted; mixed ownership exercises the documented admission and release
+paths. Source ACL and runtime-role writes are inapplicable to the default
+fixture and are cut separately with an explicit source grant. The test
+report records any other writes not reached by the fake.
 
 ## Decisions
 
@@ -376,11 +494,10 @@ scenes. Record each step before the next. Preserve both volumes.
   and measure gate wall time before reducing duplicate setup or adjusting
   budget. No new standing rule, registry, check script, hook, required field
   or mandatory document.
-- **Task 1 disposition:** F1 selects the verified targeted list path, with
-  proof and documentation/test gate still open. F2–F4 use structural
-  nullability, definition-based CHECK comparison and the corrected catalog
-  query; the negative probes remain owed. No CHECK equivalence exception
-  is recorded.
+- **Task 4 amendment, 2026-12-28:** F1 pre-gate accepted. F2 compares
+  column nullability structurally. F3 permits only the measured CHECK
+  grammars above, with negative probes. F4 retains the corrected catalog
+  query. The 5 GiB policy and D13 limits are recorded below.
 - **F5 — class P, accepted:** The logged candidate-image pytest run
   (`76 passed in 58.27s`) satisfies only the historical D5 requirement for
   Task 2. It used `NARRE_TEST_DATABASE_URL` for the detached test run and
@@ -406,13 +523,40 @@ scenes. Record each step before the next. Preserve both volumes.
 
 ## Supported data volume
 
-No supported database size has been established. D13 measured one synthetic
-sample with `work_mem='512MB'`, not Task-4 defaults. The 19.91 MiB peak is
-reader-only (`RUSAGE_SELF`, excludes Docker CLI/psql); server temp use went
-from 14,000,000 to 1,052,925,824 B. Do not extrapolate a size or memory limit
-from it. Check free space on the work/dump and target filesystems; any size
-claim needs measurement with Task-4 defaults, CLI-inclusive memory and measured
-disk use before a limit is documented or enforced.
+The automated path supports **at most 5 GiB (5,368,709,120 bytes)** of
+`pg_database_size` on the source. Refuse larger databases before stopping
+the old stack. For larger sources, keep 17 serving while rehearsing a
+[manual backup and restore](../../user/install.md#restoring) into a separate
+19 server. Budget disk and downtime from that rehearsal. For cutover, stop
+writers, take a fresh backup and repeat the verified restore, role checks,
+migration and content checks in isolation. Keep 17 intact and prevent
+concurrent writes; after writes on 19 begin, recover on 19 only.
+
+If the source stack is already stopped, measure in isolated maintenance.
+When the database exceeds the limit, stop and remove only the verified,
+exclusive maintenance holder. Leave the old stack stopped and the source
+available for the manual path.
+
+This limit governs upgrade admission. If the source grew after promotion,
+an authorized return from a stale run still completes. After verifying the
+bound returned marker and step 2, measure and close the exclusive legacy
+holder even on a retry, finish the reset and cleanup, then record step 3
+before starting the old stack. A later upgrade must pass the size check anew.
+
+**Measured** (Task 4, `pg19t4-d7ff25b9-329`, PostgreSQL 19.0, default
+`work_mem=4MB`, UTC, ISO YMD, `extra_float_digits=3`, hex bytea):
+one million synthetic rows, database 1,178,671,647 B before COPY, table
+1,170,751,488 B. Ordered COPY of 1,029,888,896 B to host `sha256sum` took
+10.79 s. Server cumulative temp bytes rose from 14,000,000 to 1,053,179,776
+(+1,039,179,776 B). Peak sampled combined host RSS was 53,604 KiB
+(25 ms sampling of driver, Docker CLI and sha256sum; excludes Docker daemon,
+container-side psql and server). The pilot's 19.91 MiB was reader-only
+at `work_mem=512MB`.
+
+**Extrapolated policy:** the fivefold scale from the roughly 1 GB stream
+to the 5 GiB cutoff is a planning choice. Neither a 5 GiB run nor end-to-end
+migration costs were measured. Temp bytes are cumulative writes, not peak
+occupancy. Check free space separately for dump and target filesystems.
 
 ## Compose floor
 
