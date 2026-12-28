@@ -24,6 +24,10 @@ unit and integration tests exist to make failures cheap to find and fix.
   arbitrary — re-check a suspicious total with a single scoped run.
 - **No mocks of the database.** Backend tests run against a real Postgres.
   In-memory fakes drift from production behavior and are not permitted.
+  This forbids standing in for the database, not testing logic without one:
+  pure functions and type guards the schema makes unreachable are exercised
+  with directly constructed inputs, never through a fake session. It covers
+  everything that talks to Postgres, the scripts under `scripts/` included.
 
 ## Layers
 
