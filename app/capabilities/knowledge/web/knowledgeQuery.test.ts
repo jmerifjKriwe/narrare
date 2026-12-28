@@ -487,7 +487,7 @@ describe("the operation availability hook", () => {
     let releaseB = (_value: unknown) => {};
     api.GET.mockImplementation((path: string, init: { params: { query: { novel_id: string } } }) => {
       if (path !== "/api/operations/{operation_id}/availability") {
-        throw new Error("unexpected GET: " + path);
+        throw new Error(`unexpected GET: ${path}`);
       }
       const novelId = init.params.query.novel_id;
       if (novelId === NOVEL_A) {

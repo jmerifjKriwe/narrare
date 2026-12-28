@@ -842,8 +842,8 @@ describe("promptWithinBound — the client's mirror of the schema's bound", () =
     expect(promptWithinBound("🌊".repeat(2001))).toBe(false);
     // The mixed boundary: 1999 BMP characters + one astral = 2000 code
     // points (2001 UTF-16 units) — within; one more BMP character refuses.
-    expect(promptWithinBound("X".repeat(1999) + "🌊")).toBe(true);
-    expect(promptWithinBound("X".repeat(2000) + "🌊")).toBe(false);
+    expect(promptWithinBound(`${"X".repeat(1999)}🌊`)).toBe(true);
+    expect(promptWithinBound(`${"X".repeat(2000)}🌊`)).toBe(false);
   });
 });
 
@@ -1311,7 +1311,7 @@ describe("sentenceSpans — the sentence focus's geometry", () => {
     // A run that never reaches a boundary is the quadratic path: ~40 s before
     // this change, ~1 ms now — the bound separates the two shapes by orders
     // of magnitude. A pure run succeeds on the first attempt and proves nothing.
-    expect(sentenceSpans("!".repeat(100_000) + "x")).toEqual([[0, 100_001]]);
+    expect(sentenceSpans(`${"!".repeat(100_000)}x`)).toEqual([[0, 100_001]]);
     expect(performance.now() - started).toBeLessThan(3_000);
   });
 });

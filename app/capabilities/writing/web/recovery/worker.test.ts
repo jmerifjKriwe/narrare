@@ -65,7 +65,7 @@ function loadWorker(document: string) {
   new Function("self", source)(self);
   const handlerFor = (type: string) => {
     const handler = listeners.get(type)?.[0];
-    if (!handler) throw new Error("the worker registered no " + type + " handler");
+    if (!handler) throw new Error(`the worker registered no ${type} handler`);
     return handler;
   };
   return { handlerFor, skipWaiting, claim };

@@ -119,10 +119,10 @@
  */
 
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { type Editor, type JSONContent } from "@tiptap/core";
+import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
-import { EditorState } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Toolbar } from "react-aria-components";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";

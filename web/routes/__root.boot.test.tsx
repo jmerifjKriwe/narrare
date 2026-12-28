@@ -503,7 +503,7 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
   if (frCatalog === undefined) throw new Error("missing catalog: fr");
   setCatalog("fr", frCatalog);
   applyLocale("de");
-  let row: string | null = "de";
+  const row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
       return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
@@ -550,7 +550,7 @@ it("a plain failed switch asks once and leaves the floor when the ask is offline
   if (deCatalog === undefined) throw new Error("missing catalog: de");
   setCatalog("de", deCatalog);
   applyLocale("de");
-  let row: string | null = "de";
+  const row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
       return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));
@@ -1045,7 +1045,7 @@ it("two failed writes leave the page on the state before the first click", async
   if (frCatalog === undefined) throw new Error("missing catalog: fr");
   setCatalog("fr", frCatalog);
   applyLocale("en");
-  let row: string | null = "en";
+  const row: string | null = "en";
   let releaseFr!: () => void;
   let releaseDe!: () => void;
   api.GET.mockImplementation(async (path: string) => {
@@ -1098,7 +1098,7 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
   if (deCatalog === undefined) throw new Error("missing catalog: de");
   setCatalog("de", deCatalog);
   applyLocale("en");
-  let row: string | null = "en";
+  const row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
       return reply.get("/api/settings", 200, settings({ locale: row, theme: null }));

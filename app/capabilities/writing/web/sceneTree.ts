@@ -4,7 +4,7 @@
  * codes, stage titles). No queries, no mutation.
  */
 
-import { type Chapter, type Scene, type Storyboard } from "@shell/lib/api/client";
+import type { Chapter, Scene, Storyboard } from "@shell/lib/api/client";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import type { MessageKey } from "@shell/lib/i18n";
 

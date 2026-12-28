@@ -46,7 +46,7 @@ export function UpdateBanner({ inert = false }: { inert?: boolean } = {}) {
 
   const answer = update.data;
   const version =
-    answer !== undefined && answer.update_available && !answer.dismissed
+    answer?.update_available && !answer.dismissed
       ? answer.latest_version
       : null;
   const visible = version !== null && !deferred;

@@ -636,7 +636,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
    *  highlighted a moment; a card already decided away jumps nowhere. */
   function jumpToFinding(findingId: string): void {
     const card = document.querySelector(
-      '[data-testid="knowledge-finding"][data-finding-id="' + findingId + '"]',
+      `[data-testid="knowledge-finding"][data-finding-id="${findingId}"]`,
     );
     if (card === null) return;
     card.scrollIntoView({ block: "center" });

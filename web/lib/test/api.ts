@@ -62,11 +62,11 @@ function build(status: number, body: unknown): { data: unknown; response: Respon
 }
 
 export const reply = {
-  get: (path: unknown, status: number, body: unknown) => build(status, body),
-  post: (path: unknown, status: number, body: unknown) => build(status, body),
-  put: (path: unknown, status: number, body: unknown) => build(status, body),
-  patch: (path: unknown, status: number, body: unknown) => build(status, body),
-  delete: (path: unknown, status: number, body: unknown) => build(status, body),
+  get: (_path: unknown, status: number, body: unknown) => build(status, body),
+  post: (_path: unknown, status: number, body: unknown) => build(status, body),
+  put: (_path: unknown, status: number, body: unknown) => build(status, body),
+  patch: (_path: unknown, status: number, body: unknown) => build(status, body),
+  delete: (_path: unknown, status: number, body: unknown) => build(status, body),
 } as unknown as {
   get: ReplyFn<"get">;
   post: ReplyFn<"post">;

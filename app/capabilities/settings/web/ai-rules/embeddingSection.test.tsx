@@ -517,9 +517,9 @@ describe("the stale and job faces — the one collected ask", () => {
 
 describe("the endpoint form — probe by value, create once", () => {
   function fillForm() {
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.name") + " *"), { target: { value: "Lokaler Ollama-Server" } });
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.baseUrl") + " *"), { target: { value: "http://127.0.0.1:11434/v1" } });
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.model") + " *"), { target: { value: "nomic-embed-text" } });
+    fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.name")} *`), { target: { value: "Lokaler Ollama-Server" } });
+    fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.baseUrl")} *`), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.model")} *`), { target: { value: "nomic-embed-text" } });
   }
 
   it("the probe tests by value: the probe path only, no profile POST", async () => {
@@ -979,9 +979,9 @@ describe("the form's optional fields and the section's retry", () => {
     });
     await renderSection();
     const form = screen.getByTestId("embedding-endpoint-form");
-    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.name") + " *"), { target: { value: "Mit allem" } });
-    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.baseUrl") + " *"), { target: { value: "http://127.0.0.1:11434/v1" } });
-    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.model") + " *"), { target: { value: "nomic-embed-text" } });
+    fireEvent.change(within(form).getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.name")} *`), { target: { value: "Mit allem" } });
+    fireEvent.change(within(form).getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.baseUrl")} *`), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(within(form).getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.model")} *`), { target: { value: "nomic-embed-text" } });
     // The key hint is the input's own described-by: the association rides
     // the id, not the (moved) label wrap.
     const keyInput = within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.apiKey"));
@@ -1161,7 +1161,7 @@ describe("Task 9 — endpoint form on the shared Input", () => {
     expect(keyInput.getAttribute("aria-describedby")).toBe("embedding-endpoint-api-key-hint");
     expect(keyInput.className).toContain("h-9");
     expect(keyInput.className).toContain("rounded-[var(--radius-control)]");
-    const nameInput = within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.name") + " *");
+    const nameInput = within(form).getByLabelText(`${catalogText(de, "settings.ai.embedding.endpoint.name")} *`);
     expect(nameInput.className).toContain("h-9");
   });
 

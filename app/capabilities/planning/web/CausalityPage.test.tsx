@@ -545,7 +545,7 @@ describe("the chain renders the novel's real scenes", () => {
   });
 
   it("a gapless chain reads as closed — the real zero, not a wish", async () => {
-    api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
+    api.GET.mockImplementation((path: string, _init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/writing/novels/{novel_id}/chapters") {
         return Promise.resolve(
           reply.get("/api/writing/novels/{novel_id}/chapters", 200, [chapterRow({ id: "c9", title: "Nur Kette", position: 0 })]),

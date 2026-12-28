@@ -10,7 +10,7 @@ import { formatRelative } from "@shell/lib/time";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
-import { type CatalogEntry, type EmbeddingProfile, type WireError } from "../embeddingQuery";
+import type { CatalogEntry, EmbeddingProfile, WireError } from "../embeddingQuery";
 import { FOCUS } from "@shell/ui/card";
 export { FOCUS };
 

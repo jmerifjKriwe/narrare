@@ -24,7 +24,7 @@ const recoveryPrefix = "writing.workspace.recovery.";
 /** One locale's writing catalog, read from writing's own i18n directory. */
 function readCatalog(code: string): Record<string, string> {
   return JSON.parse(
-    readFileSync(join(entry, "i18n/" + code + ".json"), "utf8"),
+    readFileSync(join(entry, `i18n/${code}.json`), "utf8"),
   ) as Record<string, string>;
 }
 
@@ -36,7 +36,7 @@ function recoverySlice(catalog: Record<string, string>, code: string): Record<st
   for (const key of Object.keys(catalog).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (key.startsWith(recoveryPrefix)) slice[key.slice(recoveryPrefix.length)] = catalog[key] as string;
   }
-  if (!Object.keys(slice).length) throw new Error("No recovery keys in the " + code + " catalog");
+  if (!Object.keys(slice).length) throw new Error(`No recovery keys in the ${code} catalog`);
   return slice;
 }
 
@@ -50,7 +50,7 @@ function recoveryTables(ordered: readonly string[]): Record<string, Record<strin
     const names = Object.keys(slice);
     if (keys === null) keys = names;
     else if (names.join("|") !== keys.join("|")) {
-      throw new Error("Recovery keys differ between catalogs (" + code + ")");
+      throw new Error(`Recovery keys differ between catalogs (${code})`);
     }
     tables[code] = slice;
   }
@@ -66,7 +66,7 @@ function fallbackCopy(
 ): { readerTitle: string; readerIntro: string } {
   const slice = tables[first];
   if (slice?.readerTitle === undefined || slice?.readerIntro === undefined) {
-    throw new Error("The " + first + " catalog lacks the reader's static copy");
+    throw new Error(`The ${first} catalog lacks the reader's static copy`);
   }
   return { readerTitle: slice.readerTitle, readerIntro: slice.readerIntro };
 }
@@ -104,7 +104,7 @@ export async function recoveryBundle(locales: readonly string[]): Promise<Map<st
   });
   const output = Array.isArray(result) ? result[0] : result;
   const script = output && "output" in output && output.output.find(item => item.type === "chunk");
-  if (!script || script.type !== "chunk") throw new Error("Missing recovery reader");
+  if (script === false || script?.type !== "chunk") throw new Error("Missing recovery reader");
   const source = (name: string) => readFileSync(join(recoveryDir, name), "utf8");
   const table = recoveryCatalogs(locales);
   const data = "const READER_CATALOGS = " + JSON.stringify(table.locales) + ";\n" +

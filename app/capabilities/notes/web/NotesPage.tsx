@@ -139,7 +139,7 @@ export function NotesPage() {
   const formKey = creating
     ? "new"
     : selectedId !== null && snapshot !== null
-      ? selectedId + "@" + snapshot.updated_at
+      ? `${selectedId}@${snapshot.updated_at}`
       : "none";
   const [syncedKey, setSyncedKey] = useState(formKey);
   if (syncedKey !== formKey) {
@@ -248,7 +248,7 @@ export function NotesPage() {
       setPendingSwitch({
         kind: "select",
         note,
-        openerId: "note-card-btn-" + note.id,
+        openerId: `note-card-btn-${note.id}`,
       });
       return;
     }
@@ -442,7 +442,7 @@ export function NotesPage() {
                     {notes.map((note) => (
                       <button
                         key={note.id}
-                        id={"note-card-btn-" + note.id}
+                        id={`note-card-btn-${note.id}`}
                         type="button"
                         data-testid={`note-card-${note.id}`}
                         aria-pressed={selectedId === note.id && !creating}

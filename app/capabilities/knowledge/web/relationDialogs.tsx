@@ -36,7 +36,6 @@ import {
 // --- The relation create ---------------------------------------------------
 
 export function CreateRelationDialog({
-  novelId,
   entities,
   from,
   openerId,

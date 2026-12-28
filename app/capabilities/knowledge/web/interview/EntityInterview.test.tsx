@@ -17,12 +17,12 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import {
-  type AssistantSession,
-  type AssistantSessionSummary,
-  type AssistantTurnRead,
-  type AssistantTurnReadback,
-  type Proposal,
+import type {
+  AssistantSession,
+  AssistantSessionSummary,
+  AssistantTurnRead,
+  AssistantTurnReadback,
+  Proposal,
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -323,7 +323,7 @@ describe("the list counts its interviews", () => {
     const held = new Promise((resolve) => {
       release = resolve;
     });
-    api.GET.mockImplementation((path: string, init?: { params?: unknown }) =>
+    api.GET.mockImplementation((path: string, _init?: { params?: unknown }) =>
       path === "/api/chat/sessions" ? held : detailGet(path),
     );
     renderPanel();

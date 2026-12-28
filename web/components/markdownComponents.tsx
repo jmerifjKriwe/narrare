@@ -97,7 +97,7 @@ export function markdownComponents(headingOffset: 1 | 2): Components {
     li: ({ children }) => <li className="leading-relaxed">{children}</li>,
     a: ({ href, children }) =>
       href === undefined || href === "" ? (
-        <>{children}</>
+        children
       ) : (
         <INSIDE_LINK.Provider value={true}>
           <a
