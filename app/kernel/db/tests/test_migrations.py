@@ -3659,6 +3659,73 @@ async def test_dump_reads_never_block_the_event_loop(
     assert [path.name for path in await _listed(tmp_path)] == [dump.name]
 
 
+async def test_cancellation_during_acceptance_waits_for_refusal_cleanup(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during acceptance waits for the worker's cleanup before returning.
+
+    ``_accept_dump`` runs in a non-cancellable worker thread. Cancelling the
+    dump task must not finish while that worker can still unlink the refused
+    file: the caller releases the migration advisory lock when the task ends,
+    and a waiting migration that listed the file for retention would then
+    fail on stat/unlink. The blocked accept worker proves the dump task stays
+    pending until its cleanup finishes and only then propagates CancelledError.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"PGDMP refused")
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    cleaned = threading.Event()
+
+    def _blocking_accept(artifact: Path, **_kwargs: object) -> None:
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the refusing worker"
+        finally:
+            artifact.unlink(missing_ok=True)
+            cleaned.set()
+        raise BackupFailed("the acceptance refused the dump")
+
+    monkeypatch.setattr(backup_module, "_accept_dump", _blocking_accept)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its acceptance worker cleaned up"
+        assert not cleaned.is_set()
+        # A second cancellation must not break the wait for the worker either.
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "a second cancellation released before the worker cleaned up"
+        assert not cleaned.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert cleaned.is_set()
+        assert list(dumps.glob("*.dump")) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(cleaned.wait, 5)
+
+
 async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> None:
     """Retention evicts only the current database's dumps, never another stack's.
 

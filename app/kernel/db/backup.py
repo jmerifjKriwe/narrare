@@ -21,6 +21,7 @@ import re
 import shlex
 import subprocess  # nosec B404
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from os import environ, replace
 from typing import TYPE_CHECKING, cast
@@ -441,15 +442,36 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         # the --file form's own target, or the stdout partial when no file
         # appeared.
         artifact = file if file.exists() and file.stat().st_size > 0 else partial
-        await asyncio.to_thread(
-            _accept_dump,
-            artifact,
-            command_line=command_line,
-            timeout=timeout,
-            file=file,
-            file_existed_before=file_existed_before,
-            env=env,
+        # Acceptance runs in a non-cancellable worker thread. Cancelling this
+        # coroutine while acceptance runs must not return (and release the
+        # migration's advisory lock) before the worker's refusal cleanup has
+        # finished: a waiting migration sharing the directory could already
+        # have listed the refused file for retention and then fail on its
+        # stat/unlink. Shield the worker, wait for it when cancellation
+        # arrives, and only then let the cancellation continue.
+        accept = asyncio.create_task(
+            asyncio.to_thread(
+                _accept_dump,
+                artifact,
+                command_line=command_line,
+                timeout=timeout,
+                file=file,
+                file_existed_before=file_existed_before,
+                env=env,
+            )
         )
+        try:
+            await asyncio.shield(accept)
+        except asyncio.CancelledError:
+            # Keep waiting even if cancellation arrives again: awaiting the
+            # worker directly would cancel it and let this coroutine return
+            # before the cleanup finished.
+            while not accept.done():
+                with suppress(asyncio.CancelledError, Exception):
+                    await asyncio.shield(accept)
+            with suppress(Exception):
+                accept.result()
+            raise
         if artifact is partial:
             replace(partial, file)
 
