@@ -63,7 +63,7 @@ function kindLabel(t: T, analysis: string): string {
  *  absent number reads as unrecorded, never as an invented 0. */
 function resultCount(t: T, run: Run): string {
   if (run.analysis === RUN_ANALYSES.extraction) {
-    const suggestions = run.outcome?.["suggestions"];
+    const suggestions = run.outcome?.suggestions;
     return typeof suggestions === "number"
       ? t("knowledge.dock.runSuggestionsCount", { count: suggestions })
       : t("knowledge.dock.runUnrecorded");
@@ -74,7 +74,7 @@ function resultCount(t: T, run: Run): string {
 /** One usage segment: the recorded figure, or the unrecorded word —
  *  a null the server sent is never printed as a zero. */
 function costText(t: T, cost: number | null): string {
-  return cost === null ? t("knowledge.dock.runUnrecorded") : "$" + cost.toFixed(4);
+  return cost === null ? t("knowledge.dock.runUnrecorded") : `$${cost.toFixed(4)}`;
 }
 
 function usageLine(t: T, usage: Run["usage"]): string {
@@ -96,7 +96,7 @@ function tokensText(t: T, input: number | null, output: number | null): string {
 
 /** A fingerprint's short face — the full value rides the title. */
 function shortHash(value: string): string {
-  return value.slice(0, 8) + "…";
+  return `${value.slice(0, 8)}…`;
 }
 
 type SkippedChapter = { position: number; title: string };
@@ -106,7 +106,7 @@ type SkippedChapter = { position: number; title: string };
  *  without the field — an older run — skips nothing. Malformed entries
  *  are dropped, never guessed into a chapter. */
 function skippedChapters(run: Run): SkippedChapter[] {
-  const value = run.outcome?.["skipped_chapters"];
+  const value = run.outcome?.skipped_chapters;
   if (!Array.isArray(value)) return [];
   return value.filter(
     (entry): entry is SkippedChapter =>
@@ -124,10 +124,10 @@ type PartialOutcome = { failedCall: number; completedCalls: number; plannedCalls
  *  entries are dropped, never guessed into a partial claim. */
 function partialOutcome(run: Run): PartialOutcome | null {
   const outcome = run.outcome;
-  if (outcome === null || outcome["partial"] !== true) return null;
-  const failedCall = outcome["failed_call"];
-  const completedCalls = outcome["completed_calls"];
-  const plannedCalls = outcome["planned_calls"];
+  if (outcome === null || outcome.partial !== true) return null;
+  const failedCall = outcome.failed_call;
+  const completedCalls = outcome.completed_calls;
+  const plannedCalls = outcome.planned_calls;
   if (
     typeof failedCall !== "number" ||
     typeof completedCalls !== "number" ||
@@ -148,7 +148,7 @@ function outcomeNotes(t: T, run: Run): string[] {
   if (skipped.length > 0) {
     notes.push(t("knowledge.dock.runSkippedCount", { count: skipped.length }));
   }
-  if (run.outcome?.["truncated"] === true) {
+  if (run.outcome?.truncated === true) {
     notes.push(t("knowledge.dock.runOutcomeTruncated"));
   }
   const partial = partialOutcome(run);
@@ -170,7 +170,7 @@ function outcomeNotes(t: T, run: Run): string[] {
 function OutcomeNotes({ notes }: { notes: string[] }) {
   return notes.map((note) => (
     <span key={note} className="text-warning">
-      {" · " + note}
+      {` · ${note}`}
     </span>
   ));
 }
@@ -233,12 +233,12 @@ export function RunHistory({
   const data = detail.data;
   const skipped = data === undefined ? [] : skippedChapters(data);
   const outcomeFindings =
-    data !== undefined && typeof (data.outcome?.["findings"] as unknown) === "number"
-      ? (data.outcome?.["findings"] as number)
+    data !== undefined && typeof (data.outcome?.findings as unknown) === "number"
+      ? (data.outcome?.findings as number)
       : data?.findings_count;
   const outcomeSuggestions =
-    data !== undefined && typeof (data.outcome?.["suggestions"] as unknown) === "number"
-      ? (data.outcome?.["suggestions"] as number)
+    data !== undefined && typeof (data.outcome?.suggestions as unknown) === "number"
+      ? (data.outcome?.suggestions as number)
       : undefined;
 
   // The detail renders inline under its row when the row is in the
@@ -261,7 +261,7 @@ export function RunHistory({
           <span className="text-meta font-semibold text-foreground">
             {data === undefined
               ? ""
-              : kindLabel(t, data.analysis) + " · " + new Date(data.created_at).toLocaleString()}
+              : `${kindLabel(t, data.analysis)} · ${new Date(data.created_at).toLocaleString()}`}
           </span>
           <button
             type="button"
@@ -325,7 +325,7 @@ export function RunHistory({
               <p>
                 {t("knowledge.dock.runModel")}{" "}
                 {data.model ?? t("knowledge.dock.runUnrecorded")}
-                {data.provider_kind !== null && " · " + data.provider_kind}
+                {data.provider_kind !== null && ` · ${data.provider_kind}`}
                 {data.model_revision !== null && (
                   <span title={data.model_revision}> · {shortHash(data.model_revision)}</span>
                 )}

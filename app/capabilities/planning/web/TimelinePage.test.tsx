@@ -349,7 +349,7 @@ describe("the filters", () => {
     await screen.findAllByTestId("timeline-card");
     // Ohne Datum: the dated events leave, the undated stay.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.withoutDate") }));
-    let visible = screen.getAllByTestId("timeline-card").map((card) => card.textContent);
+    const visible = screen.getAllByTestId("timeline-card").map((card) => card.textContent);
     expect(visible.some((text) => text?.includes("Öffnung von Sektor D-4"))).toBe(true);
     expect(visible.some((text) => text?.includes("Der Große Bruch"))).toBe(false);
 

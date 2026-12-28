@@ -31,7 +31,7 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { type Hit, type KnowledgeDocument } from "@shell/lib/api/client";
+import type { Hit, KnowledgeDocument } from "@shell/lib/api/client";
 import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";

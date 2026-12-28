@@ -10,7 +10,7 @@ import { formatNumber } from "@shell/lib/format";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
-import { type WireError } from "../aiRulesQuery";
+import type { WireError } from "../aiRulesQuery";
 import { FOCUS } from "@shell/ui/card";
 export { FOCUS };
 

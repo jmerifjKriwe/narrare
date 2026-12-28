@@ -188,7 +188,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
   return (
     <>
       <div data-testid="dossier-voice-psych" className="flex flex-col gap-2">
-        <h3 className={CARD_EYEBROW + " flex items-center gap-1.5"}>
+        <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
           <Icon name="person" size={13} /> {t("knowledge.dossiers.psychProfile")}
         </h3>
         {field("want", t("knowledge.voiceProfile.want"), 2)}
@@ -196,7 +196,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
         {field("lie", t("knowledge.voiceProfile.lie"), 2)}
       </div>
       <div data-testid="dossier-voice-linguistic" className="flex flex-col gap-2">
-        <h3 className={CARD_EYEBROW + " flex items-center gap-1.5"}>
+        <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
           <Icon name="chat" size={13} /> {t("knowledge.dossiers.linguisticProfile")}
         </h3>
         {TEXT_FIELDS.map((key) =>

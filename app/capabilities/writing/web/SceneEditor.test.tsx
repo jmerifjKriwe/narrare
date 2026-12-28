@@ -68,9 +68,7 @@ const api = apiMock();
 // command). Hand it the zeros the elements claim (the page test's own
 // polyfill).
 const zeroRect = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } as DOMRect;
-Range.prototype.getClientRects = function (): DOMRectList {
-  return [zeroRect] as unknown as DOMRectList;
-};
+Range.prototype.getClientRects = (): DOMRectList => [zeroRect] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => zeroRect;
 
 beforeEach(() => {
@@ -3222,7 +3220,7 @@ describe("the sink acceptance transaction — one open-slice splice, one undo st
       }
       return true;
     });
-    if (found === -1) throw new Error("text not found: " + text);
+    if (found === -1) throw new Error(`text not found: ${text}`);
     return found;
   }
 
@@ -3662,7 +3660,7 @@ describe("the sink acceptance transaction — one open-slice splice, one undo st
   ];
 
   for (const row of MATRIX) {
-    it("accept matrix: " + row.name, async () => {
+    it(`accept matrix: ${row.name}`, async () => {
       const editor = await mountBareEditor(row.body);
       const [from, to] = row.anchor(editor);
       act(() => {
@@ -3734,9 +3732,9 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     const spy = vi.spyOn(Date, "now").mockImplementation(() => now + 100);
     try {
       fireEvent.click(screen.getByTestId("sink-accept"));
-      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!" + SINK_TEXT);
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(`${SINK_BODY}!${SINK_TEXT}`);
       expect(editor.commands.undo()).toBe(true);
-      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!");
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(`${SINK_BODY}!`);
       expect(editor.commands.undo()).toBe(true);
       expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
     } finally {
@@ -3796,7 +3794,7 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     await screen.findByTestId("sink-ghost");
     fireEvent.keyDown(box, { key: "Tab" });
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(`Der ${SINK_TEXT}Nebel kam von See.`);
   });
 
   it("Mod+Enter accepts while the proposal stands in the prose", async () => {
@@ -3823,7 +3821,7 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     await screen.findByTestId("sink-ghost");
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(`Der ${SINK_TEXT}Nebel kam von See.`);
   });
 
   it("Tab stands down while a foreground overlay owns the keyboard", async () => {
@@ -3878,7 +3876,7 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     });
     await screen.findByTestId("sink-ghost");
     fireEvent.keyDown(box, { key: "Tab" });
-    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(`Der ${SINK_TEXT}Nebel kam von See.`);
     expect(ghostDismiss).not.toHaveBeenCalled();
   });
 

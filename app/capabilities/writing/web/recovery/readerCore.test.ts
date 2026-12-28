@@ -189,7 +189,7 @@ describe("the rendered cards", () => {
     page.render([draft({ sessionId: "w1" }), draft({ sessionId: "w2" })]);
     expect(cards()).toHaveLength(1);
     const card = cards()[0]!;
-    expect(card.querySelector(".draft__sessions")!.textContent).toBe(COPY.groupNote + " (2)");
+    expect(card.querySelector(".draft__sessions")!.textContent).toBe(`${COPY.groupNote} (2)`);
     expect(buttonOf(card, ".draft__discard").textContent).toBe(COPY.discardGroup);
   });
 });

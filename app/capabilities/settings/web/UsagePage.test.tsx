@@ -368,7 +368,7 @@ describe("the empty page", () => {
 
 describe("the refused read", () => {
   it("names the outage and offers the retry — no table, no empty text", async () => {
-    api.GET.mockImplementation(async (path: string) =>
+    api.GET.mockImplementation(async (_path: string) =>
       reply.get("/api/llm-calls/summary", 422, {
         detail: [{ loc: ["query", "days"], msg: "down", type: "value_error" }],
       }),

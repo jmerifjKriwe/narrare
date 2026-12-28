@@ -22,7 +22,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { type Entity, type Relation } from "@shell/lib/api/client";
+import type { Entity, Relation } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -971,7 +971,7 @@ describe("Task 3 pins: the shared-Dialog face contract (panel, heading, cross, b
       target: { value: "Maya" },
     });
     expect(cross.disabled).toBe(true);
-    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(cross.className.trim()).toBe(`${CROSS_PIN} cursor-not-allowed opacity-50`);
     expect(screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") })).toHaveLength(1);
   });
 

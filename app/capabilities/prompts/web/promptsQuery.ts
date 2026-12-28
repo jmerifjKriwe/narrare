@@ -421,7 +421,7 @@ export async function startLiveTest(
     // SSRF false positive: the base is a constant relative path and the key
     // a backend-owned registry name — no user-controlled URL (PR #901's
     // Codacy round, the continuation's own spelling).
-    response = await fetch("/api/prompts/" + encodeURIComponent(key) + "/live-test", {
+    response = await fetch(`/api/prompts/${encodeURIComponent(key)}/live-test`, {
       // nosemgrep: Semgrep_rules_lgpl_javascript_ssrf_rule-node-ssrf
       method: "POST",
       signal,

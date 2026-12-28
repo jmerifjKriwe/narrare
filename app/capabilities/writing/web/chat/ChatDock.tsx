@@ -59,7 +59,7 @@ export function ChatSources({ sources }: { sources: readonly ChatSource[] }) {
   const t = useTranslation();
   return (
     <details data-testid="chat-sources" open className="rounded-[var(--radius-sm)] border border-rule bg-card px-2.5 py-2">
-      <summary className={"cursor-pointer text-eyebrow font-semibold text-primary " + FOCUS}>
+      <summary className={`cursor-pointer text-eyebrow font-semibold text-primary ${FOCUS}`}>
         {t("writing.chat.sources", { count: sources.length })}
       </summary>
       {sources.length > 0 && (
@@ -102,7 +102,7 @@ export function ChatAnswerActions({
         data-testid="chat-insert-at-cursor"
         disabled={!canInsert}
         onClick={onInsertAtCursor}
-        className={"rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-eyebrow font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
+        className={`rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-eyebrow font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
       >
         {t("writing.chat.insertAtCursor")}
       </button>
@@ -111,7 +111,7 @@ export function ChatAnswerActions({
         data-testid="chat-replace-selection"
         disabled={!canReplace}
         onClick={onReplaceSelection}
-        className={"rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted " + FOCUS}
+        className={`rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
       >
         {t("writing.chat.replaceSelection")}
       </button>
@@ -119,7 +119,7 @@ export function ChatAnswerActions({
         type="button"
         data-testid="chat-regenerate"
         onClick={onRegenerate}
-        className={"rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+        className={`rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
       >
         {t("writing.chat.regenerate")}
       </button>
@@ -232,7 +232,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
           <a
             href={face.doorHref}
             data-testid="chat-failure-door"
-            className={"inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={`inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
           >
             {t(face.doorLabelKey)}
           </a>
@@ -243,7 +243,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
             data-testid="chat-retry"
             disabled={controller.busyElsewhere}
             onClick={controller.retry}
-            className={"inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={`inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
           >
             {t("writing.chat.retry")}
           </button>
@@ -289,7 +289,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             aria-label={t("writing.chat.history")}
             aria-pressed={controller.view === "list"}
             onClick={controller.view === "list" ? controller.showChat : controller.showList}
-            className={"flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
           >
             <Icon name="historyEdu" size={15} />
           </button>
@@ -298,7 +298,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             data-testid="chat-hide"
             aria-label={t("writing.chat.hide")}
             onClick={onHide}
-            className={"flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
           >
             <Icon name="close" size={15} />
           </button>
@@ -411,7 +411,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                   type="button"
                   data-testid="chat-stop"
                   onClick={controller.stop}
-                  className={"flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] border border-danger bg-card px-2 text-label font-semibold text-danger transition-colors hover:bg-danger/10 " + FOCUS}
+                  className={`flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] border border-danger bg-card px-2 text-label font-semibold text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                 >
                   <Icon name="stopCircle" size={15} />
                   {t("writing.chat.stop")}
@@ -422,7 +422,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                   data-testid="chat-send"
                   disabled={controller.ended || controller.creating || controller.entryPending || controller.busyElsewhere || controller.composer.trim() === ""}
                   onClick={controller.send}
-                  className={"flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 text-label font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
+                  className={`flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 text-label font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
                 >
                   <Icon name="arrowRight" size={15} />
                   {t("writing.chat.send")}
@@ -447,7 +447,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
           type="button"
           aria-label={t("writing.chat.backToChat")}
           onClick={controller.showChat}
-          className={"flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+          className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
         >
           <Icon name="cross" size={15} />
         </button>
@@ -456,7 +456,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
         type="button"
         data-testid="chat-new-conversation"
         onClick={controller.newConversation}
-        className={"mb-4 flex h-8 w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 " + FOCUS}
+        className={`mb-4 flex h-8 w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS}`}
       >
         <Icon name="plus" size={15} />
         {t("writing.chat.newConversation")}
@@ -472,7 +472,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
           <button
             type="button"
             onClick={controller.retrySessions}
-            className={"mt-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container " + FOCUS}
+            className={`mt-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
           >
             {t("writing.chat.retry")}
           </button>
@@ -484,12 +484,12 @@ function ChatListView({ controller }: { controller: ChatController }) {
             return (
               <div
                 key={session.id}
-                data-testid={"chat-row-" + session.id}
+                data-testid={`chat-row-${session.id}`}
                 className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-rule bg-card p-2.5 transition-colors hover:border-primary/40"
               >
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate text-label font-semibold text-foreground">{session.name ?? ""}</span>
-                  <span className={"text-eyebrow " + (open ? "text-warning" : "text-muted")}>
+                  <span className={`text-eyebrow ${(open ? "text-warning" : "text-muted")}`}>
                     {open ? t("writing.chat.openState") : t("writing.chat.closedState")}
                   </span>
                 </div>
@@ -498,7 +498,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
                     type="button"
                     data-testid="chat-session-open"
                     onClick={() => controller.openConversation(session.id)}
-                    className={"text-eyebrow font-semibold text-primary hover:underline " + FOCUS}
+                    className={`text-eyebrow font-semibold text-primary hover:underline ${FOCUS}`}
                   >
                     {open ? t("writing.chat.resume") : t("writing.chat.view")}
                   </button>
@@ -507,7 +507,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
                       type="button"
                       data-testid="chat-session-end"
                       onClick={() => controller.endConversation(session.id)}
-                      className={"text-eyebrow font-medium text-danger hover:underline " + FOCUS}
+                      className={`text-eyebrow font-medium text-danger hover:underline ${FOCUS}`}
                     >
                       {t("writing.chat.endConversation")}
                     </button>

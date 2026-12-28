@@ -102,7 +102,7 @@ export function PromptsPage() {
 
   // The novel chip exists only where the key is scopable AND a novel is
   // filtered; the editor's tier falls back to global when it cannot stand.
-  const novelChipStands = current !== null && current.novel_scopable && novelId !== null;
+  const novelChipStands = current?.novel_scopable === true && novelId !== null;
   const effectiveTier = novelChipStands ? tier : "global";
   // The editor's series context, per key (Greptile F3): knowledge keys
   // ride their volume's series unconditionally, exactly as production

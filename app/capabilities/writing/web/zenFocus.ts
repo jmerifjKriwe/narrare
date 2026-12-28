@@ -6,8 +6,8 @@
 
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { type Node } from "@tiptap/pm/model";
-import { Selection } from "@tiptap/pm/state";
+import type { Node } from "@tiptap/pm/model";
+import type { Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { activeSentence, type ZenFocusMode } from "./zenTimer";
 

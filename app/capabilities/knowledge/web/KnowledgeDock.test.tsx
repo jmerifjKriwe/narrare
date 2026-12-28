@@ -68,15 +68,15 @@ vi.mock("@shell/lib/operations", async (importOriginal) => {
   };
 });
 
-import {
-  type Accept,
-  type Chapter,
-  type Entity,
-  type Finding,
-  type Job,
-  type Run,
-  type RunDetail,
-  type Suggestion,
+import type {
+  Accept,
+  Chapter,
+  Entity,
+  Finding,
+  Job,
+  Run,
+  RunDetail,
+  Suggestion,
 } from "@shell/lib/api/client";
 import type { components } from "@shell/lib/api/schema";
 import type { Catalog } from "@shell/lib/generated/catalogs";
@@ -2780,7 +2780,7 @@ describe("Task 2: the run history section", () => {
   });
 
   it("shows no truncation note below the 200 cap", async () => {
-    runs = Array.from({ length: 199 }, (_, i) => runRow({ id: "r" + i }));
+    runs = Array.from({ length: 199 }, (_, i) => runRow({ id: `r${i}` }));
     await renderDock();
     const section = await screen.findByTestId("knowledge-runs");
     await within(section).findAllByTestId("knowledge-run");
@@ -2790,7 +2790,7 @@ describe("Task 2: the run history section", () => {
   });
 
   it("shows the truncation note at the 200 cap", async () => {
-    runs = Array.from({ length: 200 }, (_, i) => runRow({ id: "r" + i }));
+    runs = Array.from({ length: 200 }, (_, i) => runRow({ id: `r${i}` }));
     await renderDock();
     const section = await screen.findByTestId("knowledge-runs");
     expect(

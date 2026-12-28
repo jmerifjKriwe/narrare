@@ -83,7 +83,7 @@ export function recoveryDelivery(rows: readonly RecoveryRow[] = recoveryBuilds):
     async generateBundle() {
       for (const state of states) {
         for (const [name, source] of await bundleOnce(state)) {
-          this.emitFile({ type: "asset", fileName: state.row.mount + "/" + name, source });
+          this.emitFile({ type: "asset", fileName: `${state.row.mount}/${name}`, source });
         }
       }
     },
@@ -99,7 +99,7 @@ export function recoveryDelivery(rows: readonly RecoveryRow[] = recoveryBuilds):
         server.watcher.add(state.row.entry);
       }
       for (const state of states) {
-        const mount = "/" + state.row.mount;
+        const mount = `/${state.row.mount}`;
         server.middlewares.use(mount, async (req, res, next) => {
           try {
             // Connect strips the mounted prefix into req.url ("/" for both
@@ -114,7 +114,7 @@ export function recoveryDelivery(rows: readonly RecoveryRow[] = recoveryBuilds):
               // /<mount> without the slash is a miss of the fixed scope:
               // 308 to it, query preserved.
               res.statusCode = 308;
-              res.setHeader("Location", mount + "/" + query);
+              res.setHeader("Location", `${mount}/${query}`);
               res.end();
               return;
             }

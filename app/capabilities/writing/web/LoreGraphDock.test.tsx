@@ -352,7 +352,7 @@ beforeEach(() => {
           chunkQueue.filter((chunk) => chunk.document_id === documentId),
         );
       }
-      throw new Error("unexpected GET: " + path);
+      throw new Error(`unexpected GET: ${path}`);
     },
   );
   api.POST.mockImplementation(
@@ -383,7 +383,7 @@ beforeEach(() => {
         seedChunkMeta();
         const meta = chunkMeta.get(chunkId);
         const row: ScenePassage = {
-          id: "sp-" + chunkId,
+          id: `sp-${chunkId}`,
           scene_id: sceneId,
           chunk_id: chunkId,
           document_id: meta?.document_id ?? "doc-1",
@@ -396,7 +396,7 @@ beforeEach(() => {
         passageQueue = [...passageQueue, row];
         return reply.post(path, 201, row);
       }
-      throw new Error("unexpected POST: " + path);
+      throw new Error(`unexpected POST: ${path}`);
     },
   );
   api.DELETE.mockImplementation(
@@ -409,7 +409,7 @@ beforeEach(() => {
         passageQueue = passageQueue.filter((passage) => passage.id !== passageId);
         return reply.delete(path, 204, undefined);
       }
-      throw new Error("unexpected DELETE: " + path);
+      throw new Error(`unexpected DELETE: ${path}`);
     },
   );
 });
@@ -837,7 +837,7 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     const contexts = await screen.findByTestId("lore-contexts");
     const chip = await within(contexts).findByTestId("lore-passage-chip");
     expect(chip.textContent).toContain("Field Notes");
-    expect(chip.textContent).toContain("A".repeat(80) + "…");
+    expect(chip.textContent).toContain(`${"A".repeat(80)}…`);
     expect(chip.textContent).not.toContain("A".repeat(140));
     // The full passage stays reachable: tooltip and accessible label.
     expect(chip.getAttribute("title")).toContain(longText);

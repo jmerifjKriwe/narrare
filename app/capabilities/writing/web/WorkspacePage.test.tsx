@@ -113,9 +113,7 @@ const DRAFT_NEEDLE = DRAFT_WORDS.trim().replace(/\.$/, "");
 // the elements already claim, so „nothing to scroll" is the only answer
 // (the pre-rebuild ChapterEditor test's own polyfill).
 const zeroRect = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } as DOMRect;
-Range.prototype.getClientRects = function (): DOMRectList {
-  return [zeroRect] as unknown as DOMRectList;
-};
+Range.prototype.getClientRects = (): DOMRectList => [zeroRect] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => zeroRect;
 
 const api = apiMock();
@@ -651,7 +649,7 @@ describe("the phone drawers (#1011)", () => {
     // drawer is a dialog for its trap, not a second aria-modal surface.
     expect(
       document
-        .querySelector('section[aria-label="' + catalogText(de, "writing.workspace.editor.label") + '"]')
+        .querySelector(`section[aria-label="${catalogText(de, "writing.workspace.editor.label")}"]`)
         ?.getAttribute("inert"),
     ).not.toBeNull();
     expect(explorer.getAttribute("aria-modal")).toBeNull();

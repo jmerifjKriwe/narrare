@@ -5,7 +5,7 @@
 
 import { useId, useRef } from "react";
 import { useTranslation } from "@shell/lib/i18n";
-import { type SceneDraft } from "./planningQuery";
+import type { SceneDraft } from "./planningQuery";
 import { Icon } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
 import { Dialog } from "@shell/ui/dialog";
