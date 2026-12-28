@@ -115,6 +115,7 @@ select = [
   "TCH", # flake8-type-checking
   "RUF", # ruff-specific
   "S",   # flake8-bandit (security)
+  "ASYNC", # flake8-async
 ]
 ignore = [
   "S105", # hardcoded password false positives

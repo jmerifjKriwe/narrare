@@ -209,14 +209,15 @@ def _run_dump(
 def _read_magic(artifact: Path) -> bytes:
     """The archive's first five bytes — the ``PGDMP`` magic probe.
 
-    Synchronous by design: ``_accept_dump`` hands it to ``asyncio.to_thread``
-    so the read never blocks the event loop (S7493), like the dump itself.
+    Synchronous by design: it runs inside ``_accept_dump``, which
+    ``dump_database`` hands to ``asyncio.to_thread``, so the read never
+    blocks the event loop (S7493), like the dump itself.
     """
     with artifact.open("rb") as probe:
         return probe.read(5)
 
 
-async def _accept_dump(
+def _accept_dump(
     artifact: Path,
     *,
     command_line: list[str],
@@ -235,8 +236,13 @@ async def _accept_dump(
     archive — the magic on five intact bytes, a cut TOC behind them — is
     refused where the magic alone passed it (CodeRabbit round 3,
     2026-11-01).
+
+    Synchronous, like ``_run_dump``: ``dump_database`` hands it to
+    ``asyncio.to_thread``, so the probe's read, ``pg_restore --list`` and
+    every refusal's cleanup run in one worker thread and the loop stays free.
+    ``timeout`` is ``pg_restore``'s budget (NARRE_BACKUP_TIMEOUT), not a wait.
     """
-    magic = await asyncio.to_thread(_read_magic, artifact)
+    magic = _read_magic(artifact)
     if magic != b"PGDMP":
         # The refused artifact goes the way every failed run's leftover
         # goes: gone — unless it pre-existed (the name is unique per
@@ -247,9 +253,8 @@ async def _accept_dump(
             f"{command_line[0]} produced neither a dump file nor output a pg_restore could read"
         )
     try:
-        listing = await asyncio.to_thread(
-            subprocess.run,
-            ["pg_restore", "--list", str(artifact)],
+        listing = subprocess.run(  # noqa: S603  # nosec B603  fixed argv
+            ["pg_restore", "--list", str(artifact)],  # noqa: S607  tool from PATH, like pg_dump
             capture_output=True,
             env=env,
             check=False,
@@ -377,7 +382,7 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
     sink; only stderr (small) is buffered, for the failure message.
     """
     try:
-        directory.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     except OSError as exc:
         raise BackupFailed(f"could not create the dump directory {directory}: {exc}") from exc
     try:
@@ -436,7 +441,8 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         # the --file form's own target, or the stdout partial when no file
         # appeared.
         artifact = file if file.exists() and file.stat().st_size > 0 else partial
-        await _accept_dump(
+        await asyncio.to_thread(
+            _accept_dump,
             artifact,
             command_line=command_line,
             timeout=timeout,
