@@ -433,6 +433,9 @@ async def _fetch_asset(
     never resumable, so it is dropped and the download starts clean. The
     digest runs over the whole file (the partial's bytes seed it), so the
     returned hash always names every byte under ``partial``, resumed or not.
+    Every blocking call on the partial — the open, each chunk's write, the
+    close that flushes it — runs in a worker thread: the loop handles bytes
+    only, one chunk in flight, in the order the stream delivered them.
     """
     position, digest, finished = await asyncio.to_thread(
         _resume_from, partial, expected_bytes, expected_sha256
@@ -454,12 +457,20 @@ async def _fetch_asset(
         sink = await asyncio.to_thread(partial.open, "wb" if position == 0 else "ab")
         try:
             async for chunk in response.aiter_bytes():
-                sink.write(chunk)
+                # The write is blocking — the disk takes its time over a chunk
+                # — so a worker thread takes it, as it took the open: the loop
+                # awaits each chunk landed before pulling the next, which keeps
+                # the order and one chunk in flight, and only the file object
+                # and the bytes cross the thread boundary.
+                await asyncio.to_thread(sink.write, chunk)
                 digest.update(chunk)
                 position += len(chunk)
                 await on_progress(position)
         finally:
-            sink.close()
+            # close() is the flush of the last chunk: blocking too, so off the
+            # loop — on the success path and on a cut alike, where the partial
+            # keeps its bytes for the resume.
+            await asyncio.to_thread(sink.close)
     return position, digest.hexdigest()
 
 

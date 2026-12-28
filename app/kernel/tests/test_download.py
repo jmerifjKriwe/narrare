@@ -20,7 +20,7 @@ import shutil
 import threading
 from collections.abc import Generator  # noqa: TC003
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import httpx
 import pytest
@@ -39,6 +39,9 @@ from app.kernel.embeddings.download import (
     download_entry,
 )
 from app.kernel.testing.vendor import FilesVendor, files_vendor
+
+if TYPE_CHECKING:
+    from typing import IO
 
 TEST_CATALOG = Path(__file__).resolve().parents[1] / "testing" / "assets" / "test-catalog.json"
 TINY_ASSETS = Path(__file__).resolve().parents[1] / "testing" / "assets" / "tiny-embedder"
@@ -817,6 +820,106 @@ async def test_the_adoption_hash_runs_off_the_event_loop(
             source=vendor.base_url,
         )
     assert entry_state(tiny_entry, tmp_path) == "ready"
+
+
+class _RecordingSink:
+    """A partial's write side, doubled: the real file, every call with its thread."""
+
+    def __init__(self, path: str, real: IO[bytes], pinned: bytes) -> None:
+        self.path = path
+        self._real = real
+        self._pinned = pinned
+        self.written = 0
+        self.chunks: list[bytes] = []
+        self.calls: list[tuple[str, int]] = []  # (call, thread) in call order
+        self._in_flight = 0
+        self.calls.append(("open", threading.get_ident()))
+
+    @property
+    def closed(self) -> bool:
+        return self._real.closed
+
+    def write(self, chunk: bytes) -> int:
+        self.calls.append(("write", threading.get_ident()))
+        self._in_flight += 1
+        try:
+            assert self._in_flight == 1  # one chunk at a time, never two writers
+            assert chunk == self._pinned[self.written : self.written + len(chunk)]  # in order
+            written = self._real.write(chunk)
+            self.chunks.append(chunk)
+            self.written += len(chunk)
+            return written
+        finally:
+            self._in_flight -= 1
+
+    def close(self) -> None:
+        self.calls.append(("close", threading.get_ident()))
+        self._real.close()
+
+
+async def test_the_fetched_chunks_are_written_and_closed_off_the_event_loop(
+    tiny_entry: CatalogEntry, vendor: FilesVendor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every chunk is written, and the partial closed, in a worker thread.
+
+    The job runs as a task on the API's event loop (``jobs/runtime.py``),
+    and the close is the flush: a chunk written or a partial closed on the
+    loop stalls every request in the process — over the catalog's 1.1 GB
+    in thousands of chunks. The recording sink stands in for each partial
+    and fails the test while a write or the close is synchronous. The
+    chunks land in the order the stream delivered them — one at a time,
+    each the next slice of the pinned bytes; the model is a counter, not a
+    repeated pattern, so a chunk is byte-equal only to its own slice and a
+    swapped order fails. It is served in several chunks: 200 KiB needs at
+    least four reads of at most 64 KiB.
+    """
+    payload = b"".join(index.to_bytes(4, "little") for index in range(51_200))
+    served = tmp_path / HUB_ROOT / tiny_entry.repo
+    (served / tiny_entry.model_file).write_bytes(payload)
+    entry = _with_pin(
+        tiny_entry,
+        tiny_entry.model_file,
+        sha256=hashlib.sha256(payload).hexdigest(),
+        bytes=len(payload),
+    )
+    partial_dir = tmp_path / entry.id / ".partial"
+    loop_thread = threading.get_ident()
+    real_open = Path.open
+    sinks: list[_RecordingSink] = []
+
+    def recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        # Scoped to the entry's partials, write side only: Path.open is
+        # process-global, so unrelated pytest/importlib reads make an
+        # unscoped recorder seed-dependent (#1193).
+        handle = cast("IO[bytes]", real_open(self, *args, **kwargs))
+        if not (self.is_relative_to(partial_dir) and args and args[0] in ("wb", "ab")):
+            return handle
+        relative = self.relative_to(partial_dir)
+        sink = _RecordingSink(relative.as_posix(), handle, (served / relative).read_bytes())
+        sinks.append(sink)
+        return sink
+
+    monkeypatch.setattr(Path, "open", recording_open)
+    async with httpx.AsyncClient() as client:
+        await download_entry(
+            entry,
+            tmp_path,
+            _noop_report,
+            client,
+            catalog_version=2,
+            source=vendor.base_url,
+        )
+    assert entry_state(entry, tmp_path) == "ready"
+    assert [sink.path for sink in sinks] == [
+        file.path for file in entry.files
+    ]  # every fetch doubled
+    model = next(sink for sink in sinks if sink.path == entry.model_file)
+    assert len(model.chunks) >= 2  # the order is earned over several chunks
+    for sink in sinks:
+        on_loop = [call for call, thread in sink.calls if thread == loop_thread]
+        assert on_loop == []  # open, every write, the close: all in a worker
+        assert sink.calls[-1][0] == "close" and sink.closed
+        assert b"".join(sink.chunks) == (served / sink.path).read_bytes()
 
 
 async def test_a_file_installed_under_previous_pins_is_replaced(
