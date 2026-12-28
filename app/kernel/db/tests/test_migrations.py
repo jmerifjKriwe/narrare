@@ -3726,6 +3726,194 @@ async def test_cancellation_during_acceptance_waits_for_refusal_cleanup(
         await asyncio.to_thread(cleaned.wait, 5)
 
 
+async def test_cancellation_during_dump_waits_for_worker_and_removes_file(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during the dump waits for its worker and removes its file.
+
+    The dump subprocess runs in a non-cancellable worker thread. Cancelling the
+    task must wait for that worker to finish, even across repeated
+    cancellations, and an aborted run must not leave its unfinished ``--file``
+    target behind: the next run's retention would count it and could evict a
+    restorable backup. The worker's finished result is consumed; the
+    cancellation still propagates once the cleanup is done.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    targets: list[Path] = []
+
+    def _blocking_dump(
+        command_line: list[str], partial: Path, **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        file = cast("Path", kwargs["file"])
+        targets.append(file)
+        entered.set()
+        try:
+            file.write_bytes(b"PGDMP unfinished")
+            partial.write_bytes(b"unfinished stdout")
+            assert release.wait(timeout=10), "the test never released the dump worker"
+        finally:
+            finished.set()
+        return subprocess.CompletedProcess(command_line, 0)
+
+    monkeypatch.setattr(backup_module, "_run_dump", _blocking_dump)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert len(targets) == 1
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its dump worker stopped"
+        assert not finished.is_set()
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "a second cancellation released before the dump worker stopped"
+        assert not finished.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert not targets[0].exists(), "the cancelled run left its unvalidated dump file behind"
+        assert list(dumps.iterdir()) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
+
+
+async def test_cancellation_during_acceptance_removes_the_accepted_file(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during acceptance must not leave the run's file behind.
+
+    The worker can finish accepting the --file target while cancellation is
+    pending; the run still ends with CancelledError, so its file must not
+    remain eligible for the next run's retention.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"PGDMP accepted")
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    targets: list[Path] = []
+
+    def _blocking_accept(artifact: Path, **_kwargs: object) -> None:
+        targets.append(artifact)
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the accepting worker"
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(backup_module, "_accept_dump", _blocking_accept)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert len(targets) == 1
+        assert targets[0].exists()
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its accepting worker stopped"
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert not targets[0].exists(), "the cancelled run left its accepted dump file behind"
+        assert list(dumps.iterdir()) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
+
+
+async def test_cancellation_during_dump_leaves_a_pre_existing_file_alone(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancellation cleanup removes only the file this run created.
+
+    A dump filename that existed before the run (a collision at the same
+    timestamp) is never this run's artifact to unlink, even when the run is
+    cancelled.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    database = make_url(url).database
+    assert database
+    component = backup_module._database_filename_component(database)  # pyright: ignore[reportPrivateUsage]
+    existing = dumps / f"{component}-20260101T000000000000.dump"
+    existing.write_bytes(b"a pre-existing dump")
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return datetime(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def _blocking_dump(
+        command_line: list[str], partial: Path, **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the dump worker"
+        finally:
+            finished.set()
+        return subprocess.CompletedProcess(command_line, 0)
+
+    monkeypatch.setattr(backup_module, "_run_dump", _blocking_dump)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its dump worker stopped"
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert existing.read_bytes() == b"a pre-existing dump"
+        assert list(dumps.iterdir()) == [existing]
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
+
+
 async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> None:
     """Retention evicts only the current database's dumps, never another stack's.
 

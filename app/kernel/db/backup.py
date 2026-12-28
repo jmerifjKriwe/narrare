@@ -24,13 +24,14 @@ import sys
 from contextlib import suppress
 from datetime import UTC, datetime
 from os import environ, replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
     from pathlib import Path
 
 
@@ -355,6 +356,35 @@ def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None
         stale.unlink()
 
 
+async def _await_worker[T](worker: Coroutine[Any, Any, T], *, on_cancel: Callable[[], None]) -> T:
+    """Await a worker thread to completion, even when cancellation arrives.
+
+    Dump and acceptance both run in worker threads. Cancelling this coroutine
+    must not return (and release the migration's advisory lock) while the
+    worker still runs or still cleans up after a refusal: a waiting migration
+    sharing the directory could already have listed the file for retention and
+    then fail on its stat/unlink. Shield the worker task, wait for it when
+    cancellation arrives, run the caller's cancellation cleanup, and only then
+    let the cancellation continue. Repeated cancellations cannot shorten the
+    wait; the worker's own exception is consumed here so the cancellation
+    propagates cleanly.
+    """
+    task = asyncio.create_task(worker)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # Keep waiting even if cancellation arrives again: awaiting the
+        # worker directly would cancel it and let this coroutine return
+        # before the worker finished.
+        while not task.done():
+            with suppress(asyncio.CancelledError, Exception):
+                await asyncio.shield(task)
+        with suppress(Exception):
+            task.result()
+        on_cancel()
+        raise
+
+
 async def dump_database(database_url: str, directory: Path, *, keep: int = 3) -> Path:
     """Dump one database into ``directory``; return the dump's path.
 
@@ -429,27 +459,32 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         timeout = _backup_timeout()
         env = backup_environment(database_url)
 
-        await asyncio.to_thread(
-            _run_dump,
-            command_line,
-            partial,
-            timeout=timeout,
-            file=file,
-            file_existed_before=file_existed_before,
-            env=env,
+        def _remove_cancelled_file() -> None:
+            # An aborted run must not leave its --file target behind: the
+            # next run's retention could count the unfinished dump and evict
+            # a restorable backup. Only this run's file goes (the name is
+            # unique per run; it never pre-exists).
+            if not file_existed_before:
+                with suppress(OSError):
+                    file.unlink(missing_ok=True)
+
+        await _await_worker(
+            asyncio.to_thread(
+                _run_dump,
+                command_line,
+                partial,
+                timeout=timeout,
+                file=file,
+                file_existed_before=file_existed_before,
+                env=env,
+            ),
+            on_cancel=_remove_cancelled_file,
         )
         # Acceptance runs two probes on whichever artifact the run left —
         # the --file form's own target, or the stdout partial when no file
         # appeared.
         artifact = file if file.exists() and file.stat().st_size > 0 else partial
-        # Acceptance runs in a non-cancellable worker thread. Cancelling this
-        # coroutine while acceptance runs must not return (and release the
-        # migration's advisory lock) before the worker's refusal cleanup has
-        # finished: a waiting migration sharing the directory could already
-        # have listed the refused file for retention and then fail on its
-        # stat/unlink. Shield the worker, wait for it when cancellation
-        # arrives, and only then let the cancellation continue.
-        accept = asyncio.create_task(
+        await _await_worker(
             asyncio.to_thread(
                 _accept_dump,
                 artifact,
@@ -458,20 +493,9 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
                 file=file,
                 file_existed_before=file_existed_before,
                 env=env,
-            )
+            ),
+            on_cancel=_remove_cancelled_file,
         )
-        try:
-            await asyncio.shield(accept)
-        except asyncio.CancelledError:
-            # Keep waiting even if cancellation arrives again: awaiting the
-            # worker directly would cancel it and let this coroutine return
-            # before the cleanup finished.
-            while not accept.done():
-                with suppress(asyncio.CancelledError, Exception):
-                    await asyncio.shield(accept)
-            with suppress(Exception):
-                accept.result()
-            raise
         if artifact is partial:
             replace(partial, file)
 
