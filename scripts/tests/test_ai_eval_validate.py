@@ -1,0 +1,622 @@
+"""Offline submission boundary: real runner, synthetic fixture tree and structural calls."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import shutil
+from copy import deepcopy
+from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
+
+import pytest
+
+from scripts.ai_eval import contract as c
+from scripts.ai_eval import runner
+from scripts.ai_eval.adapters.fake import FakeAdapter
+from scripts.ai_eval.export import export
+from scripts.ai_eval.validate import EXPORT_PATTERNS, validate, validate_file
+from scripts.tests.test_ai_eval_runner import dataset
+from scripts.tests.test_ai_eval_runner import tree as tree
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture
+def record(tree: Path) -> c.RunRecord:
+    return asyncio.run(
+        runner.run(
+            dataset(tree),
+            FakeAdapter("empty"),
+            task=c.EXTRACTION,
+            repetitions=1,
+            variant="empty",
+            execution={
+                "kind": "fake",
+                "form": "harness",
+                "path": "empty",
+                "code_version": "unknown",
+                "stream": False,
+                "repair_retry": False,
+            },
+            declared={"python": "3.14", "id": "daten/privat/manuskript", "revision": "private"},
+            scorers={"domain": "1", "hygiene": "1.0.2"},
+            limitations=[],
+            note="local only",
+            max_calls=0,
+        )
+    )
+
+
+def _quality(record: c.RunRecord) -> None:
+    record["execution"].update(kind="app", form="product")
+    record["prompt"] = {"key": c.EXTRACTION, "fingerprint": "a" * 64}
+    for case in record["cases"]:
+        case["calls"] = [
+            {
+                "seq": 1,
+                "role": "primary",
+                "outcome": "ok",
+                "http_status": 200,
+                "error_code": None,
+                "latency_ms": 2,
+                "input_tokens": None,
+                "output_tokens": 5,
+                "cost_usd": None,
+            }
+        ]
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+
+
+def _project(
+    record: c.RunRecord, tree: Path, label: str | None = None, facts: dict[str, str] | None = None
+) -> dict[str, Any]:
+    path = tree.parent / "local.json"
+    path.write_bytes(c.canonical_json(record))
+    result = export(
+        path,
+        datasets_root=tree,
+        out_dir=tree.parent / "published",
+        publish_model=label,
+        publish_facts=facts,
+    )
+    return json.loads(result.read_bytes())
+
+
+def test_a_quality_record_is_exported_and_validated_as_a_submission(
+    record: c.RunRecord, tree: Path
+) -> None:
+    _quality(record)
+    local = runner.write_record(record, tree.parent / "runs")
+    path = export(local, datasets_root=tree, out_dir=tree.parent / "published")
+    assert path.name == local.stem + ".public.json"
+    submissions = tree.parent / "submissions"
+    submissions.mkdir()
+    target = path.rename(submissions / path.name)
+    assert validate_file(target, datasets_root=tree, channel="submissions") == ("consistent", ())
+    assert json.loads(target.read_bytes())["totals"]["input_tokens"] is None
+
+
+def test_a_fake_projection_stays_a_technical_proof_in_the_submissions_directory(
+    record: c.RunRecord, tree: Path
+) -> None:
+    path = export(
+        runner.write_record(record, tree.parent / "runs"),
+        datasets_root=tree,
+        out_dir=tree.parent / "submissions",
+    )
+    assert validate_file(path, datasets_root=tree, channel="submissions").verdict == "consistent"
+    execution = json.loads(path.read_bytes())["execution"]
+    assert (execution["kind"], execution["form"]) == ("fake", "harness")
+
+
+def test_the_projection_drops_the_local_key_and_carries_a_public_key(
+    record: c.RunRecord, tree: Path
+) -> None:
+    p = _project(record, tree)
+    assert "compatibility_key" not in p and p["public_key"] == c.public_key(p)
+    assert p["model"] == {
+        "id": "sha256:" + hashlib.sha256(b"daten/privat/manuskript").hexdigest()[:12],
+        "provider_kind": "unknown",
+        "facts_sha256": c.model_facts_sha256(record["model"]),
+    }
+    assert all(word not in json.dumps(p) for word in ("origin", "note", "local only", "private"))
+    record["environment"].update(hardware_class="gpu", ram_gb=32, python="3.15")
+    labels = {"revision": "Rev_1", "tokenizer": "Tok", "quantization": "Q4", "runtime": "A+B"}
+    other = _project(record, tree, "Label", labels)
+    assert other["public_key"] == p["public_key"]
+    assert other["environment"]["ram_gb"] == 32
+    assert other["model"] == {**p["model"], **labels, "id": "Label"}
+    other["public_key"] = "0" * 64
+    assert (
+        "key_mismatch:public_key"
+        in validate(other, datasets_root=tree, channel="published").problems
+    )
+
+
+@pytest.mark.parametrize("fact", c.MODEL_FACTS)
+def test_two_runs_that_differ_in_a_model_fact_never_share_a_public_key(
+    record: c.RunRecord, tree: Path, fact: str
+) -> None:
+    first = _project(record, tree, "same")
+    cast("dict[str,object]", record["model"])[fact] = "changed"
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert first["public_key"] != _project(record, tree, "same")["public_key"]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Meine private Geschichte",
+        "daten/privat/manuskript",
+        "server.intern",
+        "abc:123",
+        "sha256:" + "a" * 12,
+        "_abc",
+        "",
+        "A" * 42,
+        "sk-secret",
+        "SK-SECRET",
+    ],
+)
+def test_a_private_looking_identifier_is_hashed_or_refused(
+    record: c.RunRecord, tree: Path, label: str
+) -> None:
+    for name, facts in [(label, None), (None, {"runtime": label})]:
+        with pytest.raises(ValueError, match="model"):
+            _project(record, tree, name, facts)
+    assert not (tree.parent / "published").exists()
+
+
+def test_publish_facts_cannot_replace_the_digest(record: c.RunRecord, tree: Path) -> None:
+    with pytest.raises(ValueError, match=r"model.<field>"):
+        _project(record, tree, None, {"facts_sha256": "a" * 64})
+
+
+def test_every_public_field_has_a_rule(record: c.RunRecord, tree: Path) -> None:
+    """Walk even optional fields and map values; exercise rejection at each real path."""
+    _quality(record)
+    p = _project(
+        record,
+        tree,
+        "Name",
+        dict.fromkeys(("revision", "tokenizer", "quantization", "runtime"), "A"),
+    )
+    bad: dict[str, object] = {
+        "schema": 2,
+        "scorers": {"domain": "1.2.3.4"},
+        "cases[].scores": {"task_success": 1, "private": 1},
+        "totals.metrics.*.n_defined": -1,
+        **{
+            f"totals.{key}": -1
+            for key in (
+                "n_total",
+                "n_ok",
+                "n_abstain",
+                "n_error",
+                "n_unchanged",
+                "n_task_success",
+                "calls_listed",
+                "calls_failed",
+                "input_tokens",
+                "output_tokens",
+                "unknown_token_cases",
+            )
+        },
+        "created": "2025-02-31T12:00:00Z",
+        "dataset.version": 0,
+        "dataset.languages": [],
+        "dataset.texts": -1,
+        "dataset.units": -1,
+        "repetitions": 0,
+        "cases[].repetition": 0,
+        "cases[].attempts": -1,
+        "cases[].calls[].seq": 0,
+        "cases[].calls[].cost_usd": -1,
+        "cases[].task_success": 2,
+        "cases[].hints": ["no_proposal"] * 2,
+        "limitations": ["single_review"] * 2,
+    }
+    paths: set[str] = set()
+
+    def walk(name: str, data: dict[str, Any], prefix: str = "", actual: str = "") -> None:
+        for key, kind in c.PUBLIC_RECORD_SCHEMA[name].items():
+            path = prefix + key
+            field = actual + key
+            value = data[key]
+            if get_origin(kind) is list and key in ("cases", "calls"):
+                walk(get_args(kind)[0].__name__, value[0], path + "[].", field + "[0].")
+            elif key == "metrics":
+                walk(
+                    get_args(kind)[1].__name__,
+                    value["task_success"],
+                    path + ".*.",
+                    field + ".task_success.",
+                )
+            elif isinstance(kind, type) and kind.__name__ in c.PUBLIC_RECORD_SCHEMA:
+                walk(kind.__name__, value, path + ".", field + ".")
+            else:
+                paths.add(path)
+                data[key] = bad.get(path, "private/path")
+                # A fixture/key/totals mismatch alone cannot prove the export rule.
+                # Exercise the predicate directly on all schema-admissible counterexamples.
+                if not c.schema_problems(p, "public") or path == "cases[].task_success":
+                    assert not EXPORT_PATTERNS[path](data[key]), path
+                result = validate(p, datasets_root=tree, channel="published")
+                assert any(x.split(":", 1)[1].startswith(field) for x in result.problems), (
+                    field,
+                    result,
+                )
+                data[key] = value
+
+    walk("RunRecord", p)
+    assert paths == set(EXPORT_PATTERNS)
+    assert validate(p, datasets_root=tree, channel="published").verdict == "consistent"
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("created", "2026-01-01T10:00:00+01:00"),
+        ("created", "2026-01-01secret10:00:00Z"),
+        ("model.id", "sk-test"),
+        ("model.provider_kind", "sk-test"),
+        ("execution.path", "sk-test"),
+        ("execution.code_version", "abc123"),
+        ("environment.python", "unknown"),
+        ("environment.schema_revision", "host.local"),
+        ("dataset.languages", ["it"]),
+        ("scorers", {"private/path": "1"}),
+        ("limitations", ["unknown"]),
+        ("cases.0.hints", ["unknown"]),
+        ("cases.0.calls.0.error_code", "sk-test"),
+        ("cases.0.calls.0.error_code", "a" * 65),
+        ("cases.0.answer_sha256", "a" * 63),
+        ("totals.input_tokens", -1),
+        ("totals.metrics.task_success.n_defined", -1),
+    ],
+)
+def test_public_content_is_checked_even_with_matching_key(
+    record: c.RunRecord, tree: Path, field: str, bad: object
+) -> None:
+    _quality(record)
+    p = _project(record, tree)
+    *parents, key = field.split(".")
+    obj: Any = p
+    for part in parents:
+        obj = obj[0] if part == "0" else obj[part]
+    obj[key] = bad
+    p["public_key"] = c.public_key(p)
+    assert any(
+        x.startswith("invalid_content:")
+        for x in validate(p, datasets_root=tree, channel="published").problems
+    )
+
+
+@pytest.mark.parametrize(
+    "note", ["://", "Bearer ", "sk-", "/home/", "/Users/", "@", "bEaReR ", "a" * 281]
+)
+def test_note_checked_before_redaction(record: c.RunRecord, tree: Path, note: str) -> None:
+    record["note"] = "a" * 280
+    assert validate(record, datasets_root=tree).verdict == "consistent"
+    record["note"] = note
+    with pytest.raises(ValueError, match="invalid_content:note"):
+        _project(record, tree)
+    assert not (tree.parent / "published").exists()
+
+
+def test_an_answer_like_key_at_depth_is_rejected_naming_the_path(
+    record: c.RunRecord, tree: Path
+) -> None:
+    _quality(record)
+    p = _project(record, tree)
+    p["cases"][0]["calls"][0]["private_answer"] = "private text"
+    assert validate(p, datasets_root=tree, channel="submissions").problems == (
+        "unknown_field:cases[0].calls[0].<field>",
+    )
+
+
+@pytest.mark.parametrize(
+    ("metric", "value", "code"),
+    [
+        ("name_correct", 1, "unknown_metric"),
+        ("recall", 1, "undefined_metric"),
+        ("precision", 12, "out_of_range"),
+    ],
+)
+def test_registry_with_matching_totals(
+    record: c.RunRecord, tree: Path, metric: str, value: int, code: str
+) -> None:
+    case = record["cases"][0]
+    if metric == "precision":
+        case["outcome"] = "ok"
+    case["scores"][metric] = value
+    record["totals"] = c.totals(record["cases"])
+    assert f"{code}:cases[0].scores.{metric}" in validate(record, datasets_root=tree).problems
+
+
+def test_order_coverage_totals_key_content_and_registry(record: c.RunRecord, tree: Path) -> None:
+    cases = record["cases"]
+    cases[0]["lang"] = "fr"
+    cases[0]["text_id"] = "text-99"
+    cases[0]["scores"]["name_correct"] = 1
+    cases[1] = deepcopy(cases[0])
+    cases[2]["repetition"] = 2
+    record["note"] = "@"
+    record["compatibility_key"] = "a" * 64
+    result = validate(record, datasets_root=tree)
+    codes = list(dict.fromkeys(x.split(":")[0] for x in result.problems))
+    assert set(codes[:-4]) == {
+        "wrong_language",
+        "wrong_text",
+        "repeated_pair",
+        "extra_case",
+        "missing_case",
+    }
+    assert codes[-4:] == ["totals_mismatch", "key_mismatch", "invalid_content", "unknown_metric"]
+
+
+def test_a_fabricated_total_is_inconsistent(record: c.RunRecord, tree: Path) -> None:
+    record["totals"]["cost_known_sum"] = 1e-9
+    assert validate(record, datasets_root=tree).verdict == "consistent"
+    record["totals"]["metrics"]["task_success"]["mean"] = 1.01
+    assert validate(record, datasets_root=tree).problems == (
+        "totals_mismatch:totals.metrics.task_success.mean",
+    )
+
+
+def test_a_record_from_an_older_fixture_version_still_validates(
+    record: c.RunRecord, tree: Path
+) -> None:
+    new = shutil.copytree(tree / "knowledge-v1", tree / "knowledge-v2")
+    manifest = new / "manifest.json"
+    manifest.write_text(
+        json.dumps({**json.loads(manifest.read_text()), "version": 2, "id": "knowledge-v2"})
+    )
+    assert validate(record, datasets_root=tree).verdict == "consistent"
+    record["dataset"]["version"] = 2
+    record["dataset"]["sha256"] = "0" * 64
+    assert validate(record, datasets_root=tree).problems[:2] == (
+        "fixture_version:dataset.version",
+        "fixture_digest:dataset.sha256",
+    )
+
+
+@pytest.mark.parametrize("channel", ["submissions", "published"])
+def test_channels_are_disjoint(record: c.RunRecord, tree: Path, channel: str) -> None:
+    assert "wrong_channel:$" in validate(record, datasets_root=tree, channel=channel).problems
+    assert "wrong_channel:$" in validate(_project(record, tree), datasets_root=tree).problems
+    assert validate(record, datasets_root=tree, channel="private").verdict == "inconsistent"
+
+
+def test_an_oversized_export_is_refused(record: c.RunRecord, tree: Path) -> None:
+    p = _project(record, tree)
+    path = tree.parent / "size.json"
+    path.write_bytes(c.canonical_json(p).ljust(262144))
+    assert validate_file(path, datasets_root=tree, channel="published").verdict == "consistent"
+    path.write_bytes(path.read_bytes() + b" ")
+    assert validate_file(path, datasets_root=tree, channel="published").problems == ("too_large:$",)
+    record["repetitions"] = 500
+    record["cases"] = [
+        {**case, "repetition": rep} for case in record["cases"] for rep in range(1, 501)
+    ]
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert validate(record, datasets_root=tree).verdict == "consistent"
+    with pytest.raises(ValueError, match="too_large"):
+        export(
+            runner.write_record(record, tree.parent / "runs"),
+            datasets_root=tree,
+            out_dir=tree.parent / "oversize",
+        )
+    assert not (tree.parent / "oversize").exists()
+    record["cases"].append(record["cases"][0])
+    assert "too_many:cases" in validate(record, datasets_root=tree).problems
+
+
+def test_validate_writes_nothing_and_rejections_are_private(
+    record: c.RunRecord, tree: Path
+) -> None:
+    path = runner.write_record(record, tree.parent / "runs")
+    before = {f: f.read_bytes() for f in tree.parent.rglob("*") if f.is_file()}
+    assert validate_file(path, datasets_root=tree, channel="local").verdict == "consistent"
+    assert before == {f: f.read_bytes() for f in tree.parent.rglob("*") if f.is_file()}
+    for payload in [b"private", b'{"private":1,"private":2}', b"\xff", b"[" * 2000]:
+        path.write_bytes(payload)
+        assert validate_file(path, datasets_root=tree, channel="local").problems == (
+            "invalid_json:$",
+        )
+        with pytest.raises(ValueError) as err:
+            export(path, datasets_root=tree)
+        assert path.name in str(err.value) and "private" not in str(err.value)
+
+
+def test_wrong_task_case_is_named(record: c.RunRecord, tree: Path) -> None:
+    folder = tree / "knowledge-v1" / "cases" / c.INTERVIEW
+    source = folder / "text-01.json"
+    target = folder / "person-01.json"
+    target.write_text(json.dumps({**json.loads(source.read_text()), "text_id": "person-01"}))
+    record["dataset"]["sha256"] = dataset(tree).sha256
+    record["cases"][0].update(case_id="person-01-de", text_id="person-01")
+    record["compatibility_key"] = c.compatibility_key(record)
+    problems = validate(record, datasets_root=tree).problems
+    assert "wrong_task:cases[0].case_id" in problems
+    assert "extra_case:cases[0]" in problems and "missing_case:cases" in problems
+
+
+def test_overflow_stops_before_fixture_lookup(record: c.RunRecord, tree: Path) -> None:
+    _quality(record)
+    for case in record["cases"]:
+        case["calls"][0]["cost_usd"] = 1e308
+    assert validate(record, datasets_root=tree / "missing").problems == (
+        "unrepresentable_sum:totals.cost_known_sum",
+    )
+
+
+def test_an_unknown_metric_and_its_totals_never_echo_content(
+    record: c.RunRecord, tree: Path
+) -> None:
+    p = _project(record, tree)
+    p["cases"][0]["scores"]["private_text"] = 1
+    p["totals"] = c.totals(p["cases"])
+    result = validate(p, datasets_root=tree, channel="submissions")
+    assert "unknown_metric:cases[0].scores.<field>" in result.problems
+    assert "invalid_content:totals.metrics.<field>" in result.problems
+    assert "private_text" not in repr(result)
+
+
+def test_export_never_overwrites_a_local_run_through_a_link(
+    record: c.RunRecord, tree: Path
+) -> None:
+    local = runner.write_record(record, tree.parent / "runs")
+    original = local.read_bytes()
+    target = tree.parent / (local.stem + ".public.json")
+    target.symlink_to(local)
+    with pytest.raises(ValueError, match="unsafe_output"):
+        export(local, datasets_root=tree, out_dir=tree.parent)
+    assert local.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("postgres", "19"),
+        ("pgvector", "0.8.1"),
+        ("schema_revision", "2_alpha-4"),
+        ("lock_sha256", "b" * 64),
+    ],
+)
+def test_effective_environment_changes_public_identity(
+    record: c.RunRecord, tree: Path, key: str, value: str
+) -> None:
+    original = _project(record, tree)
+    cast("dict[str,object]", record["environment"])[key] = value
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert _project(record, tree)["public_key"] != original["public_key"]
+
+
+def test_a_language_subset_is_checked_against_the_selected_units(
+    record: c.RunRecord, tree: Path
+) -> None:
+    record["dataset"].update(languages=["en"], units=2)
+    record["cases"] = [case for case in record["cases"] if case["lang"] == "en"]
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert validate(record, datasets_root=tree).verdict == "consistent"
+    record["cases"].pop()
+    record["totals"] = c.totals(record["cases"])
+    assert validate(record, datasets_root=tree).problems == ("missing_case:cases",)
+
+
+@pytest.mark.parametrize(
+    ("kind", "form"),
+    [
+        ("fake", "product"),
+        ("fake", "portable-raw"),
+        ("fake", "product-fake"),
+        ("app", "harness"),
+        ("app", "portable-raw"),
+        ("openai-compatible", "product"),
+    ],
+)
+def test_rekeying_cannot_promote_a_fake_or_mislabel_an_adapter(
+    record: c.RunRecord, tree: Path, kind: str, form: str
+) -> None:
+    projection = _project(record, tree)
+    projection["execution"].update(kind=kind, form=form)
+    projection["public_key"] = c.public_key(projection)
+    assert (
+        "wrong_form:execution.form"
+        in validate(projection, datasets_root=tree, channel="submissions").problems
+    )
+    record["execution"].update(kind=kind, form=form)
+    record["compatibility_key"] = c.compatibility_key(record)
+    with pytest.raises(ValueError, match=r"wrong_form:execution\.form"):
+        _project(record, tree)
+
+
+@pytest.mark.parametrize(
+    ("kind", "form"),
+    [
+        ("app", "product-fake"),
+        ("app", "product-stand-in"),
+        ("openai-compatible", "portable-raw"),
+    ],
+)
+def test_valid_adapter_pairs_preserve_incomplete_capture(
+    record: c.RunRecord, tree: Path, kind: str, form: str
+) -> None:
+    _quality(record)
+    record["execution"].update(kind=kind, form=form)
+    case = record["cases"][0]
+    case["calls_complete"] = False
+    case["calls"][0].update(input_tokens=42, cost_usd=1.5)
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    p = _project(record, tree)
+    assert p["cases"][0]["calls_complete"] is False
+    assert p["totals"]["calls_complete"] is False
+    assert p["totals"]["output_tokens"] is None
+    assert p["totals"]["cost_complete"] is False
+    assert p["totals"]["cost_known_sum"] == 1.5
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        *["gh" + kind + "_" + "a" * 36 for kind in "pousr"],
+        "github_pat_" + "a" * 24,
+        "sk-" + "a" * 24,
+        "AKIA" + "A" * 16,
+        "ASIA" + "Z" * 16,
+        *["xox" + kind + "-" + "a" * 22 for kind in "baprs"],
+        "AIza" + "a" * 35,
+        "glpat-" + "a" * 20,
+        "eyJabcdef.eyJabcdef.signature",
+        "Bearer " + "a" * 20,
+    ],
+)
+def test_automatic_scorer_names_cannot_carry_recognizable_secrets(
+    record: c.RunRecord, tree: Path, secret: str
+) -> None:
+    record["scorers"] = {secret: "1"}
+    record["compatibility_key"] = c.compatibility_key(record)
+    with pytest.raises(ValueError, match="secret:scorers") as exc:
+        _project(record, tree)
+    assert secret not in str(exc.value)
+    assert not (tree.parent / "published").exists()
+
+
+def test_jwt_in_version_field_is_blocked_even_when_its_syntax_matches(
+    record: c.RunRecord, tree: Path
+) -> None:
+    record["environment"]["postgres"] = "1.eyJabc.eyJdef.abcdef"
+    record["compatibility_key"] = c.compatibility_key(record)
+    with pytest.raises(ValueError, match=r"secret:environment\.postgres"):
+        _project(record, tree)
+
+
+def test_normal_scorer_and_explicit_label_survive(record: c.RunRecord, tree: Path) -> None:
+    record["scorers"] = {"domain_hygiene-v1": "1.0"}
+    record["compatibility_key"] = c.compatibility_key(record)
+    label = "ghp_" + "a" * 36
+    projection = _project(record, tree, label)
+    assert projection["scorers"] == record["scorers"]
+    assert projection["model"]["id"] == label
+
+
+@pytest.mark.parametrize("stage", ["mkdir", "replace"])
+def test_export_write_errors_are_path_free(record: c.RunRecord, tree: Path, stage: str) -> None:
+    local = runner.write_record(record, tree.parent / "runs")
+    target = tree.parent / "private-location"
+    if stage == "mkdir":
+        target.touch()
+    else:
+        (target / (local.stem + ".public.json")).mkdir(parents=True)
+    with pytest.raises(ValueError) as err:
+        export(local, datasets_root=tree, out_dir=target)
+    assert str(err.value) == "export_write_failed"
+    assert getattr(err.value, "exit_code", None) == 3
+    assert err.value.__suppress_context__
