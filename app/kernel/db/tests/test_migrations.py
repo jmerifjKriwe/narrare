@@ -632,8 +632,7 @@ async def _load_snapshot(database_url: str, snapshot: Path) -> None:
     One transaction: the database goes from empty to the release schema, or
     not at all.
     """
-    script = snapshot.read_text(encoding="utf-8")
-    engine = create_async_engine(database_url)
+    script = await asyncio.to_thread(snapshot.read_text, encoding="utf-8")
     engine = create_async_engine(database_url)
     try:
         async with engine.begin() as connection:
@@ -2266,8 +2265,14 @@ async def _require_matching_pg_toolchain(database_url: str) -> None:
 
     pg_dump_path = shutil.which("pg_dump")
     assert pg_dump_path is not None
-    dump_version = subprocess.run(  # noqa: S603  fixed argv, resolved path
-        [pg_dump_path, "--version"], capture_output=True, text=True, check=True
+    dump_version = (
+        await asyncio.to_thread(  # fixed argv, resolved path
+            subprocess.run,
+            [pg_dump_path, "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     ).stdout
     engine = create_async_engine(database_url)
     try:
@@ -2999,6 +3004,20 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
             await admin.dispose()
 
 
+async def _listed(directory: Path, pattern: str | None = None) -> list[Path]:
+    """The directory's entries by name, a ``Path.glob`` pattern optional, read off the loop.
+
+    These tests are async and listing the dump directory blocks, so the listing runs in a
+    worker thread (ASYNC240). Without a pattern every entry is listed, as ``iterdir`` does.
+    """
+
+    def entries() -> list[Path]:
+        paths = directory.iterdir() if pattern is None else directory.glob(pattern)
+        return sorted(paths, key=lambda path: path.name)
+
+    return await asyncio.to_thread(entries)
+
+
 async def test_first_boot_takes_no_dump_of_the_empty_schema(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3017,7 +3036,7 @@ async def test_first_boot_takes_no_dump_of_the_empty_schema(
     assert outcome.from_revision is None  # every revision was pending
     assert outcome.to_revision == head_revision()
     assert outcome.backup is None
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
     assert await _version_row(url) == head_revision()  # the replay ran regardless
 
 
@@ -3054,7 +3073,7 @@ async def test_up_to_date_database_writes_no_dump(
     await _load_snapshot(url, SNAPSHOT)
     first = await prepare_database(url, backup_dir=tmp_path)
     assert first.backup is not None  # sanity: the pending run did take its dump
-    files_before = sorted(path.name for path in tmp_path.iterdir())
+    files_before = [path.name for path in await _listed(tmp_path)]
 
     # The versioned-at-head path: two consecutive runs, the second does nothing.
     second = await prepare_database(url, backup_dir=tmp_path)
@@ -3062,7 +3081,7 @@ async def test_up_to_date_database_writes_no_dump(
     assert (second.from_revision, second.to_revision) == (head_revision(), head_revision())
     assert second.bootstrapped is False
     assert second.backup is None
-    assert sorted(path.name for path in tmp_path.iterdir()) == files_before
+    assert [path.name for path in await _listed(tmp_path)] == files_before
     assert await _models_diff(url) == []  # and no DDL happened either
 
 
@@ -3103,7 +3122,7 @@ async def test_empty_backup_command_is_a_named_refusal(
 
     assert isinstance(refused.value.__cause__, BackupFailed)
     assert "empty command" in str(refused.value.__cause__)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3131,7 +3150,7 @@ async def test_failed_file_form_leaves_no_dump(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
 
 
 async def test_fake_dump_file_is_refused_and_removed(
@@ -3151,7 +3170,7 @@ async def test_fake_dump_file_is_refused_and_removed(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
 
 
 async def test_garbage_dump_file_is_refused_and_removed(
@@ -3178,9 +3197,9 @@ async def test_garbage_dump_file_is_refused_and_removed(
     assert isinstance(refused.value.__cause__, BackupFailed)
     # The sentinel proves the {file} placeholder was really substituted and
     # the command ran (issue #496); only the sentinel survives, no dump.
-    ran_files = list(tmp_path.glob("*.ran"))
+    ran_files = await _listed(tmp_path, "*.ran")
     assert len(ran_files) == 1 and ran_files[0].read_text() == "ran"
-    assert not any(p.suffix in {".dump", ".partial"} for p in tmp_path.iterdir())
+    assert not any(p.suffix in {".dump", ".partial"} for p in await _listed(tmp_path))
     for path in ran_files:
         path.unlink()
     # Nothing migrated: the version table never came into existence.
@@ -3255,7 +3274,7 @@ async def test_failed_acceptance_probe_leaves_no_dump(
         await dump_database(url, tmp_path)
 
     assert named in str(failed.value)  # the refusal names its branch
-    assert list(tmp_path.iterdir()) == []  # the unproven dump did not survive
+    assert await _listed(tmp_path) == []  # the unproven dump did not survive
 
 
 async def test_stalled_dump_command_times_out(
@@ -3281,7 +3300,7 @@ async def test_stalled_dump_command_times_out(
     assert elapsed < 15  # the timeout, ~1s — not the command's 30
     assert isinstance(refused.value.__cause__, BackupFailed)
     assert "NARRE_BACKUP_TIMEOUT" in str(refused.value.__cause__)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3321,7 +3340,7 @@ async def test_bad_backup_timeout_is_a_named_refusal(
         assert isinstance(refused.value.__cause__, BackupFailed)
         assert "NARRE_BACKUP_TIMEOUT" in str(refused.value.__cause__)
         assert opened == []  # the refusal happened before any sink was opened
-        assert list(tmp_path.iterdir()) == []
+        assert await _listed(tmp_path) == []
         # Nothing migrated: the version table never came into existence.
         with pytest.raises(ProgrammingError) as missing:
             await _version_row(url)
@@ -3370,7 +3389,7 @@ async def test_sink_close_failure_is_a_named_refusal(
         await dump_database(url, tmp_path)
 
     assert "could not write" in str(failed.value)  # the write, not the command, is named
-    assert list(tmp_path.iterdir()) == []  # the half-written sink did not survive
+    assert await _listed(tmp_path) == []  # the half-written sink did not survive
 
 
 async def test_unwritable_backup_directory_is_a_named_refusal(url: str, tmp_path: Path) -> None:
@@ -3414,7 +3433,7 @@ async def test_unparseable_or_databaseless_url_is_a_named_refusal(tmp_path: Path
         with pytest.raises(BackupFailed) as failed:
             await dump_database(malformed, tmp_path)
         assert reason in str(failed.value)
-        assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+        assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
 
 
 async def test_stdout_that_is_not_a_dump_is_refused(
@@ -3429,7 +3448,7 @@ async def test_stdout_that_is_not_a_dump_is_refused(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3440,17 +3459,17 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     """The newest ``keep`` dumps remain; the dump just written is never its own victim."""
     dumps = [await dump_database(url, tmp_path) for _ in range(4)]
     # keep=3: the oldest is gone, the newest three remain.
-    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
+    assert [path.name for path in await _listed(tmp_path)] == sorted(
         dump.name for dump in dumps[1:]
     )
 
     fresh = await dump_database(url, tmp_path, keep=1)
-    assert [path.name for path in tmp_path.iterdir()] == [fresh.name]
+    assert [path.name for path in await _listed(tmp_path)] == [fresh.name]
 
     # keep=0 does not delete the dump it just wrote.
     kept_anyway = await dump_database(url, tmp_path, keep=0)
     assert kept_anyway.exists()
-    assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
+    assert [path.name for path in await _listed(tmp_path)] == [kept_anyway.name]
 
 
 async def test_dump_names_ignore_url_query_options(
@@ -3477,7 +3496,7 @@ async def test_dump_names_ignore_url_query_options(
     # The first TLS run retains the plain-URL dump still under the same
     # database prefix; only the second run's keep=2 evicts it.
     assert first.exists()
-    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+    assert [path.name for path in await _listed(tmp_path, "*.dump")] == sorted(
         [first.name, with_ssl.name]
     )
     with_sslmode = await dump_database(f"{url}?sslmode=verify-full", tmp_path, keep=2)
@@ -3489,7 +3508,7 @@ async def test_dump_names_ignore_url_query_options(
     # keep=2: each run kept itself and its predecessor, so the old dump under
     # the plain URL was matched by the TLS runs' retention group and evicted
     # only by the second run.
-    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+    assert [path.name for path in await _listed(tmp_path, "*.dump")] == sorted(
         [with_ssl.name, with_sslmode.name]
     )
 
@@ -3551,7 +3570,7 @@ async def test_dump_reads_never_block_the_event_loop(
     assert [name for name, thread in during if thread == loop_thread] == []
     assert dump.read_bytes()[:5] == b"PGDMP"
     # keep=1: the stale dump of this database was evicted, the fresh one stays.
-    assert [path.name for path in tmp_path.iterdir()] == [dump.name]
+    assert [path.name for path in await _listed(tmp_path)] == [dump.name]
 
 
 async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> None:
@@ -3572,7 +3591,7 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
 
     fresh = await dump_database(url, tmp_path, keep=3)
 
-    kept = {path.name for path in tmp_path.iterdir()}
+    kept = {path.name for path in await _listed(tmp_path)}
     assert kept == {fresh.name, ours[1].name, ours[2].name, theirs[0].name, theirs[1].name}
     assert ours[0].name not in kept  # our oldest was the one eviction
     for path in [*theirs, ours[1], ours[2]]:

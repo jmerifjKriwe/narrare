@@ -204,7 +204,7 @@ async def test_path_export_commit_failure_removes_a_new_target(
             )
 
     assert not target.exists()
-    assert list(interchange_root.iterdir()) == []
+    assert await asyncio.to_thread(lambda: list(interchange_root.iterdir())) == []
     async with _client() as client:
         after = await client.get(f"/api/writing/novels/{novel_id}")
         assert after.json()["last_exported_at"] is None
