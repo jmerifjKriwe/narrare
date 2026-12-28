@@ -461,6 +461,91 @@ def _ordered(commands: str, *steps: str) -> None:
             pytest.fail(f"missing or out-of-order recovery step: {step}")
 
 
+def test_new_installation_is_declared_and_the_move_is_explicit() -> None:
+    text = _read(INSTALL_DOC)
+    new = text.partition("## New installation")[2].partition("\n## ")[0]
+    move = text.partition("## Moving an existing installation from PostgreSQL 17")[2].partition(
+        "\n## "
+    )[0]
+    assert new and move
+    _ordered(
+        _commands(new),
+        "NARRE_NEW_INSTALLATION=true",
+        "docker compose -f docker-compose.release.yml up -d",
+        "docker compose -f docker-compose.release.yml up -d",
+    )
+    commands = _commands(move)
+    _ordered(
+        commands,
+        "cp docker-compose.release.yml docker-compose.release.pg17.yml",
+        "upgrade_postgres_17_to_19.sh upgrade",
+        "--previous-image",
+        "--app-image",
+    )
+    if re.search(r"volume rm|down -v|--force", commands):
+        pytest.fail("the migration never removes a volume")
+    joined = " ".join(move.lower().split())
+    for term in (
+        "same release tag",
+        "stop",
+        "pg_dump --format=custom --no-owner",
+        "pg_restore --exit-on-error --single-transaction --no-owner",
+        "standard_conforming_strings",
+        "promote",
+        "awaits its decision",
+        "return-to-17",
+        "release",
+        "not lossless",
+        "docker compose -f docker-compose.release.yml up -d",
+    ):
+        if term not in joined:
+            pytest.fail(f"missing migration precaution: {term}")
+    help_text = " ".join(_read(Path("docs/user/troubleshooting.md")).split())
+    for message in (
+        "nothing declares this as a new installation",
+        "legacy data volume",
+        "awaits its decision",
+        "PostgreSQL 19",
+        "in 18+, these Docker images",
+        "changed after its dump",
+    ):
+        if message not in help_text:
+            pytest.fail(f"no troubleshooting entry for: {message}")
+
+
+def test_own_server_migration_documents_the_prepared_topology() -> None:
+    text = _read(INSTALL_DOC)
+    heading = "## Moving your own server to PostgreSQL 19"
+    assert heading in text
+    move = text.partition(heading)[2]
+    joined = " ".join(move.lower().split())
+    for term in (
+        "stop writes",
+        "standard_conforming_strings = on",
+        "refuses other servers by name",
+        "pg_restore --exit-on-error --single-transaction --no-owner",
+        "extension owner",
+        "platform-owned extensions",
+        "comment on extension",
+        "comment - extension",
+        "pg_trgm",
+        "unaccent",
+        "vector",
+        "pg_restore --list",
+        "291",
+        "288",
+        "pg_restore -l",
+        "abort",
+        "unexpected",
+        "never delete comments wholesale",
+        "raw documented restore as `app` is not advertised as working",
+        "actual privileges",
+        "point the app at it and start the new image",
+    ):
+        if term not in joined:
+            pytest.fail(f"missing own-server migration precaution: {term}")
+
+
 def test_manual_keeps_credentials_out_of_arguments() -> None:
     credential = re.compile(
         r"postgres(?:ql)?(?:\+\w+)?://[^\s/@]*:[^\s/@]+@|"
@@ -662,7 +747,9 @@ def test_prepared_restore_filters_only_verified_extension_comments(tmp_path: Pat
 
 
 def test_external_restore_handles_app_host_loss() -> None:
-    prose = " ".join(_read(INSTALL_DOC).partition("### Your own PostgreSQL server")[2].split())
+    prose = " ".join(
+        _read(INSTALL_DOC).partition("## Moving your own server to PostgreSQL 19")[2].split()
+    )
     _ordered(prose, "docker stop narrare", "abort", "replacement app host", "omit")
     _ordered(
         prose, "verified promotion", "docker start narrare", "docker run", "--env-file", "@sha256:"
@@ -672,7 +759,9 @@ def test_external_restore_handles_app_host_loss() -> None:
 
 
 def test_external_restore_uses_distinct_maintenance_db_and_missing_original() -> None:
-    prose = " ".join(_read(INSTALL_DOC).partition("### Your own PostgreSQL server")[2].split())
+    prose = " ".join(
+        _read(INSTALL_DOC).partition("## Moving your own server to PostgreSQL 19")[2].split()
+    )
     _ordered(
         prose,
         "maintenance database",

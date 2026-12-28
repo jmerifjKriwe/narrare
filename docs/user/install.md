@@ -151,10 +151,47 @@ With `NARRE_BIND_IP` unset or empty, only the host's `127.0.0.1` gets the
 published port. For access from another device, read
 [Trusted LAN access](#trusted-lan-access) before starting.
 
+The compose installation runs PostgreSQL 19 only. A new installation starts
+empty only after one explicit declaration; follow [New
+installation](#new-installation) below. An existing installation on PostgreSQL
+17 moves with [Moving an existing installation from PostgreSQL
+17](#moving-an-existing-installation-from-postgresql-17).
+
+## New installation
+
+This release runs on PostgreSQL 19 only. A new compose installation starts
+empty only after you declare it once. Put the declaration and the release
+digest from the release notes in `.env` (see the [example above](#the-compose-installation)):
+
+```dotenv
+NARRE_NEW_INSTALLATION=true
+NARRE_IMAGE=ghcr.io/jmerifjkriwe/narrare@sha256:…
+```
+
+Initialise once with `docker compose -f docker-compose.release.yml up -d`
+after a pull:
+
 ```bash
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
 ```
+
+Then remove `NARRE_NEW_INSTALLATION=true` from `.env` and run `docker
+compose -f docker-compose.release.yml up -d` again: Compose recreates the
+one-shot `migrate` container with the changed configuration; rerunning the
+old migration container would still carry the declaration and refuse.
+
+```bash
+docker compose -f docker-compose.release.yml up -d
+```
+
+The runtime starts only after successful migration and carries neither the
+declaration nor privileged credentials. On a machine that holds a Narrare
+installation under another project or directory, the declaration creates a
+new, empty instance beside it; if you have an existing PostgreSQL 17
+installation here, do not set the declaration — follow [Moving an existing
+installation from PostgreSQL 17](#moving-an-existing-installation-from-postgresql-17)
+instead.
 
 Compose starts the services in order: `postgres` becomes healthy, the
 one-shot `migrate` service provisions the runtime role, creates the
@@ -192,14 +229,16 @@ docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
 The output names `ghcr.io/jmerifjkriwe/narrare@sha256:…` with the release's
 digest. Compare it with the release notes or the compose asset's default.
 
-With the defaults, open <http://localhost:8000>. Compose creates four volumes:
-`pgdata` holds the database, `backups` holds pre-upgrade dumps, `models` is
-a replaceable cache — download the embedding models again if it is lost —
+With the defaults, open <http://localhost:8000>. Compose creates five volumes:
+`pgdata` holds the old PostgreSQL 17 data under a read-only mount at
+`/legacy-pgdata` (it is never deleted automatically), `pgdata19` holds the
+PostgreSQL 19 database, `backups` holds pre-upgrade dumps, `models` is a
+replaceable cache — download the embedding models again if it is lost —
 and `archives` holds server-side interchange exports and imports at
 `/archives` (see [Import and export](import-export.md#server-paths-in-the-packaged-installation)).
 See [Backups](#backups) for recovery after a host failure.
 
-### Trusted LAN access
+## Trusted LAN access
 
 Narrare has no login. Anyone who can reach the port has owner access.
 First restrict the published port to trusted clients using firewall rules
@@ -289,8 +328,12 @@ single runtime role whose objects are reassigned to the privileged owner.
 that is superuser, has `CREATEDB`/`CREATEROLE`, or may `CREATE` in the
 schema or database; the compose installation sets it.
 
+The release runs on PostgreSQL 19 only and refuses other servers by name. If
+your server still runs PostgreSQL 17, move it first as [Moving your own server
+to PostgreSQL 19](#moving-your-own-server-to-postgresql-19) describes.
+
 **The database must be able to provide `vector`, `pg_trgm` and `unaccent`.** A
-plain `postgres:17` image cannot: it ships no pgvector. Check before you start:
+plain `postgres:19` image cannot: it ships no pgvector. Check before you start:
 
 ```sql
 SELECT name FROM pg_available_extensions WHERE name IN ('vector', 'pg_trgm', 'unaccent');
@@ -308,10 +351,12 @@ probe it; keep the app's runtime credentials and original secret key in a
 separate app env file `/srv/narrare/narrare.env` (mode 600). Never pass the
 migration-only file to the long-running app container: it must not receive
 `NARRE_MIGRATION_DATABASE_URL`. The two file shapes are shown under
-[Upgrading](#upgrading). Run the migration command once before the first app
-start (and before starting a new image on upgrade). Use the chosen release's
-digest — in its release notes or its `docker-compose.release.yml` asset — in
-place of the `sha256:…` placeholder:
+[Upgrading](#upgrading). If your server still runs PostgreSQL 17, move it first
+as [Moving your own server to PostgreSQL 19](#moving-your-own-server-to-postgresql-19)
+describes; the release starts on PostgreSQL 19 only. Run the migration command
+once before the first app start (and before starting a new image on upgrade).
+Use the chosen release's digest — in its release notes or its
+`docker-compose.release.yml` asset — in place of the `sha256:…` placeholder:
 
 ```bash
 docker run --rm --env-file /srv/narrare/migrate.env \
@@ -548,7 +593,10 @@ Download the new release's `docker-compose.release.yml` asset from its GitHub
 Release over the old file, keep your `.env` with its
 [LAN settings](#trusted-lan-access), and reapply any
 [proxy changes](reverse-proxy.md) or other edits you made to the compose file
-before running the commands below.
+before running the commands below. An installation still on PostgreSQL 17
+cannot start this release directly: follow [Moving an existing installation
+from PostgreSQL 17](#moving-an-existing-installation-from-postgresql-17)
+first.
 
 Take a [backup](#backups) first: keep a fresh [daily copy](#daily-copy) off the
 host as well as the pre-upgrade dump below. The release compose file runs the
@@ -593,8 +641,10 @@ installation that owner is also the bundled server's superuser and the
 privileged migration role, so the installation never retires it: `retire`
 refuses a role that is the privileged migration role, and the role stays the
 database owner. Keep `POSTGRES_PASSWORD` and the migration URL's password in
-step with the existing role. The existing `pgdata` volume is upgraded in
-place — prose and stored keys stay, no volume is reset.
+step with the existing role. An existing PostgreSQL 19 `pgdata19` volume is
+upgraded in place — prose and stored keys stay, no volume is reset. A compose
+installation still on PostgreSQL 17 moves with [Moving an existing installation
+from PostgreSQL 17](#moving-an-existing-installation-from-postgresql-17).
 
 A single container is **recreated, not restarted**: `docker restart` keeps the
 old image and its environment, so it does not upgrade. Pull, run the migration
@@ -660,6 +710,102 @@ Two things to know:
   owner on `/backups`, a full disk), the migration command refuses to migrate
   and says which path failed. That is deliberate: an upgrade without a
   restorable copy is the one thing this application will not do silently.
+
+## Moving an existing installation from PostgreSQL 17
+
+The release runs on PostgreSQL 19 only. A compose installation whose data lives
+in the PostgreSQL 17 volume `pgdata` moves with the separate, explicitly
+started migration tool `scripts/upgrade_postgres_17_to_19.sh`. Do not start the
+new compose file by hand before the move is finished: it refuses an existing
+PostgreSQL 17 volume instead of initialising beside it.
+
+**Before you begin.** Keep an off-host copy of the installation as described
+under [Backups](#backups) and take a fresh daily copy. Your `.env` retains its
+existing installation settings, carries the role settings from [Database roles,
+rotation and rollback](#database-roles-rotation-and-rollback) (`POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `NARRE_MIGRATION_DATABASE_URL`, `NARRE_DB_USER`,
+`NARRE_DB_PASSWORD`; `NARRE_FORMER_DB_USER` is optional here) and names the
+new image digest in `NARRE_IMAGE`. Leave free space on the Docker data root and
+in the installation directory: the work directory `pg19-upgrade` and the target
+volume need room for the dump and the restored database, and the dump contains
+manuscript text. Choose a directory outside the installation for the tool's
+recovery packages; the mounted backup share serves, for example
+`/mnt/narrare-backup/pg19-evidence`. The tool writes a recovery package there
+after every phase that changes the work directory.
+
+**Prepare the files and command.** Keep the current file first:
+
+```bash
+cp docker-compose.release.yml docker-compose.release.pg17.yml
+```
+
+Download `docker-compose.release.yml` and `scripts/upgrade_postgres_17_to_19.sh`
+from the same release tag, and note the previous and the new image digest. Then
+start the move; stop writes first and keep the previous stack stopped while the
+decision is open. The tool checks that `standard_conforming_strings` is on,
+dumps with `pg_dump --format=custom --no-owner` from a maintenance container
+without network, and restores into the PostgreSQL 19 target with
+`pg_restore --exit-on-error --single-transaction --no-owner --no-acl`:
+
+```bash
+bash scripts/upgrade_postgres_17_to_19.sh upgrade \
+  --previous-compose docker-compose.release.pg17.yml \
+  --previous-image ghcr.io/jmerifjkriwe/narrare@sha256:<previous digest> \
+  --app-image ghcr.io/jmerifjkriwe/narrare@sha256:<new digest> \
+  --evidence-dir /mnt/narrare-backup/pg19-evidence
+```
+
+**What the tool does.** The phases run in six numbered steps: (1) bind the
+source from the previous compose file, `.env` and the Docker volume labels, and
+refuse to guess; (2) stop the old application and its PostgreSQL 17 server and,
+in a maintenance container without network (`--network none`), take the custom
+dump and record the source control state; (3) prepare an empty PostgreSQL 19
+target volume, restore the dump into a scratch database and verify the archive;
+(4) set the database read-only while migrating, run `python -m
+app.kernel.db.migrate` on the scratch database and verify its tables, rows,
+sequences, catalogs, jobs and encrypted keys; (5) promote the scratch database
+to the installation's database with the `promoted` marker and a read-only
+default, then start the bound verification container with
+`NARRE_MIGRATION_VERIFY=<run>` to read the sample scenes and check the
+fingerprint; (6) report `promoted, app verified` and leave the decision open.
+The dump lies in `pg19-upgrade/`, which contains manuscript text; keep that
+directory protected. The old application and its server are stopped, and the
+old server runs for the dump only in the container without network.
+
+**Resuming after a failure.** Rerun the same command; it continues where the
+catalogs say and refuses what it cannot prove. After `release` a rerun completes
+only the handover to 19 and never returns; it relies on the offline evidence of
+the release, which the tool writes before it removes anything.
+
+**While the decision is open.** `docker compose -f docker-compose.release.yml
+up -d` and a restart of the app are refused with "awaits its decision"; nothing
+is reachable on the port. Until `release` the migrated data directory belongs
+to the tool's maintenance user, so the regular database service cannot open it —
+even when the maintenance container is down — and no other container reaches the
+cluster; `release` hands the directory over. While the migration is open,
+never start the previous file by hand and never lift the write protection
+yourself: the tool starts the old stack only in `return-to-17`, with the
+previous image bound by digest.
+
+**Your decision.** Choose `release` to hand the 19 data directory to the
+regular database service, start the 19 stack and serve the migrated data, or
+`return-to-17` to restore the old stack. `return-to-17` is lossless until
+`release`; after `release` it is not lossless and refuses. Then secure the 19
+database with the [daily copy](#daily-copy); keep the old volume at least until
+an independent backup was restored successfully on PostgreSQL 19. Afterwards
+removing the old volume is the operator's deliberate decision, and nothing
+deletes it automatically (P4); a manuscript export does not carry IDs, history,
+settings, keys or jobs. Removing the old volume is the owner's own later act,
+outside every command block.
+
+```bash
+bash scripts/upgrade_postgres_17_to_19.sh release \
+  --work-dir ./pg19-upgrade \
+  --evidence-dir /mnt/narrare-backup/pg19-evidence
+bash scripts/upgrade_postgres_17_to_19.sh return-to-17 \
+  --work-dir ./pg19-upgrade \
+  --evidence-dir /mnt/narrare-backup/pg19-evidence
+```
 
 ## Database roles, rotation and rollback
 
@@ -816,7 +962,7 @@ session content until you delete them or their book/session.
 ### Daily copy
 
 This Linux example uses the release Compose project and the local socket
-inside its PostgreSQL 17 container, reading the project's `POSTGRES_USER` and
+inside its PostgreSQL 19 container, reading the project's `POSTGRES_USER` and
 `NARRE_DB_NAME` from the container environment (the sample `.env` above uses
 `narrare` for both; substitute your names if you changed them). Schedule this
 Bash script daily from the installation directory.
@@ -854,12 +1000,19 @@ retire older copies manually only once a newer copy passes that drill.
 ## Restoring
 
 Use a trusted archive and an **empty, separate database**. The script below
-works with the daily PostgreSQL 17 archive and the release PostgreSQL 17
+works with the daily PostgreSQL 19 archive and the release PostgreSQL 19
 server and clients. It reads the exact host file you pass, including a
 copy on the mounted share. The automatic pre-upgrade archives live
 separately in the app's `/backups` mount. For those, extract the chosen
 file to protected storage and check client and schema compatibility first
 (see below).
+
+Archives of the PostgreSQL 17 tools load into 19 when they were taken with
+`standard_conforming_strings = on`; a dump taken with the setting off does not
+load properly, and PostgreSQL 19 forces the setting on. Archives of the image's
+18 client also load into 19. Loading 19 archives into older servers is neither
+supported nor guaranteed: PostgreSQL does not guarantee loading a dump into an
+older major version.
 
 1. On a replacement host, restore the Compose file and rebuild its protected
    `.env` **before any Compose command**. Restore the original key, credentials,
@@ -970,7 +1123,33 @@ database; on a fresh host leave it stopped. Never switch back blindly
 after new writes: take a fresh dump of the database now in use and
 reconcile changes first.
 
-### Your own PostgreSQL server
+## Moving your own server to PostgreSQL 19
+
+The release starts on PostgreSQL 19 exactly and refuses other servers by name.
+Move your own server while the previous release still runs: stop writes, take
+the dump with `standard_conforming_strings = on` or with the 19 tools, restore
+into an empty database on the new PostgreSQL 19 server, compare, then point the
+app at it and start the new image. The source server can be older than 19;
+this release runs on 19 only.
+
+Where the restoring role owns the extensions or is a superuser, the documented
+`pg_restore --exit-on-error --single-transaction --no-owner` applies (the
+restore script above adds `--no-acl` so the split-role grants are reapplied by
+the migration command). On a prepared server where extensions are created by
+the platform and the restoring role is not their owner and not a superuser, the
+documented restore fails at the three `COMMENT ON EXTENSION` entries
+(`pg_trgm`, `unaccent`, `vector`) — measured as `app` for 17→19; the same
+failure on 17→17 or 19→19 is expected by the same rule, not measured. Follow
+[Platform-owned extensions](#platform-owned-extensions) below: inspect
+`pg_restore --list`; require exactly those three `COMMENT - EXTENSION` entries
+and no other `COMMENT -` entry or unexpected object; remove only those three
+lines from the full list and retain every other verified entry (291→288), then
+pass the resulting TOC to `pg_restore -L`; the same abort-on-unexpected
+precondition applies before either variant — never delete comments wholesale.
+The raw documented restore as `app` is not advertised as working on such a
+prepared server; a restore by the extension owner or a dump taken with comments
+omitted on the dump side is untested. Compare content, owners/ACL and actual
+privileges, then point the app at it and start the new image.
 
 For a single container, use the same scripts with these substitutions.
 If the platform owns the extensions, first read
