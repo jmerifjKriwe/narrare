@@ -594,7 +594,10 @@ def record(
     env = os.environ
     try:
         with entry._run_guard(1, environ=env) as (child_env, lock_fd):  # pyright: ignore[reportPrivateUsage]
-            assert lock_fd is not None
+            if lock_fd is None:  # the guard's attached branch (NARRE_E2E_ATTACH) holds no lock
+                raise RuntimeError(
+                    "the map record needs the run lock: attached runs (NARRE_E2E_ATTACH) hold none"
+                )
             armed = {
                 **child_env,
                 RECORD_ENV: str(record_dir),

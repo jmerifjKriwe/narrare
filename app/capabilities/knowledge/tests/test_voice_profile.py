@@ -436,7 +436,7 @@ async def _await_pause_or_failure(
     entered: asyncio.Event,
     release: asyncio.Event,
     *tasks: asyncio.Task[object],
-    timeout: float = 5.0,
+    timeout: float = 5.0,  # noqa: ASYNC109 -- feeds asyncio.wait(timeout=...), the built-in timeout
 ) -> None:
     """Wait for the pause point, surfacing an early task failure at once.
 

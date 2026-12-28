@@ -35,6 +35,14 @@ def test_word_band_and_structured_body() -> None:
     assert mw.structured_body(0, "Szene-2-1-") == ""
 
 
+def test_structured_body_refuses_a_prefix_that_splits_into_words() -> None:
+    """The body's word count is the contract. A prefix with a gap inside would
+    add a word to the first paragraph, and the builder refuses to hand on a
+    body of the wrong length."""
+    with pytest.raises(RuntimeError, match=r"structured_body built 8 words, not 6"):
+        mw.structured_body(6, "zwei worte ")
+
+
 def test_text_fields_counts_nested_body_and_text_bytes() -> None:
     fields = mw.text_fields({"body": "abc", "nested": [{"text": "é"}], "other": "x"})
     assert fields == (2, len(b"abc") + len("é".encode()))

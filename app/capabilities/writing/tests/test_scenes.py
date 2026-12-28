@@ -50,6 +50,9 @@ pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
+# Resolved at import, off the event loop: the test reading the corpus is async.
+CORPUS_PATH = Path(__file__).resolve().parents[4] / "app/kernel/content/corpus/corpus.json"
+
 
 def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
@@ -1488,19 +1491,8 @@ async def test_scene_word_count_keeps_escaped_literal_markers() -> None:
 
 
 async def test_scene_word_count_matches_the_shared_content_projection() -> None:
-    corpus_path = (
-        Path(__file__).resolve().parents[4]
-        / "app"
-        / "kernel"
-        / "content"
-        / "corpus"
-        / "corpus.json"
-    )
-    entries = [
-        entry
-        for entry in json.loads(corpus_path.read_text(encoding="utf-8"))["entries"]
-        if entry["profile"].startswith("scene-prose/")
-    ]
+    corpus = json.loads(await asyncio.to_thread(CORPUS_PATH.read_text, encoding="utf-8"))
+    entries = [entry for entry in corpus["entries"] if entry["profile"].startswith("scene-prose/")]
     async with _client() as client:
         chapter_id = await _create_chapter(client, await _create_novel(client))
         for entry in entries:

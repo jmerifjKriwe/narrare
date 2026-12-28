@@ -161,7 +161,8 @@ async def download_entry(
             f"entry {entry.id} is not pinned; NARRE_EMBEDDING_CATALOG names an unpinned row",
             reason="unpinned",
         )
-    directory.mkdir(parents=True, exist_ok=True)  # model_dir() need not exist on the first run
+    # model_dir() need not exist on the first run
+    await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     entry_dir = directory / entry.id
     partial_dir = entry_dir / ".partial"
 
@@ -389,6 +390,32 @@ def _seed_digest(partial: Path) -> tuple[int, Any]:
     return partial.stat().st_size, digest
 
 
+def _resume_from(partial: Path, expected_bytes: int, expected_sha256: str) -> tuple[int, Any, bool]:
+    """Where ``_fetch_asset`` picks ``partial`` up: position, digest, finished or not.
+
+    The partial's parent is created first: a nested file keeps its subfolder
+    under ``.partial/``, and no byte is written into a missing directory.
+    Without a partial the state is a clean start (position 0, a fresh digest).
+    A partial matching the pin is the finished asset. A smaller one is resumed
+    from its size, its bytes seeding the digest. One as big as or bigger than
+    the pin without matching it is content the source changed — never
+    resumable — so it is dropped and the download starts clean. Blocking
+    (mkdir, read, unlink), so ``_fetch_asset`` hands it to
+    ``asyncio.to_thread``; the hash object is typed ``Any`` for the reason
+    ``_seed_digest`` gives.
+    """
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    if not partial.is_file():
+        return 0, hashlib.sha256(), False
+    size, digest = _seed_digest(partial)
+    if size == expected_bytes and digest.hexdigest() == expected_sha256:
+        return size, digest, True
+    if size < expected_bytes:
+        return size, digest, False
+    partial.unlink()
+    return 0, hashlib.sha256(), False
+
+
 async def _fetch_asset(
     client: httpx.AsyncClient,
     url: str,
@@ -399,29 +426,23 @@ async def _fetch_asset(
 ) -> tuple[int, str]:
     """Stream one asset into ``partial``, resuming a smaller one with ``Range``.
 
-    A partial that already matches the pin is the finished asset: no request
-    at all. One smaller than the pin resumes from its size. One as big as or
+    The resume state comes from ``_resume_from``, read in a worker thread: a
+    partial that already matches the pin is the finished asset (no request at
+    all), one smaller than the pin resumes from its size, and one as big as or
     bigger than the pin without matching it is content the source changed —
     never resumable, so it is dropped and the download starts clean. The
-    digest runs over the whole file (the partial's bytes seed it, read in a
-    worker thread), so the returned hash always names every byte under
-    ``partial``, resumed or not. The partial's parent is created first: a
-    nested file keeps its subfolder under ``.partial/``, and no byte is
-    written into a missing directory.
+    digest runs over the whole file (the partial's bytes seed it), so the
+    returned hash always names every byte under ``partial``, resumed or not.
+    Every blocking call on the partial — the open, each chunk's write, the
+    close that flushes it — runs in a worker thread: the loop handles bytes
+    only, one chunk in flight, in the order the stream delivered them.
     """
-    digest = hashlib.sha256()
-    position = 0
-    partial.parent.mkdir(parents=True, exist_ok=True)
-    if partial.is_file():
-        size, digest = await asyncio.to_thread(_seed_digest, partial)
-        if size == expected_bytes and digest.hexdigest() == expected_sha256:
-            await on_progress(size)
-            return size, digest.hexdigest()
-        if size < expected_bytes:
-            position = size
-        else:
-            partial.unlink()
-            digest = hashlib.sha256()
+    position, digest, finished = await asyncio.to_thread(
+        _resume_from, partial, expected_bytes, expected_sha256
+    )
+    if finished:
+        await on_progress(position)
+        return position, digest.hexdigest()
     headers = {"Range": f"bytes={position}-"} if position else None
     async with client.stream("GET", url, headers=headers) as response:
         response.raise_for_status()
@@ -436,12 +457,20 @@ async def _fetch_asset(
         sink = await asyncio.to_thread(partial.open, "wb" if position == 0 else "ab")
         try:
             async for chunk in response.aiter_bytes():
-                sink.write(chunk)
+                # The write is blocking — the disk takes its time over a chunk
+                # — so a worker thread takes it, as it took the open: the loop
+                # awaits each chunk landed before pulling the next, which keeps
+                # the order and one chunk in flight, and only the file object
+                # and the bytes cross the thread boundary.
+                await asyncio.to_thread(sink.write, chunk)
                 digest.update(chunk)
                 position += len(chunk)
                 await on_progress(position)
         finally:
-            sink.close()
+            # close() is the flush of the last chunk: blocking too, so off the
+            # loop — on the success path and on a cut alike, where the partial
+            # keeps its bytes for the resume.
+            await asyncio.to_thread(sink.close)
     return position, digest.hexdigest()
 
 
