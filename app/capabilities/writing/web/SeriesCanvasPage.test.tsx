@@ -149,7 +149,7 @@ function mockApi() {
       }
       return reply.get("/api/knowledge/series/{series_id}/entities", 200, canonRows);
     }
-    if (getStatus !== 200) {
+    if (getStatus !== 200 || seriesDeleted) {
       return reply.get("/api/writing/series/{series_id}", 404, { detail: "series not found" });
     }
     return reply.get("/api/writing/series/{series_id}", 200, structuredClone(detailState));
@@ -475,10 +475,12 @@ describe("the series canvas", () => {
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     await screen.findByTestId("series-canon-empty");
     await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
+    const detailPath = "/api/writing/series/{series_id}";
     const canonPath = "/api/knowledge/series/{series_id}/entities";
     const promptPath = "/api/prompts/{key}";
     const getCount = (path: string) =>
       api.GET.mock.calls.filter(([called]) => called === path).length;
+    const detailBefore = getCount(detailPath);
     const canonBefore = getCount(canonPath);
     const promptBefore = getCount(promptPath);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -501,8 +503,11 @@ describe("the series canvas", () => {
       await Promise.resolve();
     });
     expect(screen.queryByText("shelf home")).toBeNull();
+    expect(getCount(detailPath)).toBe(detailBefore);
     expect(getCount(canonPath)).toBe(canonBefore);
     expect(getCount(promptPath)).toBe(promptBefore);
+    expect(screen.getByLabelText(catalogText(de, "writing.series.titleLabel"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.series.loading"))).toBeNull();
     expect(screen.queryByText(catalogText(de, "writing.series.loadError"))).toBeNull();
     expect(screen.queryByText(catalogText(de, "writing.series.canon.loadError"))).toBeNull();
     expect(screen.queryByText(catalogText(de, "writing.series.voice.error"))).toBeNull();
