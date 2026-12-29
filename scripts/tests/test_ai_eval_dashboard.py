@@ -1,11 +1,28 @@
-"""Renderer tests for the eval review dashboard."""
+"""Tests for the eval review dashboard renderer, server and CLI wiring."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import http.client
+import json
+import threading
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, cast
+from urllib.parse import urlencode
 
+import httpx
+import pytest
+
+from scripts.ai_eval import __main__ as cli
+from scripts.ai_eval.dashboard import (
+    CSP,
+    MAX_FORM_BYTES,
+    DashboardConfig,
+    DashboardServer,
+    create_server,
+)
 from scripts.ai_eval.dashboard_page import render_detail, render_index
 from scripts.ai_eval.github import OpenPullRequest
+from scripts.ai_eval.report import REPORTS
 from scripts.ai_eval.review import (
     REPORT_PREFIX,
     build_state,
@@ -13,12 +30,35 @@ from scripts.ai_eval.review import (
     initial_form,
     promote,
 )
+from scripts.tests.test_ai_eval_report import Records
 from scripts.tests.test_ai_eval_report import records as records
 from scripts.tests.test_ai_eval_review import FakeGitHub
 from scripts.tests.test_ai_eval_runner import tree as tree
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from scripts.tests.test_ai_eval_report import Records
+
+
+@pytest.fixture
+def running(records: Records) -> Iterator[tuple[str, str, DashboardServer]]:
+    records.publish(records.record(), "subject", channel="submissions")
+    records.publish(records.record(), "basis", channel="published")
+    server = create_server(
+        DashboardConfig(root=records.reports, port=0, offline=False),
+        token="test-token",
+        client=FakeGitHub(),
+        datasets_root=records.root,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", server.context.token, server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def _local_state(records: Records, *, client: FakeGitHub | None = None):
@@ -173,3 +213,205 @@ def test_errors_and_notices_are_escaped(records: Records) -> None:
     assert "&lt;b&gt;bad&lt;/b&gt;" in document
     assert "&lt;script&gt;x&lt;/script&gt;" in document
     assert "<b>bad</b>" not in document
+
+
+def test_promote_via_post_updates_manifest_report_and_redirects(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, _server = running
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        response = client.post(
+            "/promote",
+            data={
+                "token": token,
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "Maintainer",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "101",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert response.headers["location"].endswith(
+            "?record=submissions%2Fsubject.public.json&saved=1"
+        )
+        detail = client.get("/?record=submissions%2Fsubject.public.json&saved=1")
+        assert detail.status_code == 200
+        assert "Promotion saved." in detail.text
+    assert json.loads(records.manifest.read_text())[0]["by"] == "Maintainer"
+    assert (
+        "curated by Maintainer on 2026-12-29; PR #102; basis "
+        "`published/basis.public.json` (PR #101)"
+    ) in (records.reports / "RESULTS.md").read_text()
+
+
+def test_invalid_promotion_returns_422_and_keeps_files(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, _server = running
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        response = client.post(
+            "/promote",
+            data={
+                "token": token,
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "bad label!",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "101",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+        )
+    assert response.status_code == 422
+    assert "invalid_curated" in response.text
+    assert not records.manifest.exists()
+    assert not (records.reports / "RESULTS.md").exists()
+
+
+def test_post_requires_host_origin_token_and_content_type(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, _server = running
+    host, port_text = base.removeprefix("http://").split(":")
+    port = int(port_text)
+    form = {
+        "token": token,
+        "record": "submissions/subject.public.json",
+        "level": "curated",
+        "by": "Maintainer",
+        "on": "2026-12-29",
+        "basis_record": "published/basis.public.json",
+        "basis_pull_request": "101",
+        "record_pull_request": "102",
+    }
+    body = urlencode(form).encode()
+    connection = http.client.HTTPConnection(host, port, timeout=5)
+    connection.putrequest("POST", "/promote", skip_host=True)
+    connection.putheader("Host", "evil.test")
+    connection.putheader("Content-Type", "application/x-www-form-urlencoded")
+    connection.putheader("Content-Length", str(len(body)))
+    connection.endheaders(body)
+    response = connection.getresponse()
+    response.read()
+    assert response.status == 403
+    connection.close()
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        data = {**form, "token": "wrong"}
+        wrong_origin = client.post("/promote", data=form, headers={"Origin": "http://evil.example"})
+        wrong_token = client.post("/promote", data=data, headers={"Origin": base})
+        json_body = client.post("/promote", content=json.dumps(form), headers={"Origin": base})
+        oversized = client.post(
+            "/promote",
+            content=b"x" * (MAX_FORM_BYTES + 1),
+            headers={"Origin": base, "Content-Type": "application/x-www-form-urlencoded"},
+        )
+        missing = client.post("/promote", data={"token": token}, headers={"Origin": base})
+    assert wrong_origin.status_code == 403
+    assert wrong_token.status_code == 403
+    assert json_body.status_code == 403
+    assert oversized.status_code == 413
+    assert missing.status_code == 422
+    assert "invalid_curated" in missing.text
+    assert not records.manifest.exists()
+
+
+def test_get_detail_prefills_and_unknown_record_is_404(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, server = running
+    fake = cast("FakeGitHub", server.context.client)
+    fake.path_prs = cast(
+        "dict[str, int | None]",
+        {
+            f"{REPORT_PREFIX}/submissions/subject.public.json": 102,
+            f"{REPORT_PREFIX}/published/basis.public.json": 101,
+        },
+    )
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        detail = client.get("/?record=submissions%2Fsubject.public.json")
+        assert detail.status_code == 200
+        assert 'name="record_pull_request" value="102"' in detail.text
+        assert (
+            "/?record=submissions%2Fsubject.public.json&amp;basis=published%2Fbasis.public.json"
+            in detail.text
+        )
+        unknown = client.get("/?record=submissions%2Fnothing.public.json")
+        assert unknown.status_code == 404
+        assert 'action="/promote"' not in unknown.text
+        index = client.get("/")
+        assert index.status_code == 200
+        headers = index.headers
+    assert headers["Content-Security-Policy"] == CSP
+    assert headers["Cache-Control"] == "no-store"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Referrer-Policy"] == "no-referrer"
+    assert "Access-Control" not in str(headers)
+
+
+def test_remove_via_post_updates_manifest_and_redirects(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, _server = running
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        promoted = client.post(
+            "/promote",
+            data={
+                "token": token,
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "Maintainer",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "101",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+            follow_redirects=False,
+        )
+        assert promoted.status_code == 303
+        removed = client.post(
+            "/remove",
+            data={"token": token, "record": "submissions/subject.public.json"},
+            headers={"Origin": base},
+            follow_redirects=False,
+        )
+        assert removed.status_code == 303
+        assert removed.headers["location"].endswith(
+            "?record=submissions%2Fsubject.public.json&removed=1"
+        )
+    assert json.loads(records.manifest.read_text()) == []
+    assert "curated by Maintainer" not in (records.reports / "RESULTS.md").read_text()
+
+
+def test_refresh_clears_the_github_cache(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, server = running
+    fake = cast("FakeGitHub", server.context.client)
+    before = fake.cleared
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        assert client.get("/?refresh=1").status_code == 200
+    assert fake.cleared == before + 1
+
+
+def test_create_server_refuses_an_invalid_port(records: Records) -> None:
+    with pytest.raises(ValueError, match="invalid_arguments"):
+        create_server(
+            DashboardConfig(root=records.reports, port=70_000, offline=True),
+            datasets_root=records.root,
+        )
+
+
+def test_the_cli_dashboard_validates_its_arguments() -> None:
+    assert cli.main(["dashboard", "--port", "70000"]) == 2
+    arguments = cli._arguments(["dashboard"])  # pyright: ignore[reportPrivateUsage]
+    assert arguments.root == REPORTS
+    assert arguments.port == 8765
+    assert arguments.offline is False
+    assert arguments.repo is None
