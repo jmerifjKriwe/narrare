@@ -31,8 +31,8 @@ class Vendor:
 class _Handler(BaseHTTPRequestHandler):
     """Answers with one canned body and records what it received.
 
-    The server object carries this test's state, and http.server's types are off
-    repository-wide (``useLibraryCodeForTypes``), hence ``Any`` on the members.
+    The server object carries this test's state; typeshed types ``self.server`` as
+    ``socketserver.BaseServer``, which has none of it, hence ``Any`` on the members.
     """
 
     protocol_version = "HTTP/1.1"

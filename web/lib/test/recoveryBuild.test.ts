@@ -148,7 +148,7 @@ async function withMiddleware(
 describe("the dev middleware face", () => {
   it("redirects the bare mount with 308, query preserved", async () => {
     await withMiddleware(async (base) => {
-      const bare = await fetch(base + "/recovery?keep=1", { redirect: "manual" });
+      const bare = await fetch(`${base}/recovery?keep=1`, { redirect: "manual" });
       expect(bare.status).toBe(308);
       expect(bare.headers.get("location")).toBe("/recovery/?keep=1");
     });
@@ -157,23 +157,23 @@ describe("the dev middleware face", () => {
   it("serves the bundle's bytes with the delivery headers, then 404s a stranger", async () => {
     await withMiddleware(async (base) => {
       const files = await bundle();
-      const page = await fetch(base + "/recovery/");
+      const page = await fetch(`${base}/recovery/`);
       expect(page.status).toBe(200);
       expect(page.headers.get("cache-control")).toBe("no-store");
       expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(await page.text()).toBe(files.get("index.html"));
-      const worker = await fetch(base + "/recovery/recovery-worker.js");
+      const worker = await fetch(`${base}/recovery/recovery-worker.js`);
       expect(worker.status).toBe(200);
       expect(worker.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
       expect(await worker.text()).toBe(files.get("recovery-worker.js"));
-      const absent = await fetch(base + "/recovery/absent");
+      const absent = await fetch(`${base}/recovery/absent`);
       expect(absent.status).toBe(404);
     });
   });
 
   it("redirects the exact mount — Connect hands the handler req.url \"/\" and keeps originalUrl", async () => {
     await withMiddleware(async (base) => {
-      const bare = await fetch(base + "/recovery", { redirect: "manual" });
+      const bare = await fetch(`${base}/recovery`, { redirect: "manual" });
       expect(bare.status).toBe(308);
       expect(bare.headers.get("location")).toBe("/recovery/");
     });
@@ -182,7 +182,7 @@ describe("the dev middleware face", () => {
   it("serves the built document for a query-bearing mount target, never a 404", async () => {
     await withMiddleware(async (base) => {
       const files = await bundle();
-      const page = await fetch(base + "/recovery/?keep=1");
+      const page = await fetch(`${base}/recovery/?keep=1`);
       expect(page.status).toBe(200);
       expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(await page.text()).toBe(files.get("index.html"));
@@ -199,13 +199,13 @@ describe("the dev middleware face", () => {
     const counted = countedRows();
     await withMiddleware(
       async (base, fire) => {
-        await fetch(base + "/recovery/");
+        await fetch(`${base}/recovery/`);
         expect(counted.count()).toBe(1);
-        fire(row.entry + "recovery/index.html");
-        await fetch(base + "/recovery/");
+        fire(`${row.entry}recovery/index.html`);
+        await fetch(`${base}/recovery/`);
         expect(counted.count()).toBe(2);
         fire("/somewhere/outside.ts");
-        await fetch(base + "/recovery/");
+        await fetch(`${base}/recovery/`);
         expect(counted.count()).toBe(2);
       },
       counted.rows,

@@ -193,7 +193,7 @@ describe("coverModel", () => {
   it("counts code points, not UTF-16 units, at the long-title boundary", () => {
     // 31 astral glyphs + 29 spaces = 60 code points but 91 UTF-16 units:
     // the spec counts Zeichen, so the vignette must stay.
-    const astral = "🚀 ".repeat(29) + "🚀🚀";
+    const astral = `${"🚀 ".repeat(29)}🚀🚀`;
     expect([...astral]).toHaveLength(60);
     expect(astral.length).toBe(91);
     const model = coverModel({ title: astral, size: "wizard" });
@@ -201,7 +201,7 @@ describe("coverModel", () => {
     expect(model.showVignette).toBe(true);
     expect(coverModel({ title: astral, size: "hero" }).showVignette).toBe(true);
     // 61 code points is long even though every glyph is a single Zeichen.
-    const longAstral = "🚀 ".repeat(30) + "🚀";
+    const longAstral = `${"🚀 ".repeat(30)}🚀`;
     expect([...longAstral]).toHaveLength(61);
     const long = coverModel({ title: longAstral, size: "wizard" });
     expect(long.longTitle).toBe(true);

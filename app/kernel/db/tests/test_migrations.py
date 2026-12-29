@@ -35,7 +35,7 @@ import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
 from cryptography.fernet import Fernet
-from sqlalchemy import Uuid, event, text
+from sqlalchemy import ForeignKeyConstraint, UniqueConstraint, Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -464,6 +464,92 @@ async def test_blind_spot_drift_is_refused_by_name(url: str) -> None:
     assert "llm_attempt_keys" in message
 
 
+class _NameReadOnce:
+    """A named constraint whose name answers one more read and is gone after
+    that: the double that walks the comparison past the filter meant to keep a
+    nameless constraint from ever reaching it."""
+
+    _stored: str | None = None
+    _reads_left: int | None = None
+
+    @property
+    def name(self) -> str | None:
+        if self._reads_left is None:
+            return self._stored
+        left, self._reads_left = self._reads_left, self._reads_left - 1
+        return self._stored if left >= 0 else None
+
+    @name.setter
+    def name(self, value: str | None) -> None:
+        self._stored = value
+
+    def lose_the_name_after_one_read(self) -> None:
+        self._reads_left = 0
+
+
+class _ForeignLosingItsName(_NameReadOnce, ForeignKeyConstraint):
+    pass
+
+
+class _UniqueLosingItsName(_NameReadOnce, UniqueConstraint):
+    pass
+
+
+async def test_a_foreign_key_that_lost_its_name_is_refused_by_name(url: str) -> None:
+    """The comparison keeps named constraints only, so ``None`` never reaches
+    the catalog. A constraint whose name is gone by the time it is compared is
+    refused by name rather than looked up under ``None``."""
+    from sqlalchemy import MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        md = MetaData()
+        for table in Base.metadata.sorted_tables:
+            table.to_metadata(md)
+        guard = _ForeignLosingItsName(["user_id"], ["users.id"], name="fk_llm_attempt_keys_guard")
+        md.tables["llm_attempt_keys"].append_constraint(guard)
+        guard.lose_the_name_after_one_read()
+        async with engine.connect() as connection:
+            with pytest.raises(
+                RuntimeError, match="a nameless foreign key reached the catalog comparison"
+            ):
+                await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
+
+
+async def test_a_unique_constraint_that_lost_its_name_is_refused_by_name(url: str) -> None:
+    """The unique side of the same guard: a name withdrawn between the list and
+    the comparison is refused by name, never compared as ``None``."""
+    from sqlalchemy import MetaData
+
+    from app.kernel.db.base import Base
+    from app.kernel.db.migrate import catalog_diffs
+
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+    engine = create_async_engine(url)
+    try:
+        md = MetaData()
+        for table in Base.metadata.sorted_tables:
+            table.to_metadata(md)
+        guard = _UniqueLosingItsName("email", name="uq_users_email_guard")
+        md.tables["users"].append_constraint(guard)
+        guard.lose_the_name_after_one_read()
+        async with engine.connect() as connection:
+            with pytest.raises(
+                RuntimeError, match="a nameless unique constraint reached the catalog comparison"
+            ):
+                await connection.run_sync(lambda sc: catalog_diffs(md, sc))
+    finally:
+        await engine.dispose()
+
+
 async def test_catalog_check_constraints_compare_by_name_not_definition(url: str) -> None:
     """A model-declared CHECK with Postgres-normalized definition is not a drift.
 
@@ -632,8 +718,7 @@ async def _load_snapshot(database_url: str, snapshot: Path) -> None:
     One transaction: the database goes from empty to the release schema, or
     not at all.
     """
-    script = snapshot.read_text(encoding="utf-8")
-    engine = create_async_engine(database_url)
+    script = await asyncio.to_thread(snapshot.read_text, encoding="utf-8")
     engine = create_async_engine(database_url)
     try:
         async with engine.begin() as connection:
@@ -2266,8 +2351,14 @@ async def _require_matching_pg_toolchain(database_url: str) -> None:
 
     pg_dump_path = shutil.which("pg_dump")
     assert pg_dump_path is not None
-    dump_version = subprocess.run(  # noqa: S603  fixed argv, resolved path
-        [pg_dump_path, "--version"], capture_output=True, text=True, check=True
+    dump_version = (
+        await asyncio.to_thread(  # fixed argv, resolved path
+            subprocess.run,
+            [pg_dump_path, "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     ).stdout
     engine = create_async_engine(database_url)
     try:
@@ -2999,6 +3090,20 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
             await admin.dispose()
 
 
+async def _listed(directory: Path, pattern: str | None = None) -> list[Path]:
+    """The directory's entries by name, a ``Path.glob`` pattern optional, read off the loop.
+
+    These tests are async and listing the dump directory blocks, so the listing runs in a
+    worker thread (ASYNC240). Without a pattern every entry is listed, as ``iterdir`` does.
+    """
+
+    def entries() -> list[Path]:
+        paths = directory.iterdir() if pattern is None else directory.glob(pattern)
+        return sorted(paths, key=lambda path: path.name)
+
+    return await asyncio.to_thread(entries)
+
+
 async def test_first_boot_takes_no_dump_of_the_empty_schema(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3017,7 +3122,7 @@ async def test_first_boot_takes_no_dump_of_the_empty_schema(
     assert outcome.from_revision is None  # every revision was pending
     assert outcome.to_revision == head_revision()
     assert outcome.backup is None
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
     assert await _version_row(url) == head_revision()  # the replay ran regardless
 
 
@@ -3054,7 +3159,7 @@ async def test_up_to_date_database_writes_no_dump(
     await _load_snapshot(url, SNAPSHOT)
     first = await prepare_database(url, backup_dir=tmp_path)
     assert first.backup is not None  # sanity: the pending run did take its dump
-    files_before = sorted(path.name for path in tmp_path.iterdir())
+    files_before = [path.name for path in await _listed(tmp_path)]
 
     # The versioned-at-head path: two consecutive runs, the second does nothing.
     second = await prepare_database(url, backup_dir=tmp_path)
@@ -3062,7 +3167,7 @@ async def test_up_to_date_database_writes_no_dump(
     assert (second.from_revision, second.to_revision) == (head_revision(), head_revision())
     assert second.bootstrapped is False
     assert second.backup is None
-    assert sorted(path.name for path in tmp_path.iterdir()) == files_before
+    assert [path.name for path in await _listed(tmp_path)] == files_before
     assert await _models_diff(url) == []  # and no DDL happened either
 
 
@@ -3103,7 +3208,7 @@ async def test_empty_backup_command_is_a_named_refusal(
 
     assert isinstance(refused.value.__cause__, BackupFailed)
     assert "empty command" in str(refused.value.__cause__)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3131,7 +3236,7 @@ async def test_failed_file_form_leaves_no_dump(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
 
 
 async def test_fake_dump_file_is_refused_and_removed(
@@ -3151,7 +3256,7 @@ async def test_fake_dump_file_is_refused_and_removed(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []
+    assert await _listed(tmp_path) == []
 
 
 async def test_garbage_dump_file_is_refused_and_removed(
@@ -3178,9 +3283,9 @@ async def test_garbage_dump_file_is_refused_and_removed(
     assert isinstance(refused.value.__cause__, BackupFailed)
     # The sentinel proves the {file} placeholder was really substituted and
     # the command ran (issue #496); only the sentinel survives, no dump.
-    ran_files = list(tmp_path.glob("*.ran"))
+    ran_files = await _listed(tmp_path, "*.ran")
     assert len(ran_files) == 1 and ran_files[0].read_text() == "ran"
-    assert not any(p.suffix in {".dump", ".partial"} for p in tmp_path.iterdir())
+    assert not any(p.suffix in {".dump", ".partial"} for p in await _listed(tmp_path))
     for path in ran_files:
         path.unlink()
     # Nothing migrated: the version table never came into existence.
@@ -3255,7 +3360,7 @@ async def test_failed_acceptance_probe_leaves_no_dump(
         await dump_database(url, tmp_path)
 
     assert named in str(failed.value)  # the refusal names its branch
-    assert list(tmp_path.iterdir()) == []  # the unproven dump did not survive
+    assert await _listed(tmp_path) == []  # the unproven dump did not survive
 
 
 async def test_stalled_dump_command_times_out(
@@ -3281,7 +3386,7 @@ async def test_stalled_dump_command_times_out(
     assert elapsed < 15  # the timeout, ~1s — not the command's 30
     assert isinstance(refused.value.__cause__, BackupFailed)
     assert "NARRE_BACKUP_TIMEOUT" in str(refused.value.__cause__)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3321,7 +3426,7 @@ async def test_bad_backup_timeout_is_a_named_refusal(
         assert isinstance(refused.value.__cause__, BackupFailed)
         assert "NARRE_BACKUP_TIMEOUT" in str(refused.value.__cause__)
         assert opened == []  # the refusal happened before any sink was opened
-        assert list(tmp_path.iterdir()) == []
+        assert await _listed(tmp_path) == []
         # Nothing migrated: the version table never came into existence.
         with pytest.raises(ProgrammingError) as missing:
             await _version_row(url)
@@ -3370,7 +3475,7 @@ async def test_sink_close_failure_is_a_named_refusal(
         await dump_database(url, tmp_path)
 
     assert "could not write" in str(failed.value)  # the write, not the command, is named
-    assert list(tmp_path.iterdir()) == []  # the half-written sink did not survive
+    assert await _listed(tmp_path) == []  # the half-written sink did not survive
 
 
 async def test_unwritable_backup_directory_is_a_named_refusal(url: str, tmp_path: Path) -> None:
@@ -3414,7 +3519,7 @@ async def test_unparseable_or_databaseless_url_is_a_named_refusal(tmp_path: Path
         with pytest.raises(BackupFailed) as failed:
             await dump_database(malformed, tmp_path)
         assert reason in str(failed.value)
-        assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+        assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
 
 
 async def test_stdout_that_is_not_a_dump_is_refused(
@@ -3429,7 +3534,7 @@ async def test_stdout_that_is_not_a_dump_is_refused(
         await prepare_database(url, backup_dir=tmp_path)
 
     assert isinstance(refused.value.__cause__, BackupFailed)
-    assert list(tmp_path.iterdir()) == []  # nothing that looks like a dump was kept
+    assert await _listed(tmp_path) == []  # nothing that looks like a dump was kept
     # Nothing migrated: the version table never came into existence.
     with pytest.raises(ProgrammingError) as missing:
         await _version_row(url)
@@ -3440,17 +3545,17 @@ async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None
     """The newest ``keep`` dumps remain; the dump just written is never its own victim."""
     dumps = [await dump_database(url, tmp_path) for _ in range(4)]
     # keep=3: the oldest is gone, the newest three remain.
-    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
+    assert [path.name for path in await _listed(tmp_path)] == sorted(
         dump.name for dump in dumps[1:]
     )
 
     fresh = await dump_database(url, tmp_path, keep=1)
-    assert [path.name for path in tmp_path.iterdir()] == [fresh.name]
+    assert [path.name for path in await _listed(tmp_path)] == [fresh.name]
 
     # keep=0 does not delete the dump it just wrote.
     kept_anyway = await dump_database(url, tmp_path, keep=0)
     assert kept_anyway.exists()
-    assert [path.name for path in tmp_path.iterdir()] == [kept_anyway.name]
+    assert [path.name for path in await _listed(tmp_path)] == [kept_anyway.name]
 
 
 async def test_dump_names_ignore_url_query_options(
@@ -3477,7 +3582,7 @@ async def test_dump_names_ignore_url_query_options(
     # The first TLS run retains the plain-URL dump still under the same
     # database prefix; only the second run's keep=2 evicts it.
     assert first.exists()
-    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+    assert [path.name for path in await _listed(tmp_path, "*.dump")] == sorted(
         [first.name, with_ssl.name]
     )
     with_sslmode = await dump_database(f"{url}?sslmode=verify-full", tmp_path, keep=2)
@@ -3489,7 +3594,7 @@ async def test_dump_names_ignore_url_query_options(
     # keep=2: each run kept itself and its predecessor, so the old dump under
     # the plain URL was matched by the TLS runs' retention group and evicted
     # only by the second run.
-    assert sorted(path.name for path in tmp_path.glob("*.dump")) == sorted(
+    assert [path.name for path in await _listed(tmp_path, "*.dump")] == sorted(
         [with_ssl.name, with_sslmode.name]
     )
 
@@ -3551,7 +3656,262 @@ async def test_dump_reads_never_block_the_event_loop(
     assert [name for name, thread in during if thread == loop_thread] == []
     assert dump.read_bytes()[:5] == b"PGDMP"
     # keep=1: the stale dump of this database was evicted, the fresh one stays.
-    assert [path.name for path in tmp_path.iterdir()] == [dump.name]
+    assert [path.name for path in await _listed(tmp_path)] == [dump.name]
+
+
+async def test_cancellation_during_acceptance_waits_for_refusal_cleanup(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during acceptance waits for the worker's cleanup before returning.
+
+    ``_accept_dump`` runs in a non-cancellable worker thread. Cancelling the
+    dump task must not finish while that worker can still unlink the refused
+    file: the caller releases the migration advisory lock when the task ends,
+    and a waiting migration that listed the file for retention would then
+    fail on stat/unlink. The blocked accept worker proves the dump task stays
+    pending until its cleanup finishes and only then propagates CancelledError.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"PGDMP refused")
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    cleaned = threading.Event()
+
+    def _blocking_accept(artifact: Path, **_kwargs: object) -> None:
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the refusing worker"
+        finally:
+            artifact.unlink(missing_ok=True)
+            cleaned.set()
+        raise BackupFailed("the acceptance refused the dump")
+
+    monkeypatch.setattr(backup_module, "_accept_dump", _blocking_accept)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its acceptance worker cleaned up"
+        assert not cleaned.is_set()
+        # A second cancellation must not break the wait for the worker either.
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "a second cancellation released before the worker cleaned up"
+        assert not cleaned.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert cleaned.is_set()
+        assert list(dumps.glob("*.dump")) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(cleaned.wait, 5)
+
+
+async def test_cancellation_during_dump_waits_for_worker_and_removes_file(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during the dump waits for its worker and removes its file.
+
+    The dump subprocess runs in a non-cancellable worker thread. Cancelling the
+    task must wait for that worker to finish, even across repeated
+    cancellations, and an aborted run must not leave its unfinished ``--file``
+    target behind: the next run's retention would count it and could evict a
+    restorable backup. The worker's finished result is consumed; the
+    cancellation still propagates once the cleanup is done.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    targets: list[Path] = []
+
+    def _blocking_dump(
+        command_line: list[str], partial: Path, **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        file = cast("Path", kwargs["file"])
+        targets.append(file)
+        entered.set()
+        try:
+            file.write_bytes(b"PGDMP unfinished")
+            partial.write_bytes(b"unfinished stdout")
+            assert release.wait(timeout=10), "the test never released the dump worker"
+        finally:
+            finished.set()
+        return subprocess.CompletedProcess(command_line, 0)
+
+    monkeypatch.setattr(backup_module, "_run_dump", _blocking_dump)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert len(targets) == 1
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its dump worker stopped"
+        assert not finished.is_set()
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "a second cancellation released before the dump worker stopped"
+        assert not finished.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert not targets[0].exists(), "the cancelled run left its unvalidated dump file behind"
+        assert list(dumps.iterdir()) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
+
+
+async def test_cancellation_during_acceptance_removes_the_accepted_file(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancelling during acceptance must not leave the run's file behind.
+
+    The worker can finish accepting the --file target while cancellation is
+    pending; the run still ends with CancelledError, so its file must not
+    remain eligible for the next run's retention.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"PGDMP accepted")
+    monkeypatch.setenv(
+        "NARRE_BACKUP_COMMAND",
+        f"sh -c 'cat {shlex.quote(str(payload))} > {{file}}'",
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    targets: list[Path] = []
+
+    def _blocking_accept(artifact: Path, **_kwargs: object) -> None:
+        targets.append(artifact)
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the accepting worker"
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(backup_module, "_accept_dump", _blocking_accept)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert len(targets) == 1
+        assert targets[0].exists()
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its accepting worker stopped"
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert not targets[0].exists(), "the cancelled run left its accepted dump file behind"
+        assert list(dumps.iterdir()) == []
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
+
+
+async def test_cancellation_during_dump_leaves_a_pre_existing_file_alone(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cancellation cleanup removes only the file this run created.
+
+    A dump filename that existed before the run (a collision at the same
+    timestamp) is never this run's artifact to unlink, even when the run is
+    cancelled.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    database = make_url(url).database
+    assert database
+    component = backup_module._database_filename_component(database)  # pyright: ignore[reportPrivateUsage]
+    existing = dumps / f"{component}-20260101T000000000000.dump"
+    existing.write_bytes(b"a pre-existing dump")
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return datetime(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(backup_module, "datetime", _FixedDatetime)
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def _blocking_dump(
+        command_line: list[str], partial: Path, **kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        entered.set()
+        try:
+            assert release.wait(timeout=10), "the test never released the dump worker"
+        finally:
+            finished.set()
+        return subprocess.CompletedProcess(command_line, 0)
+
+    monkeypatch.setattr(backup_module, "_run_dump", _blocking_dump)
+
+    task = asyncio.create_task(dump_database(url, dumps))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if task.done():
+                break
+        assert not task.done(), "dump_database finished before its dump worker stopped"
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert finished.is_set()
+        assert existing.read_bytes() == b"a pre-existing dump"
+        assert list(dumps.iterdir()) == [existing]
+    finally:
+        release.set()
+        if not task.done():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await asyncio.to_thread(finished.wait, 5)
 
 
 async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> None:
@@ -3572,7 +3932,7 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
 
     fresh = await dump_database(url, tmp_path, keep=3)
 
-    kept = {path.name for path in tmp_path.iterdir()}
+    kept = {path.name for path in await _listed(tmp_path)}
     assert kept == {fresh.name, ours[1].name, ours[2].name, theirs[0].name, theirs[1].name}
     assert ours[0].name not in kept  # our oldest was the one eviction
     for path in [*theirs, ours[1], ours[2]]:

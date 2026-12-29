@@ -15,7 +15,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { type Entity } from "@shell/lib/api/client";
+import type { Entity } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -926,7 +926,7 @@ describe("Task 3 pins: the create dialog's shared-Dialog face (the filmed face)"
     expect(cross.className.trim()).toBe(CROSS_PIN);
     fireEvent.change(screen.getByTestId("entity-create-name"), { target: { value: "Nevada" } });
     expect(cross.disabled).toBe(true);
-    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(cross.className.trim()).toBe(`${CROSS_PIN} cursor-not-allowed opacity-50`);
     expect(screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") })).toHaveLength(1);
   });
 

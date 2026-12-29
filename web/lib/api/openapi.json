@@ -815,6 +815,47 @@
         "title": "AuthorVoiceProfileUpdate",
         "type": "object"
       },
+      "AvailabilityRead": {
+        "additionalProperties": false,
+        "description": "The route's answer: the operation id beside its state and reason.",
+        "properties": {
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai-disabled",
+                  "llm-not-configured",
+                  "key-unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "unavailable",
+              "forbidden"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "operation_id"
+        ],
+        "title": "AvailabilityRead",
+        "type": "object"
+      },
       "Body_import_novel_api_writing_novels_import_post": {
         "properties": {
           "archive": {
@@ -15957,6 +15998,58 @@
         "summary": "Update Note",
         "tags": [
           "notes"
+        ]
+      }
+    },
+    "/api/operations/{operation_id}/availability": {
+      "get": {
+        "description": "Answer whether the operation's check can run for the open novel.\n\nThe operation must be declared with a check target and its bound route\nmust be mounted; the target must belong to the requesting user; then one\ncall to the existing model resolution answers ready or unavailable with\nan existing setup code. No key, destination, model name or internal\nmessage leaves the route.",
+        "operationId": "operation_availability_api_operations__operation_id__availability_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Unknown, retired or uncheckable operation"
+          },
+          "422": {
+            "description": "Missing or malformed novel_id"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Operation Availability",
+        "tags": [
+          "operations"
         ]
       }
     },

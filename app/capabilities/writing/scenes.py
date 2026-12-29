@@ -30,7 +30,12 @@ from app.capabilities.writing.models import (
     SceneComment,
     SceneVersion,
 )
-from app.capabilities.writing.scene_compare import body_version, stamp_moved, word_delta
+from app.capabilities.writing.scene_compare import (
+    bodies_delta,
+    body_version,
+    stamp_moved,
+    word_delta,
+)
 from app.capabilities.writing.schemas import (
     DiffHunkRead,
     DiffWordPairRead,
@@ -1248,7 +1253,7 @@ class SceneMixin(WritingServiceBase):
             # A delete committed while this split waited for the lock.
             raise NotFoundError("scene not found")
         expected = payload.expected_version
-        if expected is not None and expected != body_version(old_body):
+        if stamp_moved(expected, old_body):
             error = await self._stored_scene_conflict(scene)
             raise error
         before = canonicalize(payload.before, SCENE_PROFILE_ID).text
@@ -1283,7 +1288,7 @@ class SceneMixin(WritingServiceBase):
         # ``create`` above and ``save`` here already advance the novel's
         # timestamp; a second bump would only repeat the same write.
         scene = await self.scenes.save(scene, {"body": before}, novel_id)
-        delta = before_words + after_words - old_words
+        delta = bodies_delta([old_words], [before_words, after_words])
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
         await self._split_reanchor(scene, created, before, after)
@@ -1352,7 +1357,7 @@ class SceneMixin(WritingServiceBase):
         # scene, so the writer sees the prose they actually raced. Only then
         # does the successor check and its stamp matter.
         expected = payload.expected_version
-        if expected is not None and expected != body_version(old_body):
+        if stamp_moved(expected, old_body):
             error = await self._stored_scene_conflict(scene)
             raise error
         next_scene = await self.scenes.get(payload.next_scene_id)
@@ -1374,7 +1379,7 @@ class SceneMixin(WritingServiceBase):
             error = await self._stored_scene_conflict(scene)
             raise error
         next_expected = payload.next_expected_version
-        if next_expected is not None and next_expected != body_version(next_body):
+        if stamp_moved(next_expected, next_body):
             error = await self._stored_scene_conflict(next_scene)
             raise error
         # The successor's attached passages refuse the undo: deleting the
@@ -1410,7 +1415,7 @@ class SceneMixin(WritingServiceBase):
         # above already advanced the novel's row; the chapter is the row
         # planning reads.
         chapter.updated_at = datetime.now(UTC)
-        delta = restored_words - old_words - next_words
+        delta = bodies_delta([old_words, next_words], [restored_words])
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
         merged_snapshot = await self.append_scene_version(scene, kind="split")

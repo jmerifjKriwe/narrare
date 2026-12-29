@@ -53,9 +53,7 @@ describe("the soundscape note speaks to the reader", () => {
 // selection into view (the zen entry focuses the prose tail). Hand it the
 // zeros the elements claim (the page test's own polyfill).
 const zeroRect = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } as DOMRect;
-Range.prototype.getClientRects = function (): DOMRectList {
-  return [zeroRect] as unknown as DOMRectList;
-};
+Range.prototype.getClientRects = (): DOMRectList => [zeroRect] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => zeroRect;
 
 const NOVEL: Novel = {

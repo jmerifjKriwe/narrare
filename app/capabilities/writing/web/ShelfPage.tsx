@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
-import { type Novel } from "@shell/lib/api/client";
+import type { Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useActivityQuery, takeNovelDeletedElsewhere } from "./writingQuery";

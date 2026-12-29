@@ -18,7 +18,28 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
+const operationsOverride = vi.hoisted(() => ({
+  titleKey: null as string | null,
+  purposeKey: null as string | null,
+}));
+
+vi.mock("@shell/lib/operations", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shell/lib/operations")>();
+  return {
+    ...actual,
+    operationById: (id: Parameters<typeof actual.operationById>[0]) => {
+      const row = actual.operationById(id);
+      return {
+        ...row,
+        titleKey: operationsOverride.titleKey ?? row.titleKey,
+        purposeKey: operationsOverride.purposeKey ?? row.purposeKey,
+      };
+    },
+  };
+});
+
 import { client, type Scene } from "@shell/lib/api/client";
+import { setCatalog } from "@shell/lib/catalog";
 import { applyLocale } from "@shell/lib/locale";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
@@ -122,6 +143,8 @@ function answerVersions(rows: SceneVersion[]) {
 }
 
 beforeEach(() => {
+  operationsOverride.titleKey = null;
+  operationsOverride.purposeKey = null;
   applyLocale("de");
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"], userAgent: "jsdom" });
   get.mockReset();
@@ -134,6 +157,99 @@ afterEach(() => {
 });
 
 describe("the version history face", () => {
+  it("labels the restore door, its accessible name and the confirm button from the operation description", async () => {
+    answerVersions([versionRow()]);
+    renderHistory();
+
+    const door = await screen.findByTestId("version-restore-door");
+    const title = catalogText(de, "writing.restore-scene-version.title");
+    expect(door.textContent).toContain(title);
+    expect(door.getAttribute("aria-label")).toBe(title);
+    fireEvent.click(door);
+    const confirmButton = await screen.findByTestId("version-restore-confirm-button");
+    expect(confirmButton.textContent).toContain(title);
+  });
+
+  it("explains the clean-case confirmation from the operation description", async () => {
+    answerVersions([versionRow()]);
+    renderHistory();
+
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    const confirm = await screen.findByTestId("version-restore-confirm");
+    expect(confirm.textContent).toContain(catalogText(de, "writing.restore-scene-version.purpose"));
+  });
+
+  it("a changed catalog text reaches the door", async () => {
+    answerVersions([versionRow()]);
+    const original = de;
+    if (original === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", { ...original, "writing.restore-scene-version.title": "Zurückholen" });
+    try {
+      renderHistory();
+      const door = await screen.findByTestId("version-restore-door");
+      expect(door.textContent).toContain("Zurückholen");
+      expect(door.getAttribute("aria-label")).toBe("Zurückholen");
+      fireEvent.click(door);
+      const confirmButton = await screen.findByTestId("version-restore-confirm-button");
+      expect(confirmButton.textContent).toContain("Zurückholen");
+    } finally {
+      setCatalog("de", original);
+    }
+  });
+
+  it("a changed text reference reaches the door", async () => {
+    answerVersions([versionRow()]);
+    const changed = catalogText(de, "writing.versions.title");
+    const changedPurpose = catalogText(de, "writing.versions.empty");
+    expect(changed).not.toBe(catalogText(de, "writing.restore-scene-version.title"));
+    expect(changedPurpose).not.toBe(catalogText(de, "writing.restore-scene-version.purpose"));
+    operationsOverride.titleKey = "writing.versions.title";
+    operationsOverride.purposeKey = "writing.versions.empty";
+    try {
+      renderHistory();
+      const door = await screen.findByTestId("version-restore-door");
+      expect(door.textContent).toContain(changed);
+      expect(door.getAttribute("aria-label")).toBe(changed);
+      fireEvent.click(door);
+      const confirm = await screen.findByTestId("version-restore-confirm");
+      expect(confirm.textContent).toContain(changedPurpose);
+      expect(screen.getByTestId("version-restore-confirm-button").textContent).toContain(changed);
+    } finally {
+      operationsOverride.titleKey = null;
+      operationsOverride.purposeKey = null;
+    }
+  });
+
+  it("the dirty-case confirmation and the conflict notice are unchanged", async () => {
+    answerVersions([versionRow()]);
+    const stored = sceneRow({ body: "Stored other text.", body_version: "v-stored" });
+    post.mockImplementation((async () => ({
+      data: undefined,
+      error: { detail: { code: "scene_conflict", scene: stored } },
+      response: { ok: false, status: 409 },
+    })) as never);
+    renderHistory({ dirty: true });
+
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    const confirm = await screen.findByTestId("version-restore-confirm");
+    expect(confirm.textContent).toContain(catalogText(de, "writing.versions.restoreDirtyBody"));
+    expect(confirm.textContent).not.toContain(
+      catalogText(de, "writing.restore-scene-version.purpose"),
+    );
+    expect(screen.getByTestId("version-restore-snapshot-first").textContent).toContain(
+      catalogText(de, "writing.versions.snapshotThenRestore"),
+    );
+    expect(screen.getByTestId("version-restore-now").textContent).toContain(
+      catalogText(de, "writing.versions.restoreNow"),
+    );
+
+    fireEvent.click(screen.getByTestId("version-restore-now"));
+    const conflict = await screen.findByTestId("version-restore-conflict");
+    expect(conflict.textContent).toContain(catalogText(de, "writing.versions.conflictTitle"));
+    expect(conflict.textContent).toContain(catalogText(de, "writing.versions.conflictBody"));
+    expect(conflict.textContent).toContain("Stored other text.");
+  });
+
   it("test_lists_versions_newest_first_with_live_flag", async () => {
     const newest = versionRow({
       id: "v-new",

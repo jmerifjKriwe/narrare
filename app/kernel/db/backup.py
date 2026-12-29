@@ -21,15 +21,17 @@ import re
 import shlex
 import subprocess  # nosec B404
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from os import environ, replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
     from pathlib import Path
 
 
@@ -209,14 +211,15 @@ def _run_dump(
 def _read_magic(artifact: Path) -> bytes:
     """The archive's first five bytes — the ``PGDMP`` magic probe.
 
-    Synchronous by design: ``_accept_dump`` hands it to ``asyncio.to_thread``
-    so the read never blocks the event loop (S7493), like the dump itself.
+    Synchronous by design: it runs inside ``_accept_dump``, which
+    ``dump_database`` hands to ``asyncio.to_thread``, so the read never
+    blocks the event loop (S7493), like the dump itself.
     """
     with artifact.open("rb") as probe:
         return probe.read(5)
 
 
-async def _accept_dump(
+def _accept_dump(
     artifact: Path,
     *,
     command_line: list[str],
@@ -235,8 +238,13 @@ async def _accept_dump(
     archive — the magic on five intact bytes, a cut TOC behind them — is
     refused where the magic alone passed it (CodeRabbit round 3,
     2026-11-01).
+
+    Synchronous, like ``_run_dump``: ``dump_database`` hands it to
+    ``asyncio.to_thread``, so the probe's read, ``pg_restore --list`` and
+    every refusal's cleanup run in one worker thread and the loop stays free.
+    ``timeout`` is ``pg_restore``'s budget (NARRE_BACKUP_TIMEOUT), not a wait.
     """
-    magic = await asyncio.to_thread(_read_magic, artifact)
+    magic = _read_magic(artifact)
     if magic != b"PGDMP":
         # The refused artifact goes the way every failed run's leftover
         # goes: gone — unless it pre-existed (the name is unique per
@@ -247,9 +255,8 @@ async def _accept_dump(
             f"{command_line[0]} produced neither a dump file nor output a pg_restore could read"
         )
     try:
-        listing = await asyncio.to_thread(
-            subprocess.run,
-            ["pg_restore", "--list", str(artifact)],
+        listing = subprocess.run(  # noqa: S603  # nosec B603  fixed argv
+            ["pg_restore", "--list", str(artifact)],  # noqa: S607  tool from PATH, like pg_dump
             capture_output=True,
             env=env,
             check=False,
@@ -349,6 +356,35 @@ def _retain_dumps(directory: Path, database: str, file: Path, keep: int) -> None
         stale.unlink()
 
 
+async def _await_worker[T](worker: Coroutine[Any, Any, T], *, on_cancel: Callable[[], None]) -> T:
+    """Await a worker thread to completion, even when cancellation arrives.
+
+    Dump and acceptance both run in worker threads. Cancelling this coroutine
+    must not return (and release the migration's advisory lock) while the
+    worker still runs or still cleans up after a refusal: a waiting migration
+    sharing the directory could already have listed the file for retention and
+    then fail on its stat/unlink. Shield the worker task, wait for it when
+    cancellation arrives, run the caller's cancellation cleanup, and only then
+    let the cancellation continue. Repeated cancellations cannot shorten the
+    wait; the worker's own exception is consumed here so the cancellation
+    propagates cleanly.
+    """
+    task = asyncio.create_task(worker)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # Keep waiting even if cancellation arrives again: awaiting the
+        # worker directly would cancel it and let this coroutine return
+        # before the worker finished.
+        while not task.done():
+            with suppress(asyncio.CancelledError, Exception):
+                await asyncio.shield(task)
+        with suppress(Exception):
+            task.result()
+        on_cancel()
+        raise
+
+
 async def dump_database(database_url: str, directory: Path, *, keep: int = 3) -> Path:
     """Dump one database into ``directory``; return the dump's path.
 
@@ -377,7 +413,7 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
     sink; only stderr (small) is buffered, for the failure message.
     """
     try:
-        directory.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     except OSError as exc:
         raise BackupFailed(f"could not create the dump directory {directory}: {exc}") from exc
     try:
@@ -423,26 +459,42 @@ async def dump_database(database_url: str, directory: Path, *, keep: int = 3) ->
         timeout = _backup_timeout()
         env = backup_environment(database_url)
 
-        await asyncio.to_thread(
-            _run_dump,
-            command_line,
-            partial,
-            timeout=timeout,
-            file=file,
-            file_existed_before=file_existed_before,
-            env=env,
+        def _remove_cancelled_file() -> None:
+            # An aborted run must not leave its --file target behind: the
+            # next run's retention could count the unfinished dump and evict
+            # a restorable backup. Only this run's file goes (the name is
+            # unique per run; it never pre-exists).
+            if not file_existed_before:
+                with suppress(OSError):
+                    file.unlink(missing_ok=True)
+
+        await _await_worker(
+            asyncio.to_thread(
+                _run_dump,
+                command_line,
+                partial,
+                timeout=timeout,
+                file=file,
+                file_existed_before=file_existed_before,
+                env=env,
+            ),
+            on_cancel=_remove_cancelled_file,
         )
         # Acceptance runs two probes on whichever artifact the run left —
         # the --file form's own target, or the stdout partial when no file
         # appeared.
         artifact = file if file.exists() and file.stat().st_size > 0 else partial
-        await _accept_dump(
-            artifact,
-            command_line=command_line,
-            timeout=timeout,
-            file=file,
-            file_existed_before=file_existed_before,
-            env=env,
+        await _await_worker(
+            asyncio.to_thread(
+                _accept_dump,
+                artifact,
+                command_line=command_line,
+                timeout=timeout,
+                file=file,
+                file_existed_before=file_existed_before,
+                env=env,
+            ),
+            on_cancel=_remove_cancelled_file,
         )
         if artifact is partial:
             replace(partial, file)

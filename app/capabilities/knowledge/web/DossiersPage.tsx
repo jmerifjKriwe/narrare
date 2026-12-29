@@ -160,7 +160,6 @@ export function DossiersPage() {
           </>
         }
         actions={
-          <>
             <button
               type="button"
               id="dossiers-new-dossier"
@@ -170,7 +169,6 @@ export function DossiersPage() {
             >
               <Icon name="plus" size={14} /> {t("knowledge.dossiers.newDossier")}
             </button>
-          </>
         }
       >
         <button

@@ -10,11 +10,14 @@ PNG.
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import httpx
 import pytest
 
 from scripts import screenshots
 from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
     _capture_setup_basis,  # pyright: ignore[reportPrivateUsage]  the walk is the unit under test
+    _seed_canon,  # pyright: ignore[reportPrivateUsage]  the seeds are units too
+    _seed_writing,  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
@@ -622,3 +625,74 @@ def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
     assert written == [expected]
     assert expected.read_bytes() == b"png"
     assert page.screenshots == [str(expected)]
+
+
+def _seed_api(suggestions: list[dict[str, str]], accepted: list[str]) -> httpx.Client:
+    """The API as the two seeds see it, without a stack: ids in sequence, the
+    suggestions listed as given, and every accept recorded."""
+    ids = iter(("novel-1", "chapter-1", "chapter-2", "chapter-3"))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/writing/novels" or (
+            path.startswith("/api/writing/novels/") and path.endswith("/chapters")
+        ):
+            return httpx.Response(200, json={"id": next(ids)})
+        if "/extraction/" in path:
+            return httpx.Response(200, json={"job_id": "job-1"})
+        if path.endswith("/accept"):
+            accepted.append(path.split("/")[-2])
+            return httpx.Response(200, json={})
+        if path.endswith("/suggestions"):
+            return httpx.Response(200, json=suggestions)
+        return httpx.Response(200, json={})  # a written scene
+
+    return httpx.Client(transport=httpx.MockTransport(handler), base_url="http://seed")
+
+
+def test_the_seeds_refuse_an_extraction_job_that_did_not_end_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A canon or a cast that never finished extracting is no seed for a
+    screenshot: both seeds stop at the job, naming how it ended."""
+
+    def wait(_client: object, _job_id: str) -> dict[str, str]:
+        return {"status": "failed"}  # the job ended, and not well
+
+    monkeypatch.setattr(screenshots, "wait_for_job", wait)
+    with (
+        _seed_api([], []) as canon_api,
+        pytest.raises(RuntimeError, match="the extraction job ended failed"),
+    ):
+        _seed_canon(canon_api, "Titel", "Prosa.", ["Mira"])
+    with (
+        _seed_api([], []) as writing_api,
+        pytest.raises(RuntimeError, match="the extraction job ended failed"),
+    ):
+        _seed_writing(writing_api)
+
+
+def test_the_seeds_accept_the_suggestions_in_their_own_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept order is the seed's, whatever order the queue lists: the
+    rows' creation timestamps follow it, and the browsing surfaces read those."""
+
+    def wait(_client: object, _job_id: str) -> dict[str, str]:
+        return {"status": "done"}
+
+    monkeypatch.setattr(screenshots, "wait_for_job", wait)
+    cast_suggestions = [
+        {"id": "s-vulcan", "name": "Vulcan"},
+        {"id": "s-mira", "name": "Mira"},
+        {"id": "s-kavic", "name": "Kavic"},
+    ]
+    accepted: list[str] = []
+    with _seed_api(cast_suggestions[:2], accepted) as canon_api:
+        novel_id = _seed_canon(canon_api, "Titel", "Prosa.", ["Mira", "Vulcan"])
+    assert novel_id == "novel-1"
+    assert accepted == ["s-mira", "s-vulcan"]
+    accepted.clear()
+    with _seed_api(cast_suggestions, accepted) as writing_api:
+        assert _seed_writing(writing_api) == ("novel-1", "chapter-1", "chapter-2")
+    assert accepted == ["s-mira", "s-kavic", "s-vulcan"]

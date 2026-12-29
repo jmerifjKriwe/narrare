@@ -7,7 +7,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
 import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
-import { type EmbeddingProfile, type WireError } from "../embeddingQuery";
+import type { EmbeddingProfile, WireError } from "../embeddingQuery";
 import {
   CHIP,
   GHOST_BUTTON,

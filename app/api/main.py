@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api import error_handlers, static_delivery
+from app.api.operations_router import router as operations_router
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, hostnames_of, validate_configuration
@@ -249,6 +250,7 @@ def create_app(dist: Path | None = None) -> FastAPI:
     app.include_router(jobs_router)
     app.include_router(llm_calls_router)
     app.include_router(updates_router)
+    app.include_router(operations_router)
 
     @app.get("/api/health", include_in_schema=False)
     async def health() -> dict[str, str]:

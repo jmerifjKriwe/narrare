@@ -30,9 +30,7 @@ configure({ asyncUtilTimeout: 5000 });
 
 // jsdom lays out nothing: ProseMirror reads Range rects when it focuses.
 const zeroRect = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } as DOMRect;
-Range.prototype.getClientRects = function (): DOMRectList {
-  return [zeroRect] as unknown as DOMRectList;
-};
+Range.prototype.getClientRects = (): DOMRectList => [zeroRect] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => zeroRect;
 
 beforeEach(() => {

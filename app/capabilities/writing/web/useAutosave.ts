@@ -206,7 +206,7 @@ function acquirePendingLock(lock: { current: PendingLockEntry | null }, scene: s
   let release!: () => void;
   const entry: PendingLockEntry = { scene, release: () => release?.() };
   lock.current = entry;
-  void locks.request("narrare-writing-pending:" + scene, () => new Promise<void>((resolve) => {
+  void locks.request(`narrare-writing-pending:${scene}`, () => new Promise<void>((resolve) => {
     release = resolve;
     // Released before the lock was granted: let go at once.
     if (lock.current !== entry) resolve();

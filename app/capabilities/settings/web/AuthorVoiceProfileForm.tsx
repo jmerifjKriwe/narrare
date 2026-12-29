@@ -165,7 +165,7 @@ export function AuthorVoiceProfileForm() {
     listKeys: LIST_FIELDS,
     toFields: fieldsFromRow,
   });
-  const { fields, dirty, changes } = draft;
+  const { fields, dirty, changes, seeded } = draft;
 
   const scopeNovel = (novels.data ?? []).find((novel) => novel.id === scope);
   // An addressed book the novels read no longer carries (deleted or
@@ -185,16 +185,16 @@ export function AuthorVoiceProfileForm() {
         : scopeNovel.title;
 
   const busy = update.isPending;
-  // The inputs rest on a failed read or an unavailable book; the scope
-  // picker does not — picking another scope is how the writer walks
-  // away from either.
-  const disabled = busy || loading || readFailed || scopeUnavailable;
+  // The inputs rest until the addressed scope is seeded, on a failed
+  // read, or on an unavailable book; the scope picker keeps its own
+  // condition so the writer can still walk away from a failed read.
+  const disabled = busy || loading || readFailed || scopeUnavailable || !seeded;
 
   /** The one save: diff against the baseline and ride the mutation with only
    *  the dirtied fields, at the addressed scope. The saved truth stands in
    *  the fields at once, from the server's own row. */
   function save() {
-    if (busy || loading || !dirty || scopeUnavailable) return;
+    if (busy || loading || !dirty || scopeUnavailable || !seeded) return;
     setError(null);
     update.mutate(
       { novelId, changes: changes as AuthorVoiceProfileChanges },
@@ -210,6 +210,7 @@ export function AuthorVoiceProfileForm() {
   /** Verwerfen: back to the resolved scope's stored answers, every face
    *  retired. */
   function discard() {
+    if (!seeded) return;
     draft.resetFields();
     setError(null);
   }
@@ -434,16 +435,16 @@ export function AuthorVoiceProfileForm() {
           <div className="flex items-center gap-3 self-end sm:self-auto">
             <button
               type="button"
-              disabled={busy || loading}
+              disabled={busy || loading || !seeded}
               onClick={discard}
-              className={`rounded-[var(--radius-control)] px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || loading ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-control)] px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || loading || !seeded ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("settings.voice.discard")}
             </button>
             <button
               type="submit"
-              disabled={busy || loading || !dirty || readFailed || scopeUnavailable}
-              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || loading || !dirty || scopeUnavailable ? "cursor-not-allowed opacity-60" : ""}`}
+              disabled={busy || loading || !dirty || readFailed || scopeUnavailable || !seeded}
+              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || loading || !dirty || scopeUnavailable || !seeded ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy ? t("settings.saving") : t("settings.voice.save")}
             </button>

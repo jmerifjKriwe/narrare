@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { catalogFor } from "./catalog";
 import { formattingLocale } from "./format";
 import { activeFormality, subscribeFormality } from "./formality";
-import { catalogs } from "./generated/catalogs";
+import type { catalogs } from "./generated/catalogs";
 import { overlays } from "./generated/overlays";
 import { activeLocale, subscribeLocale, type Locale } from "./locale";
 

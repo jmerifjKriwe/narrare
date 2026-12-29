@@ -4,7 +4,7 @@
  * The variant axis is `murmur3_32(title) % 3`, so the same title must land on
  * the same layout on every render and every machine. That needs the standard
  * algorithm bit for bit, not a lookalike: 32-bit little-endian blocks, the
- * fall-through tail switch and fmix32, with `Math.imul` for the multiplies and
+ * little-endian tail and fmix32, with `Math.imul` for the multiplies and
  * `>>> 0` to stay unsigned. The canonical seed-0 vectors pin it: `""` → 0,
  * `"hello"` → 0x248bfa47.
  *
@@ -46,22 +46,19 @@ export function murmur3_32(key: string, seed = 0): number {
     h1 = (Math.imul(h1, 5) + 0xe6546b64) | 0;
   }
 
-  // Tail: the 0–3 bytes the blocks left over, highest byte first.
+  // Tail: the 0–3 bytes the blocks left over, highest byte first. The
+  // reference's fall-through cases, each one including those below it.
   let k1 = 0;
   const tail = blocks * 4;
-  switch (length & 3) {
-    case 3:
-      k1 ^= Number(bytes[tail + 2]) << 16;
-    // falls through
-    case 2:
-      k1 ^= Number(bytes[tail + 1]) << 8;
-    // falls through
-    case 1:
-      k1 ^= Number(bytes[tail]);
-      k1 = Math.imul(k1, C1);
-      k1 = (k1 << 15) | (k1 >>> 17);
-      k1 = Math.imul(k1, C2);
-      h1 ^= k1;
+  const remainder = length & 3;
+  if (remainder === 3) k1 ^= Number(bytes[tail + 2]) << 16;
+  if (remainder >= 2) k1 ^= Number(bytes[tail + 1]) << 8;
+  if (remainder >= 1) {
+    k1 ^= Number(bytes[tail]);
+    k1 = Math.imul(k1, C1);
+    k1 = (k1 << 15) | (k1 >>> 17);
+    k1 = Math.imul(k1, C2);
+    h1 ^= k1;
   }
 
   h1 ^= length;

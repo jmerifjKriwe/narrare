@@ -214,7 +214,7 @@ export function useFreeChat(novelId: string): ChatController {
         let errorCode: string | null = null;
         try {
           const response = await fetch(
-            "/api/chat/sessions/" + encodeURIComponent(key) + "/turns/stream",
+            `/api/chat/sessions/${encodeURIComponent(key)}/turns/stream`,
             {
               method: "POST",
               signal: controller.signal,
@@ -238,7 +238,7 @@ export function useFreeChat(novelId: string): ChatController {
               setStream(null);
               return;
             }
-            errorCode = code ?? "http-" + response.status;
+            errorCode = code ?? `http-${response.status}`;
           } else {
             await readAnswer(response.body, controller.signal, {
               frame: (data) => {

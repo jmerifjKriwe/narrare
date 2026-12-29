@@ -144,7 +144,7 @@ export function chatFailureFace(code: string): ChatFailureFace {
 /** The draft's sessionStorage key: the stopped or failed question waits
  *  here so a reload finds it in the composer again (spec §8.3). */
 export function draftKey(sessionId: string): string {
-  return "narrare.chatDraft." + sessionId;
+  return `narrare.chatDraft.${sessionId}`;
 }
 
 export function saveChatDraft(sessionId: string, text: string): void {
@@ -174,7 +174,7 @@ export function newestOpenSessionId(
  *  over the list's newest open row (see resolveEntrySession), otherwise
  *  the newest open row wins. */
 export function sessionPointerKey(novelId: string): string {
-  return "narrare.chatSession." + novelId;
+  return `narrare.chatSession.${novelId}`;
 }
 
 export function saveChatSessionPointer(novelId: string, sessionId: string): void {

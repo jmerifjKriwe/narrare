@@ -1977,7 +1977,7 @@ describe("round 3 — the layers of two quick choices", () => {
     resetCatalogs();
     applyLocale("en");
     let releaseA: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
+    api.PATCH.mockImplementation(async (path: string, _init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
         releaseA = () => resolve(refusal());
@@ -2021,7 +2021,7 @@ describe("round 3 — the layers of two quick choices", () => {
     resetCatalogs();
     applyLocale("en");
     let releaseA: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
+    api.PATCH.mockImplementation(async (path: string, _init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
         releaseA = () => resolve(refusal());

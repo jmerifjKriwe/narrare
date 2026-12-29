@@ -289,7 +289,7 @@ describe("the replaced-scenes dialog", () => {
   it("shows list, preview and restore failures as visible alerts", async () => {
     let listFails = true;
     let detailFails = true;
-    let restoreFails = true;
+    const restoreFails = true;
     api.GET.mockImplementation(
       async (
         path: string,
@@ -310,7 +310,7 @@ describe("the replaced-scenes dialog", () => {
         throw new Error(`unexpected GET: ${path}`);
       },
     );
-    api.POST.mockImplementation(async (path: string) => {
+    api.POST.mockImplementation(async (_path: string) => {
       if (restoreFails) return reply.post(RESTORE_PATH, 404, { detail: "scene not found" });
       return reply.post(RESTORE_PATH, 201, RESTORED);
     });

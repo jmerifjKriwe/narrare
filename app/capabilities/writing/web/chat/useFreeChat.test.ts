@@ -206,7 +206,7 @@ const SOURCE = { chunk_id: "c1", document_title: "Notizen", text: "Beleg eins" }
 describe("entry adoption (spec §8.8 tile 1)", () => {
   it("adopts the listed open row and restores its stored draft into the composer", () => {
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     saveChatDraft("listed", "Entwurf aus der SessionStorage");
     const { result } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.sessionId).toBe("listed");
@@ -216,7 +216,7 @@ describe("entry adoption (spec §8.8 tile 1)", () => {
 
   it("a verified-open pointer without a draft fills in only when no conversation is open", () => {
     saveChatSessionPointer("novel-1", "ptr");
-    mocks.sessionById["ptr"] = sessionData();
+    mocks.sessionById.ptr = sessionData();
     mocks.sessions = [row("ended", "2026-12-11T10:00:00Z")];
     const { result } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.sessionId).toBe("ptr");
@@ -224,19 +224,19 @@ describe("entry adoption (spec §8.8 tile 1)", () => {
 
   it("a plain open pointer loses to the listed open row", () => {
     saveChatSessionPointer("novel-1", "ptr");
-    mocks.sessionById["ptr"] = sessionData();
+    mocks.sessionById.ptr = sessionData();
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     const { result } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.sessionId).toBe("listed");
   });
 
   it("a draft-carrying pointer wins over the listed open row", () => {
     saveChatSessionPointer("novel-1", "turnless");
-    mocks.sessionById["turnless"] = sessionData();
+    mocks.sessionById.turnless = sessionData();
     saveChatDraft("turnless", "Die gestoppte Frage");
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     const { result } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.sessionId).toBe("turnless");
     expect(result.current.composer).toBe("Die gestoppte Frage");
@@ -244,7 +244,7 @@ describe("entry adoption (spec §8.8 tile 1)", () => {
 
   it("a closed pointer adopts nothing — the empty face", () => {
     saveChatSessionPointer("novel-1", "ended");
-    mocks.sessionById["ended"] = sessionData([], "2026-12-11T10:00:00Z");
+    mocks.sessionById.ended = sessionData([], "2026-12-11T10:00:00Z");
     mocks.sessions = [row("ended", "2026-12-11T10:00:00Z")];
     const { result } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.sessionId).toBeNull();
@@ -253,11 +253,11 @@ describe("entry adoption (spec §8.8 tile 1)", () => {
   it("waits for the pointer's read before adopting the listed row", async () => {
     saveChatSessionPointer("novel-1", "ptr");
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     const { result, rerender } = renderHook(() => useFreeChat("novel-1"));
     // The pointer has not answered yet: nothing is adopted on a guess.
     expect(result.current.sessionId).toBeNull();
-    mocks.sessionById["ptr"] = sessionData();
+    mocks.sessionById.ptr = sessionData();
     rerender();
     expect(result.current.sessionId).toBe("listed");
   });
@@ -267,7 +267,7 @@ describe("entry pending (T1)", () => {
   it("a deferred sessions query reports pending; after it resolves the entry adopts with its draft", () => {
     mocks.sessionsPending = true;
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     saveChatDraft("listed", "Entwurf aus der SessionStorage");
     const { result, rerender } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.entryPending).toBe(true);
@@ -298,11 +298,11 @@ describe("entry pending (T1)", () => {
   it("a pending pointer read also reports entry pending until it answers", () => {
     saveChatSessionPointer("novel-1", "ptr");
     mocks.sessions = [row("listed")];
-    mocks.sessionById["listed"] = sessionData();
+    mocks.sessionById.listed = sessionData();
     const { result, rerender } = renderHook(() => useFreeChat("novel-1"));
     expect(result.current.entryPending).toBe(true);
     expect(result.current.sessionId).toBeNull();
-    mocks.sessionById["ptr"] = sessionData();
+    mocks.sessionById.ptr = sessionData();
     rerender();
     expect(result.current.entryPending).toBe(false);
     expect(result.current.sessionId).toBe("listed");
@@ -318,7 +318,7 @@ describe("busy elsewhere (T2)", () => {
     act(() => result.current.send());
     await waitFor(() => expect(result.current.stream?.question).toBe("Frage in s1?"));
     expect(result.current.busyElsewhere).toBe(false);
-    mocks.sessionById["s2"] = sessionData();
+    mocks.sessionById.s2 = sessionData();
     act(() => result.current.openConversation("s2"));
     expect(result.current.sessionId).toBe("s2");
     expect(result.current.stream).toBeNull();
@@ -351,7 +351,7 @@ describe("busy elsewhere (T2)", () => {
     act(() => result.current.send());
     act(() => wire.push(deltaFrame("Teilantwort")));
     await waitFor(() => expect(result.current.stream?.text).toBe("Teilantwort"));
-    mocks.sessionById["s2"] = sessionData();
+    mocks.sessionById.s2 = sessionData();
     act(() => result.current.openConversation("s2"));
     expect(result.current.busyElsewhere).toBe(true);
     act(() => result.current.stop());
@@ -383,7 +383,7 @@ describe("a cleared composer (T3)", () => {
     expect(result.current.composer).toBe("");
     expect(loadChatDraft("s1")).toBeNull();
 
-    mocks.sessionById["s2"] = sessionData();
+    mocks.sessionById.s2 = sessionData();
     act(() => result.current.openConversation("s2"));
     expect(result.current.composer).toBe("");
     act(() => result.current.openConversation("s1"));
@@ -722,7 +722,7 @@ describe("the first send on a fresh conversation", () => {
 describe("switching, ending and starting over", () => {
   it("openConversation restores the target's draft and keeps the from-slot's composer", () => {
     const { result } = renderAdopted("s1");
-    mocks.sessionById["s2"] = sessionData();
+    mocks.sessionById.s2 = sessionData();
     saveChatDraft("s2", "Entwurf in s2");
     act(() => result.current.setComposer("Frage in s1"));
     act(() => result.current.openConversation("s2"));

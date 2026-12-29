@@ -34,7 +34,7 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import { type Novel } from "@shell/lib/api/client";
+import type { Novel } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";

@@ -441,7 +441,7 @@ export function LoreGraphDock() {
         ) : passageList.length > 0 ? (
           <ul aria-label={t("writing.loreDock.contexts")} className="flex flex-wrap gap-1.5">
             {passageList.map((passage) => {
-              const label = passage.document_title + " — " + passage.text;
+              const label = `${passage.document_title} — ${passage.text}`;
               return (
                 <li key={passage.id} className="min-w-0 max-w-full">
                   <span
@@ -454,7 +454,7 @@ export function LoreGraphDock() {
                     </span>
                     <button
                       type="button"
-                      id={detachOpenerBase + "-" + passage.id}
+                      id={`${detachOpenerBase}-${passage.id}`}
                       data-testid="lore-passage-detach"
                       aria-label={label}
                       onClick={() => setDetachTarget(passage)}
@@ -490,7 +490,7 @@ export function LoreGraphDock() {
             sceneId={sceneId}
             sceneLabel={sceneLabel}
             passage={detachTarget}
-            openerId={detachOpenerBase + "-" + detachTarget.id}
+            openerId={`${detachOpenerBase}-${detachTarget.id}`}
             onClose={() => setDetachTarget(null)}
           />
         )}
