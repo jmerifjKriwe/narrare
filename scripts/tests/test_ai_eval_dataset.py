@@ -338,6 +338,25 @@ def test_manifest_languages_are_the_standalone_source(
     assert data.languages == ("es", "de")
 
 
+@pytest.mark.parametrize("name", [None, "", "   ", 42])
+def test_an_extraction_entity_requires_a_nonempty_name(tmp_path: Path, name: object) -> None:
+    _manifest(tmp_path, EXTRACT)
+    case = _case(tmp_path, EXTRACT)
+    loaded = load_dataset(tmp_path, "tiny", task=EXTRACT, split="dev")
+    assert [unit.case_id for unit in loaded.units] == ["text-01-de", "text-01-en"]
+    data = json.loads(case.read_text(encoding="utf-8"))
+    entity = data["units"]["de"]["reference"]["entities"][0]
+    if name is None:
+        del entity["name"]
+    else:
+        entity["name"] = name
+    case.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(
+        DatasetError, match=r"text-01\.json.*units\.de\.reference\.entities\[0\]\.name"
+    ):
+        load_dataset(tmp_path, "tiny", task=EXTRACT, split="dev")
+
+
 def test_the_entity_types_equal_the_app_s() -> None:
     from app.kernel.contracts.knowledge import ENTITY_TYPES as APP_ENTITY_TYPES
 

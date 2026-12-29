@@ -6,6 +6,9 @@ import hashlib
 import json
 import math
 import platform
+import socket
+import threading
+from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
@@ -453,74 +456,152 @@ class OpenAICompatibleAdapter:
         input_tokens: int | None = None
         output_tokens: int | None = None
         status: int | None = None
+        deadline = start + self.timeout_s
+        expired = threading.Event()
+        response_ref: list[httpx.Response] = []
+
+        def deadline_refusal(now: float) -> UnitOutput:
+            return self._refused(
+                payload,
+                status=status,
+                raw="".join(parts) if parts else None,
+                elapsed=max(0, round((now - start) * 1000)),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+
+        def interrupt() -> None:
+            expired.set()
+            current = response_ref[0] if response_ref else None
+            if current is not None:
+                network = cast("Any", current.extensions.get("network_stream"))
+                if network is not None:
+                    socket_file = network.get_extra_info("socket")
+                    if socket_file is not None:
+                        with suppress(OSError):
+                            socket_file.shutdown(socket.SHUT_RDWR)
+                with suppress(Exception):
+                    current.close()
+            with suppress(Exception):
+                client.close()
+
+        def consume(line: str) -> bool:
+            nonlocal finish_seen, input_tokens, output_tokens
+            if not line.startswith("data:"):
+                return False
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return True
+            try:
+                chunk: object = json.loads(data)
+            except ValueError, RecursionError:
+                return False
+            if not isinstance(chunk, dict):
+                return False
+            item = cast("dict[str, object]", chunk)
+            usage = item.get("usage")
+            if isinstance(usage, dict):
+                usage_data = cast("dict[str, object]", usage)
+                if "prompt_tokens" in usage_data:
+                    input_tokens = _token(usage_data.get("prompt_tokens"))
+                if "completion_tokens" in usage_data:
+                    output_tokens = _token(usage_data.get("completion_tokens"))
+            choices = item.get("choices")
+            if not isinstance(choices, list):
+                return False
+            for choice in cast("list[object]", choices):
+                if not isinstance(choice, dict):
+                    continue
+                choice_data = cast("dict[str, object]", choice)
+                if choice_data.get("finish_reason") is not None:
+                    finish_seen = True
+                delta = choice_data.get("delta")
+                if isinstance(delta, dict):
+                    delta_data = cast("dict[str, object]", delta)
+                    content = delta_data.get("content")
+                    if isinstance(content, str):
+                        parts.append(content)
+            return False
+
+        client = httpx.Client(
+            timeout=self.timeout_s,
+            follow_redirects=False,
+            trust_env=False,
+        )
+        timer = threading.Timer(max(0.0, deadline - monotonic()), interrupt)
+        timer.daemon = True
+        timer.start()
         try:
-            with (
-                replay_boundary(self._port),
-                httpx.Client(
-                    timeout=self.timeout_s,
-                    follow_redirects=False,
-                    trust_env=False,
-                ) as client,
-                client.stream("POST", self._endpoint, json=body) as response,
-            ):
-                status = response.status_code
-                if status != 200:
-                    elapsed = max(0, round((monotonic() - start) * 1000))
-                    return self._refused(
-                        payload,
-                        status=status,
-                        raw=None,
-                        elapsed=elapsed,
-                        input_tokens=None,
-                        output_tokens=None,
-                    )
-                for line in response.iter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk: object = json.loads(data)
-                    except ValueError:
-                        continue
-                    if not isinstance(chunk, dict):
-                        continue
-                    item = cast("dict[str, object]", chunk)
-                    usage = item.get("usage")
-                    if isinstance(usage, dict):
-                        usage_data = cast("dict[str, object]", usage)
-                        if "prompt_tokens" in usage_data:
-                            input_tokens = _token(usage_data.get("prompt_tokens"))
-                        if "completion_tokens" in usage_data:
-                            output_tokens = _token(usage_data.get("completion_tokens"))
-                    choices = item.get("choices")
-                    if not isinstance(choices, list):
-                        continue
-                    for choice in cast("list[object]", choices):
-                        if not isinstance(choice, dict):
-                            continue
-                        choice_data = cast("dict[str, object]", choice)
-                        if choice_data.get("finish_reason") is not None:
-                            finish_seen = True
-                        delta = choice_data.get("delta")
-                        if isinstance(delta, dict):
-                            delta_data = cast("dict[str, object]", delta)
-                            content = delta_data.get("content")
-                            if isinstance(content, str):
-                                parts.append(content)
-        except httpx.HTTPError, OSError:
-            elapsed = max(0, round((monotonic() - start) * 1000))
+            try:
+                with (
+                    replay_boundary(self._port),
+                    client,
+                    client.stream("POST", self._endpoint, json=body) as response,
+                ):
+                    response_ref.append(response)
+                    status = response.status_code
+                    now = monotonic()
+                    if expired.is_set() or now >= deadline:
+                        return deadline_refusal(now)
+                    if status != 200:
+                        elapsed = max(0, round((now - start) * 1000))
+                        return self._refused(
+                            payload,
+                            status=status,
+                            raw=None,
+                            elapsed=elapsed,
+                            input_tokens=None,
+                            output_tokens=None,
+                        )
+                    buffer = bytearray()
+                    stopped = False
+                    for chunk in response.iter_bytes():
+                        now = monotonic()
+                        if expired.is_set() or now >= deadline:
+                            return deadline_refusal(now)
+                        buffer.extend(chunk)
+                        while (newline := buffer.find(b"\n")) != -1:
+                            raw_line = bytes(buffer[:newline])
+                            del buffer[: newline + 1]
+                            line = raw_line.rstrip(b"\r").decode("utf-8", errors="replace")
+                            if consume(line):
+                                stopped = True
+                                break
+                        if stopped:
+                            break
+                        now = monotonic()
+                        if expired.is_set() or now >= deadline:
+                            return deadline_refusal(now)
+                    if not stopped and buffer:
+                        now = monotonic()
+                        if expired.is_set() or now >= deadline:
+                            return deadline_refusal(now)
+                        consume(bytes(buffer).rstrip(b"\r").decode("utf-8", errors="replace"))
+                    now = monotonic()
+                    if expired.is_set() or now >= deadline:
+                        return deadline_refusal(now)
+            finally:
+                timer.cancel()
+                timer.join()
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
+            now = monotonic()
+            if expired.is_set() or now >= deadline:
+                return deadline_refusal(now)
+            if isinstance(error, RuntimeError):
+                raise
             partial = "".join(parts) if parts else None
             return self._refused(
                 payload,
                 status=status,
                 raw=partial,
-                elapsed=elapsed,
+                elapsed=max(0, round((now - start) * 1000)),
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
             )
-        elapsed = max(0, round((monotonic() - start) * 1000))
+        now = monotonic()
+        if expired.is_set() or now >= deadline:
+            return deadline_refusal(now)
+        elapsed = max(0, round((now - start) * 1000))
         return self._from_text(
             unit,
             payload,

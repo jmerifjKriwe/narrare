@@ -35,7 +35,7 @@ def dataset(task: str, split: str = "all") -> Dataset:
 
 
 def test_the_fixture_set_loads_and_is_balanced():
-    manifest = json.loads((ROOT / ID / "manifest.json").read_text())
+    manifest = json.loads((ROOT / ID / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["id"] == ID and manifest["version"] == 1
     assert manifest["languages"] == ["de", "en"]
     assert set(manifest["tasks"]) == set(TASKS)
@@ -61,7 +61,7 @@ def test_the_fixture_set_loads_and_is_balanced():
 
 
 def test_every_case_names_its_authors_and_reviewer():
-    manifest = json.loads((ROOT / ID / "manifest.json").read_text())
+    manifest = json.loads((ROOT / ID / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["review"] == "single"
     rights = manifest["rights"]
     assert "MIT" in rights["statement"]
@@ -70,7 +70,7 @@ def test_every_case_names_its_authors_and_reviewer():
         {"contributor": author, "date": "2026-12-28", "statement": rights["statement"]}
     ]
     for path in (ROOT / ID / "cases").rglob("*.json"):
-        case = json.loads(path.read_text())
+        case = json.loads(path.read_text(encoding="utf-8"))
         assert case["authors"] == [author]
         assert case["reviewed_by"] == author
 

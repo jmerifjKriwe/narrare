@@ -307,6 +307,106 @@ def test_note_checked_before_redaction(record: c.RunRecord, tree: Path, note: st
     assert not (tree.parent / "published").exists()
 
 
+def _two_call_quality(
+    record: c.RunRecord,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    _quality(record)
+    case = cast("dict[str, Any]", record["cases"][0])
+    first = cast("dict[str, Any]", case["calls"][0])
+    second: dict[str, Any] = {**first, "seq": 2, "role": "retry"}
+    case["calls"] = [first, second]
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    return case, first, second
+
+
+@pytest.mark.parametrize(
+    ("field", "first_value", "second_value"),
+    [("input_tokens", -10, 20), ("output_tokens", -10, 20), ("latency_ms", -1, 2)],
+)
+def test_negative_call_counts_and_latencies_are_refused(
+    record: c.RunRecord,
+    tree: Path,
+    field: str,
+    first_value: int,
+    second_value: int,
+) -> None:
+    _case, first, second = _two_call_quality(record)
+    projection = _project(record, tree)
+    first[field] = first_value
+    second[field] = second_value
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    path = f"invalid_content:cases[0].calls[0].{field}"
+    assert path in validate(record, datasets_root=tree).problems
+    projection["cases"][0]["calls"][0][field] = first_value
+    projection["cases"][0]["calls"][1][field] = second_value
+    projection["totals"] = c.totals(projection["cases"])
+    projection["public_key"] = c.public_key(projection)
+    assert path in validate(projection, datasets_root=tree, channel="submissions").problems
+
+
+def test_negative_product_latency_is_refused(record: c.RunRecord, tree: Path) -> None:
+    _quality(record)
+    projection = _project(record, tree)
+    record["cases"][0]["product_latency_ms"] = -1
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert (
+        "invalid_content:cases[0].product_latency_ms"
+        in validate(record, datasets_root=tree).problems
+    )
+    projection["cases"][0]["product_latency_ms"] = -1
+    projection["public_key"] = c.public_key(projection)
+    assert (
+        "invalid_content:cases[0].product_latency_ms"
+        in validate(projection, datasets_root=tree, channel="published").problems
+    )
+
+
+@pytest.mark.parametrize("field", ["input_tokens", "output_tokens"])
+def test_negative_token_totals_are_refused(record: c.RunRecord, tree: Path, field: str) -> None:
+    _quality(record)
+    projection = _project(record, tree)
+    record["totals"][field] = -1
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert f"invalid_content:totals.{field}" in validate(record, datasets_root=tree).problems
+    projection["totals"][field] = -1
+    projection["public_key"] = c.public_key(projection)
+    assert (
+        f"invalid_content:totals.{field}"
+        in validate(projection, datasets_root=tree, channel="submissions").problems
+    )
+
+
+def test_negative_counts_are_refused_with_incomplete_capture(
+    record: c.RunRecord, tree: Path
+) -> None:
+    _quality(record)
+    case = record["cases"][0]
+    call = case["calls"][0]
+    call.update(input_tokens=-10, output_tokens=-20)
+    case["calls_complete"] = False
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    problems = validate(record, datasets_root=tree).problems
+    assert "invalid_content:cases[0].calls[0].input_tokens" in problems
+    assert "invalid_content:cases[0].calls[0].output_tokens" in problems
+
+
+def test_zero_counts_and_latencies_are_accepted(record: c.RunRecord, tree: Path) -> None:
+    _quality(record)
+    case = record["cases"][0]
+    call = case["calls"][0]
+    call.update(input_tokens=0, output_tokens=0, latency_ms=0)
+    case["product_latency_ms"] = 0
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert validate(record, datasets_root=tree).problems == ()
+    projection = _project(record, tree)
+    assert validate(projection, datasets_root=tree, channel="published").problems == ()
+
+
 def test_an_answer_like_key_at_depth_is_rejected_naming_the_path(
     record: c.RunRecord, tree: Path
 ) -> None:

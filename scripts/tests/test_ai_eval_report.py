@@ -255,6 +255,21 @@ def test_uncontrolled_changed_paths_are_listed(
     assert {key: changes[key] for key in expected} == expected
 
 
+def test_changed_paths_ignore_git_diff_relative(
+    revisions: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    a, b = revisions
+    repo = Path.cwd()
+    _git(repo, "config", "diff.relative", "true")
+    monkeypatch.chdir(repo / "app/kernel/llm")
+    assert changed_paths(a, b) == {
+        "execution_layer": ["app/kernel/llm/synthetic.py"],
+        "other": ["other.md", "uv.lock"],
+    }
+
+
 def test_dependency_changes_use_the_root_lockfile_from_a_subdirectory(
     revisions: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

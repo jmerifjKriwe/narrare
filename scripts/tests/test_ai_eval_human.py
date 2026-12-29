@@ -587,14 +587,18 @@ def test_two_raters_are_shown_apart_before_their_agreement(
 
 
 def test_kappa_is_given_only_when_defined(tmp_path: Path, two_runs: tuple[Run, Run]) -> None:
-    path = prepare(tmp_path, two_runs, raters=3)
+    path = prepare(tmp_path, two_runs, raters=4)
     ratings(path, 1, ["tie"] * 10)
-    ratings(path, 2, ["left"] * 5 + ["tie"] * 5)
+    ratings(path, 2, ["tie"] * 10)
     ratings(path, 3, ["left"] * 5 + ["tie"] * 5)
-    r12, _, r23 = human.tally(path)["agreement"]
+    ratings(path, 4, ["left"] * 5 + ["tie"] * 5)
+    r12, r13, _, _, _, r34 = human.tally(path)["agreement"]
     assert r12["criteria"]["overall"]["reason"] == "kappa_undefined"
     assert r12["criteria"]["overall"]["kappa"] is None
-    assert r23["criteria"]["overall"]["kappa"] == 1.0
+    # A constant rater and a mixed rater: observed = expected = 0.5, kappa = 0.
+    assert r13["criteria"]["overall"]["reason"] is None
+    assert r13["criteria"]["overall"]["kappa"] == 0.0
+    assert r34["criteria"]["overall"]["kappa"] == 1.0
 
 
 def test_all_ties_give_no_win_share(tmp_path: Path, two_runs: tuple[Run, Run]) -> None:

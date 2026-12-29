@@ -180,7 +180,7 @@ def _write(path: Path | str, data: object, *, directory: int | None = None) -> N
 def write_record(record: c.RunRecord, runs_dir: Path) -> Path:
     if c.schema_problems(record, "record"):
         raise ValueError("invalid_record")
-    stamp = datetime.fromisoformat(record["created"]).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.fromisoformat(record["created"]).strftime("%Y%m%d-%H%M%S-%f")
     task = record["task"].split(".")[-1]
     path = runs_dir / f"{stamp}-{task}-{_variant(record['execution']['path'])}.json"
     runs_dir.mkdir(parents=True, exist_ok=True)

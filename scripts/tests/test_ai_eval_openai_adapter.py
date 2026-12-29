@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 from copy import deepcopy
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -431,6 +431,233 @@ async def test_invalid_json_is_an_error_not_a_repaired_answer(tmp_path: Path) ->
         assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
     assert record["totals"]["error_rate"] == 1
     portable_submission(tmp_path, record)
+
+
+async def test_a_heartbeat_stream_cannot_outlive_the_total_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    first = (
+        'data: {"choices":[{"index":0,"delta":{"content":"partial"}}],'
+        '"usage":{"prompt_tokens":12,"completion_tokens":7}}\n\n'
+    )
+    frame = 'data: {"choices":[{"index":0,"delta":{}}]}\n\n'
+
+    def frames(*, done_line: bool, answer: tuple[str, ...]) -> str:
+        return first + frame * 20 + ("data: [DONE]\n\n" if done_line else "")
+
+    monkeypatch.setattr(vendor_module, "_chat_frames", frames)
+    from dataclasses import replace
+    from time import monotonic
+
+    data = replace(dataset(c.EXTRACTION), units=dataset(c.EXTRACTION).units[:1])
+    with chat_vendor() as vendor:
+        vendor.pace_chunks(0.02)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        started = monotonic()
+        record = await run_adapter(adapter, data)
+        elapsed = monotonic() - started
+        assert elapsed < 0.25
+        assert vendor.client_closed.wait(1)
+    [case] = record["cases"]
+    assert case["outcome"] == "error"
+    assert case["error_code"] == "refused"
+    assert len(case["calls"]) == 1
+    assert case["calls"][0]["http_status"] == 200
+    assert case["calls"][0]["error_code"] == "refused"
+    assert case["calls"][0]["input_tokens"] == 12
+    assert case["calls"][0]["output_tokens"] == 7
+    assert case["answer_sha256"] == hashlib.sha256(b"partial").hexdigest()
+    assert case["scores"]["json_valid"] == 0
+
+
+async def test_a_stream_without_newlines_cannot_outlive_the_total_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from time import monotonic
+
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    def raw_chunks(handler: object, server: object) -> None:
+        raw = cast("Any", handler)
+        state = cast("Any", server)
+        raw.send_response(200)
+        raw.send_header("Content-Type", "text/event-stream")
+        raw.send_header("Transfer-Encoding", "chunked")
+        raw.end_headers()
+        try:
+            while not state.stop.is_set():
+                raw._write_chunk(b"x" * 64)
+                state.endless_chunks += 1
+                if state.stop.wait(state.endless_interval):
+                    break
+            raw.close_connection = True
+        except BrokenPipeError, ConnectionResetError, OSError:
+            state.client_closed.set()
+
+    monkeypatch.setattr(
+        vendor_module._ChatHandler,  # pyright: ignore[reportPrivateUsage]
+        "_stream_endlessly",
+        raw_chunks,
+    )
+    original = dataset(c.EXTRACTION)
+    data = replace(original, units=original.units[:1])
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        started = monotonic()
+        record = await run_adapter(adapter, data)
+        elapsed = monotonic() - started
+        assert elapsed < 0.25
+        assert vendor.client_closed.wait(1)
+    [case] = record["cases"]
+    assert case["outcome"] == "error"
+    assert case["error_code"] == "refused"
+    assert len(case["calls"]) == 1
+    assert case["calls"][0]["http_status"] == 200
+    assert case["calls"][0]["error_code"] == "refused"
+    assert case["scores"]["json_valid"] is None
+
+
+async def test_a_trickling_chunk_header_cannot_outlive_the_total_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from time import monotonic
+
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    def trickle(handler: object, server: object) -> None:
+        raw = cast("Any", handler)
+        state = cast("Any", server)
+        raw.send_response(200)
+        raw.send_header("Content-Type", "text/event-stream")
+        raw.send_header("Transfer-Encoding", "chunked")
+        raw.end_headers()
+        try:
+            while not state.stop.is_set():
+                raw.wfile.write(b"1")
+                raw.wfile.flush()
+                state.endless_chunks += 1
+                if state.stop.wait(state.endless_interval):
+                    break
+            raw.close_connection = True
+        except BrokenPipeError, ConnectionResetError, OSError:
+            state.client_closed.set()
+
+    monkeypatch.setattr(
+        vendor_module._ChatHandler,  # pyright: ignore[reportPrivateUsage]
+        "_stream_endlessly",
+        trickle,
+    )
+    original = dataset(c.EXTRACTION)
+    data = replace(original, units=original.units[:1])
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        started = monotonic()
+        record = await run_adapter(adapter, data)
+        elapsed = monotonic() - started
+        assert elapsed < 0.25
+        assert vendor.client_closed.wait(1)
+    [case] = record["cases"]
+    assert case["outcome"] == "error"
+    assert case["error_code"] == "refused"
+    assert len(case["calls"]) == 1
+    assert case["calls"][0]["http_status"] == 200
+    assert case["calls"][0]["error_code"] == "refused"
+    assert case["scores"]["json_valid"] is None
+
+
+async def test_trickling_response_headers_cannot_outlive_the_total_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from time import monotonic
+
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    def trickle(handler: object, server: object) -> None:
+        raw = cast("Any", handler)
+        state = cast("Any", server)
+        headers = (
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n"
+        )
+        try:
+            for byte in headers:
+                if state.stop.is_set():
+                    break
+                raw.wfile.write(bytes([byte]))
+                raw.wfile.flush()
+                if state.stop.wait(state.endless_interval):
+                    break
+            raw.close_connection = True
+        except BrokenPipeError, ConnectionResetError, OSError:
+            state.client_closed.set()
+
+    monkeypatch.setattr(
+        vendor_module._ChatHandler,  # pyright: ignore[reportPrivateUsage]
+        "_stream_endlessly",
+        trickle,
+    )
+    original = dataset(c.EXTRACTION)
+    data = replace(original, units=original.units[:1])
+    with chat_vendor() as vendor:
+        vendor.stream_endlessly(interval=0.02)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        started = monotonic()
+        record = await run_adapter(adapter, data)
+        elapsed = monotonic() - started
+        assert elapsed < 0.25
+        assert vendor.client_closed.wait(1)
+    [case] = record["cases"]
+    assert case["outcome"] == "error"
+    assert case["error_code"] == "refused"
+    assert len(case["calls"]) == 1
+    assert case["calls"][0]["http_status"] is None
+    assert case["calls"][0]["error_code"] == "refused"
+
+
+async def test_a_deeply_nested_frame_keeps_the_call_and_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from app.kernel.testing import vendor as vendor_module
+    from app.kernel.testing.vendor import chat_vendor
+
+    nested = "[" * 50_000 + "0" + "]" * 50_000
+
+    def frames(*, done_line: bool, answer: tuple[str, ...]) -> str:
+        return (
+            f"data: {nested}\n\n"
+            'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":7}}\n\n'
+            + ("data: [DONE]\n\n" if done_line else "")
+        )
+
+    monkeypatch.setattr(vendor_module, "_chat_frames", frames)
+    original = dataset(c.EXTRACTION)
+    data = replace(original, units=original.units[:1])
+    with chat_vendor() as vendor:
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await run_adapter(adapter, data)
+    [case] = record["cases"]
+    assert case["outcome"] == "error"
+    assert case["error_code"] == "invalid_json"
+    assert len(case["calls"]) == 1
+    call = case["calls"][0]
+    assert call["outcome"] == "error"
+    assert call["http_status"] == 200
+    assert call["input_tokens"] == 12
+    assert call["output_tokens"] == 7
+    assert case["scores"]["json_valid"] == 0
 
 
 def _fixture_copy(tmp_path: Path, folder: str = "fixtures") -> Path:

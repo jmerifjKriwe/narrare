@@ -64,6 +64,7 @@ def changed_paths(code_a: str, code_b: str) -> dict[str, list[str]]:
         "diff",
         "--name-only",
         "-z",
+        "--no-relative",
         "--no-renames",
         "--no-ext-diff",
         "--no-textconv",

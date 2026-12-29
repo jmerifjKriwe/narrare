@@ -101,7 +101,7 @@ def _unique(values: tuple[str, ...]) -> Rule:
 
 
 def _integer(value: object) -> bool:
-    return type(value) is int
+    return type(value) is int and value >= 0
 
 
 def _count(value: int) -> bool:
@@ -293,8 +293,18 @@ _LOCAL_CONTENT: dict[str, Rule] = {
     "cases[].hints": EXPORT_PATTERNS["cases[].hints"],
     "limitations": EXPORT_PATTERNS["limitations"],
     **{f"model.{key}": _model_text for key in c.MODEL_FACTS},
+    "settings.max_output_tokens": EXPORT_PATTERNS["settings.max_output_tokens"],
     "environment.hardware_class": _hardware_class,
     "environment.ram_gb": _ram,
+    **{
+        f"totals.{name}": EXPORT_PATTERNS[f"totals.{name}"]
+        for name in ("input_tokens", "output_tokens")
+    },
+    **{
+        f"cases[].calls[].{name}": EXPORT_PATTERNS[f"cases[].calls[].{name}"]
+        for name in ("http_status", "latency_ms", "input_tokens", "output_tokens")
+    },
+    "cases[].product_latency_ms": EXPORT_PATTERNS["cases[].product_latency_ms"],
 }
 
 

@@ -334,6 +334,7 @@ def _unit(file: Path, path: str, unit: Unit) -> None:
         entities = _objects(reference.get("entities"), file, f"{ref_path}.entities")
         for index, entity in enumerate(entities):
             entity_path = f"{ref_path}.entities[{index}]"
+            _string(entity.get("name"), file, f"{entity_path}.name")
             if entity.get("type") not in ENTITY_TYPES:
                 raise _error(file, f"{entity_path}.type", "unknown entity type")
             if not isinstance(entity.get("required"), bool):

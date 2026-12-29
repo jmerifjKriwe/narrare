@@ -656,13 +656,14 @@ def _summary(task: str, verdicts: list[str]) -> dict[str, Any]:
 
 def _agreement(a: list[str], b: list[str]) -> dict[str, object]:
     n = len(a)
-    observed = sum(first == second for first, second in zip(a, b, strict=True)) / n if n else None
-    kappa = None
-    if observed is not None and len(set(a)) > 1 and len(set(b)) > 1:
-        expected = sum(a.count(v) * b.count(v) for v in set(a)) / n**2
-        kappa = (observed - expected) / (1 - expected)
+    if not n:
+        return {"percent": None, "kappa": None, "reason": "kappa_undefined"}
+    observed = sum(first == second for first, second in zip(a, b, strict=True)) / n
+    expected = sum(a.count(v) * b.count(v) for v in set(a)) / n**2
+    # Cohen's kappa is undefined only when chance agreement reaches 1.
+    kappa = None if 1 - expected == 0 else (observed - expected) / (1 - expected)
     return {
-        "percent": observed * 100 if observed is not None else None,
+        "percent": observed * 100,
         "kappa": kappa,
         "reason": "kappa_undefined" if kappa is None else None,
     }

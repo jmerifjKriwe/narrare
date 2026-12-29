@@ -403,7 +403,7 @@ def test_the_plan_line_precedes_the_first_call_and_names_the_limit(
     assert cli.main([*ARGS, "--out", str(tmp_path), "--repetitions", "2", "--max-calls", "4"]) == 0
     assert len(cap.started) == 1
     record = json.loads(
-        next(tmp_path.glob("????????-??????-extract-entities-empty.json")).read_text()
+        next(tmp_path.glob("*-extract-entities-empty.json")).read_text(encoding="utf-8")
     )
     assert record["totals"]["calls_listed"] == 1
 
@@ -595,6 +595,20 @@ async def test_filename_uses_the_run_variant_and_never_overwrites(tree: Path, tm
     assert path.name.endswith("-extract-entities-trial.json")
     with pytest.raises(FileExistsError):
         runner.write_record(record, tmp_path)
+
+
+async def test_records_written_in_the_same_second_do_not_collide(
+    tree: Path, tmp_path: Path
+) -> None:
+    record = await execute(dataset(tree), FakeAdapter("empty"))
+    record["created"] = "2026-12-29T12:00:00.000001+00:00"
+    first = runner.write_record(record, tmp_path)
+    record["created"] = "2026-12-29T12:00:00.000002+00:00"
+    second = runner.write_record(record, tmp_path)
+    assert first != second
+    assert first.exists() and second.exists()
+    assert first.name.endswith("-extract-entities-trial.json")
+    assert second.name.endswith("-extract-entities-trial.json")
 
 
 async def test_a_run_over_max_cases_is_refused_before_adapter_or_raw_directory(
