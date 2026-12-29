@@ -2,7 +2,7 @@
 
 The nine rules every change obeys, the shape of a capability, and where to read
 what. The architecture authority — reasoning, boundaries and the governance
-budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md).
+budget — is the [v3 architecture spec](../superpowers/specs/2026-12-22-narrare-v3-architecture-design.md).
 
 ## The nine rules
 
@@ -41,7 +41,7 @@ budget — is the [v2 architecture spec](../superpowers/specs/2026-10-21-narrare
    (design §14 rule 4, ADR-105; in force since 2026-12-03)
 
 The four rules of 2026-12-03 exceed the architecture spec's end-state target of
-at most five rules (spec §8). This is the deviation ADR-105 foresaw and records:
+at most five rules (v3 governance budget). This is the deviation ADR-105 foresaw and records:
 deliberate, dated and recorded here rather than hidden.
 
 **NEEDS-APPROVAL** — rule 2, amended for the embedding fake (D1 of the
@@ -81,7 +81,7 @@ commit that lands the fix.
   plus one `PROVIDER_KINDS` value. Keys and their two storage tiers are decided
   in [ADR-102](../architecture/decisions/ADR-102-provider-profiles-and-key-storage.md).
 - A second data store, a global store or a migration tool crosses a boundary and
-  needs the product owner's explicit approval (spec §8). The migration tool's
+  needs the product owner's explicit approval (v3 governance budget). The migration tool's
   approval exists: it is recorded in
   [ADR-103](../architecture/decisions/ADR-103-schema-migrations.md).
 
@@ -92,7 +92,7 @@ commit that lands the fix.
 3. One capability folder end to end: `app/capabilities/setup/` (the smallest), then
    `app/capabilities/writing/` for the prompt and streaming path.
 4. [`TESTING.md`](../../TESTING.md) — the layers, the gates and how to run them.
-5. The [architecture spec](../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
+5. The [architecture spec](../superpowers/specs/2026-12-22-narrare-v3-architecture-design.md)
    — why, not how — then the [ADRs](../architecture/decisions/INDEX.md) for the
    choices that are expensive to reverse. The dated designs under
    `docs/superpowers/specs/` are the records of finished work packages; read one
@@ -103,4 +103,4 @@ commit that lands the fix.
 Adding a tenth rule, a registry, a check script, a hook, a required field or a
 mandatory document is forbidden by default: report `NEEDS-APPROVAL` with the
 failure it prevents, the effort it creates per change, and the cheaper
-alternative (spec §8).
+alternative (v3 governance budget).

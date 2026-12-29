@@ -39,7 +39,7 @@ from a fresh clone to a running stack and points at the rule pages.
 
 - [Constraints](_shared/CONSTRAINTS.md) — the nine standing rules, the shape of a
   capability, and the governance budget.
-- [Architecture spec](superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
+- [Architecture spec](superpowers/specs/2026-12-22-narrare-v3-architecture-design.md)
   — why the boundaries sit where they do.
 - [Decisions](architecture/decisions/INDEX.md) — the choices that are expensive
   to reverse.

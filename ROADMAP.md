@@ -14,7 +14,7 @@ this page is stale; fix it in the same change.
 A local-first writing studio. You write in scenes, the AI knows your book's canon
 because the canon lives in the same app, and the model is the only part that leaves
 your machine. The architecture is in
-[`docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md`](docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md).
+[`docs/superpowers/specs/2026-12-22-narrare-v3-architecture-design.md`](docs/superpowers/specs/2026-12-22-narrare-v3-architecture-design.md).
 
 ## Where it stands
 
@@ -187,7 +187,7 @@ inside the waves that own them; this phase is the remainder.
 - **Drafts before code.** Where Stitch is the designer, a wave without a harmonized
   draft is not ready — the round is a task in the wave, not an issue after it.
 - **Pocket last.** It is the only area that forces the auth and sync foundation under
-  the settled operating model (spec §9; the auth mechanism is decided with Wave 3.9),
+  the settled operating model (v2 spec §9; the auth mechanism is decided with Wave 3.9),
   and the sync model is expensive to reverse.
 
 ## Not planned

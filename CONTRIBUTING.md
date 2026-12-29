@@ -367,8 +367,8 @@ respectful and constructive.
 
 - **The nine standing rules:** [`docs/_shared/CONSTRAINTS.md`](docs/_shared/CONSTRAINTS.md)
 - **Structure and boundaries:** the
-  [v2 architecture spec](docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
-  — §14 records where the built system is simpler than it describes
+  [v3 architecture spec](docs/superpowers/specs/2026-12-22-narrare-v3-architecture-design.md)
+  — see §A for boundaries and the final section for adoption requirements
 - **Architecture decisions:** [`docs/architecture/decisions/`](docs/architecture/decisions/)
 - **Where the product stands:** [`ROADMAP.md`](ROADMAP.md) for the order, and
   [`docs/features/INDEX.md`](docs/features/INDEX.md) for every feature's state

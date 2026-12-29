@@ -17,7 +17,7 @@ Each failure below applies the standing rules — Owner:
   catalog.
 - `app/kernel/` — the import direction `api → capabilities → kernel` is inverted,
   or a capability's logic sits in the kernel; a new data store, global store or
-  migration tool appears without the owner's recorded approval (spec §8).
+  migration tool appears without the owner's recorded approval (v3 governance budget).
 - `web/` and `app/capabilities/*/web/` — a new surface ships without its E2E leg;
   a generated file is edited by hand; text or a locale list is hardcoded.
 - `e2e/` and `tests/` — a failing or flaky test is skipped, `xit`, marked skip,

@@ -340,4 +340,4 @@ When reviewing a change, check:
 
 - `AGENTS.md` — capability rules and the E2E gate.
 - `CONTRIBUTING.md` — branch model, commit convention, PR process.
-- `docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md` — structure and boundaries.
+- `docs/superpowers/specs/2026-12-22-narrare-v3-architecture-design.md` — structure and boundaries.

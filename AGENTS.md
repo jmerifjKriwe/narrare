@@ -3,8 +3,8 @@
 Local-first, AI-assisted creative writing tool. Python 3.14 · FastAPI · SQLAlchemy
 async · PostgreSQL + pgvector · Vite + React · TanStack Router · TipTap · Tailwind.
 
-The v2 architecture spec is the single authority for structure and boundaries:
-`docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md`. The old app is
+The v3 architecture spec is the single authority for structure and boundaries:
+`docs/superpowers/specs/2026-12-22-narrare-v3-architecture-design.md`. The old app is
 gone; git history is its archive. `docs/` keeps the design record, not a second set of
 rules.
 
@@ -109,7 +109,7 @@ A whole-repo index was measured against this repo on 2026-10-29 and removed:
 codebase-memory-mcp needed a re-index nobody ran (five days and 201 commits
 behind), its extractor found 0 of 3 dependency-injected callers, and its tool
 schemas cost about 4.5k tokens of every session whether used or not. Do not add
-a mandatory rule or gate for tooling of this kind (the governance budget, spec §8).
+a mandatory rule or gate for tooling of this kind (v3 governance budget).
 
 ## Frontend & UI
 

@@ -4,7 +4,7 @@ about: Propose a rule, registry, check script, hook, required field or mandatory
 title: "[NEEDS-APPROVAL]: "
 ---
 
-Spec §8 forbids new rules, registries, check scripts, hooks, required fields and
+The v3 governance budget forbids new rules, registries, check scripts, hooks, required fields and
 mandatory documents by default. A proposal answers all three questions before it
 is implemented.
 

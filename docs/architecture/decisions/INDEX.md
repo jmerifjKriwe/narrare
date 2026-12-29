@@ -2,7 +2,7 @@
 
 > One-time architecture decisions, newest first. Standing rules live in
 > [`docs/_shared/CONSTRAINTS.md`](../../_shared/CONSTRAINTS.md); the architecture
-> authority is the [v2 spec](../../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md).
+> authority is the [v3 spec](../../superpowers/specs/2026-12-22-narrare-v3-architecture-design.md).
 > New records follow [`_TEMPLATE.md`](_TEMPLATE.md) and are numbered from 100 up.
 
 | ADR | Decision | Status | Date |

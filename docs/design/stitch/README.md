@@ -6,8 +6,9 @@ record of a proposal, not a decision and not a specification: the implemented UI
 lives in `app/` and `web/`, and where this folder and the
 [frontend design](../../superpowers/specs/2026-10-22-frontend-design.md) disagree,
 the specification and the
-[architecture design](../../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
+[architecture design](../../superpowers/specs/2026-12-22-narrare-v3-architecture-design.md)
 decide.
+The [v2 architecture](../../superpowers/specs/2026-10-21-narrare-v2-architecture-design.md) records the context of the original drafts.
 
 ## How to read it
 
