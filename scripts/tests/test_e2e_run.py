@@ -146,7 +146,7 @@ def test_rename_aside_same_timestamp_never_clobbers(tmp_path: Path) -> None:
 # --- command construction ----------------------------------------------------
 
 
-def test_full_command_matches_the_old_pytest_line() -> None:
+def test_full_command_pins_paths_flags_durations_and_workers() -> None:
     cmd = e2e_run.build_full_command(
         ["app/capabilities/settings/e2e", "e2e/shell"],
         workers=2,
@@ -162,6 +162,8 @@ def test_full_command_matches_the_old_pytest_line() -> None:
         "-m",
         "e2e",
         "--timeout=240",
+        "--durations=0",
+        "--durations-min=0",
         "--tracing=retain-on-failure",
         "-n",
         "2",
@@ -263,6 +265,8 @@ def test_run_full_renames_aside_then_runs_pytest(
             "-m",
             "e2e",
             "--timeout=240",
+            "--durations=0",
+            "--durations-min=0",
             "--tracing=retain-on-failure",
             "--screenshot=only-on-failure",
             "-n",
@@ -308,6 +312,8 @@ def test_run_full_shard_selects_spec_files_with_same_pytest_flags(
             "-m",
             "e2e",
             "--timeout=240",
+            "--durations=0",
+            "--durations-min=0",
             "--tracing=retain-on-failure",
             "--screenshot=only-on-failure",
             "-n",

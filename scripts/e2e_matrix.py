@@ -2,11 +2,12 @@
 
 One module owns everything the split computes twice: the shard policy
 (``SHARD_COUNTS``), flat spec-file discovery, the per-file weight, the
-greedy partition and the CI matrix expansion. Sharded capabilities carry
-measured per-file runtimes in ``SPEC_WEIGHTS``; an unmeasured path falls back
-to the deterministic AST test count only when the capability is not sharded
-(or the path is a synthetic test fixture). Both invocation styles are
-supported and tested — imported as ``scripts.e2e_matrix`` (pytest,
+greedy partition and the CI matrix expansion. Measured per-file runtimes
+live in ``scripts/e2e_durations.json`` and load into ``SPEC_WEIGHTS``; an
+unmeasured path in a sharded capability is estimated from that capability's
+measured seconds per test, while an unsharded capability (or a synthetic
+fixture path) keeps the deterministic AST test count. Both invocation styles
+are supported and tested — imported as ``scripts.e2e_matrix`` (pytest,
 `python -m`) and run by path as
 ``python3 scripts/e2e_matrix.py '<capabilities-json>'``: the CI `changes`
 job calls it by path with the runner's python3 before any `uv sync`, where
@@ -35,44 +36,39 @@ if TYPE_CHECKING:
 
 SHARD_COUNTS: dict[str, int] = {"knowledge": 2, "writing": 4}
 
-# Measured per-file runtime in seconds, from the 2026-12-28 scheduled
-# Nightly's E2E job logs (sum of per-test durations). The partition balances
-# wall clock rather than AST test count: test costs range from 2 s to 211 s
-# in the sharded suites, and count-only splitting left writing shard 3 at
-# ~5:23 against shard 2 at ~3:29. Every spec file of a sharded capability
-# must have an entry; a missing one fails closed instead of skewing a shard.
-SPEC_WEIGHTS: dict[str, int] = {
-    "app/capabilities/knowledge/e2e/test_book_ai_data_deletion_e2e.py": 10,
-    "app/capabilities/knowledge/e2e/test_dossiers_e2e.py": 13,
-    "app/capabilities/knowledge/e2e/test_embedding_generation_api_e2e.py": 8,
-    "app/capabilities/knowledge/e2e/test_embedding_generation_e2e.py": 5,
-    "app/capabilities/knowledge/e2e/test_entity_create_e2e.py": 8,
-    "app/capabilities/knowledge/e2e/test_entity_interview_e2e.py": 26,
-    "app/capabilities/knowledge/e2e/test_evidence_e2e.py": 22,
-    "app/capabilities/knowledge/e2e/test_graph_e2e.py": 8,
-    "app/capabilities/knowledge/e2e/test_knowledge_flow_e2e.py": 24,
-    "app/capabilities/knowledge/e2e/test_operation_availability_e2e.py": 41,
-    "app/capabilities/knowledge/e2e/test_runs_history_e2e.py": 10,
-    "app/capabilities/knowledge/e2e/test_series_canon_e2e.py": 8,
-    "app/capabilities/knowledge/e2e/test_sources_e2e.py": 15,
-    "app/capabilities/knowledge/e2e/test_unconfigured_e2e.py": 2,
-    "app/capabilities/writing/e2e/test_chat_dock_e2e.py": 211,
-    "app/capabilities/writing/e2e/test_comments_e2e.py": 46,
-    "app/capabilities/writing/e2e/test_continuation_e2e.py": 125,
-    "app/capabilities/writing/e2e/test_crud_e2e.py": 49,
-    "app/capabilities/writing/e2e/test_displaced_scenes_e2e.py": 16,
-    "app/capabilities/writing/e2e/test_editor_e2e.py": 198,
-    "app/capabilities/writing/e2e/test_mobile_e2e.py": 48,
-    "app/capabilities/writing/e2e/test_proposal_e2e.py": 10,
-    "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py": 13,
-    "app/capabilities/writing/e2e/test_series_e2e.py": 9,
-    "app/capabilities/writing/e2e/test_shelf_e2e.py": 70,
-    "app/capabilities/writing/e2e/test_statistics_e2e.py": 29,
-    "app/capabilities/writing/e2e/test_unconfigured_e2e.py": 3,
-    "app/capabilities/writing/e2e/test_versions_e2e.py": 52,
-    "app/capabilities/writing/e2e/test_workspace_e2e.py": 74,
-    "app/capabilities/writing/e2e/test_zen_e2e.py": 34,
-}
+DURATIONS_PATH = ROOT / "scripts" / "e2e_durations.json"
+
+
+def load_measured_weights(path: Path = DURATIONS_PATH) -> dict[str, int]:
+    """Load the measured per-file seconds mapping from the durations JSON."""
+    try:
+        raw_payload: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read measured durations {path.as_posix()}: {exc}") from exc
+    if not isinstance(raw_payload, dict):
+        raise ValueError(f"measured durations {path.as_posix()} must be an object")
+    raw_files: object = cast("Mapping[str, object]", raw_payload).get("files")
+    if not isinstance(raw_files, dict):
+        raise ValueError(f"measured durations {path.as_posix()} must carry a files object")
+    files = cast("Mapping[object, object]", raw_files)
+    weights: dict[str, int] = {}
+    for key, value in files.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError(f"measured durations {path.as_posix()} has a non-string file key")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(
+                f"measured durations {path.as_posix()} expected positive integer seconds "
+                f"for {key}, got {value!r}"
+            )
+        weights[key] = value
+    return weights
+
+
+# Measured per-file runtime in seconds, loaded from the committed JSON. The
+# partition balances wall clock rather than AST test count: test costs range
+# from 2 s to 211 s in the sharded suites, and count-only splitting left
+# writing shard 3 at ~5:23 against shard 2 at ~3:29.
+SPEC_WEIGHTS: dict[str, int] = load_measured_weights()
 
 
 def parse_shard_spec(value: str) -> tuple[int, int]:
@@ -129,22 +125,38 @@ def _capability_name(path: Path) -> str | None:
     return None
 
 
-def spec_weight(path: Path) -> int:
-    """The file's partition weight: measured seconds, else its AST test count.
+def _estimation_factor(capability: str) -> float:
+    """Measured seconds per AST test in a capability, or 1 when none measured."""
+    measured_seconds = 0
+    measured_tests = 0
+    for path in discover_spec_files([ROOT / suite_dir(capability)]):
+        relative = _relative_posix(path)
+        if relative is None or relative not in SPEC_WEIGHTS:
+            continue
+        measured_seconds += SPEC_WEIGHTS[relative]
+        measured_tests += count_test_functions(path)
+    if measured_seconds <= 0 or measured_tests <= 0:
+        return 1.0
+    return measured_seconds / measured_tests
 
-    A sharded capability must list every spec file in ``SPEC_WEIGHTS``: a
-    missing entry fails closed so a new file cannot silently reintroduce a
-    count-only skew. Unsharded capabilities and synthetic fixture paths keep
-    the deterministic AST count.
+
+def spec_weight(path: Path) -> int:
+    """The file's partition weight: measured seconds or a test-count estimate.
+
+    A measured entry in ``SPEC_WEIGHTS`` wins. A spec without one in a
+    sharded capability is estimated as its AST test count times the
+    capability's measured seconds per test, rounded to whole seconds and
+    falling back to the bare count when no positive measurement exists, so a
+    new spec weighs in without failing the matrix closed. Unsharded
+    capabilities and synthetic fixture paths keep the deterministic AST count.
     """
     relative = _relative_posix(path)
     if relative is not None and relative in SPEC_WEIGHTS:
         return SPEC_WEIGHTS[relative]
     capability = _capability_name(path)
     if capability is not None and SHARD_COUNTS.get(capability, 1) > 1:
-        raise ValueError(
-            f"missing measured weight for {capability} spec {path.name}; add it to SPEC_WEIGHTS"
-        )
+        count = count_test_functions(path)
+        return round(count * _estimation_factor(capability))
     return count_test_functions(path)
 
 
@@ -195,8 +207,8 @@ def matrix_entries(capabilities: Sequence[str]) -> list[dict[str, int | str]]:
                 raise ValueError(
                     f"cannot split {capability} ({len(files)} spec files) into {total} shards"
                 )
-            # Fail early in the changes/nightly gate when a sharded suite has
-            # a spec file the measured-weight policy does not cover.
+            # Parse every spec early so a malformed sharded suite fails in
+            # the changes/nightly gate instead of during the E2E shard run.
             file_weights(files)
         for shard in range(1, total + 1):
             entries.append({"capability": capability, "shard": shard, "shard_total": total})
