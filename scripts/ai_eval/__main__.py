@@ -196,10 +196,21 @@ def _offline_proof() -> Generator[Callable[[], None]]:
         attempted = True
         raise runner.IsolationError
 
+    # Another test in the same worker may have imported the product app before
+    # this proof starts; only new or replaced app modules count as a breach.
+    preloaded_app = {
+        name: module
+        for name, module in tuple(sys.modules.items())
+        if name == "app" or name.startswith("app.")
+    }
+
     def check() -> None:
         # Even an adapter that caught the socket exception must fail the proof.
+        # Only app modules loaded (or replaced) during the proof count; an import
+        # another test made before entering it is not this proof's work.
         if attempted or any(
-            name == "app" or name.startswith("app.") for name in tuple(sys.modules)
+            (name == "app" or name.startswith("app.")) and preloaded_app.get(name) is not module
+            for name, module in tuple(sys.modules.items())
         ):
             raise runner.IsolationError
 

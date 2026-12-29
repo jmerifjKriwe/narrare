@@ -538,10 +538,13 @@ def test_prove_cli_fails_on_isolation_breach(tree: Path, probe: str):
         assert result.stdout.count("attempt") == 1
 
 
-def test_prove_harness_refuses_preloaded_app(tree: Path, monkeypatch: pytest.MonkeyPatch):
+def test_prove_harness_allows_preloaded_app(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
     original = socket.socket
     monkeypatch.setitem(sys.modules, "app.probe", types.ModuleType("app.probe"))
-    assert cli.main(["prove", "harness"]) == 1
+    assert cli.main(["prove", "harness"]) == 0
+    assert "reported proofs=6" in capsys.readouterr().out
     assert socket.socket is original
 
 

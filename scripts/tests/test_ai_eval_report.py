@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import subprocess
+import sys
+import types
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -11,6 +14,7 @@ import pytest
 
 from scripts.ai_eval import __main__ as cli
 from scripts.ai_eval import contract as c
+from scripts.ai_eval.dataset import load_dataset
 from scripts.ai_eval.report import (
     build_local_report,
     build_report,
@@ -25,6 +29,8 @@ from scripts.tests.test_ai_eval_validate import _quality  # pyright: ignore[repo
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from scripts.ai_eval.dataset import Dataset
 
 PROOF = "Technical proof"
 QUALITY = "Local quality runs"
@@ -478,6 +484,41 @@ def test_harness_reports_the_offline_export_chain(
 ) -> None:
     assert cli.main(["prove", "harness"]) == 0
     assert "reported proofs=6" in capsys.readouterr().out
+
+
+def test_harness_proof_allows_an_app_imported_before_the_proof(
+    records: Records, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = importlib.import_module("app")
+    assert sys.modules["app"] is module
+    assert cli.main(["prove", "harness"]) == 0
+    assert "reported proofs=6" in capsys.readouterr().out
+
+
+def test_harness_proof_refuses_an_app_module_loaded_during_the_proof(
+    records: Records,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe = "app._offline_proof_probe"
+
+    def load_dataset_with_probe(
+        root: Path,
+        dataset_id: str,
+        *,
+        task: str,
+        split: str,
+        langs: tuple[str, ...] | None = None,
+    ) -> Dataset:
+        sys.modules[probe] = types.ModuleType(probe)
+        return load_dataset(root, dataset_id, task=task, split=split, langs=langs)
+
+    monkeypatch.setattr(cli, "load_dataset", load_dataset_with_probe)
+    try:
+        assert cli.main(["prove", "harness"]) == 1
+        assert "isolation_violation" in capsys.readouterr().err
+    finally:
+        sys.modules.pop(probe, None)
 
 
 def test_compare_does_not_echo_private_scorer_names(

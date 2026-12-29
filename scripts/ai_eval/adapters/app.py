@@ -51,7 +51,7 @@ class _Pipe:
     """One bounded JSON-lines conversation; a hung worker cannot hold either pipe."""
 
     def __init__(self) -> None:
-        self.process = subprocess.Popen(
+        process = subprocess.Popen(
             [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
             cwd=repository_root(),
             env={"PATH": os.defpath},
@@ -60,9 +60,15 @@ class _Pipe:
             stderr=subprocess.DEVNULL,
             bufsize=0,
         )
-        assert self.process.stdin is not None and self.process.stdout is not None
-        self.reader = self.process.stdout
-        self.writer = self.process.stdin
+        stdin = process.stdin
+        stdout = process.stdout
+        if stdin is None or stdout is None:  # the PIPE arguments above guarantee both
+            process.kill()
+            process.wait()
+            raise IsolationError("worker_pipes_unavailable")
+        self.process = process
+        self.reader = stdout
+        self.writer = stdin
         os.set_blocking(self.writer.fileno(), False)
         self.buffer = bytearray()
 

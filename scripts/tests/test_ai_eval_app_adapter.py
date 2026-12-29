@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -454,7 +455,8 @@ async def test_rescue_refuses_an_unproven_database_without_writing_to_it() -> No
     prefix = f"narrare_ai_eval_{token_hex(8)}"
     database = f"{prefix}_{token_hex(8)}"
     async with _decoy_database(database, prefix) as oid:
-        probe = subprocess.run(  # noqa: S603 - fixed synthetic program, guarded DDL
+        probe = await asyncio.to_thread(
+            subprocess.run,  # fixed synthetic program, guarded DDL
             [sys.executable, "-c", PROTECTED_WORKER],
             input=json.dumps(
                 {
@@ -479,35 +481,46 @@ async def test_rescue_refuses_an_unproven_database_without_writing_to_it() -> No
 
 async def test_database_creation_never_adopts_a_racing_database() -> None:
     prefix = f"narrare_ai_eval_{token_hex(8)}"
-    with subprocess.Popen(  # noqa: S603 - fixed synthetic program, guarded DDL
-        [sys.executable, "-c", PROTECTED_WORKER],
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        PROTECTED_WORKER,
         env={"PATH": os.defpath},
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    ) as process:
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
         assert process.stdin is not None and process.stdout is not None
-        process.stdin.write(json.dumps({"op": "prepare", "prefix": prefix}) + "\n")
-        process.stdin.flush()
-        prepared = json.loads(process.stdout.readline())
+        process.stdin.write((json.dumps({"op": "prepare", "prefix": prefix}) + "\n").encode())
+        await process.stdin.drain()
+        prepared = json.loads(await process.stdout.readline())
         assert prepared["op"] == "prepared"
         database = checked_database(prepared["database"], prefix)
         async with _decoy_database(database, prefix):
-            output, _ = process.communicate(
-                json.dumps(
-                    {
-                        "op": "start",
-                        "task": c.EXTRACTION,
-                        "provider": "fake",
-                        "lease": token_hex(16),
-                    }
-                )
-                + "\n",
+            output, _ = await asyncio.wait_for(
+                process.communicate(
+                    (
+                        json.dumps(
+                            {
+                                "op": "start",
+                                "task": c.EXTRACTION,
+                                "provider": "fake",
+                                "lease": token_hex(16),
+                            }
+                        )
+                        + "\n"
+                    ).encode()
+                ),
                 timeout=10,
             )
+            assert output is not None
             assert json.loads(output) == {"op": "error", "code": "database_name_collision"}
             assert process.returncode != 0
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
 
 
 def test_rescue_requires_both_the_recorded_oid_and_the_run_lease() -> None:
@@ -566,35 +579,40 @@ import runpy
     )
     prefix = f"narrare_ai_eval_{token_hex(8)}"
     lease = token_hex(16)
-    with subprocess.Popen(  # noqa: S603 - fixed synthetic program, guarded init and DDL
-        [sys.executable, "-c", code],
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        code,
         env={"PATH": os.defpath},
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    ) as process:
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
         assert process.stdin is not None and process.stdout is not None
-        process.stdin.write(json.dumps({"op": "prepare", "prefix": prefix}) + "\n")
-        process.stdin.flush()
-        prepared = json.loads(process.stdout.readline())
+        process.stdin.write((json.dumps({"op": "prepare", "prefix": prefix}) + "\n").encode())
+        await process.stdin.drain()
+        prepared = json.loads(await process.stdout.readline())
         assert prepared["op"] == "prepared"
         database = checked_database(prepared["database"], prefix)
         process.stdin.write(
-            json.dumps(
-                {
-                    "op": "start",
-                    "task": c.EXTRACTION,
-                    "provider": "fake",
-                    "lease": lease,
-                }
-            )
-            + "\n"
+            (
+                json.dumps(
+                    {
+                        "op": "start",
+                        "task": c.EXTRACTION,
+                        "provider": "fake",
+                        "lease": lease,
+                    }
+                )
+                + "\n"
+            ).encode()
         )
-        process.stdin.flush()
-        created = json.loads(process.stdout.readline())
+        await process.stdin.drain()
+        created = json.loads(await process.stdout.readline())
         assert created["op"] == "created"
-        cleanup = subprocess.run(
+        cleanup = await asyncio.to_thread(
+            subprocess.run,
             [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
             env={"PATH": os.defpath},
             text=True,
@@ -614,10 +632,17 @@ import runpy
         )
         assert json.loads(cleanup.stdout) == {"op": "stopped", "database_dropped": True}
         async with _decoy_database(database, prefix):
-            output, diagnostics = process.communicate('{"op":"activate"}\n', timeout=10)
-            assert "synthetic_database_init_attempted" not in diagnostics
+            output, diagnostics = await asyncio.wait_for(
+                process.communicate(b'{"op":"activate"}\n'), timeout=10
+            )
+            assert output is not None and diagnostics is not None
+            assert b"synthetic_database_init_attempted" not in diagnostics
             assert json.loads(output) == {"op": "error", "code": "database_ownership_unproven"}
             assert process.returncode != 0
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
 
 
 def test_an_early_worker_exit_leaves_no_database_behind() -> None:
