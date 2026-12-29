@@ -45,6 +45,9 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 30
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
     services:
       postgres:
         image: pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837 # pg19 — a tag is a mutable ref; the digest is the contract

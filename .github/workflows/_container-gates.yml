@@ -66,6 +66,9 @@ jobs:
       contents: read
       packages: read
     timeout-minutes: 40
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
     steps:
       # The ref is an allowlist-validated step output, never the raw caller
       # input: CodeQL's cache-poisoning query tracks inputs.* into a
@@ -117,6 +120,12 @@ jobs:
             exit 1
           fi
           docker tag "$SOURCE" narrare:candidate
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('uv.lock') }}
+          restore-keys: ${{ runner.os }}-playwright-
       - run: uv run playwright install chromium
       - name: Start the image and its database
         run: |
