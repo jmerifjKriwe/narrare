@@ -191,13 +191,11 @@ export function PromptEditor(props: {
   }
 
   function toggleCompareSelection(id: string): void {
-    setCompareSelection((current) =>
-      current.includes(id)
-        ? current.filter((selected) => selected !== id)
-        : current.length < 2
-          ? [...current, id]
-          : [current[1]!, id],
-    );
+    setCompareSelection((current) => {
+      if (current.includes(id)) return current.filter((selected) => selected !== id);
+      const second = current[1];
+      return current.length < 2 || second === undefined ? [...current, id] : [second, id];
+    });
   }
 
   function sourceLabel(row: PromptRevisionSummary): string {
@@ -258,10 +256,9 @@ export function PromptEditor(props: {
             </p>
           </div>
 
-          <div
-            role="group"
+          <fieldset
             aria-label={t("prompts.editor.scope.label")}
-            className="flex items-center gap-1.5 self-start rounded-[var(--radius-sm)] border border-border bg-surface p-1 sm:self-auto"
+            className="min-w-0 flex items-center gap-1.5 self-start rounded-[var(--radius-sm)] border border-border bg-surface p-1 sm:self-auto"
           >
             <button
               type="button"
@@ -285,7 +282,7 @@ export function PromptEditor(props: {
                 {t("prompts.editor.scope.novel", { novel: scope.filteredNovelTitle })}
               </button>
             )}
-          </div>
+          </fieldset>
         </div>
 
         {/* The state info card: the override facts of the tier under edit. */}

@@ -204,7 +204,9 @@ export function LoreGraphPage() {
     const slots = new Map<string, { index: number; count: number }>();
     for (const group of groups.values()) {
       group.sort((a, b) => compareParallelArcs(a, b, nameById));
-      group.forEach((relation, index) => slots.set(relation.id, { index, count: group.length }));
+      group.forEach((relation, index) => {
+        slots.set(relation.id, { index, count: group.length });
+      });
     }
     return slots;
   }, [nameById, relationList]);
@@ -675,7 +677,7 @@ export function LoreGraphPage() {
           <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
         </button>
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
-        <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+        <fieldset aria-label={t("knowledge.graph.allTypes")} className="min-w-0 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="type-chip"
@@ -711,7 +713,7 @@ export function LoreGraphPage() {
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </SubBar>
 
       {/* The body — the honest state's own face; the bar above stays. While

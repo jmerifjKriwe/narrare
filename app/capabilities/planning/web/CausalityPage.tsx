@@ -584,7 +584,7 @@ export function CausalityPage() {
                   chapter groups left-to-right with their connectors. The
                   tabIndex keeps the scrollable region on the keyboard (the
                   scrollable-region rule the axe floor runs). */}
-              <div
+              <section
                 data-testid="causality-track"
                 aria-label={t("planning.causality.trackLabel")}
                 tabIndex={0}
@@ -595,7 +595,7 @@ export function CausalityPage() {
                     chapterGroup(entry, index > 0 && (chain[index - 1]?.entries.length ?? 0) > 0),
                   )}
                 </div>
-              </div>
+              </section>
             </div>
 
             {/* The bottom group — the methodology row and the footnote stay

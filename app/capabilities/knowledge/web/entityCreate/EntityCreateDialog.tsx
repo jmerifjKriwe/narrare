@@ -326,12 +326,11 @@ export function EntityCreateDialog({
               </label>
             )}
             {typeLocked ? (
-              <div
+              <fieldset
                 id={`${headingId}-type`}
-                role="group"
                 aria-labelledby={`${headingId}-type-label`}
                 data-testid="entity-create-type-locked"
-                className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5"
+                className="min-w-0 flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5"
               >
                 <span className="flex items-center gap-1.5 text-body text-foreground">
                   <Icon name="lock" size={14} />
@@ -340,7 +339,7 @@ export function EntityCreateDialog({
                 <span className="rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-semibold uppercase tracking-wide text-foreground">
                   {t("knowledge.create.locked")}
                 </span>
-              </div>
+              </fieldset>
             ) : (
               <FieldShell id={`${headingId}-type`}>
                 {(wire) => (

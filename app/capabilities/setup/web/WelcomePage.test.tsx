@@ -142,7 +142,7 @@ describe("the welcome screen", () => {
     await waitFor(() =>
       expect(document.title).toBe(`${catalogText(de, "setup.welcome")} — ${t("app.title")}`),
     );
-    expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Deutsch" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("offers the three entries — wizard, demos, import", async () => {
@@ -249,17 +249,13 @@ describe("the language switcher", () => {
       name: catalogText(de, "shell.language"),
     });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR"]);
     expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
       "Deutsch",
       "English",
       "Français",
     ]);
-    expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
-      "true",
-      "false",
-      "false",
-    ]);
+    expect(radios.map((radio) => (radio as HTMLInputElement).checked)).toEqual([true, false, false]);
     expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
@@ -270,18 +266,18 @@ describe("the language switcher", () => {
     const radio = (name: string) => screen.getByRole("radio", { name });
     radio("Deutsch").focus();
     fireEvent.keyDown(radio("Deutsch"), { key: "ArrowRight" });
-    await waitFor(() => expect(radio("English").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("English") as HTMLInputElement).checked).toBe(true));
     expect(document.activeElement).toBe(radio("English"));
 
     // Wrap at the left end: DE's left neighbour is FR, the draft's last.
     fireEvent.keyDown(radio("Deutsch"), { key: "ArrowLeft" });
-    await waitFor(() => expect(radio("Français").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Français") as HTMLInputElement).checked).toBe(true));
     expect(document.activeElement).toBe(radio("Français"));
     expect(readPreSetupLocale()).toBe("fr");
 
     // Home returns to the draft's lead; the tab stop travels with it.
     fireEvent.keyDown(radio("Français"), { key: "Home" });
-    await waitFor(() => expect(radio("Deutsch").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Deutsch") as HTMLInputElement).checked).toBe(true));
     expect(radio("Deutsch").tabIndex).toBe(0);
     expect(radio("English").tabIndex).toBe(-1);
   });
@@ -302,7 +298,7 @@ describe("the language switcher", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "Step in. Your unwritten work awaits.",
     );
-    expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "English" }) as HTMLInputElement).checked).toBe(true);
     // The row could not take the write, so no settings refetch is owed.
     expect(api.GET.mock.calls.filter(([path]) => path === "/api/settings")).toHaveLength(1);
   });
@@ -362,7 +358,7 @@ describe("the language switcher", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       catalogText(de, "setup.welcome.heroTitle"),
     );
-    expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Deutsch" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("speaks French tu-tone after the switch", async () => {

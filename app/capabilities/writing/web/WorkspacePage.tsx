@@ -1445,10 +1445,9 @@ export function WorkspacePage() {
               id="workspace-explorer-panel"
               ref={explorerPanelRef}
               tabIndex={-1}
-              role={mobilePanel === "explorer" ? "dialog" : undefined}
-              aria-label={
-                mobilePanel === "explorer" ? t("writing.workspace.mobile.structure") : undefined
-              }
+              {...(mobilePanel === "explorer"
+                ? { role: "dialog" as const, "aria-label": t("writing.workspace.mobile.structure") }
+                : {})}
               className={`${
                 mobilePanel === "explorer"
                   ? "absolute inset-y-0 left-0 z-40 flex flex-col"
@@ -1577,10 +1576,9 @@ export function WorkspacePage() {
               id="workspace-dock-panel"
               ref={dockPanelRef}
               tabIndex={-1}
-              role={mobilePanel === "dock" ? "dialog" : undefined}
-              aria-label={
-                mobilePanel === "dock" ? t("writing.workspace.mobile.inspector") : undefined
-              }
+              {...(mobilePanel === "dock"
+                ? { role: "dialog" as const, "aria-label": t("writing.workspace.mobile.inspector") }
+                : {})}
               className={`${
                 mobilePanel === "dock"
                   ? "absolute inset-y-0 right-0 z-40 flex flex-col"

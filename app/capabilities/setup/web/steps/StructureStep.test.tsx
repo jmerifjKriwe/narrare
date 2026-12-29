@@ -78,6 +78,11 @@ const typologyRadio = (key: "plotter" | "pantser" | "plantser") =>
 const formRadio = (key: "threeAct" | "herosJourney" | "sevenPoint" | "fiveAct" | "saveTheCat") =>
   screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label`) });
 
+/** The native radio's state is the input's own. */
+function isChecked(el: HTMLElement): boolean {
+  return (el as HTMLInputElement).checked;
+}
+
 /** The address as the wizard's seam reads it. */
 function address(router: ReturnType<typeof renderStructure>): Record<string, unknown> {
   return router.state.location.search as Record<string, unknown>;
@@ -202,14 +207,14 @@ describe("the structure step — selection and the address", () => {
 
     // Typology alone is not enough.
     fireEvent.click(typologyRadio("pantser"));
-    await waitFor(() => expect(typologyRadio("pantser").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(isChecked(typologyRadio("pantser"))).toBe(true));
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
     // A form alone (fresh address) is not enough either.
     renderStructureAfterCleanup();
     await screen.findByRole("heading", { level: 1 });
     fireEvent.click(formRadio("herosJourney"));
-    await waitFor(() => expect(formRadio("herosJourney").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(isChecked(formRadio("herosJourney"))).toBe(true));
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
     // Both together unlock the door.
@@ -236,8 +241,8 @@ describe("the structure step — selection and the address", () => {
     renderStructure("/setup/structure?typology=plantser&form=heros-journey");
     await screen.findByRole("heading", { level: 1 });
 
-    expect(typologyRadio("plantser").getAttribute("aria-checked")).toBe("true");
-    expect(formRadio("herosJourney").getAttribute("aria-checked")).toBe("true");
+    expect(isChecked(typologyRadio("plantser"))).toBe(true);
+    expect(isChecked(formRadio("herosJourney"))).toBe(true);
     expect(continueButton().hasAttribute("disabled")).toBe(false);
   });
 
@@ -353,8 +358,8 @@ describe("the structure step's header", () => {
 
     const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect(isChecked(radios[0]!)).toBe(true);
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 2, name: en["setup.structure.heroTitle"] });
@@ -397,7 +402,7 @@ describe("the structure step — the live preview and the keyboard", () => {
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
     await waitFor(() => expect(address(router).typology).toBe("pantser"));
-    expect(typologyRadio("pantser").getAttribute("aria-checked")).toBe("true");
+    expect(isChecked(typologyRadio("pantser"))).toBe(true);
   });
 });
 

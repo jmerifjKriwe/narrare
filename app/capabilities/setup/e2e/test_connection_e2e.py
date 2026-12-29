@@ -242,15 +242,11 @@ def _download_the_licensed_entry(page: Page, files_vendor: FilesVendor) -> None:
     expect(first).to_be_visible()
     # The card's radio — the selection dot, not the card itself — carries
     # the state (a radio wrapping the card would nest its controls).
-    expect(page.get_by_test_id(f"embed-choice-{FIRST_ENTRY}")).to_have_attribute(
-        "aria-checked", "true"
-    )
+    expect(page.get_by_test_id(f"embed-choice-{FIRST_ENTRY}").get_by_role("radio")).to_be_checked()
 
     licensed = page.get_by_test_id(f"embed-card-{LICENSED_ID}")
     licensed.click()
-    expect(page.get_by_test_id(f"embed-choice-{LICENSED_ID}")).to_have_attribute(
-        "aria-checked", "true"
-    )
+    expect(page.get_by_test_id(f"embed-choice-{LICENSED_ID}").get_by_role("radio")).to_be_checked()
 
     # D2's gate: the checkbox always shows on the gated, selected card, and
     # the download says why it is closed until the tick.

@@ -192,7 +192,7 @@ export function DossiersPage() {
           <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
         </button>
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
-        <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+        <fieldset aria-label={t("knowledge.graph.allTypes")} className="min-w-0 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="dossier-type-tab"
@@ -229,7 +229,7 @@ export function DossiersPage() {
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </SubBar>
 
       {/* The body — the honest state's own face; the bar above stays. */}

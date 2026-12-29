@@ -127,5 +127,5 @@ it("offers a language the registry adds, in the registry's order, without a code
     name: catalogText(de, "writing.settings.languageLabel"),
   });
   const options = within(segment).getAllByRole("radio");
-  expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR", "PT-BR"]);
+  expect(options.map((option) => option.closest("label")?.textContent)).toEqual(["DE", "EN", "FR", "PT-BR"]);
 });

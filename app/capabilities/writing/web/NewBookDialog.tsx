@@ -360,7 +360,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                   </span>
                   <span className="text-meta text-muted">{t("writing.shelf.dialog.genreHint")}</span>
                 </div>
-                <div role="group" aria-labelledby={genreLabelId} className="flex flex-wrap gap-2 pt-0.5">
+                <fieldset aria-labelledby={genreLabelId} className="min-w-0 flex flex-wrap gap-2 pt-0.5">
                   {GENRE_PILL_DEFS.map((pill) => {
                     const selected = pills.includes(pill.value);
                     const blocked = !selected && wouldOverflow(pills, pill.value);
@@ -384,7 +384,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                       </button>
                     );
                   })}
-                </div>
+                </fieldset>
                 {capBlocked && (
                   <p className="text-meta text-muted">
                     {t("writing.shelf.dialog.genreCapNote", { cap: GENRE_CAP })}

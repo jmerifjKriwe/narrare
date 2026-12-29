@@ -131,17 +131,13 @@ describe("the radio face — the draft's DE|EN|FR group", () => {
 
     const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR"]);
     expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
       "Deutsch",
       "English",
       "Français",
     ]);
-    expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
-      "true",
-      "false",
-      "false",
-    ]);
+    expect(radios.map((radio) => (radio as HTMLInputElement).checked)).toEqual([true, false, false]);
     expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
@@ -153,27 +149,27 @@ describe("the radio face — the draft's DE|EN|FR group", () => {
     const radio = (name: string) => screen.getByRole("radio", { name });
     radio("Deutsch").focus();
     fireEvent.keyDown(radio("Deutsch"), { key: "ArrowRight" });
-    await waitFor(() => expect(radio("English").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("English") as HTMLInputElement).checked).toBe(true));
     expect(document.activeElement).toBe(radio("English"));
 
     // Wrap at the left end: DE's left neighbour is FR, the draft's last.
     fireEvent.keyDown(radio("Deutsch"), { key: "ArrowLeft" });
-    await waitFor(() => expect(radio("Français").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Français") as HTMLInputElement).checked).toBe(true));
     expect(document.activeElement).toBe(radio("Français"));
 
     // Home returns to the draft's lead; the tab stop travels with it.
     fireEvent.keyDown(radio("Français"), { key: "Home" });
-    await waitFor(() => expect(radio("Deutsch").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Deutsch") as HTMLInputElement).checked).toBe(true));
     expect(radio("Deutsch").tabIndex).toBe(0);
     expect(radio("English").tabIndex).toBe(-1);
 
     // End jumps to the last; ArrowUp walks back, ArrowDown forward.
     fireEvent.keyDown(radio("Deutsch"), { key: "End" });
-    await waitFor(() => expect(radio("Français").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Français") as HTMLInputElement).checked).toBe(true));
     fireEvent.keyDown(radio("Français"), { key: "ArrowUp" });
-    await waitFor(() => expect(radio("English").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("English") as HTMLInputElement).checked).toBe(true));
     fireEvent.keyDown(radio("English"), { key: "ArrowDown" });
-    await waitFor(() => expect(radio("Français").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("Français") as HTMLInputElement).checked).toBe(true));
   });
 
   it("Space and Enter select the focused radio — the wizard's contract", async () => {
@@ -188,7 +184,7 @@ describe("the radio face — the draft's DE|EN|FR group", () => {
 
     radio("English").focus();
     fireEvent.keyDown(radio("English"), { key: "Enter" });
-    await waitFor(() => expect(radio("English").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect((radio("English") as HTMLInputElement).checked).toBe(true));
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
     expect(document.activeElement).toBe(radio("English"));
   });
@@ -224,7 +220,7 @@ describe("the pre-setup contract — the mirror stands until the row can hold it
     // The mirror is a choice like any other: its catalog loads before the
     // language becomes active, so the adoption settles a microtask later.
     await waitFor(() => expect(activeLocale()).toBe("fr"));
-    expect(screen.getByRole("radio", { name: "Français" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Français" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("does not adopt the mirror when the row already holds a choice", () => {
@@ -251,7 +247,7 @@ describe("the pre-setup contract — the mirror stands until the row can hold it
     await waitFor(() => expect(readPreSetupLocale()).toBe("en"));
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
     expect(chosenLocale()).toBe("en");
-    expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "English" }) as HTMLInputElement).checked).toBe(true);
     // The row could not take the write, so no settings refetch is owed —
     // the probe's boot read stands alone.
     expect(settingsReads()).toBe(1);
@@ -290,7 +286,7 @@ describe("the pre-setup contract — the mirror stands until the row can hold it
     await waitFor(() => expect(activeLocale()).toBe("de"));
     expect(chosenLocale()).toBe("de");
     expect(readPreSetupLocale()).toBe("de");
-    expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Deutsch" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("a network failure restores the prior choice too", async () => {
@@ -367,7 +363,7 @@ describe("the post-setup contract — the row is the record, no mirror", () => {
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await waitFor(() => expect(activeLocale()).toBe("de"));
     expect(localStorage.getItem("narrare.locale.preSetup")).toBeNull();
-    expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Deutsch" }) as HTMLInputElement).checked).toBe(true);
   });
 });
 
@@ -554,14 +550,14 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     const trigger = screen.getByRole("button", { name: /Sprache/ });
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await waitFor(() => expect(trigger.textContent).toContain("EN (English)"));
-    expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "English" }) as HTMLInputElement).checked).toBe(true);
 
     // And back through the chip: the radio follows the same choice.
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     fireEvent.click(within(menu).getAllByRole("menuitemradio")[0]!);
     await waitFor(() => expect(activeLocale()).toBe("de"));
-    expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("radio", { name: "Deutsch" }) as HTMLInputElement).checked).toBe(true);
   });
 });
 
@@ -1388,8 +1384,8 @@ describe("a failed choice is named", () => {
     );
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
 
-    // D3: every language radio carries the 24px height floor.
-    expect(screen.getByRole("radio", { name: "Français" }).className).toContain("min-h-6");
+    // D3: every language chip (the radio's label) carries the 24px height floor.
+    expect(screen.getByRole("radio", { name: "Français" }).closest("label")?.className).toContain("min-h-6");
 
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: "Français" }));

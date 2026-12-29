@@ -36,7 +36,7 @@ it("shows a language the registry adds, in the registry's order, without a code 
   applyLocale("de");
   render(<LanguageSwitcher variant="welcome" preSetup />);
   const radios = within(screen.getByRole("radiogroup")).getAllByRole("radio");
-  expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR", "PT-BR"]);
+  expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR", "PT-BR"]);
   expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
     "Deutsch",
     "English",

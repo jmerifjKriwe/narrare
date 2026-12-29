@@ -404,24 +404,30 @@ export function EmbeddingFace({
                           inside an interactive role (axe nested-interactive).
                           The card stays the pointer click surface; this is its
                           keyboard-reachable radio. */}
-                      <div
-                        role="radio"
-                        aria-checked={isSelected}
-                        aria-labelledby={`embed-card-${entry.id}-name`}
-                        tabIndex={0}
+                      {/* The dot is its radio's label (the settings page's radio
+                          cards pattern): the native input owns Enter/Space and the
+                          focus ring; a click on it selects through change alone (stopped
+                          before the card's own onClick). No shared name: every card's
+                          radio keeps its own tab stop, as before. */}
+                      <label
                         data-testid={`embed-choice-${entry.id}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          choose(entry.id);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            choose(entry.id);
-                          }
-                        }}
-                        className={`flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center ${FOCUS}`}
+                        className={`relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`}
                       >
+                        <input
+                          type="radio"
+                          aria-labelledby={`embed-card-${entry.id}-name`}
+                          checked={isSelected}
+                          onChange={() => choose(entry.id)}
+                          // The click stops here: the card's own onClick would choose a second time.
+                          onClick={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              choose(entry.id);
+                            }
+                          }}
+                          className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                        />
                         {/* D3: the focusable radio carries a 24px hit area;
                             the 16px ring it draws stays the dense glyph. */}
                         <span
@@ -432,7 +438,7 @@ export function EmbeddingFace({
                         >
                           {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
                         </span>
-                      </div>
+                      </label>
                       <h3
                         id={`embed-card-${entry.id}-name`}
                         className="text-emph font-semibold text-foreground"
