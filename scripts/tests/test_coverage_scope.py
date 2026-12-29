@@ -28,6 +28,16 @@ def test_test_modules_are_not_coverage_source() -> None:
     assert "**/test_*.py" in omit
 
 
+def test_production_scripts_are_not_named_like_test_modules() -> None:
+    """`**/test_*.py` is omitted from coverage; production tooling must not match it."""
+    offenders = [
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "scripts").rglob("test_*.py")
+        if "tests" not in path.relative_to(ROOT).parts
+    ]
+    assert offenders == []
+
+
 def test_pyright_typechecks_the_tooling_scripts() -> None:
     """`just typecheck` is the standing gate, so its pyright include must
     reach the tooling scripts — an explicit per-task `pyright <file>` is not

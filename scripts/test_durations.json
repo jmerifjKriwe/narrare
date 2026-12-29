@@ -1,0 +1,4 @@
+{
+  "source": "Estimated by test-function count until the first CI refresh; refresh with uv run python -m scripts.suite_durations",
+  "files": {}
+}

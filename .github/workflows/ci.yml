@@ -216,8 +216,11 @@ jobs:
           echo "e2e_matrix=$e2e_matrix" >> "$GITHUB_OUTPUT"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
-  # Same job name, so `ci-required` still names `tests`; the check it
-  # reports is `tests / tests`. Every run instruments: the SonarCloud
+  # Same caller job name, so `ci-required` still names `tests`; inside,
+  # `_test.yml` runs two measured shards (`tests / tests (1)` and
+  # `tests / tests (2)`) plus, with coverage, a `merge-coverage` job that
+  # produces the unchanged `backend-coverage` artifact and applies the 90 %
+  # ratchet to the combined report. Every run instruments: the SonarCloud
   # quality gate requires coverage on new code, and a PR scan without
   # the report reads new_coverage as 0.0 and fails the gate on every PR.
   #
