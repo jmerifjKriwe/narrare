@@ -30,7 +30,7 @@ MAX_CASES = 2_000
 NOTE_FRAGMENTS = ("://", "Bearer ", "sk-", "/home/", "/Users/", "@")
 
 # Recognizable credentials in automatically copied fields, including map keys.
-# Match signatures, never entropy. Explicit display labels have their own policy.
+# Match credential signatures, never entropy.
 SECRET_PATTERNS = (
     re.compile(r"gh[pousr]_[A-Za-z0-9]{36}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{16,}"),
@@ -42,7 +42,6 @@ SECRET_PATTERNS = (
     re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),
     re.compile(r"Bearer\s+\S+", re.IGNORECASE),
 )
-_DISPLAY_FIELDS = frozenset(f"model.{key}" for key in c.MODEL_FACTS if key != "provider_kind")
 
 
 def has_secret(value: object) -> bool:
@@ -55,6 +54,10 @@ def has_secret(value: object) -> bool:
     if isinstance(value, list):
         return any(has_secret(item) for item in cast("list[object]", value))
     return False
+
+
+class InvalidRecordError(ValueError):
+    """Validation failure with diagnostics consisting only of codes and field paths."""
 
 
 class Validation(NamedTuple):
@@ -126,6 +129,16 @@ publish_label = _pattern(r"[A-Za-z0-9][A-Za-z0-9_+-]{0,40}")
 _hex = _pattern("[a-fA-F0-9]{64}")
 _slug = _pattern("[a-z][a-z0-9-]{0,31}")
 _version = _optional(_pattern("[0-9][0-9A-Za-z._-]{0,31}"))
+# SHOW server_version: bare releases or the Debian PGDG package label.
+# Spaces and parentheses are fixed delimiters; the package version is one token.
+_server_version = _optional(
+    _pattern(
+        r"(?P<release>[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}(?:devel|(?:alpha|beta|rc)[0-9]{1,2})?)"
+        r"(?: \(Debian (?P=release)-[0-9]{1,4}\.pgdg[0-9]{1,3}\+[0-9]{1,4}\))?"
+    )
+)
+_schema_revision = _optional(_pattern(r"[0-9][0-9A-Za-z._-]{0,31}|[a-fA-F0-9]{1,32}"))
+_hardware_class = ("cpu", "gpu", "unknown").__contains__
 _number = _optional(math.isfinite)
 _LANGS = ("de", "en", "fr")
 EXPORT_PATTERNS: dict[str, Rule] = {
@@ -147,7 +160,7 @@ EXPORT_PATTERNS: dict[str, Rule] = {
     "execution.stream": _boolean,
     "execution.repair_retry": _boolean,
     "execution.path": _pattern("[a-z0-9][a-z0-9-]{0,31}"),
-    "execution.code_version": _pattern("unknown|[a-fA-F0-9]{7,40}"),
+    "execution.code_version": _pattern("unknown|[a-fA-F0-9]{7,40}(?:-dirty)?"),
     "model.provider_kind": _slug,
     "model.id": lambda s: publish_label(s) or bool(re.fullmatch("sha256:[a-fA-F0-9]{12}", s)),
     "model.facts_sha256": _hex,
@@ -158,12 +171,12 @@ EXPORT_PATTERNS: dict[str, Rule] = {
     "settings.seed": _number,
     "settings.max_output_tokens": _optional(_integer),
     "settings.json_schema_mode": lambda s: s in (None, "none", "json_schema"),
-    "environment.python": _pattern(r"3\.[0-9]+"),
-    "environment.postgres": _version,
+    "environment.python": _pattern(r"3\.[0-9]+(?:\.[0-9]+)?"),
+    "environment.postgres": _server_version,
     "environment.pgvector": _version,
-    "environment.schema_revision": _version,
+    "environment.schema_revision": _schema_revision,
     "environment.lock_sha256": _optional(_hex),
-    "environment.hardware_class": lambda s: s in ("cpu", "gpu", "unknown"),
+    "environment.hardware_class": _hardware_class,
     "environment.ram_gb": _number,
     "repetitions": _positive,
     "scorers": valid_scorer_versions,
@@ -225,28 +238,103 @@ def _metric(name: str) -> str:
     return name if name in c.METRICS else "<field>"
 
 
-def _content(data: dict[str, Any], prefix: str = "", path: str = "") -> list[str]:
+def _note(value: str) -> bool:
+    return len(value) <= MAX_NOTE and _safe(value)
+
+
+def _model_text(value: str | None) -> bool:
+    return value is None or (
+        bool(value.strip()) and all(ord(char) >= 32 and ord(char) != 127 for char in value)
+    )
+
+
+def _ram(value: float | str | None) -> bool:
+    if value is None:
+        return True
+    try:
+        n = float(value)
+    except ValueError:
+        return False
+    return math.isfinite(n) and n > 0
+
+
+_LOCAL_CONTENT: dict[str, Rule] = {
+    "note": _note,
+    "cases[].hints": EXPORT_PATTERNS["cases[].hints"],
+    "limitations": EXPORT_PATTERNS["limitations"],
+    **{f"model.{key}": _model_text for key in c.MODEL_FACTS},
+    "environment.hardware_class": _hardware_class,
+    "environment.ram_gb": _ram,
+}
+
+
+def _value_problems(path: str, value: object, rule: Rule | None) -> list[str]:
     problems: list[str] = []
+    if has_secret(value):
+        problems.append(f"secret:{path}")
+    if rule is not None and not rule(value):
+        problems.append(f"invalid_content:{path}")
+    return problems
+
+
+def check_run_metadata(note: str, declared: dict[str, str]) -> None:
+    """Refuse invalid CLI metadata before loading data or starting an adapter."""
+    problems = _value_problems("note", note, _note)
+    for name in c.MODEL_FACTS:
+        if name in declared:
+            problems.extend(_value_problems(f"model.{name}", declared[name], _model_text))
+    for name in ("hardware_class", "ram_gb"):
+        if name in declared:
+            path = f"environment.{name}"
+            problems.extend(_value_problems(path, declared[name], _LOCAL_CONTENT[path]))
+    if problems:
+        raise InvalidRecordError(", ".join(problems))
+
+
+def _content(data: dict[str, Any], *, public: bool, prefix: str = "", path: str = "") -> list[str]:
+    problems: list[str] = []
+    rules = EXPORT_PATTERNS if public else _LOCAL_CONTENT
     for key, value in data.items():
         field = path + key
         rule = prefix + key
-        if rule in EXPORT_PATTERNS:
-            if rule not in _DISPLAY_FIELDS and has_secret(value):
-                problems.append(f"secret:{field}")
-            if not EXPORT_PATTERNS[rule](value):
-                problems.append(f"invalid_content:{field}")
-        elif rule == "totals.metrics":
+        if rule == "totals.metrics":
             for metric, stats in value.items():
                 if has_secret(metric):
                     problems.append("secret:totals.metrics.<field>")
-                if metric not in c.METRICS:
+                if public and metric not in c.METRICS:
                     problems.append("invalid_content:totals.metrics.<field>")
-                problems.extend(_content(stats, rule + ".*.", f"{field}.{_metric(metric)}."))
+                problems.extend(
+                    _content(
+                        stats,
+                        public=public,
+                        prefix=rule + ".*.",
+                        path=f"{field}.{_metric(metric)}.",
+                    )
+                )
         elif rule in ("cases", "cases[].calls"):
             for i, item in enumerate(value):
-                problems.extend(_content(item, rule + "[].", f"{field}[{i}]."))
+                problems.extend(
+                    _content(item, public=public, prefix=rule + "[].", path=f"{field}[{i}].")
+                )
+        elif key == "origin":
+            for name, origin in value.items():
+                if name == "origin" or name not in data:
+                    problems.append(f"invalid_content:{field}.<field>")
+                else:
+                    problems.extend(
+                        _value_problems(f"{field}.{name}", origin, c.FIELD_ORIGINS.__contains__)
+                    )
+        elif isinstance(value, dict) and rule not in EXPORT_PATTERNS:
+            problems.extend(
+                _content(
+                    cast("dict[str, Any]", value),
+                    public=public,
+                    prefix=rule + ".",
+                    path=field + ".",
+                )
+            )
         else:
-            problems.extend(_content(value, rule + ".", field + "."))
+            problems.extend(_value_problems(field, cast("object", value), rules.get(rule)))
     return problems
 
 
@@ -358,10 +446,7 @@ def _checks(record: c.RunRecord, root: Path, public: bool) -> list[str]:
     execution = record["execution"]
     if execution["form"] not in _ADAPTER_FORMS.get(execution["kind"], ()):
         problems.append("wrong_form:execution.form")
-    if public:
-        problems.extend(_content(cast("dict[str,Any]", record)))
-    elif len(record["note"]) > MAX_NOTE or not _safe(record["note"]):
-        problems.append("invalid_content:note")
+    problems.extend(_content(cast("dict[str, Any]", record), public=public))
     if len(record["cases"]) > MAX_CASES:
         problems.append("too_many:cases")
     if public and len(c.canonical_json(record)) > MAX_EXPORT_BYTES:

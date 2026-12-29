@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 from contextlib import ExitStack, contextmanager, suppress
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -42,6 +43,29 @@ SCORE_BY_TASK: dict[str, Callable[[Unit, UnitOutput, Row], Score]] = {
 
 def repository_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def code_version() -> str:
+    """Identify the suite's checkout; never label local edits as a clean commit."""
+    root = repository_root()
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(  # noqa: S603
+            ["git", "--no-lazy-fetch", "--no-replace-objects", *args],  # noqa: S607
+            cwd=root,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+
+    try:
+        if Path(os.fsdecode(git("rev-parse", "--show-toplevel"))) != root:
+            return "unknown"
+        revision = git("rev-parse", "--verify", "HEAD").decode("ascii")
+        if not re.fullmatch(r"[a-f0-9]{40}", revision):
+            return "unknown"
+        dirty = git("status", "--porcelain=v1", "--untracked-files=normal")
+        return revision + "-dirty" if dirty else revision
+    except OSError, subprocess.CalledProcessError:
+        return "unknown"
 
 
 def _count(value: int) -> int:
@@ -195,6 +219,10 @@ def _case(unit: Unit, rep: int, out: UnitOutput, directory: int | None) -> c.Cas
             },
             directory=directory,
         )
+    calls: list[c.CallRecord] = [
+        {**call, "error_code": code.replace("_", "-") if (code := call["error_code"]) else code}
+        for call in out.calls
+    ]
     return {
         "case_id": unit.case_id,
         "text_id": unit.text_id,
@@ -204,11 +232,11 @@ def _case(unit: Unit, rep: int, out: UnitOutput, directory: int | None) -> c.Cas
         "error_code": out.error_code,
         "task_success": cast("int | None", scores.get("task_success")),
         "scores": scores,
-        "hints": hints,
+        "hints": list(dict.fromkeys(hints)),
         "product_latency_ms": out.product_latency_ms,
         "attempts": out.attempts,
         "calls_complete": out.calls_complete,
-        "calls": out.calls,
+        "calls": calls,
         "answer_sha256": digest,
         "prompt_version": out.prompt_version,
         "schema_version": out.schema_version,

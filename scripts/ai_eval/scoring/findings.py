@@ -77,7 +77,7 @@ def score(
     hits = 0
     for i, ref in matches.items():
         terms = refs[ref]["match_terms"]
-        if any(contains_term(items[i][field], terms) for field in ("summary", "detail")):
+        if any(contains_term(items[i].get(field) or "", terms) for field in ("summary", "detail")):
             hits += 1
             hints.append("claim_term_hit")
         else:

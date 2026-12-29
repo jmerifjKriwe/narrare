@@ -12,16 +12,19 @@ or maintainer promotion changes a shipped default.
 - **Product path (`app`):** `fake` and the loopback `stand-in` exercise the
   real path in a throwaway database. Their forms (`product-fake` and
   `product-stand-in`) are technical proofs. The `environment` mode uses an
-  operator's explicitly named local model (`product`). These are app adapter
-  modes; the current `run` CLI exposes `fake` and `openai-compatible`.
+  operator's explicitly named local model (`product`). Use `--adapter app`
+  with `--provider fake`, `stand-in`, or `environment` for all three knowledge
+  tasks and for rewrite.
 - **Portable (`openai-compatible`, form `portable-raw`):** replays exported
   requests against a local endpoint without the app, repair or retry. It is
   evidence for the portable path and does not stand in for `product`.
 
 Local model modes require both `--base-url` and `--model`; neither is inferred.
 Only `127.0.0.1`, `localhost` and `::1` are admitted. There is no remote-target
-override. The runner prints the plan before any request, reserves the safe
-call bound of each unit, and records `limit_reached` rather than starting a
+override, and `localhost` must resolve to loopback. Portable replay refuses
+`--api-key-env`. The runner prints the plan before any request. `--max-calls`
+defaults to the planned upper bound for knowledge; app rewrite requires an
+explicit limit. The runner reserves the safe call bound of each unit, and records `limit_reached` rather than starting a
 unit it cannot afford. Incomplete capture keeps its reservation and is
 reported explicitly. Unknown token counts or prices are not zeros.
 
@@ -43,8 +46,18 @@ and credentials. Local records under `runs/` are ignored by Git.
    on an isolated throwaway database. It proves product wiring, not quality.
 3. `just test-file scripts/tests/test_ai_eval_openai_adapter.py` exercises
    portable replay and validation in a copy of the Python package without the
-   app. It requires no product database or model and proves portability, not
-   quality.
+   app. The full file requires the isolated PostgreSQL/pgvector test database
+   service because it checks request export through the app. The standalone
+   copy needs no test database or model.
+
+To run standalone public validation, copy `scripts/__init__.py` and
+`scripts/ai_eval/` into a clean directory. With no active virtual environment,
+run from that directory:
+
+```bash
+PYTHONPATH=. uv run --no-project --with httpx --python 3.14 \
+  python -m scripts.ai_eval validate --channel published /path/to/record.public.json
+```
 
 For prompt work and development comparisons use `--split dev`. The separate
 held-out cases are public, may already appear in model training or tuning, and
@@ -62,7 +75,7 @@ comparison lists changed execution-layer paths, all other changed paths, and
 line and dependency-name counts from `uv.lock` between the two recorded
 commits. A changed name has an added, removed or modified lock entry; this is
 an inventory, not an attribution of cause. The commits must be available
-locally. With no `--out`, the comparison prints its table without writing a
+locally; a `-dirty` code version cannot supply that history. With no `--out`, the comparison prints its table without writing a
 file. Neutral measures such as answer length show increases and decreases.
 
 Generate `RESULTS.md` from public projections with `just ai-eval report`.
@@ -76,7 +89,8 @@ known limits.
 Export a local record with `just ai-eval export RUN.json`. A model ID is hashed
 by default. Use `--publish-model LABEL` for a public name, and optionally
 `--publish-fact FIELD LABEL` for a model revision, quantization, tokenizer or
-runtime. Publish labels are the operator's responsibility. A model name with a
+runtime. Publish labels are the operator's responsibility; both export and
+submission validation reject recognizable credentials. A model name with a
 dot or a colon must use a chosen permitted label or the default hash.
 
 Open a pull request that adds **one public projection** under `submissions/`.
@@ -105,3 +119,21 @@ the promoted record). For reproduction, the supporting record must have the
 same public compatibility key and be a different file brought by a different
 PR. Maintainers verify those PR attributions; the offline report checks the
 references and numbers recorded in the manifest.
+
+## Binding handover before replacing an execution path
+
+Complete **Parts A and B before the first pull request** that replaces an
+execution path. Keep the old commit runnable in its own worktree with its
+`uv.lock` and record its code revision, lock digest, dataset fingerprint and
+scorer versions. Prove matching PostgreSQL, pgvector and schema revision on
+old and new. Run every knowledge task on both commits with identical
+stand-in answers, then compare the paired records, naming the exact allowed
+differences (execution path, code revision and lock digest only when it
+differs). Resolve unrelated file or dependency changes before proceeding.
+
+Complete **Part C before removing the old path**, with separate Owner approval
+for the model, loopback target, repetitions and split. Interleave old and
+candidate runs on identical cases, compare the paired records, and retain
+both tallies from the human consistency checks. If the database state changes,
+establish the evidence again on both sides. The offline proofs do not satisfy
+Part C.

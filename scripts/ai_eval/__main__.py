@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import math
 import os
+import platform
 import socket
 import stat
 import sys
@@ -15,7 +15,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 from unittest.mock import patch
-from urllib.parse import urlsplit
 
 from . import contract as c
 from . import runner
@@ -33,7 +32,8 @@ from .report import (
     load_curated,
     write_report,
 )
-from .validate import read_checked, validate_file
+from .target import checked_target
+from .validate import InvalidRecordError, check_run_metadata, read_checked, validate, validate_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -124,31 +124,20 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _guard(args: argparse.Namespace) -> None:
-    if args.ram_gb is not None and (
-        not math.isfinite(float(args.ram_gb)) or float(args.ram_gb) <= 0
-    ):
-        raise ValueError("invalid_ram")
     if args.repetitions < 1 or (args.max_calls is not None and args.max_calls < 0):
         raise ValueError("invalid_plan")
     if (args.adapter == "openai-compatible" or args.provider == "environment") and (
         not args.base_url or not args.model
     ):
         raise ValueError("missing_target")
+    if args.adapter == "openai-compatible" and args.api_key_env is not None:
+        raise InvalidRecordError("unsupported_key_option")
     if args.base_url is not None:
-        url = urlsplit(str(args.base_url))
-        if (
-            url.scheme not in ("http", "https")
-            or url.hostname not in ("127.0.0.1", "localhost", "::1")
-            or url.username is not None
-            or url.port == 0
-            or "\\" in args.base_url
-            or url.query
-            or url.fragment
-            or any(ord(ch) <= 32 for ch in args.base_url)
+        checked_target(args.base_url, args.model or args.adapter)
+    if args.adapter == "app":
+        if args.provider not in ("fake", "stand-in", "environment") or (
+            args.task == c.REWRITE and args.max_calls is None
         ):
-            raise ValueError("invalid_target")
-    if args.adapter == "app" and args.task == c.REWRITE:
-        if args.provider not in ("fake", "stand-in", "environment") or args.max_calls is None:
             raise ValueError("invalid_app_plan")
     elif args.adapter not in ("fake", "openai-compatible") or args.provider is not None:
         raise ValueError("unsupported_adapter")
@@ -164,6 +153,7 @@ async def _fake(
     declared: dict[str, str] | None = None,
     note: str = "",
     raw: Path | None = None,
+    code_version: str,
 ) -> c.RunRecord:
     from .adapters.fake import FakeAdapter
 
@@ -180,12 +170,12 @@ async def _fake(
             "kind": adapter.kind,
             "form": adapter.form,
             "path": adapter.path,
-            "code_version": "unknown",
+            "code_version": code_version,
             "stream": False,
             "repair_retry": False,
         },
         declared={
-            "python": f"{sys.version_info.major}.{sys.version_info.minor}",
+            "python": platform.python_version(),
             **(declared or {}),
         },
         scorers={"domain": "1", "hygiene": "1"},
@@ -235,11 +225,12 @@ async def prove_harness() -> int:
         root = Path(tmp)
         published = root / "published"
         count = 0
+        code_version = runner.code_version()
         for task in (c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW):
             data = load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev")
             records: list[c.RunRecord] = []
             for behaviour in ("empty", "broken"):
-                record = await _fake(data, task, behaviour)
+                record = await _fake(data, task, behaviour, code_version=code_version)
                 check()
                 path = runner.write_record(record, root / "runs")
                 if validate_file(path, datasets_root=FIXTURES).problems:
@@ -261,14 +252,6 @@ async def prove_harness() -> int:
 
 
 async def _run(args: argparse.Namespace) -> int:
-    _guard(args)
-    data = load_dataset(
-        FIXTURES,
-        args.dataset,
-        task=args.task,
-        split=args.split,
-        langs=tuple(args.lang) if args.lang else None,
-    )
     declared = {
         key: value
         for key, value in {
@@ -282,6 +265,16 @@ async def _run(args: argparse.Namespace) -> int:
         }.items()
         if value is not None
     }
+    check_run_metadata(args.note, declared)
+    _guard(args)
+    code_version = runner.code_version()
+    data = load_dataset(
+        FIXTURES,
+        args.dataset,
+        task=args.task,
+        split=args.split,
+        langs=tuple(args.lang) if args.lang else None,
+    )
     if args.adapter == "app":
         from .adapters.app import AppAdapter
 
@@ -296,7 +289,7 @@ async def _run(args: argparse.Namespace) -> int:
                 data,
                 repetitions=args.repetitions,
                 variant=args.variant,
-                code_version="unknown",
+                code_version=code_version,
                 declared=declared,
                 scorers={"domain": "1", "hygiene": "1"},
                 max_calls=args.max_calls,
@@ -316,7 +309,7 @@ async def _run(args: argparse.Namespace) -> int:
             data,
             repetitions=args.repetitions,
             variant=args.variant,
-            code_version="unknown",
+            code_version=code_version,
             declared=declared,
             scorers={"domain": "1", "hygiene": "1"},
             max_calls=limit,
@@ -333,7 +326,11 @@ async def _run(args: argparse.Namespace) -> int:
             declared=declared,
             note=args.note,
             raw=args.keep_raw,
+            code_version=code_version,
         )
+    checked = validate(record, datasets_root=FIXTURES)
+    if checked.problems:
+        raise InvalidRecordError(", ".join(checked.problems))
     path = runner.write_record(record, args.out)
     print(f"errors={record['totals']['n_error']} record={path}")
     return 0
@@ -608,6 +605,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
+    except InvalidRecordError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except ExportWriteError:
         print("export_write_failed", file=sys.stderr)
         return ExportWriteError.exit_code

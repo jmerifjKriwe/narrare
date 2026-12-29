@@ -601,10 +601,113 @@ def test_jwt_in_version_field_is_blocked_even_when_its_syntax_matches(
 def test_normal_scorer_and_explicit_label_survive(record: c.RunRecord, tree: Path) -> None:
     record["scorers"] = {"domain_hygiene-v1": "1.0"}
     record["compatibility_key"] = c.compatibility_key(record)
-    label = "ghp_" + "a" * 36
+    label = "Public_Model-v1"
     projection = _project(record, tree, label)
     assert projection["scorers"] == record["scorers"]
     assert projection["model"]["id"] == label
+
+
+@pytest.mark.parametrize("field", ["id", "revision", "quantization", "tokenizer", "runtime"])
+def test_known_credentials_in_explicit_labels_are_refused(
+    record: c.RunRecord, tree: Path, field: str
+) -> None:
+    label = "ghp_" + "Z" * 36
+    with pytest.raises(ValueError, match=rf"secret:model\.{field}") as denied:
+        if field == "id":
+            _project(record, tree, label)
+        else:
+            _project(record, tree, facts={field: label})
+    assert label not in str(denied.value)
+    projection = _project(record, tree)
+    projection["model"][field] = label
+    projection["public_key"] = c.public_key(projection)
+    checked = validate(projection, datasets_root=tree, channel="submissions")
+    assert checked.problems == (f"secret:model.{field}",)
+
+
+def test_local_metadata_codes_and_origin_are_closed(record: c.RunRecord, tree: Path) -> None:
+    record["cases"][0]["hints"] = ["synthetic prose"]
+    record["limitations"] = ["synthetic prose"]
+    record["model"]["origin"]["id"] = "synthetic prose"
+    record["model"]["origin"]["foreign"] = "declared"
+    problems = validate(record, datasets_root=tree).problems
+    assert set(problems) == {
+        "invalid_content:cases[0].hints",
+        "invalid_content:limitations",
+        "invalid_content:model.origin.id",
+        "invalid_content:model.origin.<field>",
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "17.12 (This is private manuscript text)",
+        "17.12 (Debian 17.12-1.pgdg12+1 extra text)",
+        "17.12 (Debian 17.13-1.pgdg12+1)",
+    ],
+)
+def test_export_rejects_unrecognized_postgres_suffixes(
+    record: c.RunRecord, tree: Path, value: str
+) -> None:
+    record["environment"]["postgres"] = value
+    record["compatibility_key"] = c.compatibility_key(record)
+    with pytest.raises(ValueError) as denied:
+        _project(record, tree)
+    assert str(denied.value) == "invalid_content:environment.postgres"
+    assert not (tree.parent / "published").exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "17.12 (This is private manuscript text)",
+        "17.12 (Debian 17.12-1.pgdg12+1 extra text)",
+        "17.12 (Debian 17.13-1.pgdg12+1)",
+    ],
+)
+def test_submission_rejects_unrecognized_postgres_suffixes(
+    record: c.RunRecord, tree: Path, value: str
+) -> None:
+    projection = _project(record, tree)
+    projection["environment"]["postgres"] = value
+    projection["public_key"] = c.public_key(projection)
+    candidate = tree.parent / "candidate.public.json"
+    candidate.write_bytes(c.canonical_json(projection))
+    assert validate_file(candidate, datasets_root=tree, channel="submissions") == (
+        "inconsistent",
+        ("invalid_content:environment.postgres",),
+    )
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["17.12", "17.12 (Debian 17.12-1.pgdg12+1)", "19.0 (Debian 19.0-2.pgdg13+1)"],
+)
+def test_public_postgres_versions_are_preserved_verbatim(
+    record: c.RunRecord, tree: Path, version: str
+) -> None:
+    record["environment"]["postgres"] = version
+    record["compatibility_key"] = c.compatibility_key(record)
+    projection = _project(record, tree)
+    assert projection["environment"]["postgres"] == version
+    assert validate(projection, datasets_root=tree, channel="submissions").problems == ()
+
+
+def test_real_version_formats_preserve_exact_database_identity(
+    record: c.RunRecord, tree: Path
+) -> None:
+    environment = record["environment"]
+    environment["python"] = "3.14.6"
+    environment["postgres"] = "17.12 (Debian 17.12-1.pgdg12+1)"
+    environment["schema_revision"] = "a3f7c2d19e64"
+    record["compatibility_key"] = c.compatibility_key(record)
+    before = _project(record, tree)
+    assert before["environment"]["postgres"] == environment["postgres"]
+    environment["postgres"] = "17.12 (Debian 17.12-2.pgdg12+1)"
+    record["compatibility_key"] = c.compatibility_key(record)
+    after = _project(record, tree)
+    assert before["public_key"] != after["public_key"]
 
 
 @pytest.mark.parametrize("stage", ["mkdir", "replace"])

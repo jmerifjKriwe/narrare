@@ -9,18 +9,17 @@ import platform
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
-from urllib.parse import urlsplit
 
 import httpx
 
 from .. import contract as c
+from ..target import checked_target, replay_boundary
 from .base import Conditions, UnitOutput
 
 if TYPE_CHECKING:
     from ..dataset import Dataset, Unit
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-LOOPBACK = ("127.0.0.1", "localhost", "::1")
 KNOWLEDGE = (c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW)
 REQUEST_FIELDS: frozenset[str] = frozenset(
     (
@@ -38,29 +37,6 @@ REQUEST_FIELDS: frozenset[str] = frozenset(
 
 def _number(value: object) -> TypeGuard[int | float]:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
-
-
-def _checked_target(base_url: object, model: object) -> tuple[str, str]:
-    if not isinstance(base_url, str) or not isinstance(model, str):
-        raise ValueError("missing_target")
-    if not base_url.strip() or not model.strip():
-        raise ValueError("missing_target")
-    try:
-        parts = urlsplit(base_url)
-        if (
-            parts.scheme not in ("http", "https")
-            or parts.hostname not in LOOPBACK
-            or parts.username is not None
-            or parts.port == 0
-            or "\\" in base_url
-            or "?" in base_url
-            or "#" in base_url
-            or any(ord(char) <= 32 or ord(char) == 127 for char in base_url)
-        ):
-            raise ValueError
-    except ValueError:
-        raise ValueError("invalid_target") from None
-    return base_url.rstrip("/"), model
 
 
 def _checked_body(body: object) -> dict[str, object]:
@@ -430,11 +406,11 @@ class OpenAICompatibleAdapter:
     path = "portable"
 
     def __init__(self, base_url: str, model: str, *, timeout_s: float = 120.0) -> None:
-        checked_url, checked_model = _checked_target(base_url, model)
+        checked_url, self._port = checked_target(base_url, model)
         if not _number(timeout_s) or float(timeout_s) <= 0:
             raise ValueError("invalid_timeout")
         self.base_url = checked_url
-        self.model = checked_model
+        self.model = model
         self.timeout_s = float(timeout_s)
         self._endpoint = checked_url + "/chat/completions"
         self._requests: dict[str, dict[str, object]] | None = None
@@ -613,6 +589,7 @@ class OpenAICompatibleAdapter:
         status: int | None = None
         try:
             with (
+                replay_boundary(self._port),
                 httpx.Client(
                     timeout=self.timeout_s,
                     follow_redirects=False,
@@ -690,7 +667,7 @@ class OpenAICompatibleAdapter:
         )
 
     async def run_unit(self, unit: Unit, repetition: int) -> UnitOutput:
-        if repetition != 1:
+        if repetition < 1:
             raise ValueError("invalid_repetition")
         payload = self._request_for(unit)
         recorded = cast("dict[str, object]", payload["body"])
@@ -716,6 +693,8 @@ class OpenAICompatibleAdapter:
             raise ValueError("unsupported_task")
         task = dataset.units[0].task
         self.prepare(task, dataset_id=dataset.id, split=dataset.split)
+        for unit in dataset.units:
+            self._request_for(unit)
         from .. import runner
 
         return await runner.run(

@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from .. import contract as c
 from ..runner import IsolationError, repository_root
-from .app import BOUNDS, LOOPBACK, checked_database, checked_target
+from ..target import check_socket, checked_target
+from .app import BOUNDS, checked_database
 from .base import UnitOutput
 
 if TYPE_CHECKING:
@@ -60,17 +61,7 @@ def _write(protocol: TextIO, op: str, **fields: Any) -> None:
 
 def _network_boundary(ports: set[int]) -> None:
     def guard(event: str, args: tuple[Any, ...]) -> None:
-        # Check both DNS and the actual socket address, including redirected SDK calls.
-        if event in ("socket.getaddrinfo", "socket.gethostbyname") and args[0] not in LOOPBACK:
-            raise OSError("non_loopback_dns")
-        if event == "socket.connect":
-            address = args[1]
-            if (
-                not isinstance(address, tuple)
-                or address[0] not in ("127.0.0.1", "::1")
-                or address[1] not in ports
-            ):
-                raise OSError("non_loopback_connection")
+        check_socket(event, args, ports)
 
     sys.addaudithook(guard)
 

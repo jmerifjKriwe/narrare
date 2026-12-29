@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 from typing import cast
 
 from . import contract as c
-from .validate import publish_label, read_checked, validate
+from .validate import InvalidRecordError, has_secret, publish_label, read_checked, validate
 
 published_dir = Path("docs/superpowers/reports/ai-eval/published")
 
@@ -29,17 +29,21 @@ def export(
 ) -> Path:
     checked, raw = read_checked(record_path, datasets_root=datasets_root, channel="local")
     if checked.problems:
-        raise ValueError(f"{record_path.name}: {', '.join(checked.problems)}")
+        problems = ", ".join(checked.problems)
+        if has_secret(record_path.name) or any(p.startswith("secret:") for p in checked.problems):
+            raise InvalidRecordError(problems)
+        raise ValueError(f"{record_path.name}: {problems}")
     record = cast("c.RunRecord", raw)
     model = record["model"]
     facts = publish_facts or {}
-    for key, value in facts.items():
-        if key not in c.MODEL_FACTS[2:]:
-            raise ValueError(f"{record_path.name}: invalid_label:model.<field>")
-        if not publish_label(value):
-            raise ValueError(f"{record_path.name}: invalid_label:model.{key}")
-    if publish_model is not None and not publish_label(publish_model):
-        raise ValueError(f"{record_path.name}: invalid_label:model.id")
+    if facts.keys() - set(c.MODEL_FACTS[2:]):
+        raise InvalidRecordError("invalid_label:model.<field>")
+    labels = facts if publish_model is None else {**facts, "id": publish_model}
+    for key, label in labels.items():
+        if has_secret(label):
+            raise InvalidRecordError(f"secret:model.{key}")
+        if not publish_label(label):
+            raise InvalidRecordError(f"invalid_label:model.{key}")
     projection: dict[str, object] = {
         key: value for key, value in record.items() if key not in ("note", "compatibility_key")
     }
@@ -54,7 +58,7 @@ def export(
     projection["public_key"] = c.public_key(projection)
     result = validate(projection, datasets_root=datasets_root, channel="published")
     if result.problems:
-        raise ValueError(f"{record_path.name}: {', '.join(result.problems)}")
+        raise InvalidRecordError(", ".join(result.problems))
     target = out_dir / f"{record_path.stem}.public.json"
     try:
         out_dir.mkdir(parents=True, exist_ok=True)

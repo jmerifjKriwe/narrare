@@ -517,3 +517,68 @@ def test_a_report_refuses_an_existing_non_directory_channel(
     assert cli.main(["report", "--root", str(records.reports)]) == 2
     assert not (records.reports / "RESULTS.md").exists()
     assert "synthetic obstruction" not in capsys.readouterr().err
+
+
+def test_cli_records_capture_clean_revisions_and_dirty_state(
+    revisions: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import runner
+
+    checkout = tmp_path / "synthetic-git"
+    monkeypatch.setattr(runner, "repository_root", lambda: checkout)
+
+    def run(label: str) -> Path:
+        out = tmp_path / label
+        assert (
+            cli.main(
+                [
+                    "run",
+                    "--adapter",
+                    "fake",
+                    "--variant",
+                    "empty",
+                    "--dataset",
+                    "knowledge-v1",
+                    "--task",
+                    c.EXTRACTION,
+                    "--split",
+                    "dev",
+                    "--lang",
+                    "en",
+                    "--out",
+                    str(out),
+                ]
+            )
+            == 0
+        )
+        [path] = out.glob("*.json")
+        return path
+
+    a, b = revisions
+    _git(checkout, "switch", "--detach", a)
+    left = run("before")
+    _git(checkout, "switch", "--detach", b)
+    right = run("after")
+    assert json.loads(left.read_bytes())["execution"]["code_version"] == a
+    assert json.loads(right.read_bytes())["execution"]["code_version"] == b
+    comparison = tmp_path / "comparison.json"
+    assert (
+        cli.main(
+            [
+                "compare",
+                str(left),
+                str(right),
+                "--allow",
+                "execution.code_version",
+                "--out",
+                str(comparison),
+            ]
+        )
+        == 0
+    )
+    changes = json.loads(comparison.read_bytes())["uncontrolled_changes"]
+    assert changes["execution_layer"] == ["app/kernel/llm/synthetic.py"]
+    (checkout / "other.md").write_text("dirty", encoding="utf-8")
+    dirty = run("dirty")
+    assert json.loads(dirty.read_bytes())["execution"]["code_version"] == f"{b}-dirty"
+    assert cli.main(["compare", str(right), str(dirty), "--allow", "execution.code_version"]) == 2

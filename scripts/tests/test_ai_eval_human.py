@@ -660,7 +660,7 @@ def test_markdown_in_a_take_stays_inside_the_literal_block(
     assert "    First line.\n    ![Synthetic marker](local-image.png)" in sheet
 
 
-async def test_unknown_run_hint_is_not_rendered_as_markdown(tmp_path: Path) -> None:
+async def test_unknown_run_hint_is_refused_before_sheet_creation(tmp_path: Path) -> None:
     run = await sample(tmp_path, "unknown-hint", c.INTERVIEW)
     planted = "![Synthetic metadata](local-image.png)"
     for i, case in enumerate(run.record["cases"]):
@@ -670,10 +670,11 @@ async def test_unknown_run_hint_is_not_rendered_as_markdown(tmp_path: Path) -> N
         case["answer_sha256"] = hashlib.sha256(c.canonical_json(view)).hexdigest()
         case["hints"].append(planted)
     put(run.file, run.record)
-    out = human.prepare_knowledge(
-        run.file, run.raw, n=1, seed=3, out_dir=private(tmp_path, "review-hint")
-    )
-    assert planted not in (out / "sheet-1.md").read_text()
+    out = private(tmp_path, "review-hint")
+    with pytest.raises(human.HumanError, match="invalid_run:") as denied:
+        human.prepare_knowledge(run.file, run.raw, n=1, seed=3, out_dir=out)
+    assert planted not in str(denied.value)
+    assert not list(out.iterdir())
 
 
 @pytest.mark.parametrize("difference", ["seed", "runs"])

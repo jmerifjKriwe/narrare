@@ -199,7 +199,7 @@ async def test_the_replayed_request_carries_roles_schema_and_streaming(
     product["execution"].update(kind="app", form="product")
     with pytest.raises(ValueError, match="execution\\.form"):
         compare(record, product, allow=("execution.form", "execution.kind", "execution.path"))
-    valid_record(tmp_path, record)
+    portable_submission(tmp_path, record)
 
 
 async def test_a_streamed_answer_is_assembled_and_scored(tmp_path: Path) -> None:
@@ -354,10 +354,10 @@ async def test_valid_json_with_the_wrong_answer_shape_is_wrong_shape(
     for case in record["cases"]:
         [call] = case["calls"]
         assert call["outcome"] == "error"
-        assert call["error_code"] == "wrong_shape"
+        assert call["error_code"] == "wrong-shape"
         assert case["scores"]["json_valid"] is None
         assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
-    valid_record(tmp_path, record)
+    portable_submission(tmp_path, record)
 
 
 async def test_a_wrong_path_or_status_is_a_transport_error(tmp_path: Path) -> None:
@@ -425,11 +425,11 @@ async def test_invalid_json_is_an_error_not_a_repaired_answer(tmp_path: Path) ->
         assert case["calls_complete"] is True
         assert len(case["calls"]) == 1
         assert case["calls"][0]["outcome"] == "error"
-        assert case["calls"][0]["error_code"] == "invalid_json"
+        assert case["calls"][0]["error_code"] == "invalid-json"
         assert case["scores"]["json_valid"] is None
         assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
     assert record["totals"]["error_rate"] == 1
-    valid_record(tmp_path, record)
+    portable_submission(tmp_path, record)
 
 
 def _fixture_copy(tmp_path: Path, folder: str = "fixtures") -> Path:
@@ -648,3 +648,136 @@ def test_the_core_runs_without_the_app_in_isolated_mode(tmp_path: Path) -> None:
     assert len(record["cases"]) == 12
     assert all(case["calls_complete"] for case in record["cases"])
     assert importlib.util.find_spec("app") is not None
+
+
+@pytest.mark.parametrize("split", ["dev", "all"])
+async def test_replay_preflights_all_requests_before_contacting_the_stand_in(
+    split: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = load_dataset(FIXTURES, "knowledge-v1", task=c.EXTRACTION, split=split)
+    if split == "dev":
+        # The complete prefix must not be sent even when only the last file is missing.
+        copied = tmp_path / "knowledge-v1" / "requests" / "dev"
+        shutil.copytree(REQUESTS, copied)
+        export_path(data.units[-1].case_id, copied).unlink()
+        monkeypatch.setattr(portable_module, "FIXTURES", tmp_path)
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        with pytest.raises(ValueError, match="request_mismatch"):
+            await run_adapter(adapter, data)
+        assert vendor.received == []
+
+
+async def test_replay_sends_each_repetition_once() -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = load_dataset(FIXTURES, "knowledge-v1", task=c.EXTRACTION, split="dev", langs=("en",))
+    with chat_vendor() as vendor:
+        vendor.set_answer(EMPTY)
+        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model")
+        record = await adapter.run(
+            data,
+            repetitions=2,
+            variant="portable",
+            code_version="unknown",
+            declared={},
+            scorers={"domain": "1"},
+            max_calls=2 * len(data.units),
+        )
+        expected = [load_export(u.case_id)["body"] for u in data.units for _ in range(2)]
+        assert [request["body"] for request in vendor.received] == [
+            cast("dict[str, object]", body) | {"model": "synthetic-model"} for body in expected
+        ]
+    assert record["totals"]["n_error"] == 0
+    assert all(case["calls_complete"] and len(case["calls"]) == 1 for case in record["cases"])
+
+
+async def test_replay_with_located_quotes_and_null_detail() -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    data = load_dataset(FIXTURES, "knowledge-v1", task=c.CONSISTENCY, split="dev", langs=("en",))
+    with chat_vendor() as vendor:
+        vendor.set_answer(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "summary": "Conflicting accounts",
+                            "detail": None,
+                            "quotes": [
+                                {"quote": "Fenja was exactly twelve years old."},
+                                {"quote": "Fenja was fourteen years old."},
+                            ],
+                        }
+                    ]
+                }
+            )
+        )
+        record = await run_adapter(
+            OpenAICompatibleAdapter(vendor.base_url, "synthetic-model"), data
+        )
+    case = next(case for case in record["cases"] if case["case_id"] == "con-01-en")
+    assert case["outcome"] == "ok"
+    assert case["scores"]["quote_pairs_without_claim"] == 1
+
+
+def test_localhost_resolving_outside_loopback_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    def resolve(*args: object, **kwargs: object) -> list[object]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("192.0.2.1", 8765))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    with pytest.raises(ValueError, match="invalid_target"):
+        OpenAICompatibleAdapter("http://localhost:8765/v1", "synthetic-model")
+
+
+def test_portable_cli_refuses_key_env_before_contact(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.kernel.testing.vendor import chat_vendor
+
+    with chat_vendor() as vendor:
+        assert (
+            cli.main(
+                [
+                    "run",
+                    "--adapter",
+                    "openai-compatible",
+                    "--api-key-env",
+                    "SYNTHETIC_KEY",
+                    "--dataset",
+                    "knowledge-v1",
+                    "--task",
+                    c.EXTRACTION,
+                    "--split",
+                    "dev",
+                    "--variant",
+                    "portable",
+                    "--base-url",
+                    vendor.base_url,
+                    "--model",
+                    "synthetic-model",
+                    "--out",
+                    str(tmp_path),
+                ]
+            )
+            == 2
+        )
+        assert vendor.received == []
+    assert "unsupported_key_option" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def portable_submission(tmp_path: Path, record: RunRecord) -> None:
+    from scripts.ai_eval.export import export
+    from scripts.ai_eval.report import build_report
+
+    local = runner.write_record(record, tmp_path)
+    submissions = tmp_path / "submissions"
+    projection = export(local, datasets_root=FIXTURES, out_dir=submissions)
+    assert validate_file(projection, datasets_root=FIXTURES, channel="submissions").problems == ()
+    report = build_report(tmp_path / "published", submissions, [], datasets_root=FIXTURES)
+    assert f"`{projection.name}` | submissions |" in report
+    assert "portable-raw" in report

@@ -86,6 +86,20 @@ async def run_record(
     )
 
 
+def assert_stand_in_submission(tmp_path: Path, root: Path, record: c.RunRecord) -> None:
+    from scripts.ai_eval.export import export
+    from scripts.ai_eval.report import build_report
+
+    local = runner.write_record(record, tmp_path)
+    assert validate_file(local, datasets_root=root).problems == ()
+    submissions = tmp_path / "submissions"
+    projection = export(local, datasets_root=root, out_dir=submissions)
+    assert validate_file(projection, datasets_root=root, channel="submissions").problems == ()
+    report = build_report(tmp_path / "published", submissions, [], datasets_root=root)
+    assert f"`{projection.name}` | submissions |" in report
+    assert "product-stand-in" in report
+
+
 @pytest.mark.parametrize("task", [c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW])
 async def test_the_fake_provider_run_answers_every_unit(task: str, tmp_path: Path) -> None:
     root, data = _fixture_pair(tmp_path, task)
@@ -107,15 +121,16 @@ async def test_an_interview_turn_without_a_proposal_is_an_abstention(tmp_path: P
     case = record["cases"][0]
     assert case["outcome"] == "abstain"
     assert "no_proposal" in case["hints"]
-    assert validate_file(runner.write_record(record, tmp_path), datasets_root=root).problems == ()
+    assert_stand_in_submission(tmp_path, root, record)
 
 
-async def test_consistency_scores_the_evidence_filed_by_the_product() -> None:
+@pytest.mark.parametrize("summary", ["Fenja's age changes", "Conflicting accounts"])
+async def test_consistency_scores_the_evidence_filed_by_the_product(summary: str) -> None:
     answer = json.dumps(
         {
             "items": [
                 {
-                    "summary": "Fenja's age changes",
+                    "summary": summary,
                     "detail": None,
                     "quotes": [
                         {"quote": "Fenja was exactly twelve years old."},
@@ -130,6 +145,7 @@ async def test_consistency_scores_the_evidence_filed_by_the_product() -> None:
     assert case["outcome"] == "ok"
     assert case["scores"]["passages_located_rate"] == 1
     assert case["scores"]["evidence_valid_rate"] == 1
+    assert case["scores"]["quote_pairs_without_claim"] == int(summary == "Conflicting accounts")
 
 
 async def test_the_stand_in_records_the_request_with_roles_and_schema() -> None:
@@ -179,16 +195,22 @@ async def test_a_rolled_back_first_attempt_is_detected_when_the_second_succeeds(
     ]
 
 
-async def test_a_failed_job_keeps_all_booked_attempts_and_a_partial_snapshot() -> None:
+async def test_a_failed_job_keeps_all_booked_attempts_and_a_partial_snapshot(
+    tmp_path: Path,
+) -> None:
+    root, data = _fixture_pair(tmp_path, c.EXTRACTION)
     with AppAdapter(c.EXTRACTION, provider="stand-in", stand_in_answers=("Prose.",)) as adapter:
-        case = (await run_record(adapter))["cases"][0]
+        record = await run_record(adapter, count=2, data=data)
+        case = record["cases"][0]
         assert adapter.usage_snapshot["calls"] == 2
-        assert adapter.booked_calls == len(adapter.requests) == 4
+        assert adapter.booked_calls == 4
+        assert len(adapter.requests) == 4 * len(data.units)
     assert case["outcome"] == "error"
     assert case["error_code"] == "task_failed"
     assert case["attempts"] == 2
     assert case["calls_complete"]
     assert [call["outcome"] for call in case["calls"]] == ["error"] * 4
+    assert_stand_in_submission(tmp_path, root, record)
 
 
 async def test_every_audit_booking_of_an_interview_turn_is_listed() -> None:
@@ -776,3 +798,65 @@ async def test_mixed_model_config_hashes_refuse_the_record(monkeypatch: pytest.M
         monkeypatch.setattr(adapter, "_exchange", mixed)
         with pytest.raises(runner.IsolationError, match="mixed_model_config"):
             await run_record(adapter, count=2)
+
+
+@pytest.mark.parametrize("task", [c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW])
+def test_knowledge_cli_stand_in_reaches_record_and_private_sheet(task: str, tmp_path: Path) -> None:
+    from scripts.ai_eval import __main__ as cli
+
+    raw = tmp_path / "raw"
+    raw.mkdir(mode=0o700)
+    out = tmp_path / "runs"
+    assert (
+        cli.main(
+            [
+                "run",
+                "--adapter",
+                "app",
+                "--provider",
+                "stand-in",
+                "--dataset",
+                "knowledge-v1",
+                "--task",
+                task,
+                "--split",
+                "dev",
+                "--lang",
+                "en",
+                "--variant",
+                "cli",
+                "--out",
+                str(out),
+                "--keep-raw",
+                str(raw),
+            ]
+        )
+        == 0
+    )
+    [record] = out.glob("*.json")
+    assert cli.main(["validate", str(record)]) == 0
+    result = json.loads(record.read_bytes())
+    assert result["execution"]["form"] == "product-stand-in"
+    assert all(case["calls_complete"] and case["calls"] for case in result["cases"])
+    assert result["totals"]["n_error"] == 0
+    if task == c.CONSISTENCY:
+        sheet = tmp_path / "sheet"
+        sheet.mkdir(mode=0o700)
+        assert (
+            cli.main(
+                [
+                    "human",
+                    "prepare-knowledge",
+                    str(record),
+                    str(raw),
+                    "--n",
+                    "1",
+                    "--seed",
+                    "1",
+                    "--out",
+                    str(sheet),
+                ]
+            )
+            == 0
+        )
+        assert (sheet / "sheet-1.md").is_file()

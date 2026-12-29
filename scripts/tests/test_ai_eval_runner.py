@@ -632,3 +632,59 @@ async def test_real_scorers_receive_normalized_predictions(tree: Path):
     ]:
         record = await execute(dataset(tree, task), Answers("empty"))
         assert record["cases"][0]["scores"][metric] == want
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "problem"),
+    [
+        ("--note", "local email: sample@example.invalid", "invalid_content:note"),
+        ("--note", "https://example.invalid", "invalid_content:note"),
+        ("--note", "x" * 281, "invalid_content:note"),
+        ("--model", "ghp_" + "Z" * 36, "secret:model.id"),
+        ("--model-revision", "ghp_" + "Z" * 36, "secret:model.revision"),
+        ("--hardware-class", "unsupported", "invalid_content:environment.hardware_class"),
+    ],
+)
+def test_cli_refuses_invalid_metadata_before_loading_or_running(
+    flag: str,
+    value: str,
+    problem: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("invalid metadata reached the dataset loader")
+
+    monkeypatch.setattr(cli, "load_dataset", forbidden)
+    assert cli.main([*ARGS, flag, value]) == 2
+    diagnostic = capsys.readouterr().err
+    assert problem in diagnostic
+    assert value not in diagnostic
+
+
+def test_guides_document_the_migration_handover_and_portability() -> None:
+    for guide in ("scripts/ai_eval/README.md", "docs/superpowers/reports/ai-eval/README.md"):
+        text = (runner.repository_root() / guide).read_text(encoding="utf-8")
+        for requirement in (
+            "Parts A and B",
+            "first pull request",
+            "Part C",
+            "Owner approval",
+            "both tallies",
+            "test database",
+            "--channel published",
+            "--adapter app",
+            "--max-calls",
+            "PYTHONPATH=.",
+        ):
+            assert requirement in text, (guide, requirement)
+
+
+async def test_run_lists_each_hint_code_once(tree: Path) -> None:
+    class RepeatedHints(FakeAdapter):
+        async def run_unit(self, unit: Unit, repetition: int) -> UnitOutput:
+            base = await super().run_unit(unit, repetition)
+            return base._replace(hints=["ambiguous_surface", "ambiguous_surface"])
+
+    record = await execute(dataset(tree), RepeatedHints("empty"))
+    assert record["cases"][0]["hints"] == ["ambiguous_surface"]

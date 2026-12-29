@@ -16,10 +16,10 @@ from dataclasses import asdict
 from secrets import token_hex
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlsplit
 
 from .. import contract as c
-from ..runner import IsolationError, repository_root, run
+from ..runner import IsolationError, planned_calls, repository_root, run
+from ..target import checked_target
 from .base import Conditions, UnitOutput
 
 if TYPE_CHECKING:
@@ -29,29 +29,7 @@ if TYPE_CHECKING:
     from ..dataset import Dataset, Unit
 
 BOUNDS = {c.EXTRACTION: 4, c.CONSISTENCY: 4, c.INTERVIEW: 2, c.REWRITE: 1}
-LOOPBACK = ("127.0.0.1", "localhost", "::1")
 DB_PREFIX = "narrare_ai_eval"
-
-
-def checked_target(base_url: str | None, model: str | None) -> tuple[str, int]:
-    if not base_url or not model or not model.strip():
-        raise ValueError("missing_target")
-    try:
-        parts = urlsplit(base_url)
-        if (
-            parts.scheme not in ("http", "https")
-            or parts.hostname not in LOOPBACK
-            or parts.username is not None
-            or parts.port == 0
-            or "\\" in base_url
-            or "?" in base_url
-            or "#" in base_url
-            or any(ord(char) <= 32 or ord(char) == 127 for char in base_url)
-        ):
-            raise ValueError
-        return parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
-    except ValueError:
-        raise ValueError("invalid_target") from None
 
 
 def checked_database(database: str, prefix: str) -> str:
@@ -327,7 +305,7 @@ class AppAdapter:
         code_version: str,
         declared: dict[str, str],
         scorers: dict[str, str],
-        max_calls: int,
+        max_calls: int | None,
         limitations: tuple[str, ...] = (),
         keep_raw: Path | None = None,
         note: str = "",
@@ -343,6 +321,8 @@ class AppAdapter:
         limits = [*self.limitations, *limitations]
         if "revision" in declarations:
             limits.remove("model_revision_unknown")
+        if max_calls is None:
+            max_calls = planned_calls(dataset, self.task, repetitions, self)
         record = await run(
             dataset,
             self,
