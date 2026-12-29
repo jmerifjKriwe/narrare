@@ -1,6 +1,11 @@
 # PostgreSQL 19 migration design
 
-**Status:** Proposed; Task 1 documentation for review. The 2026-12-23 owner
+**Historical design — superseded on 2026-12-28.** The automated migration
+tool, promotion machinery and Task 6 were withdrawn. This document retains
+the original design and evidence; it does not describe the shipped workflow.
+See [the manual installation guide](../../user/install.md#moving-an-existing-installation-from-postgresql-17).
+
+**Original status:** Proposed; Task 1 documentation for review. The 2026-12-23 owner
 decisions authorize planning. The 2026-12-24 pilot used disposable resources
 and synthetic data; this record authorizes neither operation on real data
 nor a release. See [ADR-107](../../architecture/decisions/ADR-107-postgresql-major-upgrade.md).

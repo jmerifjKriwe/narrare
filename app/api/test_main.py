@@ -25,7 +25,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api import main
-from app.kernel.db.migrate import head_revision
+from app.kernel.db.migrate import MigrationRefused, head_revision
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import test_database as the_suite_database
 from app.kernel.db.testsupport import url_for
@@ -126,6 +126,25 @@ _MISSING = object()
 async def _database_ready_without_database(_database_url: str) -> None:
     """Stub readiness for lane/hook tests; the head check has its own gates."""
     return None
+
+
+async def test_startup_refuses_an_old_server_before_hooks_or_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def wrong_major(database_url: str) -> None:
+        assert database_url == main.DATABASE_URL
+        raise MigrationRefused("PostgreSQL 19 is required")
+
+    async def must_not_run(*args: object, **kwargs: object) -> None:
+        pytest.fail("startup went past the server-major check")
+
+    monkeypatch.setattr(main, "runtime_startup_checks", wrong_major)
+    monkeypatch.setattr(main, "verify_database_ready", must_not_run)
+    monkeypatch.setattr(main, "start_hooks", must_not_run)
+    monkeypatch.setattr(main, "start_worker", must_not_run)
+    with pytest.raises(MigrationRefused, match="PostgreSQL 19"):
+        async with main.lifespan(main.create_app()):
+            pytest.fail("a process on the wrong major must not serve requests")
 
 
 def test_verify_database_ready_runs_before_the_worker_starts(

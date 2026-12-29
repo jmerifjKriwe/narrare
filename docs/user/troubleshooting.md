@@ -16,11 +16,13 @@ missing extension, a key that the provider rejected, or a model that is no
 longer configured. The **System diagnostics** panel under **Settings → AI
 rules** reports the active driver and the last model test.
 
-The container's log carries the startup and request errors that never reach a
-page:
+Read the migration log first if Compose never started the app: database
+migration refusals are reported by `migrate` before `app` can start. The
+app log carries later startup and request errors that never reach a page:
 
 ```bash
-# compose
+# compose: migration first, then app if it started
+docker compose -f docker-compose.release.yml logs migrate
 docker compose -f docker-compose.release.yml logs -f app
 
 # single container
@@ -37,8 +39,8 @@ log for the named cause:
   part of the compose project; for your own database, confirm that the address
   is reachable from the Narrare container, not only from the host.
 - **A required extension is missing.** The migration command refuses with a
-  named message and names the missing extension; the app start itself only
-  checks the Alembic head. The database must provide `vector`, `pg_trgm` and
+  named message; read the migration log. The app checks both PostgreSQL major
+  19 and the Alembic head. The database must provide `vector`, `pg_trgm` and
   `unaccent`; a plain `postgres:19` image does not ship pgvector. Give the
   privileged migration role the right to create extensions, or let the
   platform create them beforehand; the runtime role never needs `CREATE`.

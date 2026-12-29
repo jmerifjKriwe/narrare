@@ -229,7 +229,7 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("migrate", help="migrate the database (the default)")
     retire = subparsers.add_parser(
-        "retire", help="set a former runtime role to NOLOGIN after a runtime probe"
+        "retire", help="set a former runtime role to NOLOGIN after a PostgreSQL 19 runtime probe"
     )
     retire.add_argument("--former", required=True, help="former runtime role to retire")
     return parser

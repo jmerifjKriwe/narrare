@@ -451,8 +451,14 @@ jobs:
           docker run -d --name ext-pg17 --network ext \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
             pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17
-          for _ in $(seq 1 60); do
-            docker exec ext-pg17 pg_isready -U narrare -d narrare && break
+          for attempt in $(seq 1 60); do
+            if docker exec ext-pg17 pg_isready -h ext-pg17 -p 5432 -U narrare -d narrare; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "PostgreSQL 17 did not become ready at ext-pg17:5432" >&2
+              exit 1
+            fi
             sleep 1
           done
           (

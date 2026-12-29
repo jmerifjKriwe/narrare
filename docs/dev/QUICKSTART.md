@@ -39,6 +39,77 @@ hold it; the derivation is recorded with the
 
 ## Run it
 
+**Existing PostgreSQL 17 development database?** Follow the move below before
+running `dev-setup`. Fresh checkouts can go straight to [Start the app](#start-the-app).
+
+### Development databases written by PostgreSQL 17
+
+Stop the dev app before the dump, and keep the old PostgreSQL 17 server
+running. Use the original Compose project name (from the running container's
+`com.docker.compose.project` label) as `project` in both blocks. Keep your
+existing `.env` and port settings. Save the original PostgreSQL 17 Compose
+file as `docker-compose.dev.pg17.yml` beside the current file. If you already
+updated the checkout, recover the original file from the revision you were
+running and reapply its local edits. Do not start the new file to take a
+dump. If the old server is stopped, start only `postgres` with the preserved
+file and project after confirming its binding to the original data volume.
+
+Run the first block in Bash from the checkout. It prints a unique private
+dump directory under your home directory (use a directory outside every Git
+checkout):
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+: "${project:?set this to the existing Compose project name}"
+archive=$(mktemp -d "$HOME/narrare-dev-pg17.XXXXXXXX")
+old=(docker compose -p "$project" -f docker-compose.dev.pg17.yml)
+version=$("${old[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')
+[[ "$version" =~ ^17[0-9]{4}$ ]]
+"${old[@]}" exec -T postgres \
+  pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner > "$archive/dev.dump"
+test -s "$archive/dev.dump"
+"${old[@]}" exec -T postgres pg_restore --list < "$archive/dev.dump" > /dev/null
+"${old[@]}" down
+printf 'Private dump directory: %s\n' "$archive"
+```
+
+Only after that succeeds, use the PostgreSQL 19 Compose file from the updated
+checkout. In Bash, set `archive` to the printed directory if you opened a new
+shell. Start only the new server. Prove its database is empty, then restore
+without historical ownership or ACLs: the new cluster does not have
+`narrare_app` yet. Only after the restore does `just dev-setup` (via `just
+db-init`) provision the runtime login and reapply grants.
+
+```bash
+set -euo pipefail
+: "${project:?set this to the same Compose project name}"
+: "${archive:?set this to the private dump directory}"
+test -s "$archive/dev.dump"
+export COMPOSE_PROJECT_NAME="$project"
+new=(docker compose -p "$project" -f docker-compose.dev.yml)
+"${new[@]}" up -d --wait postgres
+version=$("${new[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')
+[[ "$version" =~ ^19[0-9]{4}$ ]]
+test "$("${new[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc \
+  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0
+"${new[@]}" exec -T postgres \
+  pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  -U narrare -d narrare_v2_dev < "$archive/dev.dump"
+just dev-setup
+```
+
+Keep the old data volume until you have checked the restored development
+database. The Compose project does not delete the old volume automatically.
+`docker compose -f docker-compose.dev.yml down -v` removes the new
+`postgres_data_19` volume; use it only when discarding the new database.
+
+### Start the app
+
 ```bash
 cp .env.example .env   # the example configures no AI; a start without one is valid
 just dev-setup
@@ -60,48 +131,6 @@ Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
 `NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
 `NARRE_E2E_WEB_PORT`) to disjoint values so the compose stacks and the test
 server do not collide. See `.env.example` (Dev database ports).
-
-### Development databases written by PostgreSQL 17
-
-The development databases now run on PostgreSQL 19. A database written by 17
-stays in the old `<project>_postgres_data` volume; keep it and move its data in
-this order rather than deleting it. Stop the dev app (not PostgreSQL) and keep
-the old 17 server running for the dump. Run every block in `postgres` with
-`docker compose exec` so the configured container is used instead of a host
-port:
-
-```bash
-set -euo pipefail
-docker compose -f docker-compose.dev.yml up -d --wait postgres
-docker compose -f docker-compose.dev.yml exec -T postgres \
-  pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner > narrare_v2_dev.dump
-test -s narrare_v2_dev.dump
-docker compose -f docker-compose.dev.yml exec -T postgres \
-  pg_restore --list < narrare_v2_dev.dump > /dev/null
-docker compose -f docker-compose.dev.yml down
-```
-
-Only after a non-empty, listed dump exists, switch to the new compose file.
-Start only the new `postgres` service, prove its database is still empty, and
-restore inside the container before bringing the schema to head with
-`just dev-setup`:
-
-```bash
-set -euo pipefail
-docker compose -f docker-compose.dev.yml up -d --wait postgres
-test "$(docker compose -f docker-compose.dev.yml exec -T postgres \
-  psql -U narrare -d narrare_v2_dev -qAt -c \
-  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0
-docker compose -f docker-compose.dev.yml exec -T postgres \
-  pg_restore --exit-on-error --single-transaction --no-owner -U narrare -d narrare_v2_dev < narrare_v2_dev.dump
-just dev-setup
-```
-
-The old volume is not deleted automatically. Keep it until the restored
-development database looks right; when you deliberately no longer need it,
-remove it with `docker volume rm <project>_postgres_data`.
-`docker compose -f docker-compose.dev.yml down -v` removes `postgres_data_19`
-too, so use it only when discarding the new database as well.
 
 ## Daily gates
 

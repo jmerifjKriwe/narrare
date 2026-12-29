@@ -469,208 +469,277 @@ def _ordered(commands: str, *steps: str) -> None:
             pytest.fail(f"missing or out-of-order recovery step: {step}")
 
 
-def _release_start_blocks(section: str) -> tuple[str | None, str | None]:
-    blocks = _command_blocks(section)
-    return_block = next((block for block in blocks if "cp .env.pg17 .env" in block), None)
-    success_block = next(
-        (block for block in blocks if "docker compose -f docker-compose.release.yml ps" in block),
-        None,
-    )
-    return return_block, success_block
-
-
-def _require_release_start_blocks(section: str) -> tuple[str, str]:
-    return_block, success_block = _release_start_blocks(section)
-    assert return_block is not None, "missing return-to-17 start block"
-    assert success_block is not None, "missing PostgreSQL 19 success start block"
-    assert return_block != success_block
-    return return_block, success_block
-
-
-def test_new_installation_is_declared_and_the_move_is_explicit() -> None:
-    text = _read(INSTALL_DOC)
-    new = text.partition("## New installation")[2].partition("\n## ")[0]
-    move = text.partition("## Moving an existing installation from PostgreSQL 17")[2].partition(
-        "\n## "
+def _heading_section(text: str, heading: str) -> str:
+    start = re.search(rf"^{re.escape(heading)}\n", text, re.MULTILINE)
+    assert start is not None, f"missing section: {heading}"
+    return re.split(
+        r"^#{1," + str(len(heading.split()[0])) + r"} ",
+        text[start.end() :],
+        maxsplit=1,
+        flags=re.MULTILINE,
     )[0]
-    assert new and move
-    _ordered(
-        _commands(new),
-        "NARRE_NEW_INSTALLATION=true",
-        "docker compose -f docker-compose.release.yml up -d",
-        "docker compose -f docker-compose.release.yml up -d",
+
+
+def _move_section() -> str:
+    return _heading_section(
+        _read(INSTALL_DOC), "## Moving an existing installation from PostgreSQL 17"
     )
-    commands = _commands(move)
+
+
+def _manual_block(heading: str) -> str:
+    blocks = _command_blocks(_heading_section(_move_section(), f"### {heading}"))
+    assert len(blocks) == 1, f"expected one independent block for {heading}"
+    return blocks[0]
+
+
+@pytest.mark.parametrize(
+    ("heading", "writes_files"),
+    [
+        ("Keep the running configuration", True),
+        ("Stop the app and dump PostgreSQL 17", True),
+        ("Restore into an empty PostgreSQL 19 database", False),
+        ("Verify the restore", True),
+        ("Return before the PostgreSQL 19 app starts", True),
+        ("Start the PostgreSQL 19 stack", False),
+    ],
+)
+def test_manual_move_blocks_protect_their_own_execution(heading: str, writes_files: bool) -> None:
+    block = _manual_block(heading)
+    assert block.startswith("set -euo pipefail")
+    assert "compgen -e" in block
+    assert "^(NARRE_|POSTGRES_|COMPOSE_)" in block
+    if writes_files:
+        _ordered(block, "umask 077", "set -C")
+    if "config" in block:
+        assert not re.search(r"\bconfig\s*$", block, re.MULTILINE)
+
+
+def test_old_source_is_captured_before_stop_and_both_role_shapes_are_documented() -> None:
+    capture = _manual_block("Keep the running configuration")
     _ordered(
-        commands,
-        "set -euo pipefail",
-        "set -C",
-        "umask 077",
-        "test ! -e docker-compose.release.pg17.yml",
-        "test ! -e .env.pg17",
-        "cat docker-compose.release.yml > docker-compose.release.pg17.yml",
-        "cat .env > .env.pg17",
-        "chmod 600 docker-compose.release.pg17.yml .env.pg17",
-        "test ! -e pg17-1.counts",
-        "test ! -e narrare-pg17-1.dump",
-        "test ! -e /mnt/narrare-backup/narrare-pg17-1.dump",
-        "docker compose --env-file .env.pg17 -f docker-compose.release.pg17.yml stop app",
-        "> pg17-1.counts",
-        "test -s pg17-1.counts",
+        capture,
+        "mktemp -d",
+        "docker inspect",
+        "RepoDigests",
+        "PG_VERSION",
+        "current_database()",
+        "pg_get_userbyid",
+        "chmod 600",
+    )
+    assert "stop app" not in capture
+    move = _move_section()
+    _ordered(
+        move,
+        "### Keep the running configuration",
+        "### Stop the app and dump PostgreSQL 17",
+        "### Configure the new release",
+        "### Restore into an empty PostgreSQL 19 database",
+    )
+    config = " ".join(_heading_section(move, "### Configure the new release").split())
+    for term in (
+        "v0.10.2",
+        "only `NARRE_SECRET_KEY`",
+        "both default to `narrare`",
+        "Single-role source",
+        "Already split source",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "NARRE_MIGRATION_DATABASE_URL",
+        "NARRE_DB_USER",
+        "NARRE_DB_PASSWORD",
+        "different",
+        "NARRE_SECRET_KEY",
+        "NARRE_DB_NAME",
+        "NARRE_PORT",
+        "NARRE_IMAGE",
+        "NARRE_NEW_INSTALLATION",
+        "project",
+        "volume",
+    ):
+        assert term in config
+
+
+def test_manual_move_archives_off_host_before_shutting_down() -> None:
+    dump = _manual_block("Stop the app and dump PostgreSQL 17")
+    _ordered(
+        dump,
+        "mountpoint -q",
+        "mktemp -d",
+        "mktemp -d",
+        "SHOW server_version_num",
+        "stop app",
+        "SELECT (SELECT count(*) FROM novels)",
         "SHOW standard_conforming_strings",
-        "pg_dump -U narrare -d narrare --format=custom --no-owner > narrare-pg17-1.dump",
-        "test -s narrare-pg17-1.dump",
+        "pg_dump",
+        "--format=custom --no-owner",
+        "test -s",
         "pg_restore --list",
-        "cp narrare-pg17-1.dump /mnt/narrare-backup/narrare-pg17-1.dump",
-        "cmp narrare-pg17-1.dump /mnt/narrare-backup/narrare-pg17-1.dump",
-        "docker compose --env-file .env.pg17 -f docker-compose.release.pg17.yml down",
-        "docker compose -f docker-compose.release.yml up -d --wait postgres",
+        "cp ",
+        "cmp ",
+        "mv -T",
+        " down",
+    )
+    assert "down -v" not in dump
+    assert "pg_restore --list" in dump and "pg_restore --clean" not in dump
+
+
+def test_minimal_pg17_install_uses_a_new_owner_password() -> None:
+    config = " ".join(_heading_section(_move_section(), "### Configure the new release").split())
+    single_role = config.split("**Single-role source", 1)[1].split("**Already split source", 1)[0]
+    _ordered(
+        single_role,
+        "only `NARRE_SECRET_KEY`",
+        "both default to `narrare`",
+        "Keep the old owner name and recorded database name",
+        "new strong password",
+        "`POSTGRES_PASSWORD`",
+        "percent-encode that new password",
+        "`NARRE_MIGRATION_DATABASE_URL`",
+        "old password belongs only in the protected PostgreSQL 17 recovery settings",
+    )
+    assert "its effective password" not in single_role
+
+
+def test_manual_move_requires_empty_target_and_no_pending_jobs_before_app_start() -> None:
+    restore = _manual_block("Restore into an empty PostgreSQL 19 database")
+    _ordered(
+        restore,
+        "config --format json",
+        "up -d --wait postgres",
+        "SHOW server_version_num",
         "SELECT count(*) FROM pg_tables",
         "pg_restore --exit-on-error --single-transaction --no-owner --no-acl",
-        "test ! -e pg19-1.counts",
-        "> pg19-1.counts",
-        "diff -u pg17-1.counts pg19-1.counts",
+    )
+    verify = _manual_block("Verify the restore")
+    _ordered(
+        verify,
+        "SELECT (SELECT count(*) FROM novels)",
+        "diff -u",
         "SELECT count(*) FROM jobs WHERE status IN ('queued','running')",
-        "docker compose -f docker-compose.release.yml down",
-        "cp docker-compose.release.pg17.yml docker-compose.release.yml",
-        "cp .env.pg17 .env",
-        "chmod 600 .env",
     )
-    return_block, success_block = _require_release_start_blocks(move)
+    start = _manual_block("Start the PostgreSQL 19 stack")
     _ordered(
-        return_block,
-        "docker compose -f docker-compose.release.yml down",
-        "cp docker-compose.release.pg17.yml docker-compose.release.yml",
-        "cp .env.pg17 .env",
-        "chmod 600 .env",
-        "docker compose -f docker-compose.release.yml up -d",
+        start,
+        "config --format json",
+        ".services.app.image",
+        ".services.migrate.image",
+        ".volumes[.source].name",
+        "up -d",
+        " ps",
     )
+    assert ".env.pg17" not in start
+
+
+def test_manual_move_return_uses_the_running_digest_from_before_the_move() -> None:
+    move = _move_section()
+    rollback = _manual_block("Return before the PostgreSQL 19 app starts")
     _ordered(
-        success_block,
-        "docker compose -f docker-compose.release.yml up -d",
-        "docker compose -f docker-compose.release.yml ps",
+        rollback,
+        "previous-image",
+        " down",
+        ".env.pg17",
+        "export NARRE_IMAGE",
+        "config --format json",
+        ".services.app.image",
+        " pull",
+        " up -d",
     )
-    if "cp .env.pg17 .env" in success_block or "docker-compose.release.pg17.yml" in success_block:
-        pytest.fail("the PG19 success start must not use the old configuration")
-    if re.search(r"volume rm|down -v|--force", commands):
-        pytest.fail("the manual move never removes a volume")
-    joined = " ".join(move.lower().split())
+    assert "docker-compose.release.pg17.yml" in rollback
+    flat = " ".join(move.split())
     for term in (
-        "set -euo pipefail",
-        "noclobber",
-        "umask 077",
-        "do not put the new release digest there yet",
-        "only after the protected backups exist",
-        "now set the new release digest",
-        "brings back the old",
-        "never overwrite a backup",
-        "stop on any non-zero exit",
         "never start the app to test a restore",
-        "the dump must be non-empty",
-        "new file names on every attempt",
-        "never overwrite an earlier dump",
-        "stop and fix it",
-        "standard_conforming_strings",
-        "pgdata19",
-        "legacy-pgdata",
-        "prove it empty",
         "never restore over a non-empty database",
         "never delete a populated volume",
         "fresh empty",
-        "new named volume",
-        "diff",
         "provider access",
-        "return point — only before the 19 app starts",
-        "restore the old configuration from the protected backups",
-        "never copy onto the backups",
         "keep that same volume binding",
-        "bound to the volume restored above",
-        "next unused file suffix",
-        "do not rerun the backup-creation block",
-        "worker can write",
-        "not lossless",
         "no automatic data reconciliation from 19 back to 17",
-        "same-major app image change only",
+        "restore on 19",
         "never deletes it",
-        "restored successfully on a",
+        "independent restore check",
         "deliberate decision",
         "old stack stopped while the 19 stack runs",
-        "return to postgresql 17",
     ):
-        if term not in joined:
-            pytest.fail(f"missing manual move precaution: {term}")
-    upgrading = " ".join(text.partition("## Upgrading")[2].partition("\n## ")[0].lower().split())
-    for term in (
-        "check the actual postgresql 19 volume binding before replacing anything",
-        "carry that exact volume binding",
-        "confirm the binding again before",
-        "stale, already populated",
-    ):
-        if term not in upgrading:
-            pytest.fail(f"missing upgrade volume-binding precaution: {term}")
-    position = upgrading.find("must not overwrite its compose file here")
-    assert position >= 0
-    assert position < upgrading.find("cp docker-compose.release.yml docker-compose.previous.yml")
-    if "upgrade_postgres_17_to_19.sh" in text:
-        pytest.fail("the guide still names the removed migration tool")
+        assert term in flat
+
+
+def test_keep_the_legacy_volume_until_a_restore_and_a_deliberate_decision() -> None:
+    move = _move_section()
+    _ordered(
+        move, "independent restore check", "deliberate decision", "rm migrate", "docker volume rm"
+    )
+    assert "<project>_pgdata" not in move
+    assert "recreate an empty legacy volume" in " ".join(move.split())
+    assert not re.search(r"volume rm|down -v|--force", _commands(move))
+    decisions = _read(Path("docs/architecture/decisions/INDEX.md"))
+    assert "successful independent restore on 19, then a deliberate operator decision" in decisions
+    design = _read(Path("docs/superpowers/specs/2026-12-23-postgresql-19-design.md"))
+    assert "**Historical design" in design.partition("## Diagnostics")[0]
+    adr = _read(Path("docs/architecture/decisions/ADR-107-postgresql-major-upgrade.md"))
+    assert "**Historical status (2026-12-24):**" in adr
+    for heading in ("## Context", "## Decision"):
+        section = " ".join(_heading_section(adr, heading).split())
+        _ordered(section, "successful independent restore on 19", "then a deliberate decision")
+
+
+def test_quickstart_dumps_pg17_while_it_runs_inside_compose() -> None:
+    text = _read(Path("docs/dev/QUICKSTART.md"))
+    section = _heading_section(text, "### Development databases written by PostgreSQL 17")
+    assert text.index("### Development databases written by PostgreSQL 17") < text.index(
+        "just dev-setup"
+    )
+    dump, restore = _command_blocks(section)
+    _ordered(
+        dump,
+        "set -euo pipefail",
+        "umask 077",
+        "set -C",
+        "mktemp -d",
+        "docker-compose.dev.pg17.yml",
+        "SHOW server_version_num",
+        "pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner",
+        "test -s",
+        "pg_restore --list",
+        " down",
+    )
+    assert " up " not in dump and "stop postgres" not in dump
+    _ordered(
+        restore,
+        "set -euo pipefail",
+        "docker-compose.dev.yml",
+        "up -d --wait postgres",
+        "SHOW server_version_num",
+        "SELECT count(*) FROM pg_tables",
+        "pg_restore --exit-on-error --single-transaction --no-owner --no-acl",
+        "just dev-setup",
+    )
+    assert "127.0.0.1" not in dump + restore and " down -v" not in dump + restore
+
+
+def test_operational_pointers_use_the_live_major_and_migration_logs() -> None:
+    github = _read(Path("docs/architecture/github.md"))
+    assert "Postgres service (pinned by digest, `pg19`)" in github
+    install = " ".join(_read(INSTALL_DOC).split())
+    assert "`postgresql16` template is not compatible" in install
+    assert "the live postgresql 19 volume alone is not a backup" in install.lower()
     help_text = " ".join(_read(Path("docs/user/troubleshooting.md")).split())
-    for message in (
+    for term in (
+        "logs migrate",
+        "app checks both PostgreSQL major 19 and the Alembic head",
         "nothing declares this as a new installation",
         "legacy data volume",
-        "PostgreSQL 19",
         "in 18+, these Docker images",
         "standard_conforming_strings",
         "old PostgreSQL 17 volume",
         "server-version refusal",
     ):
-        if message not in help_text:
-            pytest.fail(f"no troubleshooting entry for: {message}")
-    for removed in (
+        assert term in help_text
+    for obsolete in (
         "upgrade_postgres_17_to_19.sh",
         "awaits its decision",
         "changed after its dump",
     ):
-        if removed in help_text:
-            pytest.fail(f"troubleshooting still names the removed tool path: {removed}")
-
-
-def test_the_move_check_detects_a_missing_pg19_success_start() -> None:
-    text = _read(INSTALL_DOC)
-    move = text.partition("## Moving an existing installation from PostgreSQL 17")[2].partition(
-        "\n## "
-    )[0]
-    _, success_block = _require_release_start_blocks(move)
-    without_success = move.replace(success_block, "")
-    assert _release_start_blocks(without_success)[1] is None
-    with pytest.raises(AssertionError):
-        _require_release_start_blocks(without_success)
-
-
-def test_quickstart_dumps_pg17_while_it_runs_inside_compose() -> None:
-    text = _read(Path("docs/dev/QUICKSTART.md"))
-    section = text.partition("### Development databases written by PostgreSQL 17")[2]
-    assert section
-    if "stop postgres" in section:
-        pytest.fail("PostgreSQL 17 must keep running for the dump")
-    commands = _commands(section)
-    if "127.0.0.1" in commands or "NARRE_DEV_DB_PORT" in commands:
-        pytest.fail("the dev guide must use compose exec, not a host port")
-    _ordered(
-        commands,
-        "set -euo pipefail",
-        "docker compose -f docker-compose.dev.yml up -d --wait postgres",
-        "docker compose -f docker-compose.dev.yml exec -T postgres",
-        "pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner > narrare_v2_dev.dump",
-        "test -s narrare_v2_dev.dump",
-        "pg_restore --list",
-        "docker compose -f docker-compose.dev.yml down",
-        "set -euo pipefail",
-        "docker compose -f docker-compose.dev.yml up -d --wait postgres",
-        "SELECT count(*) FROM pg_tables",
-        "pg_restore --exit-on-error --single-transaction --no-owner -U narrare "
-        "-d narrare_v2_dev < narrare_v2_dev.dump",
-        "just dev-setup",
-    )
+        assert obsolete not in help_text
 
 
 def test_own_server_migration_documents_the_prepared_topology() -> None:
@@ -730,7 +799,7 @@ def test_backup_custody_and_upgrade_limits() -> None:
         "months",
         "safety net",
         "failed dump stops",
-        "`pgdata` alone is not a backup",
+        "the live postgresql 19 volume alone is not a backup",
         "fernet",
         "password manager",
         "keychain",
@@ -769,13 +838,18 @@ def test_daily_dump_publishes_only_after_copy() -> None:
 
 def test_restore_stops_on_failure_and_switches_atomically() -> None:
     restore = _read(INSTALL_DOC).partition("## Restoring")[2]
-    commands = _commands(restore)
+    commands = _commands(restore.partition("### Start after an ordinary restore")[0])
     _ordered(
         commands,
         "set -euo pipefail",
         "archive=${1:?",
         "image=${2:?",
+        "project=${3:?",
+        "volume=${4:?",
+        'docker compose -p "$project" -f docker-compose.release.yml',
+        "config --format json",
         "up -d --wait --no-recreate postgres",
+        "check_binding\n",
         "stop app",
         "/proc/sys/kernel/random/uuid",
         "target=restore_${id//-/}",
@@ -801,6 +875,7 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
         ".decrypt(",
         "read -r",
         "== promote ]] || exit 1",
+        "check_binding\n",
         "psql -X",
         "ON_ERROR_STOP=1",
         "ALTER DATABASE narrare RENAME TO $old; ALTER DATABASE $target RENAME TO narrare;",
@@ -825,6 +900,43 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
     ):
         if term not in prose:
             pytest.fail(f"missing restore precaution: {term}")
+
+
+def test_backup_restore_and_followup_require_explicit_project_and_volume() -> None:
+    text = _read(INSTALL_DOC)
+    daily = _commands(_heading_section(text, "### Daily copy"))
+    _ordered(
+        daily,
+        "project=${1:?",
+        "volume=${2:?",
+        'docker compose -p "$project" -f docker-compose.release.yml',
+        "ps -q postgres",
+        "com.docker.compose.project",
+        ' = "$project $volume"',
+        "pg_dump",
+    )
+    move = _move_section()
+    _ordered(
+        _heading_section(move, "### Start the PostgreSQL 19 stack"),
+        'docker compose -p "$project"',
+        "images -q app",
+        'bash daily-copy.sh "$project" "$volume19"',
+    )
+    _ordered(
+        _heading_section(text, "## Upgrading"),
+        "Take a [backup](#backups) first",
+        'bash daily-copy.sh "$project" "$volume"',
+        'docker compose -p "$project"',
+    )
+    ordinary = _commands(_heading_section(text, "### Start after an ordinary restore"))
+    _ordered(
+        ordinary,
+        'docker compose -p "$project"',
+        "com.docker.compose.project",
+        ' = "$project $volume"',
+        "run --rm --no-deps migrate",
+        "up -d --no-deps app",
+    )
 
 
 def test_prepared_restore_verifies_before_switch_and_has_no_fallback() -> None:

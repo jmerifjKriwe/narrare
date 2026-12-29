@@ -162,7 +162,7 @@ test-cov:
 # Documentation gates: relative links, documented trees, screenshot README links, the feature inventory.
 [group("Tests")]
 test-docs:
-    uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
+    uv run pytest --noconftest scripts/tests/test_doc_paths.py scripts/tests/test_install_release_guide.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
 
 # No database: --noconftest keeps the DB-bearing app/conftest.py and the
 # capability conftest out; list only fixture-free modules here.

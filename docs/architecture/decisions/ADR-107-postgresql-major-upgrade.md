@@ -16,7 +16,8 @@ the release after the switch run on PostgreSQL 19 exactly: the app refuses
 every other server by name, and installations move by manual dump and restore
 (the originally planned automated tool with its promotion marker and `release`
 boundary was dropped by the owner on 2026-12-28). The old volume is kept until
-an independent restore succeeded on 19 or the operator deliberately removes it.
+a successful independent restore on 19, then a deliberate decision by the
+operator is required before removal.
 The planning body below records the superseded automated design.
 
 The pilot diagnostics (run `pg19diag-bb62107b`, 2026-12-24) ran D1–D14 on
@@ -282,8 +283,9 @@ the release runs on PostgreSQL 19 exactly; a compose installation moves by
 manual dump and restore into `pgdata19` (the separately started automated tool
 planned here was dropped by the owner on 2026-12-28); returning before writes
 is possible with the untouched old volume; the old volume is never deleted
-automatically and is kept until an independent backup was restored on 19 or
-the operator deliberately removes it; every change of database state starts a
+automatically and is kept until a successful independent restore on 19,
+then a deliberate decision by the operator is required before removal;
+every change of database state starts a
 new evaluation baseline (A8). A single container with an operator's PostgreSQL
 is moved manually as the guide documents, and the app refuses the old server by
 name.
@@ -328,7 +330,7 @@ the invalid `SHOW lc_collate` and `SHOW lc_ctype` commands.
 historical D5 evidence requirement for Task 2. It establishes nothing about
 full CI, D7, later candidates or an operational migration.
 
-**Status:** this ADR is 🔄 Proposed. Independent re-review and the Lead's
+**Historical status (2026-12-24):** this ADR was 🔄 Proposed. Independent re-review and the Lead's
 overall assessment are outstanding. Task 1 remains open. F1 still blocks
 Tasks 4–6. No migration or release is approved.
 
