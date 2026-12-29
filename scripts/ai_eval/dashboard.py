@@ -228,7 +228,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         fields = parse_qs(text, keep_blank_values=True)
         token = fields.get("token", [""])[0]
-        if not secrets.compare_digest(token, self._context().token):
+        expected = self._context().token
+        if not secrets.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
             self._respond(403, "Forbidden")
             return
         values = {name: rows[0] for name, rows in fields.items()}
@@ -243,7 +244,13 @@ class _Handler(BaseHTTPRequestHandler):
     def _promote(self, context: DashboardContext, values: Mapping[str, str]) -> None:
         def number(name: str) -> int:
             raw = values.get(name, "")
-            return int(raw) if raw.isdigit() and int(raw) > 0 else 0
+            if not raw.isascii() or not raw.isdigit():
+                return 0
+            try:
+                value = int(raw)
+            except ValueError:
+                return 0
+            return value if value > 0 else 0
 
         submitted = {name: values.get(name, "") for name in _FORM_FIELDS}
         try:
@@ -277,7 +284,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _review_error(
         self, context: DashboardContext, form: Mapping[str, str], error: ReviewError
     ) -> None:
-        state = self._state(context)
+        # Rendering a refusal is a local-only page; POST handlers never call GitHub.
+        state = build_state(
+            context.root, client=None, offline=True, datasets_root=context.datasets_root
+        )
         detail = detail_for(state, form.get("record", ""))
         document = render_detail(
             state, detail, token=context.token, form=form, errors=error.problems

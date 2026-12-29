@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from scripts.ai_eval import contract as c
+from scripts.ai_eval import report as report_module
 from scripts.ai_eval.github import GitHubError, OpenPullRequest
 from scripts.ai_eval.report import CuratedBasis, CuratedEntry
 from scripts.ai_eval.review import (
@@ -28,6 +29,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from scripts.tests.test_ai_eval_report import Records
+
+
+def _raise_os_error(markdown: str, path: object) -> None:
+    raise OSError("disk full")
+
 
 KWARGS: dict[str, object] = {
     "record": "submissions/subject.public.json",
@@ -53,22 +59,26 @@ class FakeGitHub:
         self.path_prs = path_prs if path_prs is not None else {}
         self.error = error
         self.cleared = 0
+        self.github_calls = 0
 
     def clear_cache(self) -> None:
         self.cleared += 1
 
     def open_submission_pull_requests(self, report_prefix: str) -> list[OpenPullRequest]:
+        self.github_calls += 1
         if self.error is not None:
             raise self.error
         return list(self.open_prs)
 
     def file_at(self, repository: str, path: str, ref: str) -> bytes:
+        self.github_calls += 1
         try:
             return self.files[(repository, path, ref)]
         except KeyError:
             raise GitHubError("github status 404") from None
 
     def pull_request_for_path(self, path: str) -> int | None:
+        self.github_calls += 1
         return self.path_prs.get(path)
 
     def close(self) -> None:
@@ -354,3 +364,40 @@ def test_initial_form_prefills_detected_and_promotion(records: Records) -> None:
 def test_an_unknown_reference_has_no_detail(records: Records) -> None:
     state = build_state(records.reports, offline=True, datasets_root=records.root)
     assert detail_for(state, "submissions/nothing.public.json") is None
+
+
+def test_a_fork_pull_request_without_head_repository_degrades(records: Records) -> None:
+    _published(records)
+    fake = FakeGitHub(
+        open_prs=(OpenPullRequest(7, "T", "m", "", "abc", ("submissions/new.public.json",)),),
+    )
+    state = build_state(records.reports, client=fake, datasets_root=records.root)
+    sub = state.open_submissions[0]
+    assert sub.validation.problems == ("content_unavailable:",)
+    assert sub.summary is None
+    assert state.github_status == "ok"
+    assert state.local_records
+
+
+def test_a_failed_report_write_rolls_back_the_manifest(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _published(records)
+    _promote(records)
+    before = records.manifest.read_bytes()
+    monkeypatch.setattr(report_module, "write_report", _raise_os_error)
+    with pytest.raises(ReviewError) as caught:
+        _promote(records, by="Second", on="2026-12-30")
+    assert caught.value.problems == ("write_failed",)
+    assert records.manifest.read_bytes() == before
+
+
+def test_a_failed_report_write_leaves_no_manifest(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _published(records)
+    monkeypatch.setattr(report_module, "write_report", _raise_os_error)
+    with pytest.raises(ReviewError) as caught:
+        _promote(records)
+    assert caught.value.problems == ("write_failed",)
+    assert not records.manifest.exists()
