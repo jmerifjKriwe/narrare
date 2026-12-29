@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import subprocess  # nosec B404 - fixed argv invocation of the repo's own script
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -8,7 +12,6 @@ from scripts import e2e_durations, pytest_durations
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
 
 def _job(
@@ -58,7 +61,9 @@ def test_select_job_ids_keeps_only_successful_e2e_jobs_in_order() -> None:
 
 
 def test_select_job_ids_rejects_an_e2e_job_without_an_integer_id() -> None:
-    with pytest.raises(e2e_durations.DurationError, match="integer id"):
+    with pytest.raises(
+        e2e_durations.DurationError, match=r"successful E2E job .* has no integer id"
+    ):
         e2e_durations.select_job_ids([_job("e2e-suites (writing, 1, 2) / e2e", job_id=None)])
 
 
@@ -335,3 +340,17 @@ def test_failed_write_preserves_existing_durations_and_removes_temp(
     assert output.read_text(encoding="utf-8") == existing
     assert list(tmp_path.iterdir()) == [output]
     assert "write failed" in capsys.readouterr().err
+
+
+def test_the_cli_runs_by_path() -> None:
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    proc = subprocess.run(  # nosec  # fixed argv, own repo script
+        [sys.executable, "scripts/e2e_durations.py", "--help"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "scripts.e2e_durations" in proc.stdout

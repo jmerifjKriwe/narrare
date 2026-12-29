@@ -37,21 +37,24 @@ REQUESTS = FIXTURES / "knowledge-v1/requests/dev"
 EMPTY = '{"items":[]}'
 INTERVIEW_EMPTY = '{"reply":"What else should we know?","slots":{},"relations":[]}'
 
-# The total-timeout tests below run a 50 ms deadline against trickling
-# local servers. The deadline timer fires on time, but a loaded coverage
-# runner overshoots it by scheduling delays (0.39 s total elapsed in
-# CI run 4079, attempt 1, where the identical tree had passed in the
-# PR run 4078).
-# This bound is a hang guard, not a precision check on the deadline —
-# the refused/status asserts pin the outcome — and it stays below the
-# ~1.6 s the byte-trickled response headers need to complete at all
-# (80 bytes at a 20 ms trickle interval).
+# The total-timeout tests below run a 1 s total deadline against trickling
+# local servers. A 50 ms deadline raced the loaded coverage runner: the
+# server's headers or first frame could be delayed by scheduling, so
+# http_status or input_tokens became None before the deadline could abort
+# an actually trickling stream. One second gives the first frame realistic
+# headroom; the deadline stays well below both stream completions (~4 s
+# for the paced heartbeat stream, ~1.6 s for the byte-trickled response
+# headers at a 20 ms interval).
+# The elapsed bound is a hang guard with margin above the 1 s deadline, not
+# a precision check on the deadline — the refused/status/token asserts pin
+# the outcome — and stays below the ~4 s heartbeat stream completion.
 # The client-closed waits share the cause: the server thread observes
 # the disconnect on its next trickle write (normally within ~80 ms),
 # but under load that thread can be starved for seconds before it gets
 # to write at all, as single-node runs of the header-trickle test
 # showed well past a 1 s wait.
-TOTAL_TIMEOUT_ELAPSED_BOUND_S = 1.0
+TOTAL_TIMEOUT_S = 1.0
+TOTAL_TIMEOUT_ELAPSED_BOUND_S = 2.0
 CLIENT_CLOSED_WAIT_S = 10.0
 
 
@@ -463,7 +466,7 @@ async def test_a_heartbeat_stream_cannot_outlive_the_total_timeout(
     frame = 'data: {"choices":[{"index":0,"delta":{}}]}\n\n'
 
     def frames(*, done_line: bool, answer: tuple[str, ...]) -> str:
-        return first + frame * 20 + ("data: [DONE]\n\n" if done_line else "")
+        return first + frame * 200 + ("data: [DONE]\n\n" if done_line else "")
 
     monkeypatch.setattr(vendor_module, "_chat_frames", frames)
     from dataclasses import replace
@@ -472,7 +475,9 @@ async def test_a_heartbeat_stream_cannot_outlive_the_total_timeout(
     data = replace(dataset(c.EXTRACTION), units=dataset(c.EXTRACTION).units[:1])
     with chat_vendor() as vendor:
         vendor.pace_chunks(0.02)
-        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        adapter = OpenAICompatibleAdapter(
+            vendor.base_url, "synthetic-model", timeout_s=TOTAL_TIMEOUT_S
+        )
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
@@ -525,7 +530,9 @@ async def test_a_stream_without_newlines_cannot_outlive_the_total_timeout(
     data = replace(original, units=original.units[:1])
     with chat_vendor() as vendor:
         vendor.stream_endlessly(interval=0.02)
-        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        adapter = OpenAICompatibleAdapter(
+            vendor.base_url, "synthetic-model", timeout_s=TOTAL_TIMEOUT_S
+        )
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
@@ -576,7 +583,9 @@ async def test_a_trickling_chunk_header_cannot_outlive_the_total_timeout(
     data = replace(original, units=original.units[:1])
     with chat_vendor() as vendor:
         vendor.stream_endlessly(interval=0.02)
-        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        adapter = OpenAICompatibleAdapter(
+            vendor.base_url, "synthetic-model", timeout_s=TOTAL_TIMEOUT_S
+        )
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
@@ -628,7 +637,9 @@ async def test_trickling_response_headers_cannot_outlive_the_total_timeout(
     data = replace(original, units=original.units[:1])
     with chat_vendor() as vendor:
         vendor.stream_endlessly(interval=0.02)
-        adapter = OpenAICompatibleAdapter(vendor.base_url, "synthetic-model", timeout_s=0.05)
+        adapter = OpenAICompatibleAdapter(
+            vendor.base_url, "synthetic-model", timeout_s=TOTAL_TIMEOUT_S
+        )
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started

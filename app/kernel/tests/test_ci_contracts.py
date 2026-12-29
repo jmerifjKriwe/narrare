@@ -1444,3 +1444,110 @@ def test_every_playwright_job_caches_browsers_immediately_before_the_install(
     cache = steps[install_index - 1]
     assert cache["uses"] == canonical["uses"]
     assert cache["with"] == PLAYWRIGHT_BROWSER_CACHE_WITH
+
+
+def test_the_reusable_test_job_runs_two_measured_shards_through_env() -> None:
+    workflow = _load_yaml(WORKFLOWS / "_test.yml")
+    job = workflow["jobs"]["tests"]
+    strategy = job["strategy"]
+    assert strategy["fail-fast"] == "false"
+    assert strategy["matrix"] == {"shard": ["1", "2"]}
+
+    plain = next(step for step in _steps(job) if step.get("name") == "Test shard")
+    assert plain["if"] == "${{ !inputs.coverage }}"
+    assert plain["env"] == {
+        "SHARD": "${{ matrix.shard }}",
+        "SHARD_TOTAL": "2",
+        "PYTEST_ADDOPTS": "--durations=0 --durations-min=0",
+    }
+    assert plain["run"] == 'just test-shard "$SHARD/$SHARD_TOTAL"'
+    assert "${{" not in plain["run"]
+
+    covered = next(step for step in _steps(job) if step.get("name") == "Test shard with coverage")
+    assert covered["if"] == "${{ inputs.coverage }}"
+    assert covered["env"] == {
+        "SHARD": "${{ matrix.shard }}",
+        "SHARD_TOTAL": "2",
+        "PYTEST_ADDOPTS": "--durations=0 --durations-min=0",
+        "COVERAGE_FILE": "coverage.shard-${{ matrix.shard }}",
+    }
+    assert covered["run"] == 'just test-cov-shard "$SHARD/$SHARD_TOTAL"'
+    assert "${{" not in covered["run"]
+
+    runs = [str(step.get("run", "")) for step in _steps(job)]
+    assert "just test" not in runs
+    assert "just test-cov" not in runs
+
+
+def test_each_test_shard_uploads_its_coverage_fragment() -> None:
+    job = _load_yaml(WORKFLOWS / "_test.yml")["jobs"]["tests"]
+    uploads = [
+        step
+        for step in _steps(job)
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload["if"] == "${{ !cancelled() && inputs.coverage }}"
+    assert upload["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+    assert upload["with"] == {
+        "name": "backend-coverage-${{ matrix.shard }}",
+        "path": "coverage.shard-${{ matrix.shard }}",
+        "retention-days": "1",
+    }
+
+
+def test_merge_coverage_combines_shards_and_uploads_the_round_trip_artifact() -> None:
+    workflow = _load_yaml(WORKFLOWS / "_test.yml")
+    merge = workflow["jobs"]["merge-coverage"]
+    assert merge["needs"] == "tests"
+    assert merge["if"] == "${{ inputs.coverage }}"
+    assert merge["runs-on"] == "ubuntu-24.04"
+    assert merge["permissions"] == {"contents": "read"}
+    assert merge["timeout-minutes"] == "10"
+
+    steps = _steps(merge)
+    checkout = next(
+        step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout["with"]["persist-credentials"] == "false"
+
+    setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup")
+    assert setup["with"] == {"node": "false"}
+
+    download = next(
+        step for step in steps if str(step.get("uses", "")).startswith("actions/download-artifact@")
+    )
+    assert download["uses"] == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+    assert download["with"] == {"pattern": "backend-coverage-*", "merge-multiple": "true"}
+
+    run_step = next(step for step in steps if "coverage combine" in str(step.get("run", "")))
+    run = str(run_step["run"])
+    combine = "uv run coverage combine coverage.shard-1 coverage.shard-2"
+    report = "uv run coverage report --fail-under=90"
+    xml = "uv run coverage xml -o coverage.xml"
+    assert [line.strip() for line in run.splitlines() if line.strip()] == [combine, report, xml]
+    assert "${{" not in run
+
+    upload = next(step for step in steps if step.get("name") == "Upload coverage.xml artifact")
+    assert upload["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+    assert upload["with"] == {
+        "name": "backend-coverage",
+        "path": "coverage.xml",
+        "retention-days": "1",
+    }
+
+
+def test_the_merge_coverage_setup_keeps_the_self_repository_ignore_comment() -> None:
+    text = (WORKFLOWS / "_test.yml").read_text(encoding="utf-8")
+    assert text.count("./.github/actions/setup # zizmor: ignore[self-repository]") == 2
+
+
+def test_ci_calls_the_reusable_test_workflow_with_coverage_and_gates_on_it() -> None:
+    workflow = _load_yaml(CI)
+    tests = workflow["jobs"]["tests"]
+    assert tests["uses"] == "./.github/workflows/_test.yml"
+    assert tests["with"] == {"coverage": "true"}
+    needs = workflow["jobs"]["ci-required"]["needs"]
+    assert "tests" in (needs if isinstance(needs, list) else [needs])
+    assert "merge-coverage" not in workflow["jobs"]

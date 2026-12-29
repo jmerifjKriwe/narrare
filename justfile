@@ -157,6 +157,16 @@ test_cov_xdist := ' -n "$(uv run python -m scripts.worker_count --mode test)"'
 test-cov:
     uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml --cov-fail-under=90{{test_cov_xdist}}
 
+# One measured shard of the Python suite, partitioned by measured per-file seconds; CI runs two.
+[group("Tests")]
+test-shard shard:
+    uv run python -m scripts.suite_run --shard "{{shard}}"
+
+# One measured shard with coverage: local reproduction of one CI shard; CI combines both and applies the ratchet to the whole report.
+[group("Tests")]
+test-cov-shard shard:
+    uv run python -m scripts.suite_run --shard "{{shard}}" --coverage
+
 # No database: --noconftest keeps the DB-bearing app/kernel/tests/conftest.py
 # out — these file-only tests need no fixtures.
 # Documentation gates: relative links, documented trees, screenshot README links, the feature inventory.

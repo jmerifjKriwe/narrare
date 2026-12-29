@@ -170,6 +170,25 @@ submission; the PR checks are required before merge.
   `scripts/tests/`. It runs on xdist workers by default — four at 4 GB or
   more available, two at 2 GB or more, else one, capped at the core count;
   `just test N` overrides (`0` is serial) and an attached run is always serial.
+- `just test-shard K/N` and `just test-cov-shard K/N` — one shard of the
+  Python suite, run through `scripts/suite_run.py`. CI runs two measured
+  shards per suite (`_test.yml`); the partition uses measured per-file
+  seconds from `scripts/test_durations.json`, refreshed from successful
+  `ci.yml` push runs on main with
+  `uv run python -m scripts.suite_durations [run-id ...]` (the latest three
+  runs with successful test jobs when no ids are given). A new test file
+  without a measurement is estimated from its test-function count scaled by
+  the measured seconds per test, so it needs no refresh before landing.
+  `test-cov-shard` adds `--cov --cov-branch` without XML or the ratchet.
+  CI's `merge-coverage` job combines both shard data files, applies the 90 %
+  ratchet (`coverage report --fail-under=90`) to the combined report and
+  uploads the unchanged `backend-coverage` artifact for SonarCloud. Locally
+  reproduce one shard by giving each run its own data file:
+  `COVERAGE_FILE=coverage.shard-1 just test-cov-shard 1/2` and
+  `COVERAGE_FILE=coverage.shard-2 just test-cov-shard 2/2`, then
+  `uv run coverage combine coverage.shard-1 coverage.shard-2` and
+  `uv run coverage report --fail-under=90`; the `coverage.shard-*` data
+  files are temporary and any leftovers can be removed afterwards.
 - `just test-docs` — the documentation gates over its three files with
   `--noconftest`, so no database is needed. It is not part of `verify`: the
   `test` leg already collects those files under `app/` and `scripts/tests/`

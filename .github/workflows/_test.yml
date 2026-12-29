@@ -9,16 +9,17 @@ on:
     inputs:
       coverage:
         description: >-
-          Run `just test-cov` and stage coverage.xml as the backend-coverage
-          artifact the caller's SonarCloud scan imports. Default: plain
-          `just test` for callers that do not scan; `ci.yml` passes true on
-          every event because its SonarCloud scan imports the artifact.
+          Run the two measured shards with coverage and merge them into the
+          backend-coverage artifact the caller's SonarCloud scan imports.
+          Default: plain sharded tests for callers that do not scan; `ci.yml`
+          passes true on every event because its SonarCloud scan imports the
+          artifact.
         type: boolean
         required: false
         default: false
 
 
-# Deny by default: the job below grants the one scope it uses.
+# Deny by default: the jobs below grant the one scope each uses.
 permissions: {}
 
 # Actions are pinned by commit SHA and name their release in a trailing
@@ -30,6 +31,10 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837 # pg19 — a tag is a mutable ref; the digest is the contract
@@ -80,30 +85,84 @@ jobs:
           # freshly installed 19.x client; put the versioned directory first so
           # pg_dump/pg_restore match the pg19 service (issue #503).
           echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"
-      # One suite, run once. `ci.yml` passes coverage=true on every event
-      # because SonarCloud imports the artifact; the plain recipe remains the
-      # reusable default for callers that do not scan.
-      - name: Test
+      # Two measured shards, partitioned by scripts/suite_shards.py from the
+      # measured per-file seconds in scripts/test_durations.json. The shard
+      # number reaches the shell through env (zizmor's template-injection
+      # audit), never as an expanded expression in the command line.
+      # PYTEST_ADDOPTS carries the durations flags so the job logs remain
+      # enough for the next refresh of scripts/test_durations.json. ci.yml
+      # passes coverage=true on every event because SonarCloud imports the
+      # artifact; the plain recipe remains the reusable default for callers
+      # that do not scan. Each coverage shard writes its own non-hidden data
+      # file (upload-artifact treats dotfiles specially) for merge-coverage.
+      - name: Test shard
         if: ${{ !inputs.coverage }}
-        run: just test
-      - name: Tests with coverage
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: "2"
+          PYTEST_ADDOPTS: "--durations=0 --durations-min=0"
+        run: just test-shard "$SHARD/$SHARD_TOTAL"
+      - name: Test shard with coverage
         if: ${{ inputs.coverage }}
-        run: just test-cov
-      # `!cancelled()` keeps the report staged even when a test failed —
-      # that failure is exactly the run whose coverage is worth inspecting.
-      # A bare `if:` carries `success()` and would skip it. `always()` would
-      # go too far and stage a partial report from a run `concurrency`
-      # cancelled mid-suite. Staging is not scanning: `sonar` in ci.yml
-      # depends on `tests` succeeding, so a failed run's artifact stays in
-      # the artifact store only.
-      # Upload the coverage report as an artifact so the downstream `sonar`
-      # job in ci.yml can feed it to the SonarCloud scan (which needs both
-      # backend and frontend coverage in one place). Wherever the suite is
-      # instrumented, the artifact follows — a PR scan without it reads
-      # new_coverage as 0.0 and fails the quality gate. `if-no-files-found`
-      # is not applicable here: coverage.xml is always produced by test-cov.
-      - name: Upload coverage.xml artifact
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: "2"
+          PYTEST_ADDOPTS: "--durations=0 --durations-min=0"
+          COVERAGE_FILE: "coverage.shard-${{ matrix.shard }}"
+        run: just test-cov-shard "$SHARD/$SHARD_TOTAL"
+      # `!cancelled()` keeps each shard's coverage data staged even when its
+      # tests failed — that failure is exactly the run whose coverage is worth
+      # inspecting. A bare `if:` carries `success()` and would skip it.
+      # `always()` would go too far and stage partial data from a run
+      # `concurrency` cancelled mid-suite. Staging is not scanning: `sonar`
+      # in ci.yml depends on `tests` succeeding, so a failed run's fragments
+      # stay in the artifact store only.
+      - name: Upload shard coverage data
         if: ${{ !cancelled() && inputs.coverage }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage-${{ matrix.shard }}
+          path: coverage.shard-${{ matrix.shard }}
+          retention-days: 1
+
+  # Merge the two shard coverage fragments into the whole-suite report and
+  # apply the 90 % ratchet to it. The final upload keeps the existing
+  # `backend-coverage` artifact name and `Upload coverage.xml artifact` step
+  # name, so SonarCloud in ci.yml and scripts/tests/test_coverage_scope.py
+  # need no change. The bare `if:` carries success(): this job never runs
+  # when either shard failed.
+  merge-coverage:
+    needs: tests
+    if: ${{ inputs.coverage }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing below pushes; the token has no work to persist.
+          persist-credentials: false
+      # No Node here, like the tests job: only Python-side steps run.
+      #
+      # `./`, not `$/`: same actionlint/zizmor trade as the tests job above.
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+        with:
+          node: "false"
+      # Both backend-coverage-<shard> artifacts land side by side in the
+      # workspace root as coverage.shard-1 and coverage.shard-2.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-coverage-*
+          merge-multiple: true
+      - name: Combine and report coverage
+        run: |
+          uv run coverage combine coverage.shard-1 coverage.shard-2
+          uv run coverage report --fail-under=90
+          uv run coverage xml -o coverage.xml
+      # The combined report keeps the artifact name and path the downstream
+      # `sonar` job in ci.yml imports.
+      - name: Upload coverage.xml artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-coverage
