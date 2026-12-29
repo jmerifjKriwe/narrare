@@ -23,17 +23,18 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ProgrammingError
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from app.kernel.db import testsupport
 from app.kernel.db.backup import backup_command, backup_environment, dump_database
 from app.kernel.db.base import Base
-from app.kernel.db.migrate import main, migrate_database
+from app.kernel.db.migrate import MigrationRefused, main, migrate_database
 from app.kernel.db.revisions import (
     default_config,
     ensure_extensions,
     head_revision,
     register_models,
+    server_refusal,
 )
 from app.kernel.db.roles import (
     DatabaseNotReady,
@@ -967,6 +968,94 @@ async def test_retire_only_after_runtime_probe_and_documented_rollback() -> None
     finally:
         for role in roles:
             await _drop_role(role)
+
+
+def test_retire_checks_the_server_before_any_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """retire refuses a non-19 server on its first connection, before probes or writes."""
+    events: list[str] = []
+    engines: list[_GuardEngine] = []
+
+    class _GuardConnection:
+        async def __aenter__(self) -> object:
+            events.append("guard-connect")
+            return object()
+
+        async def __aexit__(self, *exc: object) -> None:
+            events.append("guard-close")
+
+    class _GuardEngine:
+        disposed = False
+
+        def connect(self) -> _GuardConnection:
+            return _GuardConnection()
+
+        async def dispose(self) -> None:
+            self.disposed = True
+            events.append("guard-dispose")
+
+    def _engine(*args: object, **kwargs: object) -> _GuardEngine:
+        engine = _GuardEngine()
+        engines.append(engine)
+        return engine
+
+    async def _refused(_connection: object) -> None:
+        events.append("server-check")
+        raise MigrationRefused(server_refusal(170006))
+
+    monkeypatch.setattr("app.kernel.db.roles.create_async_engine", _engine)
+    monkeypatch.setattr("app.kernel.db.roles.require_supported_server", _refused)
+
+    with pytest.raises(MigrationRefused, match="PostgreSQL 19"):
+        asyncio.run(
+            retire_former_role(
+                privileged_url="postgresql+asyncpg://owner:secret@db:5432/narrare",
+                runtime_url="postgresql+asyncpg://runtime:rt@db:5432/narrare",
+                former_role="narrare",
+            )
+        )
+    assert events == ["guard-connect", "server-check", "guard-close", "guard-dispose"]
+    assert len(engines) == 1
+    assert engines[0].disposed is True
+
+
+async def test_retire_refuses_an_old_runtime_server_without_disabling_former_login(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    former = _role_name("former")
+    runtime = _role_name("app")
+    runtime_password = f"rt-{token_hex(6)}"
+    await _create_role(former, password=f"former-{token_hex(6)}")
+    try:
+        async with _isolated_database(prefix="roles_mixed_major") as (_, privileged_url):
+            await migrate_database(
+                resolve_migration_settings(
+                    _migration_env(privileged_url, runtime, runtime_password)
+                ),
+                backup=False,
+            )
+            runtime_url = _with_credentials(privileged_url, user=runtime, password=runtime_password)
+            original_scalar = AsyncConnection.scalar
+
+            async def report_old_runtime_major(
+                connection: AsyncConnection, statement: Any, *args: Any, **kwargs: Any
+            ) -> Any:
+                # Only the version response varies: both logins and the shared
+                # Alembic head are real, and the role can actually be altered.
+                if connection.engine.url.username == runtime and str(statement) == (
+                    "SHOW server_version_num"
+                ):
+                    return "170000"
+                return await original_scalar(connection, statement, *args, **kwargs)
+
+            monkeypatch.setattr(AsyncConnection, "scalar", report_old_runtime_major)
+            with pytest.raises(MigrationRefused, match="PostgreSQL 19"):
+                await retire_former_role(
+                    privileged_url=privileged_url, runtime_url=runtime_url, former_role=former
+                )
+            assert await _role_can_login(former)
+    finally:
+        await _drop_role(runtime)
+        await _drop_role(former)
 
 
 async def test_verify_database_ready_strict_role_check() -> None:

@@ -177,6 +177,19 @@ def test_the_archives_volume_and_root_are_shipped_and_pinned() -> None:
     assert root.get("Required") == "false"
 
 
+def test_the_release_compose_declares_the_move_and_the_postgres_19_layout() -> None:
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    migrate = compose["services"]["migrate"]
+    app = compose["services"]["app"]
+    assert "pgdata:/legacy-pgdata:ro" in migrate["volumes"]
+    assert migrate["environment"]["NARRE_LEGACY_PGDATA"] == "/legacy-pgdata"
+    assert migrate["environment"]["NARRE_NEW_INSTALLATION"] == "${NARRE_NEW_INSTALLATION:-}"
+    assert "NARRE_MIGRATION_DATABASE_URL" not in app["environment"]
+    assert "archives:/archives" in app["volumes"]
+    assert compose["services"]["postgres"]["volumes"] == ["pgdata19:/var/lib/postgresql"]
+    assert compose["services"]["postgres"]["user"] == "999:999"
+
+
 def test_the_container_reaches_a_host_endpoint_by_name() -> None:
     """The host-gateway mapping is the deploy half of the settings hint.
 

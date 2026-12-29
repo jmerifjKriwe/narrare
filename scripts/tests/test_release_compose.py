@@ -32,7 +32,7 @@ OLD_DEFAULT = "${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}"
 NEW_DEFAULT = "${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare@sha256:" + HEX + "}"
 PYDIGEST = (
     "pgvector/pgvector@sha256:"
-    "b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd"  # pg17
+    "982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837"  # pg19
 )
 
 
@@ -159,7 +159,7 @@ def test_rendered_compose_keeps_the_template_services_and_volumes() -> None:
     assert set(document["services"]) == {"app", "migrate", "postgres"}
     assert document["services"]["migrate"]["image"] == document["services"]["app"]["image"]
     assert document["services"]["postgres"]["image"] == PYDIGEST
-    assert set(document["volumes"]) == {"pgdata", "backups", "models", "archives"}
+    assert set(document["volumes"]) == {"pgdata", "pgdata19", "backups", "models", "archives"}
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:

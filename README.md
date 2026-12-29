@@ -167,25 +167,17 @@ while backups and logs outside the app keep older copies until you rotate them
 
 ## Quick start
 
-Install Docker with Compose. Save [docker-compose.release.yml](docker-compose.release.yml)
-in an empty directory and open Bash there. Compose includes PostgreSQL with pgvector.
-Run this once for a **new installation**:
+Install Docker with Compose. Download `docker-compose.release.yml` from the
+[GitHub Release](https://github.com/jmerifjKriwe/narrare/releases) into an empty
+directory. Follow [The Compose installation](docs/user/install.md#the-compose-installation)
+to set the key and database credentials, then [New installation](docs/user/install.md#new-installation)
+to initialise the database and remove the one-time declaration after startup.
 
-```bash
-(
-  set -eC
-  umask 077
-  key=$(docker run --rm --entrypoint /app/.venv/bin/python \
-    ghcr.io/jmerifjkriwe/narrare:latest \
-    -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-  printf 'NARRE_SECRET_KEY=%s\n' "${key:?}" > .env
-  docker compose -f docker-compose.release.yml up -d
-)
-```
-
-Open <http://localhost:8000>. You can skip AI setup and add models later under
-**Settings → AI rules**. Keep a separate copy of `NARRE_SECRET_KEY` in a password
-manager. Without it, you cannot decrypt saved provider keys.
+If this is an existing PostgreSQL 17 installation, follow [the manual move](docs/user/install.md#moving-an-existing-installation-from-postgresql-17)
+instead. After successful startup, open <http://localhost:8000>. You can skip
+AI setup and add models later under **Settings → AI rules**. Keep a separate copy
+of `NARRE_SECRET_KEY` in a password manager; without it, you cannot decrypt saved
+provider keys.
 
 ## Documentation
 

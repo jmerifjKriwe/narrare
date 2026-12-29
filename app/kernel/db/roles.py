@@ -20,7 +20,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
-from app.kernel.db.bootstrap import current_revision
+from app.kernel.db.bootstrap import current_revision, require_supported_server
 from app.kernel.db.revisions import MigrationRefused, head_revision
 from app.kernel.db.url import MigrationConfigurationError, resolve_migration_url
 
@@ -615,28 +615,19 @@ async def reassign_owned_objects(
     return True
 
 
-async def retire_former_role(
-    *,
-    privileged_url: str,
-    runtime_url: str,
-    former_role: str,
-    config: Config | None = None,
-) -> None:
-    """Set a former role to NOLOGIN only after proving the runtime connection.
-
-    The runtime connection must answer ``SELECT 1`` and be at the migration
-    head; a failed probe leaves the former role untouched. Rollback is the
-    documented ``ALTER ROLE <role> LOGIN PASSWORD '<retained former password>'``
-    run with the privileged connection before any further step.
-    """
-    _validate_identifier(former_role, "the former role")
+async def _retirement_runtime_role(
+    runtime_url: str, former_role: str, config: Config | None
+) -> str:
     runtime_engine = create_async_engine(runtime_url, hide_parameters=True)
     try:
         try:
             async with runtime_engine.connect() as connection:
+                await require_supported_server(connection)
                 await connection.execute(text("SELECT 1"))
                 await _require_head(connection, config)
-                runtime_role = str(await connection.scalar(text("SELECT current_user")))
+                return str(await connection.scalar(text("SELECT current_user")))
+        except MigrationRefused as exc:
+            raise RuntimeConnectionRefused(f"runtime database probe refused: {exc}") from None
         except (OSError, SQLAlchemyError) as exc:
             parsed_runtime = make_url(runtime_url)
             secrets = tuple(
@@ -651,22 +642,39 @@ async def retire_former_role(
     finally:
         await runtime_engine.dispose()
 
-    privileged = make_url(privileged_url)
-    privileged_role = str(privileged.username or "")
-    if former_role.casefold() == runtime_role.casefold():
-        raise RoleProvisioningRefused(
-            f"refusing to retire {former_role!r}: it is the active runtime role"
-        )
-    if privileged_role and former_role.casefold() == privileged_role.casefold():
-        raise RoleProvisioningRefused(
-            f"refusing to retire {former_role!r}: it is the privileged migration role"
-        )
 
+async def retire_former_role(
+    *,
+    privileged_url: str,
+    runtime_url: str,
+    former_role: str,
+    config: Config | None = None,
+) -> None:
+    """Set a former role to NOLOGIN after checking both connections are on PostgreSQL 19.
+
+    The runtime must also answer ``SELECT 1`` at the migration head. A
+    failed probe leaves the former role untouched. Roll back with the
+    documented ``ALTER ROLE <role> LOGIN PASSWORD '<retained former password>'``.
+    """
+    _validate_identifier(former_role, "the former role")
     lock_engine = create_async_engine(
         privileged_url, isolation_level="AUTOCOMMIT", hide_parameters=True
     )
     try:
         async with lock_engine.connect() as connection:
+            await require_supported_server(connection)
+            runtime_role = await _retirement_runtime_role(runtime_url, former_role, config)
+            privileged = make_url(privileged_url)
+            privileged_role = str(privileged.username or "")
+            if former_role.casefold() == runtime_role.casefold():
+                raise RoleProvisioningRefused(
+                    f"refusing to retire {former_role!r}: it is the active runtime role"
+                )
+            if privileged_role and former_role.casefold() == privileged_role.casefold():
+                raise RoleProvisioningRefused(
+                    f"refusing to retire {former_role!r}: it is the privileged migration role"
+                )
+
             await connection.execute(
                 text("SELECT pg_advisory_lock(hashtext('narrare_migrations'))")
             )

@@ -139,7 +139,7 @@ def _container_section() -> str:
 def test_every_runtime_apt_install_package_is_named_in_the_notices() -> None:
     runtime = _stage(_dockerfile(), "runtime")
     packages = _apt_install_packages(runtime)
-    assert "postgresql-client-18" in packages
+    assert "postgresql-client-19" in packages
     section = _container_section()
     missing = sorted(package for package in packages if package not in section)
     assert missing == [], f"THIRD-PARTY-NOTICES.md omits runtime OS packages: {missing}"

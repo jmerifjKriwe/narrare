@@ -56,7 +56,9 @@ from app.kernel.db.revisions import (
     ALEMBIC_INI,
     DUPLICATE_CATALOG,
     INSUFFICIENT_PRIVILEGE,
+    MAX_SERVER_MAJOR,
     REQUIRED_EXTENSIONS,
+    REQUIRED_SERVER_MAJOR,
     UNDEFINED_TABLE,
     MigrationOutcome,
     MigrationRefused,
@@ -67,6 +69,8 @@ from app.kernel.db.revisions import (
     head_revision,
     missing_extensions,
     register_models,
+    server_refusal,
+    supports_server,
 )
 from app.kernel.db.roles import (
     DatabaseNotReady,
@@ -100,7 +104,9 @@ __all__ = [
     "ALEMBIC_INI",
     "DUPLICATE_CATALOG",
     "INSUFFICIENT_PRIVILEGE",
+    "MAX_SERVER_MAJOR",
     "REQUIRED_EXTENSIONS",
+    "REQUIRED_SERVER_MAJOR",
     "UNDEFINED_TABLE",
     "DatabaseNotReady",
     "MigrationConfigurationError",
@@ -127,6 +133,8 @@ __all__ = [
     "prepare_database",
     "register_models",
     "resolve_migration_settings",
+    "server_refusal",
+    "supports_server",
     "verify_database_ready",
 ]
 
@@ -221,7 +229,7 @@ def _parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("migrate", help="migrate the database (the default)")
     retire = subparsers.add_parser(
-        "retire", help="set a former runtime role to NOLOGIN after a runtime probe"
+        "retire", help="set a former runtime role to NOLOGIN after a PostgreSQL 19 runtime probe"
     )
     retire.add_argument("--former", required=True, help="former runtime role to retire")
     return parser

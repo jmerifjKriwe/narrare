@@ -33,7 +33,7 @@ def test_reads_every_pin_from_the_tree() -> None:
         "pip-audit",
         "syft",
         "pgvector",
-        "pgvector-pg18",
+        "pgvector-pg17",
         "postgres",
         "just",
     }
@@ -43,7 +43,7 @@ def test_reads_every_pin_from_the_tree() -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["pip-audit"].current)
     assert re.fullmatch(r"v\d+\.\d+\.\d+", states["syft"].current)
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["just"].current)
-    # Eleven blocks across nine files, one digest: read_pins raises otherwise.
+    # Fifteen sites across eleven files, one digest: read_pins raises otherwise.
     assert states["pgvector"].current.startswith("sha256:")
     assert states["postgres"].current.startswith("sha256:")
 
@@ -52,8 +52,8 @@ def _pgvector_pin() -> check_pins.Pin:
     return next(pin for pin in check_pins.PINS if pin.name == "pgvector")
 
 
-def _pg18_pin() -> check_pins.Pin:
-    return next(pin for pin in check_pins.PINS if pin.name == "pgvector-pg18")
+def _pg17_pin() -> check_pins.Pin:
+    return next(pin for pin in check_pins.PINS if pin.name == "pgvector-pg17")
 
 
 def _postgres_pin() -> check_pins.Pin:
@@ -191,19 +191,28 @@ def _copy_all_pin_files(tmp_path: Path) -> None:
 
 def test_the_pgvector_pin_reads_every_live_carrier() -> None:
     """A carrier the pin does not list is drift it cannot see."""
-    assert {name for name, _expected in _pgvector_pin().files} == {
-        ".github/workflows/_test.yml",
-        ".github/workflows/mutation.yml",
-        ".github/workflows/_e2e.yml",
-        ".github/workflows/screenshots.yml",
-        ".github/workflows/demo-videos.yml",
-        ".github/workflows/e2e-map-pilot.yml",
-        ".github/workflows/_container-gates.yml",
-        ".github/actions/container-smoke/action.yml",
-        ".github/actions/container-upgrade/action.yml",
-        "docker-compose.dev.yml",
-        "docker-compose.release.yml",
+    assert _pgvector_pin().upstream == ("docker", "pgvector/pgvector", "1.0.0-pg19")
+    assert _postgres_pin().upstream == ("docker", "library/postgres", "19")
+    assert dict(_pgvector_pin().files) == {
+        ".github/workflows/_test.yml": 1,
+        ".github/workflows/mutation.yml": 2,
+        ".github/workflows/_e2e.yml": 1,
+        ".github/workflows/screenshots.yml": 1,
+        ".github/workflows/demo-videos.yml": 1,
+        ".github/workflows/e2e-map-pilot.yml": 1,
+        ".github/workflows/_container-gates.yml": 3,
+        ".github/actions/container-smoke/action.yml": 1,
+        "docker-compose.dev.yml": 2,
+        "docker-compose.release.yml": 1,
+        ".github/actions/container-upgrade/action.yml": 1,
     }
+
+
+@pytest.mark.parametrize(("workflow", "jobs"), [("_test.yml", 1), ("mutation.yml", 2)])
+def test_ci_clients_match_the_pg19_services(workflow: str, jobs: int) -> None:
+    text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    assert text.count("postgresql-client-19") == jobs
+    assert text.count('echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"') == jobs
 
 
 def test_a_drifted_digest_in_a_new_carrier_is_an_error(tmp_path: Path) -> None:
@@ -225,91 +234,69 @@ def test_a_drifted_digest_in_a_new_carrier_is_an_error(tmp_path: Path) -> None:
         check_pins.read_pins(tmp_path, pins=(pin,))
 
 
-def test_the_prepared_server_ref_is_read_by_its_own_pin() -> None:
-    """PG18 is the prepared-server topology, not the pg17 storage pin."""
+def test_the_pg17_marker_route_is_read_by_its_own_pin() -> None:
     states = {state.pin.name: state for state in check_pins.read_pins(ROOT)}
-    marked = re.findall(
-        _pg18_pin().pattern,
-        (ROOT / ".github/workflows/_container-gates.yml").read_text(encoding="utf-8"),
-        flags=re.MULTILINE,
-    )
-
-    assert len(marked) == 1
-    assert states["pgvector-pg18"].current == marked[0]
-    assert states["pgvector"].current != states["pgvector-pg18"].current
-    assert {name for name, _expected in _pg18_pin().files} == {
-        ".github/workflows/_container-gates.yml",
+    assert states["pgvector"].current != states["pgvector-pg17"].current
+    assert _pg17_pin().upstream == ("docker", "pgvector/pgvector", "pg17")
+    assert dict(_pg17_pin().files) == {
+        ".github/workflows/_container-gates.yml": 1,
     }
 
 
-def test_a_drifted_pg18_ref_is_read_as_the_drifted_value(tmp_path: Path) -> None:
-    # The pg18 pin has one carrier since the gates deduplicated into
-    # _container-gates.yml, so there is no second carrier to disagree with:
-    # drift shows as the read value departing from the live tree's.
-    pin = _pg18_pin()
+def test_a_drifted_pg17_ref_is_read_from_its_carrier(tmp_path: Path) -> None:
+    pin = _pg17_pin()
     _copy_pin_files(pin, tmp_path)
     carrier = tmp_path / ".github/workflows/_container-gates.yml"
-    carrier.write_text(
-        re.sub(
-            r"sha256:[0-9a-f]{64} # pg18",
-            "sha256:" + "0" * 64 + " # pg18",
-            carrier.read_text(encoding="utf-8"),
-            count=1,
-        ),
-        encoding="utf-8",
+    drifted = "sha256:" + "0" * 64
+    rewritten = re.sub(
+        r"sha256:[0-9a-f]{64} # pg17",
+        drifted + " # pg17",
+        carrier.read_text(encoding="utf-8"),
+        count=1,
     )
+    carrier.write_text(rewritten, encoding="utf-8")
 
-    drifted = check_pins.read_pins(tmp_path, pins=(pin,))[0].current
-    live = {state.pin.name: state for state in check_pins.read_pins(ROOT)}["pgvector-pg18"].current
-    assert drifted == "sha256:" + "0" * 64
-    assert drifted != live
+    state = check_pins.read_pins(tmp_path, pins=(pin,))[0]
+
+    assert state.current == drifted
 
 
-@pytest.mark.parametrize("marker", ["# pg18", "#pg18", "#\tpg18"])
-def test_the_pg17_pin_needs_its_marker_lookahead(marker: str) -> None:
-    """The shipped pattern, not a local copy, must exclude the marked pg18 ref."""
-    pin = _pgvector_pin()
-    states = {state.pin.name: state for state in check_pins.read_pins(ROOT)}
+@pytest.mark.parametrize("marker", ["# pg17", "#pg17", "#\tpg17", "# pg18", "#pg18", "#\tpg18"])
+def test_the_pgvector_pin_excludes_marked_refs(marker: str) -> None:
+    line = "    pgvector/pgvector@sha256:" + "b" * 64 + " " + marker
+    assert re.search(_pgvector_pin().pattern, line, flags=re.MULTILINE) is None
 
-    assert states["pgvector"].current != states["pgvector-pg18"].current
-    marked = re.compile(pin.pattern, flags=re.MULTILINE)
-    pg18_line = (
-        "            pgvector/pgvector@sha256:"
-        + "b" * 64
-        + " "
-        + marker
-        + " prepared-server topology"
+
+def test_a_markerless_pgvector_ref_would_enter_the_pgvector_pin(tmp_path: Path) -> None:
+    name = ".github/workflows/_container-gates.yml"
+    original = (ROOT / name).read_text(encoding="utf-8")
+    marker_line = re.search(
+        r"^[ \t]+pgvector/pgvector@sha256:[0-9a-f]{64} # pg17[^\n]*$",
+        original,
+        flags=re.MULTILINE,
     )
-    assert marked.search(pg18_line) is None
+    assert marker_line is not None
+    unmarked = re.sub(r" # pg17[^\n]*", "", marker_line.group(0))
+    assert unmarked != marker_line.group(0)
+    (tmp_path / "a.yml").write_text(unmarked + "\n", encoding="utf-8")
+    pin = replace(_pgvector_pin(), files=(("a.yml", 1),))
+    expected = check_pins.read_pins(ROOT, pins=(_pg17_pin(),))[0].current
+    assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == expected
 
 
-def test_a_marker_less_ref_would_enter_the_pg17_pin(tmp_path: Path) -> None:
-    """Without its marker the prepared-server ref reads as pg17 drift."""
-    pin = _pgvector_pin()
-    _copy_pin_files(pin, tmp_path)
-    carrier = tmp_path / ".github/workflows/_container-gates.yml"
-    carrier.write_text(
-        re.sub(r" # pg18[^\n]*", "", carrier.read_text(encoding="utf-8")),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(check_pins.PinError, match="expected 2 match"):
-        check_pins.read_pins(tmp_path, pins=(pin,))
-
-
-def test_the_pg18_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
+def test_the_pg17_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
     digest = "sha256:" + "a" * 64
     (tmp_path / "a.yml").write_text(
-        f"    image: pgvector/pgvector@{digest} # pg18\n", encoding="utf-8"
+        f"    image: pgvector/pgvector@{digest} # pg17\n", encoding="utf-8"
     )
-    pin = replace(_pg18_pin(), files=(("a.yml", 1),))
+    pin = replace(_pg17_pin(), files=(("a.yml", 1),))
 
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == digest
 
 
 def test_the_postgres_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
     digest = "sha256:" + "b" * 64
-    (tmp_path / "a.yml").write_text(f"    image: postgres:17@{digest}\n", encoding="utf-8")
+    (tmp_path / "a.yml").write_text(f"    image: postgres:19@{digest}\n", encoding="utf-8")
     pin = replace(_postgres_pin(), files=(("a.yml", 1),))
 
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == digest
@@ -346,12 +333,12 @@ def test_a_quoted_image_value_is_read_by_read_pins_and_the_guard(
         ),
         (
             ".github/workflows/_container-gates.yml",
-            r"^([ \t]+)(pgvector/pgvector@sha256:[0-9a-f]{64})([ \t]+# pg18\b.*)$",
+            r"^([ \t]+)(pgvector/pgvector@sha256:[0-9a-f]{64})([ \t]+# pg17\b.*)$",
             r"\1" + quote + r"\2" + quote + r"\3",
         ),
         (
             ".github/workflows/_container-gates.yml",
-            r"^([ \t]+)(postgres:17@sha256:[0-9a-f]{64})$",
+            r"^([ \t]+)(postgres:19@sha256:[0-9a-f]{64})$",
             r"\1" + quote + r"\2" + quote,
         ),
     ]
@@ -365,7 +352,7 @@ def test_a_quoted_image_value_is_read_by_read_pins_and_the_guard(
     states = {state.pin.name: state for state in check_pins.read_pins(tmp_path)}
 
     assert states["pgvector"].current.startswith("sha256:")
-    assert states["pgvector-pg18"].current.startswith("sha256:")
+    assert states["pgvector-pg17"].current.startswith("sha256:")
     assert states["postgres"].current.startswith("sha256:")
     unowned, shared = _unowned_and_shared(tmp_path)
     assert not unowned, f"quoted image values read as unowned: {unowned}"

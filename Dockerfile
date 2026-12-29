@@ -64,9 +64,9 @@ RUN openssl version && python3 -B -c "import ssl,re,sys; v=ssl.OPENSSL_VERSION; 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# pg_dump must not be older than the server: a 17 client refuses a server 18,
-# and a refused dump refuses the upgrade (`app/kernel/db/backup.py`). PGDG's
-# current client is the floor; Debian's own is a release behind it.
+# The client matches the one server the release runs on: PostgreSQL 19. A
+# pg_dump older than the server refuses to dump it, and a refused dump refuses
+# the upgrade (`app/kernel/db/backup.py`); Debian's own client is behind.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -77,7 +77,7 @@ RUN apt-get update \
       'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' \
       > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-18 \
+ && apt-get install -y --no-install-recommends postgresql-client-19 \
  && apt-get purge -y --auto-remove gnupg \
  && rm -rf /var/lib/apt/lists/*
 

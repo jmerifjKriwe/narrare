@@ -166,7 +166,7 @@ jobs:
           )
           docker run -d --name e2e-pg --network e2e -p 5439:5432 \
             --env-file "$work/pg.env" \
-            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+            pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837
           for _ in $(seq 1 60); do
             docker exec e2e-pg pg_isready -U narrare -d narrare && break
             sleep 1
@@ -417,7 +417,7 @@ jobs:
           docker network create ext
           docker run -d --name ext-plain --network ext \
             -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
-            postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+            postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
           for _ in $(seq 1 60); do
             docker exec ext-plain pg_isready -U narrare -d narrare && break
             sleep 1
@@ -444,6 +444,42 @@ jobs:
           [ "$code" -ne 0 ]
           echo "$logs" | grep -q "cannot provide the extension"
           echo "$logs" | grep -q "'vector'"
+      - name: A PostgreSQL 17 server is refused by name
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
+          docker run -d --name ext-pg17 --network ext \
+            -e POSTGRES_USER=narrare -e POSTGRES_PASSWORD=narrare -e POSTGRES_DB=narrare \
+            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17
+          for attempt in $(seq 1 60); do
+            if docker exec ext-pg17 pg_isready -h ext-pg17 -p 5432 -U narrare -d narrare; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "PostgreSQL 17 did not become ready at ext-pg17:5432" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          (
+            umask 077
+            cat > "$work/pg17-migrate.env" <<EOF
+          NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:narrare@ext-pg17:5432/narrare
+          NARRE_DB_USER=narrare_app
+          NARRE_DB_PASSWORD=pg17-migration-placeholder
+          EOF
+          )
+          set +e
+          docker run --rm --name ext-migrate-17 --network ext \
+            --env-file "$work/pg17-migrate.env" \
+            --entrypoint .venv/bin/python narrare:candidate -m app.kernel.db.migrate \
+            > "$work/pg17-migrate.log" 2>&1
+          code=$?
+          set -e
+          logs=$(cat "$work/pg17-migrate.log")
+          echo "$logs" | tail -5
+          [ "$code" -ne 0 ]
+          echo "$logs" | grep -q "PostgreSQL 19"
       - name: An unprivileged user on a prepared server is served
         run: |
           set -euo pipefail
@@ -454,7 +490,7 @@ jobs:
           # ALL) and the migration command provisions the rest.
           docker run -d --name ext-pg --network ext -p 5439:5432 \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-            pgvector/pgvector@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782 # pg18 — prepared-server topology
+            pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837 # pg19 — prepared-server topology
           for _ in $(seq 1 60); do
             docker exec ext-pg pg_isready -U postgres && break
             sleep 1
@@ -545,7 +581,7 @@ jobs:
         if: always()
         run: |
           work="${RUNNER_TEMP:-/tmp}/narrare-container-external"
-          docker rm -f ext-migrate ext-user ext-incomplete ext-pg ext-plain >/dev/null 2>&1 || true
+          docker rm -f ext-migrate ext-migrate-17 ext-user ext-incomplete ext-pg ext-plain ext-pg17 >/dev/null 2>&1 || true
           docker network rm ext >/dev/null 2>&1 || true
           rm -rf "$work" || true
 
@@ -649,7 +685,7 @@ jobs:
           )
           docker run -d --name readiness-pg --network readiness \
             --env-file "$work/pg.env" \
-            pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+            pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837
           pg_ready=""
           for _ in $(seq 1 60); do
             if docker exec readiness-pg pg_isready -U narrare -d narrare; then pg_ready=1; break; fi

@@ -21,13 +21,13 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [Docker](https://docs.docker.com/get-docker/) with Compose,
 [just](https://just.systems/) 1.58.0 (pinned in
 [`.mise.toml`](../../.mise.toml): `mise install` gets it, or download the
-1.58.0 release binary if you do not use mise), and the PostgreSQL 17
+1.58.0 release binary if you do not use mise), and the PostgreSQL 19
 command-line client
-(`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests and the
+(`postgresql-client-19`: `pg_dump`/`pg_restore` — the migration tests and the
 release snapshots use them, and they are needed before the first upgrade of a
 populated database, whose pre-upgrade copy is `pg_dump`'s to take and
 `pg_restore`'s to bring back; nothing shipped depends on the tools being on
-`PATH`, and the container image ships 18 for backups).
+`PATH`, and the container image ships 19 for backups).
 
 The embedding models are not part of that toolchain. They are set up in the
 app, under **Settings → AI rules → Embedding**, and downloaded into the model
@@ -38,6 +38,77 @@ hold it; the derivation is recorded with the
 [embedding bench](../superpowers/reports/embedding-eval/minimums.md).
 
 ## Run it
+
+**Existing PostgreSQL 17 development database?** Follow the move below before
+running `dev-setup`. Fresh checkouts can go straight to [Start the app](#start-the-app).
+
+### Development databases written by PostgreSQL 17
+
+Stop the dev app before the dump, and keep the old PostgreSQL 17 server
+running. Use the original Compose project name (from the running container's
+`com.docker.compose.project` label) as `project` in both blocks. Keep your
+existing `.env` and port settings. Save the original PostgreSQL 17 Compose
+file as `docker-compose.dev.pg17.yml` beside the current file. If you already
+updated the checkout, recover the original file from the revision you were
+running and reapply its local edits. Do not start the new file to take a
+dump. If the old server is stopped, start only `postgres` with the preserved
+file and project after confirming its binding to the original data volume.
+
+Run the first block in Bash from the checkout. It prints a unique private
+dump directory under your home directory (use a directory outside every Git
+checkout):
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+: "${project:?set this to the existing Compose project name}"
+archive=$(mktemp -d "$HOME/narrare-dev-pg17.XXXXXXXX")
+old=(docker compose -p "$project" -f docker-compose.dev.pg17.yml)
+version=$("${old[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')
+[[ "$version" =~ ^17[0-9]{4}$ ]]
+"${old[@]}" exec -T postgres \
+  pg_dump -U narrare -d narrare_v2_dev --format=custom --no-owner > "$archive/dev.dump"
+test -s "$archive/dev.dump"
+"${old[@]}" exec -T postgres pg_restore --list < "$archive/dev.dump" > /dev/null
+"${old[@]}" down
+printf 'Private dump directory: %s\n' "$archive"
+```
+
+Only after that succeeds, use the PostgreSQL 19 Compose file from the updated
+checkout. In Bash, set `archive` to the printed directory if you opened a new
+shell. Start only the new server. Prove its database is empty, then restore
+without historical ownership or ACLs: the new cluster does not have
+`narrare_app` yet. Only after the restore does `just dev-setup` (via `just
+db-init`) provision the runtime login and reapply grants.
+
+```bash
+set -euo pipefail
+: "${project:?set this to the same Compose project name}"
+: "${archive:?set this to the private dump directory}"
+test -s "$archive/dev.dump"
+export COMPOSE_PROJECT_NAME="$project"
+new=(docker compose -p "$project" -f docker-compose.dev.yml)
+"${new[@]}" up -d --wait postgres
+version=$("${new[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc 'SHOW server_version_num')
+[[ "$version" =~ ^19[0-9]{4}$ ]]
+test "$("${new[@]}" exec -T postgres \
+  psql -X -U narrare -d narrare_v2_dev -v ON_ERROR_STOP=1 -Atc \
+  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0
+"${new[@]}" exec -T postgres \
+  pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  -U narrare -d narrare_v2_dev < "$archive/dev.dump"
+just dev-setup
+```
+
+Keep the old data volume until you have checked the restored development
+database. The Compose project does not delete the old volume automatically.
+`docker compose -f docker-compose.dev.yml down -v` removes the new
+`postgres_data_19` volume; use it only when discarding the new database.
+
+### Start the app
 
 ```bash
 cp .env.example .env   # the example configures no AI; a start without one is valid

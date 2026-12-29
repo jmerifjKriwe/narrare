@@ -82,7 +82,7 @@ notices and license texts for everything it ships:
   and non-empty, and fails when either is missing or empty.
 - **Runtime operating-system packages.** The runtime stage builds on Debian
   (trixie) and installs `ca-certificates`, `curl` and
-  `postgresql-client-18` (from PGDG) with their dependencies. Their
+  `postgresql-client-19` (from PGDG) with their dependencies. Their
   copyright and license files travel in the image under
   `/usr/share/doc/<package>/copyright`.
 - **Release SBOM.** Each release publishes a Syft SPDX SBOM of the image that

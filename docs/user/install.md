@@ -151,10 +151,50 @@ With `NARRE_BIND_IP` unset or empty, only the host's `127.0.0.1` gets the
 published port. For access from another device, read
 [Trusted LAN access](#trusted-lan-access) before starting.
 
+The compose installation runs PostgreSQL 19 only. A new installation starts
+empty only after one explicit declaration; follow [New
+installation](#new-installation) below. An existing installation on PostgreSQL
+17 follows [Moving an existing installation from PostgreSQL
+17](#moving-an-existing-installation-from-postgresql-17).
+
+## New installation
+
+This release runs on PostgreSQL 19 only. A new compose installation starts
+empty only after you declare it once. Put the declaration and the release
+digest from the release notes in `.env` (see the [example above](#the-compose-installation)):
+
+```dotenv
+NARRE_NEW_INSTALLATION=true
+NARRE_IMAGE=ghcr.io/jmerifjkriwe/narrare@sha256:…
+```
+
+Initialise once with `docker compose -f docker-compose.release.yml up -d`
+after a pull:
+
 ```bash
 docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
+docker compose -f docker-compose.release.yml ps -a migrate app
 ```
+
+Check the result: `migrate` must have exited successfully (exit code 0) and
+`app` must be running. Then remove
+`NARRE_NEW_INSTALLATION=true` from `.env` and run `docker
+compose -f docker-compose.release.yml up -d` again: Compose recreates the
+one-shot `migrate` container with the changed configuration; rerunning the
+old migration container would still carry the declaration and refuse.
+
+```bash
+docker compose -f docker-compose.release.yml up -d
+```
+
+The runtime starts only after successful migration and carries neither the
+declaration nor privileged credentials. On a machine that holds a Narrare
+installation under another project or directory, the declaration creates a
+new, empty instance beside it; if you have an existing PostgreSQL 17
+installation here, do not set the declaration — follow [Moving an existing
+installation from PostgreSQL 17](#moving-an-existing-installation-from-postgresql-17)
+instead.
 
 Compose starts the services in order: `postgres` becomes healthy, the
 one-shot `migrate` service provisions the runtime role, creates the
@@ -192,14 +232,16 @@ docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
 The output names `ghcr.io/jmerifjkriwe/narrare@sha256:…` with the release's
 digest. Compare it with the release notes or the compose asset's default.
 
-With the defaults, open <http://localhost:8000>. Compose creates four volumes:
-`pgdata` holds the database, `backups` holds pre-upgrade dumps, `models` is
-a replaceable cache — download the embedding models again if it is lost —
+With the defaults, open <http://localhost:8000>. Compose creates five volumes:
+`pgdata` holds the old PostgreSQL 17 data under a read-only mount at
+`/legacy-pgdata` (it is never deleted automatically), `pgdata19` holds the
+PostgreSQL 19 database, `backups` holds pre-upgrade dumps, `models` is a
+replaceable cache — download the embedding models again if it is lost —
 and `archives` holds server-side interchange exports and imports at
 `/archives` (see [Import and export](import-export.md#server-paths-in-the-packaged-installation)).
 See [Backups](#backups) for recovery after a host failure.
 
-### Trusted LAN access
+## Trusted LAN access
 
 Narrare has no login. Anyone who can reach the port has owner access.
 First restrict the published port to trusted clients using firewall rules
@@ -289,8 +331,12 @@ single runtime role whose objects are reassigned to the privileged owner.
 that is superuser, has `CREATEDB`/`CREATEROLE`, or may `CREATE` in the
 schema or database; the compose installation sets it.
 
+The release runs on PostgreSQL 19 only and refuses other servers by name. If
+your server still runs PostgreSQL 17, move it first as [Moving your own server
+to PostgreSQL 19](#moving-your-own-server-to-postgresql-19) describes.
+
 **The database must be able to provide `vector`, `pg_trgm` and `unaccent`.** A
-plain `postgres:17` image cannot: it ships no pgvector. Check before you start:
+plain `postgres:19` image cannot: it ships no pgvector. Check before you start:
 
 ```sql
 SELECT name FROM pg_available_extensions WHERE name IN ('vector', 'pg_trgm', 'unaccent');
@@ -308,10 +354,12 @@ probe it; keep the app's runtime credentials and original secret key in a
 separate app env file `/srv/narrare/narrare.env` (mode 600). Never pass the
 migration-only file to the long-running app container: it must not receive
 `NARRE_MIGRATION_DATABASE_URL`. The two file shapes are shown under
-[Upgrading](#upgrading). Run the migration command once before the first app
-start (and before starting a new image on upgrade). Use the chosen release's
-digest — in its release notes or its `docker-compose.release.yml` asset — in
-place of the `sha256:…` placeholder:
+[Upgrading](#upgrading). If your server still runs PostgreSQL 17, move it first
+as [Moving your own server to PostgreSQL 19](#moving-your-own-server-to-postgresql-19)
+describes; the release starts on PostgreSQL 19 only. Run the migration command
+once before the first app start (and before starting a new image on upgrade).
+Use the chosen release's digest — in its release notes or its
+`docker-compose.release.yml` asset — in place of the `sha256:…` placeholder:
 
 ```bash
 docker run --rm --env-file /srv/narrare/migrate.env \
@@ -525,8 +573,8 @@ template.
 
 The database is *not* part of the template: point `NARRE_DB_HOST` at the
 container name of your Postgres (both containers on the same Docker network)
-or at the host's address. That Postgres must have pgvector — the common
-`postgresql16` template does not, so use a pgvector image or add the extension.
+or at the host's address. Use PostgreSQL 19 with pgvector. The common
+`postgresql16` template is not compatible even if you add the extension.
 
 ## Upgrading
 
@@ -536,65 +584,99 @@ keep the explicit LAN publish flag and origin when recreating it. If access
 was lost after upgrading, apply those settings and recreate the app.
 
 Pulling a new image alone leaves older Compose files and their all-interface
-bindings in place. Keep the previous release's `docker-compose.release.yml`
-asset (or its `@sha256:` digest) before replacing it — [Rolling back](#rolling-back)
-needs it:
+bindings in place. **An installation still holding its data in the PostgreSQL
+17 volume `pgdata` must not overwrite its compose file here:** stop before
+copying or downloading anything and follow [Moving an existing installation
+from PostgreSQL 17](#moving-an-existing-installation-from-postgresql-17)
+first; that section keeps the old compose file before the dump. This section
+and the commands below assume the PostgreSQL 19 volume `pgdata19`.
+
+**Check the actual PostgreSQL 19 volume binding before replacing anything.**
+Carry that exact volume binding and its top-level `volumes:` entry into every
+new asset. The live volume may be the permanent replacement from a retry;
+never point the new file at a stale, already populated `pgdata19`.
+
+Before the first backup, set `project` to the actual running Compose project
+name and `volume` to its actual PostgreSQL data volume name (not the Compose
+volume key). Use the PostgreSQL container's `com.docker.compose.project` label
+and mounted volume to check both. Take a [backup](#backups) first: run
+`bash daily-copy.sh "$project" "$volume"` as described under [Daily copy](#daily-copy)
+and keep that fresh copy off-host. Keep the previous release's `docker-compose.release.yml` and the
+effective running digest for [Rolling back](#rolling-back). `config` alone
+does not identify the image behind a moving reference or a stale override.
+These blocks reject shell overrides and show only filtered non-secret configuration.
+Use `jq` and do not print the full interpolated configuration.
 
 ```bash
-cp docker-compose.release.yml docker-compose.previous.yml
+set -euo pipefail
+umask 077
+set -C
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${project:?set this to the existing Compose project name}"
+: "${volume:?set this to the existing PostgreSQL data volume name}"
+previous=$(mktemp -d "$HOME/narrare-previous.XXXXXXXX")
+compose=(docker compose -p "$project" -f docker-compose.release.yml)
+app=$("${compose[@]}" ps -q app)
+db=$("${compose[@]}" ps -q postgres)
+test -n "$app" && test -n "$db" || exit 1
+version=$("${compose[@]}" exec -T postgres sh -ec \
+  'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atc "SHOW server_version_num"')
+[[ "$version" =~ ^19[0-9]{4}$ ]]
+image=$(docker inspect --format '{{.Image}}' "$app")
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$image" |
+  grep -E '^ghcr\.io/jmerifjkriwe/narrare@sha256:[0-9a-f]{64}$' |
+  sed -n '1p' > "$previous/previous-image"
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}' \
+  "$db" > "$previous/pg19-volume"
+test "$(cat "$previous/pg19-volume")" = "$volume"
+printf '%s\n' "$project" > "$previous/project"
+cp docker-compose.release.yml "$previous/docker-compose.previous.yml"
+cp .env "$previous/.env.previous"
+chmod 600 "$previous/"*
+printf 'Private rollback directory: %s\n' "$previous"
 ```
 
 Download the new release's `docker-compose.release.yml` asset from its GitHub
-Release over the old file, keep your `.env` with its
-[LAN settings](#trusted-lan-access), and reapply any
-[proxy changes](reverse-proxy.md) or other edits you made to the compose file
-before running the commands below.
+Release over the old file. Keep your `.env` with its [LAN settings](#trusted-lan-access)
+and reapply any [proxy changes](reverse-proxy.md) and the captured volume binding.
+In `.env`, remove `NARRE_IMAGE` to use the new release asset's pinned digest
+or replace it with that digest. Keep the existing database owner and runtime
+credentials. The migration service takes a pre-upgrade dump into the `backups`
+volume if there are pending revisions and the database already holds tables;
+it upgrades the schema before the app starts. This is separate from the
+off-host daily copy.
 
-Take a [backup](#backups) first: keep a fresh [daily copy](#daily-copy) off the
-host as well as the pre-upgrade dump below. The release compose file runs the
-one-shot `migrate` service before `app`: it takes the pre-migration dump into
-the `backups` volume when revisions are pending and the database holds tables
-(the pre-upgrade dump), upgrades the schema, and only then does `app` start:
-
-```bash
-docker compose -f docker-compose.release.yml pull
-docker compose -f docker-compose.release.yml up -d
-```
-
-Confirm the running app image equals the new release's digest from its release
-notes or its compose asset:
+Set `previous` to the printed directory if using another shell, and
+`release_image` to the new release's full digest reference. Confirm the
+binding again before `up -d`; both app and migrator must select the intended
+digest.
 
 ```bash
-image=$(docker compose -f docker-compose.release.yml images -q app)
+set -euo pipefail
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${previous:?set this to the private rollback directory}"
+: "${release_image:?set this to the expected release digest reference}"
+[[ "$release_image" =~ @sha256:[0-9a-f]{64}$ ]]
+project=$(cat "$previous/project")
+volume=$(cat "$previous/pg19-volume")
+test -n "$volume"
+compose=(docker compose -p "$project" -f docker-compose.release.yml)
+"${compose[@]}" config --format json 2>/dev/null |
+  jq -e --arg image "$release_image" --arg vol "$volume" '
+    select(.services.app.image == $image and .services.migrate.image == $image)
+    | . as $c
+    | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+        and $c.volumes[.source].name == $vol))
+    | {project: .name, app: .services.app.image, migrate: .services.migrate.image,
+       postgres: .services.postgres.image, data: $vol}'
+"${compose[@]}" pull
+"${compose[@]}" up -d
+image=$("${compose[@]}" images -q app)
 docker image inspect --format '{{join .RepoDigests "\n"}}' "$image"
 ```
 
-On an **existing volume** from the earlier single-role releases, the old
-`.env` named the server's single superuser in `NARRE_DB_USER` and
-`NARRE_DB_PASSWORD` (both defaulted to `narrare`), and that role owns the
-database already in `pgdata`. Before upgrading, map those old values to the
-bundled server's owner credentials and use the same role and password in the
-migration URL; give the app new runtime credentials:
-
-```dotenv
-# Previously NARRE_DB_USER / NARRE_DB_PASSWORD (default narrare / narrare):
-POSTGRES_USER=narrare
-POSTGRES_PASSWORD=<the existing role's password>
-NARRE_MIGRATION_DATABASE_URL=postgresql+asyncpg://narrare:<same password, percent-encoded>@postgres:5432/narrare
-# New runtime credentials; the migration creates this role.
-NARRE_DB_USER=narrare_app
-NARRE_DB_PASSWORD=<a new runtime role password>
-```
-
-`NARRE_FORMER_DB_USER` is optional here. When it names the same role as the
-migration URL's owner (the usual case, `narrare`), there is nothing to
-reassign and the migration leaves ownership with that owner. On the compose
-installation that owner is also the bundled server's superuser and the
-privileged migration role, so the installation never retires it: `retire`
-refuses a role that is the privileged migration role, and the role stays the
-database owner. Keep `POSTGRES_PASSWORD` and the migration URL's password in
-step with the existing role. The existing `pgdata` volume is upgraded in
-place — prose and stored keys stay, no volume is reset.
+Check that the running app image lists the new digest. If it does not, stop
+and inspect the selected asset, project and `.env` before continuing.
 
 A single container is **recreated, not restarted**: `docker restart` keeps the
 old image and its environment, so it does not upgrade. Pull, run the migration
@@ -661,6 +743,363 @@ Two things to know:
   and says which path failed. That is deliberate: an upgrade without a
   restorable copy is the one thing this application will not do silently.
 
+## Moving an existing installation from PostgreSQL 17
+
+The release runs on PostgreSQL 19 only. This manual move restores the old
+database into a separate PostgreSQL 19 volume: normally `pgdata19`. The new
+file mounts the old `pgdata` read-only at `/legacy-pgdata` and never deletes it.
+Do not declare a new installation or let the app write until the restore is
+verified. Stop on any non-zero exit or unexpected output; never start the app
+to test a restore.
+
+Before the first backup, set `project` to the actual running Compose project
+name and `volume` to its mounted PostgreSQL 17 volume name. Verify them from
+the PostgreSQL container's label and mount, just as for [Upgrading](#upgrading).
+Run `bash daily-copy.sh "$project" "$volume"` using the live PostgreSQL 17 asset
+and keep a protected off-host copy of the old configuration and secret key as
+described in [Backups](#backups). Run these
+blocks in Bash from the installation directory, without shell tracing. They
+reject exported Compose and application settings: a shell override can take
+precedence over the saved or edited `.env`. Use `jq` for the filtered Compose
+checks; never display the unfiltered configuration or interpolation environment.
+Keep your existing project name (including any `-p` used to start the old
+stack), published address and ports, and the original named volumes.
+
+### Keep the running configuration
+
+Do this once while the old app and database are running, before stopping
+anything or editing `.env`. Set `project` to the actual running project's name
+(from Docker's `com.docker.compose.project` container label). The private
+directory printed at the end is `recovery` in later blocks; keep it outside
+Git. The original files stay untouched. The recorded image reference comes
+from the actual running image ID, not from resolving a potentially moved tag.
+If there is no matching repository digest, stop and establish the exact
+previous release image before proceeding.
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${project:?set this to the existing Compose project name}"
+recovery=$(mktemp -d "$HOME/narrare-pg17.XXXXXXXX")
+cp docker-compose.release.yml "$recovery/docker-compose.release.pg17.yml"
+cp .env "$recovery/.env.pg17"
+old=(docker compose --project-directory "$PWD" -p "$project" \
+  --env-file "$recovery/.env.pg17" -f "$recovery/docker-compose.release.pg17.yml")
+app=$("${old[@]}" ps -q app)
+db=$("${old[@]}" ps -q postgres)
+test -n "$app" && test -n "$db" || exit 1
+image=$(docker inspect --format '{{.Image}}' "$app")
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$image" |
+  grep -E '^ghcr\.io/jmerifjkriwe/narrare@sha256:[0-9a-f]{64}$' |
+  sed -n '1p' > "$recovery/previous-image"
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' \
+  "$db" > "$recovery/legacy-volume"
+test -n "$(cat "$recovery/legacy-volume")"
+printf '%s\n' "$project" > "$recovery/project"
+test "$("${old[@]}" exec -T postgres sh -ec 'cat "$PGDATA/PG_VERSION"')" = 17
+"${old[@]}" exec -T postgres sh -ec '
+  exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atc \
+    "SELECT current_database(), pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database() AND pg_get_userbyid(datdba)=current_user"
+' > "$recovery/source-database-owner"
+test -s "$recovery/source-database-owner"
+chmod 600 "$recovery/"*
+printf 'Recovery directory: %s\n' "$recovery"
+```
+
+`source-database-owner` records the effective database and its owner (separated
+by `|`); it contains no credentials. Check those names against the installation
+you mean to move. Preserve this directory through retries. If you have kept an
+encrypted copy of the installation settings off-host, include these references
+with it.
+
+### Stop the app and dump PostgreSQL 17
+
+Assign `recovery` to the verified directory above and `backup_mount` to the
+mounted off-host filesystem (for example `/mnt/narrare-backup`). Stop all other
+writers too. The block keeps the old server available for the dump and creates
+new private local and off-host directories on each attempt. A hidden directory
+on the mount holds the in-progress copy; only a non-empty, listed and compared
+copy is published. Do not use any incomplete directory from a failed attempt.
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${recovery:?set this to the verified recovery directory}"
+: "${backup_mount:?set this to the mounted off-host backup filesystem}"
+mountpoint -q -- "$backup_mount"
+attempt=$(mktemp -d "$recovery/attempt.XXXXXXXX")
+remote=$(mktemp -d "$backup_mount/.narrare-pg17.XXXXXXXX")
+project=$(cat "$recovery/project")
+old=(docker compose --project-directory "$PWD" -p "$project" \
+  --env-file "$recovery/.env.pg17" -f "$recovery/docker-compose.release.pg17.yml")
+db=$("${old[@]}" ps -q postgres)
+test -n "$db"
+test "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' \
+  "$db")" = "$(cat "$recovery/legacy-volume")"
+source_psql() {
+  "${old[@]}" exec -T postgres sh -ec \
+    'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At "$@"' sh "$@"
+}
+version=$(source_psql -c 'SHOW server_version_num')
+[[ "$version" =~ ^17[0-9]{4}$ ]]
+identity_sql='SELECT current_database(), pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database() AND pg_get_userbyid(datdba)=current_user'
+test "$(source_psql -c "$identity_sql")" = "$(cat "$recovery/source-database-owner")"
+"${old[@]}" stop app
+source_psql -c "SELECT (SELECT count(*) FROM novels), (SELECT count(*) FROM chapters), (SELECT count(*) FROM scenes)" > "$attempt/pg17.counts"
+test "$(source_psql -c 'SHOW standard_conforming_strings')" = on
+"${old[@]}" exec -T postgres sh -ec \
+  'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner' > "$attempt/narrare.dump"
+test -s "$attempt/narrare.dump"
+"${old[@]}" exec -T postgres pg_restore --list < "$attempt/narrare.dump" > /dev/null
+test -s "$attempt/pg17.counts"
+cp "$attempt/narrare.dump" "$attempt/pg17.counts" "$remote/"
+cmp "$attempt/narrare.dump" "$remote/narrare.dump"
+cmp "$attempt/pg17.counts" "$remote/pg17.counts"
+mountpoint -q -- "$backup_mount"
+name=${remote##*/}
+mv -T --no-clobber -- "$remote" "$backup_mount/${name#.}"
+test ! -e "$remote"
+"${old[@]}" down
+printf 'Verified local attempt: %s\n' "$attempt"
+```
+
+`down` keeps all volumes. If any check failed earlier, stop and fix it. The
+original PostgreSQL 17 data is untouched. Keep the printed `attempt` path for
+the restore; if you use different shells, set the path again in each one. The
+archive includes manuscript text and encrypted provider keys; protect both
+copies as carefully as the original database.
+
+### Configure the new release
+
+Only after the protected dump exists, download the new release asset over
+`docker-compose.release.yml`. Edit the live `.env` (mode 600), never the saved
+`.env.pg17`. Keep the original `NARRE_SECRET_KEY`, the recorded database name
+in `NARRE_DB_NAME`, `NARRE_PORT`, the bind address, LAN/proxy settings and the
+existing project and volume bindings for backups, models, archives and legacy
+data. Do not set `NARRE_NEW_INSTALLATION`. Set `NARRE_IMAGE` to the new release
+digest from the release notes or remove the override to use that digest from
+the new asset.
+
+- **Single-role source (including v0.10.2).** Its example required only `NARRE_SECRET_KEY`.
+  The bundled server owner and app both used `NARRE_DB_USER` and
+  `NARRE_DB_PASSWORD`; both default to `narrare`. Keep the old owner name and
+  recorded database name. Use that name for `POSTGRES_USER`, but generate a
+  new strong password for the fresh PostgreSQL 19 owner's `POSTGRES_PASSWORD`.
+  Use the same owner and database at `postgres:5432`, and percent-encode
+  that new password in `NARRE_MIGRATION_DATABASE_URL`. The old password belongs
+  only in the protected PostgreSQL 17 recovery settings.
+  Set `NARRE_DB_USER` to a different role, such as `narrare_app`, and
+  `NARRE_DB_PASSWORD` to a new runtime password. The new migration provisions
+  that login; the old owner is not retired.
+- **Already split source.** Keep the recorded `POSTGRES_USER` and database
+  name. Generate a new strong `POSTGRES_PASSWORD` and put it, percent-encoded,
+  in the matching `NARRE_MIGRATION_DATABASE_URL`. Keep `NARRE_DB_USER` and `NARRE_DB_PASSWORD`
+  as the distinct runtime login. Verify that the runtime and owner are
+  different. Only keep `NARRE_FORMER_DB_USER` if the installation still needs
+  that explicitly configured reassignment.
+
+In the next blocks, set `release_image` to the expected full app image
+reference (including the release digest) and `volume19` to the actual
+PostgreSQL 19 volume name (normally the project name followed by `_pgdata19`).
+Neither variable overrides Compose. The checks reject a mismatch before
+starting the target service or the app.
+
+### Restore into an empty PostgreSQL 19 database
+
+The restore omits ACLs and historical ownership: the migration command will
+provision the runtime role and reapply grants after the restore. A failure
+rolls back the transaction. If the empty check is nonzero, stop: never restore
+over a non-empty database and never delete a populated volume. For a retry,
+bind a fresh empty named PostgreSQL 19 volume and carry that exact binding into
+all future release assets.
+
+```bash
+set -euo pipefail
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${recovery:?set this to the verified recovery directory}"
+: "${attempt:?set this to the verified local attempt}"
+: "${release_image:?set this to the expected release digest reference}"
+: "${volume19:?set this to the resolved PostgreSQL 19 volume name}"
+[[ "$release_image" =~ @sha256:[0-9a-f]{64}$ ]]
+project=$(cat "$recovery/project")
+legacy=$(cat "$recovery/legacy-volume")
+test "$volume19" != "$legacy"
+test -s "$attempt/narrare.dump"
+new=(docker compose -p "$project" -f docker-compose.release.yml)
+"${new[@]}" config --format json 2>/dev/null |
+  jq -e --arg image "$release_image" --arg vol "$volume19" --arg legacy "$legacy" '
+    select(.services.app.image == $image and .services.migrate.image == $image)
+    | . as $c
+    | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+        and $c.volumes[.source].name == $vol))
+    | select(any(.services.migrate.volumes[]; .target == "/legacy-pgdata"
+        and .read_only == true and $c.volumes[.source].name == $legacy))
+    | {project: .name, app: .services.app.image, migrate: .services.migrate.image,
+       postgres: .services.postgres.image, data: $vol, legacy: $legacy}'
+"${new[@]}" up -d --wait postgres
+target_psql() {
+  "${new[@]}" exec -T postgres sh -ec \
+    'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At "$@"' sh "$@"
+}
+version=$(target_psql -c 'SHOW server_version_num')
+[[ "$version" =~ ^19[0-9]{4}$ ]]
+identity_sql='SELECT current_database(), pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database() AND pg_get_userbyid(datdba)=current_user'
+test "$(target_psql -c "$identity_sql")" = "$(cat "$recovery/source-database-owner")"
+test "$(target_psql -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")" = 0
+"${new[@]}" exec -T postgres sh -ec \
+  'exec pg_restore --exit-on-error --single-transaction --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < "$attempt/narrare.dump"
+```
+
+### Verify the restore
+
+Compare the counts taken before the dump, and prove that there are no queued or
+running jobs. Also spot-check titles and scene prose; if you expect stored
+provider keys, verify their offline decryption as [Restoring](#restoring)
+describes. Do not start the app if a check fails: a queued or running job can
+start provider access. Return to the old stack to resolve jobs, then repeat
+with a new dump in a new private attempt and a new empty PostgreSQL 19 volume.
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${recovery:?set this to the verified recovery directory}"
+: "${attempt:?set this to the verified local attempt}"
+project=$(cat "$recovery/project")
+new=(docker compose -p "$project" -f docker-compose.release.yml)
+target_psql() {
+  "${new[@]}" exec -T postgres sh -ec \
+    'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At "$@"' sh "$@"
+}
+verify=$(mktemp -d "$attempt/verify.XXXXXXXX")
+target_psql -c "SELECT (SELECT count(*) FROM novels), (SELECT count(*) FROM chapters), (SELECT count(*) FROM scenes)" > "$verify/pg19.counts"
+diff -u "$attempt/pg17.counts" "$verify/pg19.counts"
+test "$(target_psql -c "SELECT count(*) FROM jobs WHERE status IN ('queued','running')")" = 0
+```
+
+### Return before the PostgreSQL 19 app starts
+
+This is a pre-start return only. Keep both data volumes. If the new asset
+has been installed, resolve its configuration and take down only this project;
+the block then restores the original files from the protected recovery
+directory. The explicit `NARRE_IMAGE` recovers the actual running old digest
+even if the original asset used a moving default. Before any later startup of
+the old stack, keep using that explicit digest or pin it in the restored live
+`.env`; leave the recovery copy unchanged.
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${recovery:?set this to the verified recovery directory}"
+project=$(cat "$recovery/project")
+legacy=$(cat "$recovery/legacy-volume")
+old_image=$(cat "$recovery/previous-image")
+[[ "$old_image" =~ @sha256:[0-9a-f]{64}$ ]]
+docker compose -p "$project" -f docker-compose.release.yml down
+restore=$(mktemp -d .pg17-return.XXXXXXXX)
+cp "$recovery/docker-compose.release.pg17.yml" "$restore/docker-compose.release.yml"
+cp "$recovery/.env.pg17" "$restore/.env"
+chmod 600 "$restore/.env"
+mv "$restore/docker-compose.release.yml" docker-compose.release.yml
+mv "$restore/.env" .env
+rmdir "$restore"
+(
+  export NARRE_IMAGE="$old_image"
+  old=(docker compose -p "$project" -f docker-compose.release.yml)
+  "${old[@]}" config --format json 2>/dev/null |
+    jq -e --arg image "$old_image" --arg vol "$legacy" '
+      select(.services.app.image == $image
+          and ((.services.migrate.image // $image) == $image))
+      | . as $c
+      | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql/data"
+          and $c.volumes[.source].name == $vol))
+      | {project: .name, app: .services.app.image, migrate: .services.migrate.image,
+         postgres: .services.postgres.image, data: $vol}'
+  "${old[@]}" pull app
+  "${old[@]}" up -d --pull never
+)
+```
+
+After starting the PostgreSQL 19 app, the worker can write immediately. There
+is no automatic data reconciliation from 19 back to 17. From then on back up
+and restore on 19 only; never start the old stack as a rollback. Use [Rolling
+back](#rolling-back) only for compatible PostgreSQL 19 releases.
+
+### Start the PostgreSQL 19 stack
+
+Keep the old stack stopped while the 19 stack runs. Only after all restore
+checks pass, confirm that the same volume and images are selected. If using a
+replacement volume, keep that same volume binding in every later release
+asset. `migrate` accepts the populated database beside the read-only legacy
+volume, advances the schema and provisions the runtime role before the app
+starts. Verify the running digest in this same project and open the app.
+
+```bash
+set -euo pipefail
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${recovery:?set this to the verified recovery directory}"
+: "${release_image:?set this to the expected release digest reference}"
+: "${volume19:?set this to the resolved PostgreSQL 19 volume name}"
+: "${attempt:?set this to the verified local attempt}"
+[[ "$release_image" =~ @sha256:[0-9a-f]{64}$ ]]
+project=$(cat "$recovery/project")
+legacy=$(cat "$recovery/legacy-volume")
+test "$volume19" != "$legacy"
+new=(docker compose -p "$project" -f docker-compose.release.yml)
+"${new[@]}" config --format json 2>/dev/null |
+  jq -e --arg image "$release_image" --arg vol "$volume19" --arg legacy "$legacy" '
+    select(.services.app.image == $image and .services.migrate.image == $image)
+    | . as $c
+    | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+        and $c.volumes[.source].name == $vol))
+    | select(any(.services.migrate.volumes[]; .target == "/legacy-pgdata"
+        and .read_only == true and $c.volumes[.source].name == $legacy))
+    | {project: .name, app: .services.app.image, migrate: .services.migrate.image,
+       postgres: .services.postgres.image, data: $vol, legacy: $legacy}'
+target_psql() {
+  "${new[@]}" exec -T postgres sh -ec \
+    'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At "$@"' sh "$@"
+}
+version=$(target_psql -c 'SHOW server_version_num')
+[[ "$version" =~ ^19[0-9]{4}$ ]]
+counts=$(target_psql -c "SELECT (SELECT count(*) FROM novels), (SELECT count(*) FROM chapters), (SELECT count(*) FROM scenes)")
+test -n "$counts"
+test "$counts" = "$(cat "$attempt/pg17.counts")"
+test "$(target_psql -c "SELECT count(*) FROM jobs WHERE status IN ('queued','running')")" = 0
+"${new[@]}" up -d
+"${new[@]}" ps
+image=$("${new[@]}" images -q app)
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$image" |
+  grep -Fx -- "$release_image"
+```
+
+Take a new [daily copy](#daily-copy) of the PostgreSQL 19 data with
+`bash daily-copy.sh "$project" "$volume19"`; use the recorded project's name
+and the verified PostgreSQL 19 volume, not the legacy volume.
+
+Keep the old volume, recovery files and dump until a backup of the PostgreSQL
+19 database has been restored successfully on a PostgreSQL 19 server in an
+independent restore check. Only then is removal your deliberate decision. If
+you choose to remove it, read `project` and `legacy` from the saved `project`
+and `legacy-volume` files and confirm the latter is the old volume, not the
+live volume. After confirming that `migrate` has exited successfully, remove
+that stopped one-shot container with `docker compose -p "$project" -f
+docker-compose.release.yml rm migrate` (no `-v`); it still references the
+legacy mount. Then, only if you intend deletion, run `docker volume rm "$legacy"`.
+Compose can recreate an empty legacy volume on a later start; this will not
+restore the old data. A manuscript export does not carry IDs, history,
+settings, keys or jobs.
+
+For later release upgrades, follow [Upgrading](#upgrading).
+
 ## Database roles, rotation and rollback
 
 The app connects with the unprivileged runtime role (`NARRE_DB_USER`,
@@ -725,43 +1164,83 @@ privileged migration role.
 
 ## Rolling back
 
-Rollback starts the previous release's image against a database state that
-version understands. The commands below use the previous release's
-`docker-compose.release.yml` asset (or its `@sha256:` digest) kept during
-[Upgrading](#upgrading) as `docker-compose.previous.yml`. For the single
-container, the same rule applies to the previous release's
-`ghcr.io/jmerifjkriwe/narrare@sha256:…` image.
+Rollback is only for compatible PostgreSQL 19 releases. Once the PostgreSQL 19
+app has had write access, restore or recover data on PostgreSQL 19; never start
+the PostgreSQL 17 compose file as a generic rollback. The commands below use
+the previous release's `docker-compose.release.yml` asset saved as
+`docker-compose.previous.yml` with its actual running `@sha256:` digest during
+[Upgrading](#upgrading). For a single container, use the same compatible
+PostgreSQL 19 database and the previous release's
+`ghcr.io/jmerifjkriwe/narrare@sha256:…` reference.
 
-If the upgrade did not migrate the schema — no pending revisions, so startup
-wrote no new dump to `/backups` — the existing database stays compatible and
-the previous release starts against it:
+If the upgrade did not migrate the schema and the previous release supports
+the existing database, use that database. No pending revisions alone is not a
+compatibility check across server majors or releases.
+
+If the upgrade migrated the schema, use the pre-upgrade dump in `/backups` or
+a [daily copy](#daily-copy) from before the upgrade. Follow [Restoring](#restoring)
+using the project and PostgreSQL 19 volume recorded in the rollback directory.
+Keep the app stopped and stop after the confirmed database rename. For rollback,
+skip the normal restore startup: those commands use the live asset, which may
+still select the newer release. Only the checked previous-release block below
+may migrate and start the restored database. Keep the newer asset and its digest
+if you want to move forward again.
+
+Set `previous` to the private rollback directory captured during the upgrade.
+Check that the protected old settings with your still-valid credentials,
+secret key, published ports and other bindings match the intended installation.
+The block explicitly overrides a potentially newer `NARRE_IMAGE` in that saved
+file with the recorded previous digest. Confirm the live PG19 volume and both
+images before startup.
 
 ```bash
-docker compose -f docker-compose.previous.yml pull
-docker compose -f docker-compose.previous.yml up -d
+(
+  set -euo pipefail
+  if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+  : "${previous:?set this to the private rollback directory}"
+  project=$(cat "$previous/project")
+  volume=$(cat "$previous/pg19-volume")
+  image=$(cat "$previous/previous-image")
+  test -n "$project" && test -n "$volume" || exit 1
+  [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
+  export NARRE_IMAGE="$image"
+  compose=(docker compose --project-directory "$PWD" -p "$project" \
+    --env-file "$previous/.env.previous" -f "$previous/docker-compose.previous.yml")
+  "${compose[@]}" config --format json 2>/dev/null |
+    jq -e --arg image "$image" --arg vol "$volume" --arg project "$project" '
+      select(.name == $project and .services.app.image == $image
+          and .services.migrate.image == $image)
+      | . as $c
+      | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+          and $c.volumes[.source].name == $vol))
+      | {project: .name, app: .services.app.image, migrate: .services.migrate.image,
+         postgres: .services.postgres.image, data: $vol}'
+  container=$("${compose[@]}" ps -q postgres)
+  test -n "$container"
+  test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}} {{.Name}}{{end}}{{end}}' \
+    "$container")" = "$project $volume"
+  version=$("${compose[@]}" exec -T postgres sh -ec \
+    'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atc "SHOW server_version_num"')
+  [[ "$version" =~ ^19[0-9]{4}$ ]]
+  "${compose[@]}" pull app migrate
+  "${compose[@]}" stop app
+  "${compose[@]}" run --rm --no-deps migrate
+  "${compose[@]}" up -d --no-deps app
+  app_image=$("${compose[@]}" images -q app)
+  docker image inspect --format '{{join .RepoDigests "\n"}}' "$app_image" |
+    grep -Fx -- "$image"
+)
 ```
 
-If the upgrade migrated the schema, the database has a newer schema than the
-previous release can run. Restore the pre-upgrade backup into the database
-before starting the older image: use the pre-upgrade dump the upgrade wrote to
-`/backups` or a [daily copy](#daily-copy) from before the upgrade, following
-[Restoring](#restoring) — it stops the app, restores into an empty, separate
-database, verifies it and switches it to `narrare` while promotion is
-confirmed. Once the restore is promoted, start the previous release:
-
-```bash
-docker compose -f docker-compose.previous.yml pull
-docker compose -f docker-compose.previous.yml up -d
-```
-
-Starting the older image first is unsafe after a schema migration; the restore
-must come first. Keep the newer release's `docker-compose.release.yml` asset
-as well if you want to move forward again.
+Keep using the previous asset and digest while rolled back. Before returning
+to your ordinary Compose commands, deliberately choose which asset and digest
+the live configuration should use; do not silently reuse the newer override.
 
 ## Backups
 
 If the host and all its volumes disappear, only your off-host copies
-survive. `pgdata` alone is not a backup. Keep these separately:
+survive. The live PostgreSQL 19 volume alone is not a backup.
+This includes a permanent replacement volume used after a retry. Keep these separately:
 
 - A daily logical dump of the database. Writes since its snapshot are
   missing after a total loss. Take more frequent dumps if a day is too much.
@@ -815,11 +1294,14 @@ session content until you delete them or their book/session.
 
 ### Daily copy
 
-This Linux example uses the release Compose project and the local socket
-inside its PostgreSQL 17 container, reading the project's `POSTGRES_USER` and
-`NARRE_DB_NAME` from the container environment (the sample `.env` above uses
-`narrare` for both; substitute your names if you changed them). Schedule this
-Bash script daily from the installation directory.
+This Linux example uses the local socket inside the running PostgreSQL
+container, reading its `POSTGRES_USER` and `POSTGRES_DB`. It works with the
+live PostgreSQL 17 or 19 asset in the installation directory. Save it as
+`daily-copy.sh` and schedule `bash daily-copy.sh "$project" "$volume"` daily
+from that directory, passing the actual project and mounted data volume as
+explicit arguments in the scheduled job. For a final lossless copy, stop all
+other writers and add `--stop-app`; the script checks the binding before
+stopping the app, then leaves it stopped.
 Create a private `/srv/narrare/daily` directory first and mount a protected
 off-host share at `/mnt/narrare-backup`. Check that it is the intended
 share and monitor the job's exit status and free space.
@@ -828,12 +1310,22 @@ share and monitor the job's exit status and free space.
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+project=${1:?supply the existing Compose project name}
+volume=${2:?supply the mounted PostgreSQL data volume name}
+case "${3:-}" in ''|--stop-app) ;; *) exit 2 ;; esac
 medium=/mnt/narrare-backup
 mountpoint -q "$medium"
+compose=(docker compose -p "$project" -f docker-compose.release.yml)
+container=$("${compose[@]}" ps -q postgres)
+test -n "$container"
+test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}{{range .Mounts}}{{if or (eq .Destination "/var/lib/postgresql/data") (eq .Destination "/var/lib/postgresql")}} {{.Name}}{{end}}{{end}}' \
+  "$container")" = "$project $volume"
+if [[ ${3:-} == --stop-app ]]; then "${compose[@]}" stop app; fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 localdir=$(mktemp -d /srv/narrare/daily/"$stamp".XXXXXXXX)
 remote=$(mktemp -d "$medium/$stamp".XXXXXXXX)
-docker compose -f docker-compose.release.yml exec -T postgres \
+"${compose[@]}" exec -T postgres \
   sh -c 'exec pg_dump --format=custom --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   > "$localdir/book.dump"
 cp "$localdir/book.dump" "$remote/book.partial"
@@ -854,30 +1346,40 @@ retire older copies manually only once a newer copy passes that drill.
 ## Restoring
 
 Use a trusted archive and an **empty, separate database**. The script below
-works with the daily PostgreSQL 17 archive and the release PostgreSQL 17
+works with the daily PostgreSQL 19 archive and the release PostgreSQL 19
 server and clients. It reads the exact host file you pass, including a
 copy on the mounted share. The automatic pre-upgrade archives live
 separately in the app's `/backups` mount. For those, extract the chosen
 file to protected storage and check client and schema compatibility first
 (see below).
 
+Archives of the PostgreSQL 17 tools load into 19 when they were taken with
+`standard_conforming_strings = on`; a dump taken with the setting off does not
+load properly, and PostgreSQL 19 forces the setting on. Archives of the image's
+18 client also load into 19. Loading 19 archives into older servers is neither
+supported nor guaranteed: PostgreSQL does not guarantee loading a dump into an
+older major version.
+
 1. On a replacement host, restore the Compose file and rebuild its protected
    `.env` **before any Compose command**. Restore the original key, credentials,
    port, bind address and origins. Pin `NARRE_IMAGE` to the original release
    digest. Use a clean shell without overriding environment variables.
    The script brings up only Postgres, which creates the default empty
-   `narrare` on a new volume. On an existing host, confirm the project,
-   service and database names first.
+   `narrare` on a new volume. Supply the intended Compose project and the
+   actual PostgreSQL 19 data volume name. On an existing host, take both from
+   the running container's project label and data mount, and confirm the
+   database name. On a replacement host, use the recovered project's name
+   and expected volume. Stop if either check fails.
 2. Stop write access from all other clients and prevent reconnects. The
    script stops the app before creating a unique target. For a lossless
-   move, stop the app first with `docker compose -f docker-compose.release.yml stop app`
-   and run the daily script again while writes remain stopped.
+   move, run the daily script as `bash daily-copy.sh "$project" "$volume" --stop-app`
+   to check the binding, stop the app and take a fresh dump with writes stopped.
 3. In the installation directory prepare a private `recovery.env` (mode
    600) with just `NARRE_SECRET_KEY` and its original value on one
    `NAME=value` line. `docker run --env-file` takes literal values; use no
    quotes or Compose interpolation. Have the pinned image available locally.
    Save this as `restore.sh` and run it in a private terminal, for example
-   `bash restore.sh /mnt/narrare-backup/20261219T120000Z.ABCD1234/book.dump "$image"`
+   `bash restore.sh /mnt/narrare-backup/20261219T120000Z.ABCD1234/book.dump "$image" "$project" "$volume"`
    with `image` set to the full `repository@sha256:…` reference. The SQL displays private writing.
    The restore uses `--no-acl`: a dump from the split-role release contains
    grants to the runtime role, which does not exist yet on a fresh replacement
@@ -890,10 +1392,28 @@ file to protected storage and check client and schema compatibility first
 set -euo pipefail
 archive=${1:?supply the absolute archive path}
 image=${2:?supply the pinned Narrare image}
+project=${3:?supply the Compose project name}
+volume=${4:?supply the expected PostgreSQL 19 data volume name}
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
 test -s "$archive"
-dc() { docker compose -f docker-compose.release.yml "$@"; }
+dc() { docker compose -p "$project" -f docker-compose.release.yml "$@"; }
 db() { dc exec -T postgres "$@"; }
+check_binding() {
+  local container
+  container=$(dc ps -q postgres)
+  test -n "$container"
+  test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}} {{.Name}}{{end}}{{end}}' \
+    "$container")" = "$project $volume"
+}
+dc config --format json 2>/dev/null |
+  jq -e --arg project "$project" --arg vol "$volume" '
+    select(.name == $project)
+    | . as $c
+    | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+        and $c.volumes[.source].name == $vol))
+    | {project: .name, data: $vol}'
 dc up -d --wait --no-recreate postgres
+check_binding
 dc stop app
 id=$(cat /proc/sys/kernel/random/uuid)
 target=restore_${id//-/}
@@ -933,6 +1453,7 @@ print("Decryption passed" if found else "No ciphertext to test")
 echo "Check freshness, text and key status. Type promote to switch:"
 read -r answer
 [[ $answer == promote ]] || exit 1
+check_binding
 db psql -X -v ON_ERROR_STOP=1 -U narrare -d postgres \
   -c "ALTER DATABASE narrare RENAME TO $old; ALTER DATABASE $target RENAME TO narrare;"
 ```
@@ -957,22 +1478,85 @@ another empty database before switching.
 
 Both renames run in one transaction. If the connection breaks during the
 switch, check the printed names in `pg_database` before doing anything
-else. After confirmed success, keep the previous database and run
-`docker compose -f docker-compose.release.yml run --rm migrate` to bring the
-restored database to this image's head, provision the runtime role and
-reapply the runtime grants (including default privileges); the restore omits
-ACLs for exactly this reason. Then run
-`docker compose -f docker-compose.release.yml up -d app`. (The script uses the
-sample role `narrare` and database name `narrare`; substitute the
-`POSTGRES_USER` and `NARRE_DB_NAME` you set in `.env`.) On a confirmed
-pre-switch failure you can restart the unchanged app on the original
-database; on a fresh host leave it stopped. Never switch back blindly
-after new writes: take a fresh dump of the database now in use and
-reconcile changes first.
+else. After confirmed success, keep the previous database. **For a schema
+rollback, stop here for rollback: leave the app stopped.** Skip the ordinary
+startup below and return to [Rolling back](#rolling-back). Use only its checked
+previous PostgreSQL 19 configuration to run migration and start the app.
 
-### Your own PostgreSQL server
+The script uses the sample owner and database name `narrare`; substitute
+your `POSTGRES_USER` and `NARRE_DB_NAME` in the script before running it. On a
+confirmed pre-switch failure you can restart the unchanged app on the original
+database in the same project; on a fresh host leave it stopped. Never switch
+back blindly after new writes: take a fresh dump of the database now in use
+and reconcile changes first.
 
-For a single container, use the same scripts with these substitutions:
+### Start after an ordinary restore
+
+Only for an ordinary restore, confirm that you are using the intended live
+asset and digest. Migration brings the restored database to this image's head,
+provisions the runtime role and reapplies grants, including default privileges.
+Use the same `project` and `volume` as for promotion, and the intended full
+release digest as `image`. Keep the app stopped if the checks or migration fail.
+
+```bash
+set -euo pipefail
+if compgen -e | grep -E '^(NARRE_|POSTGRES_|COMPOSE_)' >&2; then exit 1; fi
+: "${project:?set this to the project used for promotion}"
+: "${volume:?set this to the volume used for promotion}"
+: "${image:?set this to the intended release digest reference}"
+[[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
+compose=(docker compose -p "$project" -f docker-compose.release.yml)
+"${compose[@]}" config --format json 2>/dev/null |
+  jq -e --arg project "$project" --arg vol "$volume" --arg image "$image" '
+    select(.name == $project and .services.app.image == $image
+        and .services.migrate.image == $image)
+    | . as $c
+    | select(any(.services.postgres.volumes[]; .target == "/var/lib/postgresql"
+        and $c.volumes[.source].name == $vol))
+    | {project: .name, data: $vol, app: .services.app.image, migrate: .services.migrate.image}'
+container=$("${compose[@]}" ps -q postgres)
+test -n "$container"
+test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}} {{.Name}}{{end}}{{end}}' \
+  "$container")" = "$project $volume"
+"${compose[@]}" run --rm --no-deps migrate
+"${compose[@]}" up -d --no-deps app
+running=$("${compose[@]}" images -q app)
+docker image inspect --format '{{join .RepoDigests "\n"}}' "$running" |
+  grep -Fx -- "$image"
+```
+
+## Moving your own server to PostgreSQL 19
+
+The release starts on PostgreSQL 19 exactly and refuses other servers by name.
+Move your own server while the previous release still runs: stop writes, take
+the dump with `standard_conforming_strings = on` or with the 19 tools, restore
+into an empty database on the new PostgreSQL 19 server, compare, then point the
+app at it and start the new image. The source server can be older than 19;
+this release runs on 19 only.
+
+Where the restoring role owns the extensions or is a superuser, the documented
+`pg_restore --exit-on-error --single-transaction --no-owner` applies (the
+restore script above adds `--no-acl` so the split-role grants are reapplied by
+the migration command). On a prepared server where extensions are created by
+the platform and the restoring role is not their owner and not a superuser, the
+documented restore fails at the three `COMMENT ON EXTENSION` entries
+(`pg_trgm`, `unaccent`, `vector`) — measured as `app` for 17→19; the same
+failure on 17→17 or 19→19 is expected by the same rule, not measured. Follow
+[Platform-owned extensions](#platform-owned-extensions) below: inspect
+`pg_restore --list`; require exactly those three `COMMENT - EXTENSION` entries
+and no other `COMMENT -` entry or unexpected object; remove only those three
+lines from the full list and retain every other verified entry (291→288), then
+pass the resulting TOC to `pg_restore -L`; the same abort-on-unexpected
+precondition applies before either variant — never delete comments wholesale.
+The raw documented restore as `app` is not advertised as working on such a
+prepared server; a restore by the extension owner or a dump taken with comments
+omitted on the dump side is untested. Compare content, owners/ACL and actual
+privileges, then point the app at it and start the new image.
+
+For a single container, use the same scripts with these substitutions.
+If the platform owns the extensions, first read
+[Platform-owned extensions](#platform-owned-extensions) below: the database
+creation, ownership requirements and restore command differ.
 
 - Resolve the **effective** connection first: `NARRE_DATABASE_URL` overrides
   the individual settings. Use a clean client shell with `PGHOST`, `PGPORT`,
@@ -1001,7 +1585,7 @@ For a single container, use the same scripts with these substitutions:
 - Substitute your role for every `-U narrare` and your app database for
   `-d narrare` and both literal `narrare` names in the rename statement.
   Use simple lowercase identifiers that are not reserved words. The role
-  needs read access, database ownership, `CREATEDB` and permission to
+  on a self-managed server needs read access, database ownership, `CREATEDB` and permission to
   create the required extensions.
 - On a replacement database server, check `pg_database` from maintenance.
   Only if the original name is confirmed absent, create an empty database
@@ -1021,3 +1605,91 @@ For a single container, use the same scripts with these substitutions:
   For a 16 server take daily dumps and restore with 16 clients. Test any
   different combination separately; older schemas may also need different
   read-only queries. Stop on incompatibility.
+
+#### Platform-owned extensions
+
+When the platform owns `pg_trgm`, `unaccent` and `vector`, an ordinary
+restore can fail on `COMMENT ON EXTENSION`. Keep the writer isolation,
+connection checks and recovery checks above. Replace **both** `createdb`
+and the unfiltered restore in the script with the procedure below. Have
+the DBA create a fresh empty database named by `$target` from `template0`,
+with compatible encoding, locale and extension versions. Confirm its identity,
+the three platform owners and absence of other application objects. Verify
+`session_user` and `current_user` are the intended non-superuser migration role
+with `CONNECT` and schema `USAGE, CREATE`. Use that login as `PGUSER` for
+restore and inspection. Never grant migration rights to the runtime login.
+
+Obtain an independent, DBA-reviewed inventory: use a known-good reference
+dump from the same schema revision, owners, extensions, dump options and
+tool versions. Check its full `pg_restore --list` against the approved schema
+and catalog, including tables, data entries, constraints, indexes, sequences
+and grants. Save that list as `reference.list` and set `reference` to its
+absolute path. Never build it from the archive being recovered. Stop if the
+inventory is unavailable or unverified. Only use trusted backups: a list
+cannot authenticate SQL or data. Check the archive against the hash recorded
+at backup and keep both inputs read-only, inaccessible to other writers.
+
+Run in the stopped script with Python 3 and GNU coreutils. Keep the original
+archive and both lists for review. The check compares every entry in order,
+including object type, identity, owner and multiplicity, allowing dump IDs
+and object OIDs to vary. Missing, duplicate, malformed, unknown or unexpected
+entries and any additional comment must stop the restore. Never retry by
+dropping more lines or changing owners.
+
+```bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+echo "Protected restore evidence: $work"
+sha256sum "$archive" > "$work/archive.sha256"
+pg_restore --list "$archive" > "$work/original.list"
+cp -- "$reference" "$work/reference.list"
+python3 - "$work/reference.list" "$work/original.list" "$work/filtered.list" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+def inspect(path):
+    ids, entries, kept, comments = set(), [], [], []
+    for line in path.read_bytes().splitlines(keepends=True):
+        if line.startswith(b";") or line == b"\n":
+            kept.append(line)
+            continue
+        match = re.fullmatch(rb"([1-9][0-9]*); ([0-9]+) [0-9]+ ([^\r\n\x00]+)\n", line)
+        if not match or match[1] in ids:
+            raise SystemExit("Malformed entry or duplicate dump ID")
+        ids.add(match[1])
+        entry = match[3].rstrip(b" ")
+        entries.append((match[2], entry))
+        if entry.startswith(b"COMMENT"):
+            comments.append(entry)
+        else:
+            kept.append(line)
+    required = [b"COMMENT - EXTENSION " + name for name in (b"pg_trgm", b"unaccent", b"vector")]
+    if sorted(comments) != required:
+        raise SystemExit("Missing, duplicate or unexpected comment")
+    return entries, kept
+
+reference, original, filtered = map(Path, sys.argv[1:])
+expected, _ = inspect(reference)
+actual, lines = inspect(original)
+if actual != expected:
+    raise SystemExit("Archive inventory mismatch")
+with filtered.open("xb") as output:
+    output.writelines(lines)
+PY
+chmod 400 "$work"/*.list
+sha256sum --check "$work/archive.sha256"
+pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  -L "$work/filtered.list" -U "$PGUSER" -d "$target" "$archive"
+```
+
+Resume at `query()` with the migration login. Compare revision, table sets,
+row counts and content, indexes, sequence values, ownership and effective
+privileges against the backup record, accounting for the new owner and omitted
+ACLs. Confirm extension ownership is unchanged. Complete the read-only, job
+and key checks **before switching**. On any failure keep the old database
+authoritative and stop. Have the DBA perform the atomic switch from the
+maintenance database if the login cannot rename databases. Run the migration
+command above to reapply runtime grants and default privileges. Verify actual
+runtime access and absence of schema creation rights before starting the app.

@@ -51,6 +51,52 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", data)
 
 
+@pytest.mark.parametrize("ready", ["ready", "unavailable"])
+def test_pg17_refusal_waits_for_the_runtime_tcp_endpoint(tmp_path: Path, ready: str) -> None:
+    workflow = _load_yaml(WORKFLOWS / "_container-gates.yml")
+    steps = _steps(workflow["jobs"]["container-external"])
+    step = next(
+        entry["run"]
+        for entry in steps
+        if entry.get("name") == "A PostgreSQL 17 server is refused by name"
+    )
+    (tmp_path / "narrare-container-external").mkdir()
+    fake_docker = """
+docker() {
+    case "$1 $2" in
+        'run -d') return 0 ;;
+        'exec ext-pg17')
+            [[ "$*" == *"pg_isready -h ext-pg17 -p 5432"* ]] || return 1
+            touch "$RUNNER_TEMP/tcp-probed"
+            [[ "$AVAILABILITY" == ready ]] ;;
+        'run --rm')
+            touch "$RUNNER_TEMP/probe-ran"
+            echo 'PostgreSQL 19 is required'
+            return 1 ;;
+        *) return 2 ;;
+    esac
+}
+sleep() { :; }
+"""
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(  # noqa: S603 — fixed bash and a checked-in workflow step
+        [bash, "-c", fake_docker + step],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path), "AVAILABILITY": ready},
+    )
+    assert (tmp_path / "tcp-probed").exists()
+    if ready == "ready":
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "probe-ran").exists()
+    else:
+        assert result.returncode != 0
+        assert "ext-pg17:5432" in result.stderr
+        assert not (tmp_path / "probe-ran").exists()
+
+
 def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     steps: Any = job.get("steps", [])
     assert isinstance(steps, list), "steps is not a list"

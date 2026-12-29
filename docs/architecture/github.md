@@ -125,7 +125,7 @@ must report — so no CI run and no release-PR rewrite follows, while
 call them with the same job names, so aggregators never had to rename a
 gate. `_container-gates.yml` is the same shape with four jobs
 (`container-e2e`, `container-upgrade`, `container-external`, `container-readiness`), called by
-`publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg17`) and the Playwright
+`publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg19`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
 versions — with `python: false` and `node: false` for the jobs that need

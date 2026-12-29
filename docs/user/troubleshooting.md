@@ -16,11 +16,13 @@ missing extension, a key that the provider rejected, or a model that is no
 longer configured. The **System diagnostics** panel under **Settings → AI
 rules** reports the active driver and the last model test.
 
-The container's log carries the startup and request errors that never reach a
-page:
+Read the migration log first if Compose never started the app: database
+migration refusals are reported by `migrate` before `app` can start. The
+app log carries later startup and request errors that never reach a page:
 
 ```bash
-# compose
+# compose: migration first, then app if it started
+docker compose -f docker-compose.release.yml logs migrate
 docker compose -f docker-compose.release.yml logs -f app
 
 # single container
@@ -37,9 +39,9 @@ log for the named cause:
   part of the compose project; for your own database, confirm that the address
   is reachable from the Narrare container, not only from the host.
 - **A required extension is missing.** The migration command refuses with a
-  named message and names the missing extension; the app start itself only
-  checks the Alembic head. The database must provide `vector`, `pg_trgm` and
-  `unaccent`; a plain `postgres:17` image does not ship pgvector. Give the
+  named message; read the migration log. The app checks both PostgreSQL major
+  19 and the Alembic head. The database must provide `vector`, `pg_trgm` and
+  `unaccent`; a plain `postgres:19` image does not ship pgvector. Give the
   privileged migration role the right to create extensions, or let the
   platform create them beforehand; the runtime role never needs `CREATE`.
   The [database section](install.md#your-own-database) has the check query.
@@ -227,6 +229,68 @@ take your own copy before an upgrade.
   app. Rollback sets the previous password back and runs the command again.
   Retiring a former role and its `ALTER ROLE ... LOGIN PASSWORD` rollback are
   under [Database roles, rotation and rollback](install.md#database-roles-rotation-and-rollback).
+
+### PostgreSQL 19 move and new-installation entries
+
+- **"nothing declares this as a new installation".** A compose installation
+  with an empty PostgreSQL 19 database refuses to initialise until the
+  one-shot declaration is present; nothing was written. Set
+  `NARRE_NEW_INSTALLATION=true` in `.env` once, as [New
+  installation](install.md#new-installation) describes, and run `docker compose
+  -f docker-compose.release.yml up -d`. On an existing installation do not set
+  it: follow [Moving an existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17).
+- **The declaration is left in place after the first start.** The migration
+  refuses because the database already holds tables. The cause is the one-shot
+  `migrate` container: it still carries `NARRE_NEW_INSTALLATION=true`.
+  Remove the declaration from `.env` and run `docker compose -f
+  docker-compose.release.yml up -d` again; Compose recreates the migration
+  container with the changed configuration, while rerunning the old migration
+  container would still carry the declaration and refuse.
+- **The refusal names the legacy data volume.** The database is empty and
+  `NARRE_LEGACY_PGDATA` (the legacy data volume mounted read-only at
+  `/legacy-pgdata`) holds PostgreSQL 17 data, or says it is present and not
+  readable by the container; nothing was written. The new compose file never
+  initialises a second empty instance beside existing data. Follow [Moving an
+  existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17) to dump
+  the old database and restore it into `pgdata19`. Only a deliberate new
+  installation beside another project sets the declaration.
+- **The PostgreSQL 17 dump does not restore.** A dump taken with
+  `standard_conforming_strings = off` does not load properly on PostgreSQL 19,
+  which forces the setting on. Take a fresh dump from the still unchanged 17
+  installation with the setting on and restore it into the still empty `pgdata19`
+  database with `pg_restore --exit-on-error --single-transaction --no-owner
+  --no-acl`, as [Moving an existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17) describes.
+  A restore error rolls the transaction back, leaving the database empty and
+  the old volume untouched; an archive from a different role or older tool may
+  need compatible clients. Never restore into a database that already holds
+  tables — start from a fresh `pgdata19`.
+- **The server-version refusal.** This release starts on PostgreSQL 19 only and
+  refuses any other server by name (the message names `PostgreSQL 19` and the
+  server's version, with the version bounds). A PostgreSQL 17 server must be
+  moved first as [Moving your own server to PostgreSQL
+  19](install.md#moving-your-own-server-to-postgresql-19) describes; a compose
+  installation follows [Moving an existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17).
+- **The image reports "in 18+, these Docker images".** The PostgreSQL 18+ image
+  expects its data under `/var/lib/postgresql/<major>/docker` with the volume
+  mounted at `/var/lib/postgresql`; the old compose file mounted the volume at
+  `/var/lib/postgresql/data`. The image line was changed by hand with the old
+  mount. Put the previous compose file and digest back, then follow [Moving an
+  existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17); the new
+  file mounts `pgdata19` at `/var/lib/postgresql` and runs the database as
+  `999:999`.
+- **The old PostgreSQL 17 volume is still there.** That is deliberate: the new
+  compose file mounts `pgdata` read-only at `/legacy-pgdata` and nothing
+  deletes it. Keep it, the old compose file and the dump until a daily copy of
+  the 19 database was restored successfully on PostgreSQL 19 in an independent
+  restore check; removing it afterwards is your deliberate decision. Until the
+  new installation accepts writes you can return to the old stack as [Moving an
+  existing installation from PostgreSQL
+  17](install.md#moving-an-existing-installation-from-postgresql-17) describes.
 
 The exact commands are under [Upgrading](install.md#upgrading),
 [Database roles, rotation and rollback](install.md#database-roles-rotation-and-rollback),

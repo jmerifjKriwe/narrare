@@ -134,22 +134,34 @@ services:
       # Optional former runtime role for an existing volume upgrade.
       NARRE_FORMER_DB_USER: ${NARRE_FORMER_DB_USER:-}
       NARRE_BACKUP_DIR: /backups
+      # The privileged migration refuses to initialize beside legacy data.
+      NARRE_LEGACY_PGDATA: /legacy-pgdata
+      # Set once in .env; a database that already holds tables refuses it.
+      NARRE_NEW_INSTALLATION: ${NARRE_NEW_INSTALLATION:-}
     volumes:
       - backups:/backups
+      # The PostgreSQL 17 data of an existing installation: read-only, and
+      # empty on a new installation. Kept until an operator's deliberate act.
+      - pgdata:/legacy-pgdata:ro
     depends_on:
       postgres:
         condition: service_healthy
 
   postgres:
     # A tag is a mutable ref; the digest is the contract.
-    image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17
+    image: pgvector/pgvector@sha256:982950097fbc56a7e66f3e2a064d767c7421bd58cf879d9ea1e4be403e2bb837 # pg19
+    # Unprivileged from the first process on: run as root, the image's
+    # entrypoint would chown the data directory to postgres.
+    user: "999:999"
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${NARRE_DB_NAME:-narrare}
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18 and later keep the cluster under /var/lib/postgresql/<major>/docker
+      # and declare /var/lib/postgresql as their volume.
+      - pgdata19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in .env} -d ${NARRE_DB_NAME:-narrare}"]
       interval: 5s
@@ -158,6 +170,7 @@ services:
 
 volumes:
   pgdata:
+  pgdata19:
   backups:
   models:
   archives:
