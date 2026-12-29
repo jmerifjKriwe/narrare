@@ -18,7 +18,7 @@
     "rules": {
       // The recommended preset plus the rules the lint hardening activated one
       // package at a time (PRs #1572–#1580). The three rules PR 4 autofixed stay
-      // at warn so a regression is a warning, not a red build.
+      // at warn. The lint gate fails on warnings via --error-on-warnings.
       "preset": "recommended",
       "correctness": {
         "noUnusedImports": "error",
