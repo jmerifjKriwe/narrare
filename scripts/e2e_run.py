@@ -14,10 +14,11 @@ that logic:
   survive every later run (the sibling name is gitignored beside
   ``test-results/``);
 - the full entry keeps the affected-scope resolution and the pytest line
-  ``-v -m e2e --timeout=240`` plus trace flags plus ``-n workers``, with the
-  worker count decided by ``scripts.worker_count``'s public API (attached
-  serial included), and an empty scope still exits 0 with the recipes'
-  message. An optional ``--shard K/N`` (default `1/1`) slices whole spec
+  ``-v -m e2e --timeout=240 --durations=0 --durations-min=0`` plus trace
+  flags plus ``-n workers``, with the worker count decided by
+  ``scripts.worker_count``'s public API (attached serial included), and an
+  empty scope still exits 0 with the recipes' message. An optional
+  ``--shard K/N`` (default `1/1`) slices whole spec
   files of the resolved suites after that early return — `1/1` leaves the
   resolved paths untouched, a real shard logs one `shard K/N: M spec
   file(s)` line;
@@ -132,7 +133,7 @@ def rename_aside(results_dir: Path = RESULTS_DIR, *, now: datetime | None = None
 
 
 def build_full_command(paths: Sequence[str], workers: int, flags: Sequence[str]) -> list[str]:
-    """The old ``test-e2e`` pytest line: paths, flags, then trace flags, then ``-n``."""
+    """The full E2E pytest line: paths, durations, trace flags, then ``-n``."""
     return [
         "uv",
         "run",
@@ -142,6 +143,8 @@ def build_full_command(paths: Sequence[str], workers: int, flags: Sequence[str])
         "-m",
         "e2e",
         "--timeout=240",
+        "--durations=0",
+        "--durations-min=0",
         *flags,
         "-n",
         str(workers),

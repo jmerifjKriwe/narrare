@@ -193,9 +193,12 @@ submission; the PR checks are required before merge.
   A third argument selects one shard of whole spec files for reproduction,
   e.g. `just test-e2e writing 2 1/4`. The local guard still allows one run at
   a time, and a shard is a reproduction aid, never a reduced proof.
-  Shards are partitioned by measured per-file seconds in `SPEC_WEIGHTS` in
-  `scripts/e2e_matrix.py`; a new spec file in a sharded capability needs an
-  entry there. The every-other-Monday `E2E shard audit`
+  Shards are partitioned by measured per-file seconds in
+  `scripts/e2e_durations.json` (refresh from successful Nightly E2E logs with
+  `uv run python -m scripts.e2e_durations [run-id ...]`, which reads the latest
+  three scheduled runs when no ids are given); a new spec file in a sharded
+  capability is estimated from its capability's measured seconds per test until
+  measured. The every-other-Monday `E2E shard audit`
   workflow reports leg drift and unsharded split candidates in its run log,
   step summary and `ci/e2e-shards` issue.
   The writing suite's built-delivery nodes prove `web/dist` and need

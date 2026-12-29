@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess  # nosec B404 - fixed argv invocations of the repo's own script
 import sys
@@ -76,6 +77,38 @@ def test_count_test_functions_wraps_parse_and_read_errors(tmp_path: Path) -> Non
         e2e_matrix.count_test_functions(broken)
     with pytest.raises(ValueError, match="cannot read"):
         e2e_matrix.count_test_functions(binary)
+
+
+def test_measured_weights_match_the_committed_durations_json() -> None:
+    payload = json.loads(e2e_matrix.DURATIONS_PATH.read_text(encoding="utf-8"))
+
+    assert list(payload) == ["source", "files"]
+    assert isinstance(payload["source"], str) and payload["source"]
+    assert payload["files"] == e2e_matrix.SPEC_WEIGHTS
+
+
+def test_load_measured_weights_rejects_malformed_files_mappings(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text(
+        json.dumps({"source": "test", "files": {"a.py": "12"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="positive integer seconds"):
+        e2e_matrix.load_measured_weights(bad)
+
+    bad.write_text(
+        json.dumps({"source": "test", "files": {"a.py": True}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="positive integer seconds"):
+        e2e_matrix.load_measured_weights(bad)
+
+    bad.write_text(
+        json.dumps({"source": "test", "files": {"a.py": 0}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="positive integer seconds"):
+        e2e_matrix.load_measured_weights(bad)
 
 
 def test_partition_spec_files_is_complete_disjoint_deterministic_and_balanced() -> None:
@@ -192,16 +225,17 @@ def test_knowledge_policy_expands_to_two_shards() -> None:
     ]
 
 
-def test_every_sharded_spec_file_has_a_measured_weight() -> None:
+def test_every_sharded_spec_file_gets_a_positive_weight_without_measurements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(e2e_matrix, "SPEC_WEIGHTS", {})
     for capability, total in e2e_matrix.SHARD_COUNTS.items():
         if total <= 1:
             continue
         files = e2e_matrix.discover_spec_files([e2e_matrix.ROOT / e2e_matrix.suite_dir(capability)])
-        keys = {path.resolve().relative_to(e2e_matrix.ROOT).as_posix() for path in files}
-        assert keys <= set(e2e_matrix.SPEC_WEIGHTS), (
-            f"{capability} has spec files without a measured weight: "
-            f"{sorted(keys - set(e2e_matrix.SPEC_WEIGHTS))}"
-        )
+        weights = e2e_matrix.file_weights(files)
+        assert set(weights) == set(files)
+        assert all(weight > 0 for weight in weights.values()), (capability, weights)
 
 
 def test_measured_weights_balance_every_sharded_capability() -> None:
@@ -223,13 +257,73 @@ def test_measured_weights_balance_every_sharded_capability() -> None:
         assert max(loads) <= target * 1.05, (capability, loads)
 
 
-def test_missing_measured_weight_fails_closed_for_a_sharded_capability(
+def test_missing_measured_weight_for_a_sharded_spec_is_estimated_from_its_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = tmp_path / "app" / "capabilities" / "writing" / "e2e"
+    suite.mkdir(parents=True)
+    (suite / "test_a_e2e.py").write_text(
+        "def test_one():\n    pass\n\ndef test_two():\n    pass\n", encoding="utf-8"
+    )
+    (suite / "test_b_e2e.py").write_text(
+        "\n".join(f"def test_{index}():\n    pass" for index in range(4)) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(e2e_matrix, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        e2e_matrix,
+        "SPEC_WEIGHTS",
+        {"app/capabilities/writing/e2e/test_a_e2e.py": 20},
+    )
+
+    # factor = 20 measured seconds / 2 measured tests = 10 s per test
+    assert e2e_matrix.spec_weight(suite / "test_b_e2e.py") == 4 * 10
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [{}, {"app/capabilities/writing/e2e/test_a_e2e.py": 0}],
+)
+def test_sharded_estimate_falls_back_to_test_count_without_positive_measurements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, weights: dict[str, int]
+) -> None:
+    suite = tmp_path / "app" / "capabilities" / "writing" / "e2e"
+    suite.mkdir(parents=True)
+    (suite / "test_a_e2e.py").write_text("def test_one():\n    pass\n", encoding="utf-8")
+    target = suite / "test_b_e2e.py"
+    target.write_text(
+        "\ndef test_one():\n    pass\n\ndef test_two():\n    pass\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(e2e_matrix, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_matrix, "SPEC_WEIGHTS", weights)
+
+    assert e2e_matrix.spec_weight(target) == 2
+
+
+def test_unsharded_capability_without_measurement_keeps_test_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = tmp_path / "app" / "capabilities" / "chat" / "e2e"
+    suite.mkdir(parents=True)
+    target = suite / "test_chat_e2e.py"
+    target.write_text("def test_one():\n    pass\n\ndef test_two():\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(e2e_matrix, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_matrix, "SPEC_WEIGHTS", {})
+
+    assert e2e_matrix.spec_weight(target) == 2
+
+
+def test_matrix_entries_estimates_missing_sharded_weights_without_failing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(e2e_matrix, "SPEC_WEIGHTS", {})
 
-    with pytest.raises(ValueError, match="missing measured weight for knowledge"):
-        e2e_matrix.matrix_entries(["knowledge"])
+    entries = e2e_matrix.matrix_entries(["knowledge"])
+
+    assert entries == [
+        {"capability": "knowledge", "shard": 1, "shard_total": 2},
+        {"capability": "knowledge", "shard": 2, "shard_total": 2},
+    ]
 
 
 def test_shard_paths_uses_the_measured_partition_for_knowledge() -> None:
