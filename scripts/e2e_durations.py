@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv gh invocations, no shell
 import sys
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -220,6 +222,33 @@ def _gh_text(endpoint: str) -> str:
     return _run_gh_api(endpoint)
 
 
+def write_durations(path: Path, text: str) -> None:
+    """Atomically write ``text`` to ``path`` via a sibling temp file then replace.
+
+    A failed write or replace removes the temporary file and leaves any
+    existing destination untouched, so the JSON never becomes invalid.
+    """
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temp_path = Path(stream.name)
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_path, path)
+    except BaseException:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        raise
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="scripts.e2e_durations",
@@ -241,7 +270,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         resolved, files = gather_durations(args.run_ids, call_json=_gh_json, call_text=_gh_text)
-        DURATIONS_PATH.write_text(summarize(source_note(resolved), files), encoding="utf-8")
+        write_durations(DURATIONS_PATH, summarize(source_note(resolved), files))
     except (DurationError, OSError) as error:
         print(f"e2e_durations: {error}", file=sys.stderr)
         return 2
