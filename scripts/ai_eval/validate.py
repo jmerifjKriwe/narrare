@@ -569,16 +569,27 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return data
 
 
-def read_checked(path: Path, *, datasets_root: Path, channel: str) -> tuple[Validation, object]:
+def check_bytes(
+    raw: bytes, *, datasets_root: Path, channel: str = "local"
+) -> tuple[Validation, object | None]:
+    if channel != "local" and len(raw) > MAX_EXPORT_BYTES:
+        return Validation("inconsistent", ("too_large:$",)), None
+    try:
+        record: object = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    except ValueError, RecursionError:
+        return Validation("inconsistent", ("invalid_json:$",)), None
+    return validate(record, datasets_root=datasets_root, channel=channel), record
+
+
+def read_checked(
+    path: Path, *, datasets_root: Path, channel: str
+) -> tuple[Validation, object | None]:
     try:
         with path.open("rb") as stream:
             raw = stream.read(-1 if channel == "local" else MAX_EXPORT_BYTES + 1)
-        if channel != "local" and len(raw) > MAX_EXPORT_BYTES:
-            return Validation("inconsistent", ("too_large:$",)), None
-        record: object = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
-    except OSError, ValueError, RecursionError:
+    except OSError:
         return Validation("inconsistent", ("invalid_json:$",)), None
-    return validate(record, datasets_root=datasets_root, channel=channel), record
+    return check_bytes(raw, datasets_root=datasets_root, channel=channel)
 
 
 def validate_file(path: Path, *, datasets_root: Path, channel: str = "local") -> Validation:
