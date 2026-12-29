@@ -30,6 +30,8 @@ function projectBlocks(blocks: Block[]): string {
           return projectBlocks(block.children);
         case "list":
           return block.items.map((item) => projectBlocks(item)).join("\n");
+        default:
+        return "";
       }
     })
     .filter((text) => text.trim() !== "")

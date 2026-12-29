@@ -85,6 +85,7 @@ export function ProposalCard({
         <div
           id={bodyId}
           data-testid="entity-interview-proposal-body"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
           tabIndex={0}
           className="min-h-0 overflow-y-auto px-3 pb-3"
         >

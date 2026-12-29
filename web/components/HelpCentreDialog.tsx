@@ -285,6 +285,7 @@ export function HelpCentreDialog({
             </nav>
 
             <div
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
               tabIndex={0}
               className={`min-h-0 flex-1 overflow-y-auto px-6 py-4 ${FOCUS}`}
             >

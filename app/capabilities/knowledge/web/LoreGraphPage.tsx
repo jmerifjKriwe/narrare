@@ -788,6 +788,7 @@ export function LoreGraphPage() {
               </div>
             ) : (
               <div data-testid="graph-world" className="absolute left-0 top-0" style={worldStyle}>
+                {/* biome-ignore lint/a11y/useSemanticElements: SVG has no fieldset; the svg root is the relations' named group over the edges' buttons. */}
                 <svg
                   className="absolute left-0 top-0 overflow-visible"
                   width={1}
@@ -813,6 +814,7 @@ export function LoreGraphPage() {
                     const py = ux * 6;
                     const arrow = `${tipX},${tipY} ${bx + px},${by + py} ${bx - px},${by - py}`;
                     return (
+                      // biome-ignore lint/a11y/useSemanticElements: SVG has no button element; the g is the edge's focusable control (role, tab stop, Enter/Space).
                       <g
                         key={relation.id}
                         ref={(node) => {
@@ -839,6 +841,7 @@ export function LoreGraphPage() {
                       >
                         {/* The geometry is decorative; the button's aria-label
                             names the edge, so the drawing stays hidden from AT. */}
+                        {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a g is not focusable; the drawing is decorative under the named button. */}
                         <g aria-hidden="true">
                           {/* A wide transparent stroke makes the thin line easy to click. */}
                           <path d={geometry.d} fill="none" stroke="transparent" strokeWidth={24} />

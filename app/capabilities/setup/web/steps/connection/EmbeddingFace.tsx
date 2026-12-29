@@ -384,6 +384,7 @@ export function EmbeddingFace({
               (job !== null && job.entryId === entry.id) || busyEntryId === entry.id;
             const failedHere = failedEntryId === entry.id;
             return (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the card is the pointer surface of the radio inside it, which owns the keyboard path (Enter/Space on the dot).
               <article
                 key={entry.id}
                 data-testid={`embed-card-${entry.id}`}

@@ -162,8 +162,8 @@ export function NotesPage() {
   // refetches (or after it failed) would open the cached (stale) version
   // and blind-save over the fresh one (the H1 stale-snapshot shape).
   useEffect(() => {
-    if (!creating && selectedId === null && listSettledOk && notes.length > 0) {
-      const first = notes[0]!;
+    if (!creating && selectedId === null && listSettledOk && notes[0] !== undefined) {
+      const first = notes[0];
       setSelectedId(first.id);
       setSnapshot(first);
     }

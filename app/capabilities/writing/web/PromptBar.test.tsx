@@ -59,7 +59,7 @@ function inputOf(): HTMLTextAreaElement {
 
 /** The repo drawing a pill must carry, serialized the way jsdom writes it. */
 function iconMarkup(name: keyof typeof icons): string {
-  const { container, unmount } = render(<svg>{icons[name]}</svg>);
+  const { container, unmount } = render(<svg aria-hidden="true">{icons[name]}</svg>);
   const markup = container.firstElementChild?.innerHTML ?? "";
   unmount();
   return markup;

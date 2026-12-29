@@ -50,7 +50,9 @@ export function registerCatalogReset(listener: () => void): void {
 
 /** The source entry the map always holds — seeded at init and at every reset. */
 function sourceCatalog(): Catalog {
-  return loaded.get(SOURCE)!;
+  const source = loaded.get(SOURCE);
+  if (source === undefined) throw new Error(`the source catalog ${SOURCE} is not loaded`);
+  return source;
 }
 
 /** The catalog a language reads now: its own once loaded, else the source. */

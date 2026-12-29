@@ -66,6 +66,7 @@ export function WelcomePage() {
     // (its body's selection: pair), translated onto the shell's tokens.
     <div className="flex min-h-screen w-full flex-col justify-between p-4 selection:bg-secondary-container selection:text-secondary-container-foreground lg:p-8">
       {/* Top monograph emblem & ambient meta strip */}
+      {/* biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: the shell's <main> wraps this header, so the implicit banner role is lost — the explicit one keeps the landmark (setup E2E counts one banner). */}
       <header role="banner" className="flex w-full flex-col flex-wrap items-center justify-between gap-4 pb-8 text-muted sm:flex-row">
         <div className="group flex cursor-default items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-high shadow-card">

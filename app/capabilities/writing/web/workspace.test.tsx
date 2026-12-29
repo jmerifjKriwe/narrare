@@ -493,14 +493,14 @@ describe("rowsInOrder — the cache write an arrangement asks for", () => {
     const rows = rowsInOrder([CH1, CH2], ["c2", "c1"], 0);
     expect(rows?.map((row) => row.id)).toEqual(["c2", "c1"]);
     expect(rows?.map((row) => row.position)).toEqual([0, 1]);
-    expect(rows?.[0]!.title).toBe("Nevada Echoes");
-    expect(rows?.[0]!.word_count).toBe(CH2.word_count);
+    expect(rows?.[0]?.title).toBe("Nevada Echoes");
+    expect(rows?.[0]?.word_count).toBe(CH2.word_count);
   });
 
   it("renumbers scenes from one — the position IS the ordinal", () => {
     const rows = rowsInOrder([S11, S12], ["s12", "s11"], 1);
     expect(rows?.map((row) => row.position)).toEqual([1, 2]);
-    expect(rows?.[0]!.id).toBe("s12");
+    expect(rows?.[0]?.id).toBe("s12");
   });
 
   it("an id the cache lacks answers null — the caller refetches, never invents", () => {

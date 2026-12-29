@@ -125,6 +125,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
       >
         {toast !== null && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: hover pauses the toast clock exactly as the focus handlers beside it do.
           <div
             ref={toastEl}
             data-testid="toast"

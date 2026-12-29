@@ -236,6 +236,7 @@ export function Transcript({
       data-testid="entity-interview-transcript"
       role="log"
       aria-label={t("knowledge.interview.transcriptAria")}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
       tabIndex={0}
       className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
     >

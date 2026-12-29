@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { useTranslation } from "@shell/lib/i18n";
@@ -41,7 +41,7 @@ export function StatisticsPage() {
     </div>
   );
 
-  let body;
+  let body: ReactNode;
   if (query.isPending) {
     body = (
       <div role="status" className="space-y-6">

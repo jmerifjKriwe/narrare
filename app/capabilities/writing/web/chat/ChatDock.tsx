@@ -63,7 +63,11 @@ export function ChatSources({ sources }: { sources: readonly ChatSource[] }) {
         {t("writing.chat.sources", { count: sources.length })}
       </summary>
       {sources.length > 0 && (
-        <div className="mt-1.5 flex max-h-[35vh] flex-col gap-1.5 overflow-y-auto" tabIndex={0}>
+        <div
+          className="mt-1.5 flex max-h-[35vh] flex-col gap-1.5 overflow-y-auto"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
+          tabIndex={0}
+        >
           {sources.map((source) => (
             <div key={source.chunk_id} data-testid="chat-source-row" className="min-w-0">
               <span className="block truncate text-eyebrow font-semibold text-foreground">{source.document_title}</span>
@@ -314,6 +318,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             data-testid="chat-transcript"
             role="log"
             aria-label={t("writing.chat.transcriptAria")}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
           >

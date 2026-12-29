@@ -30,7 +30,7 @@ import { GoalSetterDialog } from "./GoalSetter";
 
 const api = apiMock();
 
-function valueOf(el: HTMLElement): string {
+function inputValue(el: HTMLElement): string {
   return (el as HTMLInputElement).value;
 }
 
@@ -89,7 +89,7 @@ describe("the daily goal setter", () => {
     ));
     const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
-    expect(valueOf(field)).toBe("500");
+    expect(inputValue(field)).toBe("500");
     expect(document.activeElement).toBe(field);
     expect(screen.getByRole("heading", { name: catalogText(de, "writing.workspace.goal.dailyTitle") })).toBeTruthy();
     // The scrim is the dismissal surface, not a control of its own.
@@ -123,7 +123,7 @@ describe("the daily goal setter", () => {
     ));
     const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
-    expect(valueOf(field)).toBe("");
+    expect(inputValue(field)).toBe("");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).not.toHaveBeenCalled();
@@ -400,7 +400,7 @@ describe("the shared discipline", () => {
     fireEvent.change(field, { target: { value: "600" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(valueOf(field)).toBe("600");
+    expect(inputValue(field)).toBe("600");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
