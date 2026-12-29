@@ -112,7 +112,7 @@ export function nameOf(row: RecoveryRow): { book: string; scene: string } {
 export function groupDrafts(drafts: RecoveryRow[]): RecoveryGroup[] {
   const groups = new Map<string, RecoveryGroup>();
   for (const draft of drafts) {
-    const key = draft.bookId + ":" + draft.sceneId + ":" + draft.text;
+    const key = `${draft.bookId}:${draft.sceneId}:${draft.text}`;
     const group: RecoveryGroup = groups.get(key) ?? { key, rows: [], items: new Map(), card: null };
     group.rows.push(draft);
     groups.set(key, group);
@@ -205,10 +205,10 @@ function cardMeta(deps: ReaderDeps, row: RecoveryRow, group: RecoveryGroup): HTM
     el("span", "draft__book", names.book),
     el("span", "draft__scene", names.scene),
     el("span", "draft__when", formatWhen(row.capturedAt, deps.lang)),
-    el("span", "draft__seq", "#" + row.sequence),
+    el("span", "draft__seq", `#${row.sequence}`),
   );
   if (group.rows.length > 1) {
-    meta.append(el("span", "draft__sessions", deps.copy.groupNote + " (" + group.rows.length + ")"));
+    meta.append(el("span", "draft__sessions", `${deps.copy.groupNote} (${group.rows.length})`));
   }
   return meta;
 }
@@ -232,7 +232,7 @@ function readButton(label: string | undefined, pre: HTMLElement): HTMLButtonElem
 function exportButton(deps: ReaderDeps, row: RecoveryRow): HTMLButtonElement {
   const button = el("button", undefined, deps.copy.export);
   button.type = "button";
-  button.addEventListener("click", () => exportText(deps.copy.storedFilename + "-" + row.sceneId + ".txt", row.text));
+  button.addEventListener("click", () => exportText(`${deps.copy.storedFilename}-${row.sceneId}.txt`, row.text));
   return button;
 }
 
@@ -320,7 +320,7 @@ type BookRead = { kind: "title"; title: string } | { kind: "book-deleted" } | { 
  *  could not run (a refusal or an outage). */
 async function readBook(bookId: string): Promise<{ ok: boolean; status: number } | null> {
   try {
-    return await fetch("/api/writing/novels/" + encodeURIComponent(bookId), { headers: { accept: "application/json" } });
+    return await fetch(`/api/writing/novels/${encodeURIComponent(bookId)}`, { headers: { accept: "application/json" } });
   } catch {
     return null;
   }
@@ -345,7 +345,7 @@ async function readJson(url: string): Promise<{ kind: "data"; data: Record<strin
  *  A deleted scene or book is named only on the observed 404s — a refusal
  *  or an outage names the comparison impossible, never a maybe. */
 async function readScene(row: RecoveryRow): Promise<SceneRead> {
-  const read = await readJson("/api/writing/scenes/" + encodeURIComponent(row.sceneId));
+  const read = await readJson(`/api/writing/scenes/${encodeURIComponent(row.sceneId)}`);
   if (read.kind === "data") {
     const data = read.data;
     return {
@@ -369,7 +369,7 @@ async function readScene(row: RecoveryRow): Promise<SceneRead> {
  *  remembered one. */
 async function readChapter(chapterId: string | null): Promise<ChapterRead> {
   if (chapterId === null) return { kind: "failed" };
-  const read = await readJson("/api/writing/chapters/" + encodeURIComponent(chapterId));
+  const read = await readJson(`/api/writing/chapters/${encodeURIComponent(chapterId)}`);
   if (read.kind === "missing") return { kind: "book-deleted" };
   if (read.kind === "failed" || typeof read.data.novel_id !== "string") return { kind: "failed" };
   return { kind: "novel", novelId: read.data.novel_id };
@@ -378,7 +378,7 @@ async function readChapter(chapterId: string | null): Promise<ChapterRead> {
 /** The current book's name from the server, read through the novel id the
  *  scene's chapter names now. */
 async function readCurrentBook(novelId: string): Promise<BookRead> {
-  const read = await readJson("/api/writing/novels/" + encodeURIComponent(novelId));
+  const read = await readJson(`/api/writing/novels/${encodeURIComponent(novelId)}`);
   if (read.kind === "missing") return { kind: "book-deleted" };
   if (read.kind === "failed" || typeof read.data.title !== "string") return { kind: "failed" };
   return { kind: "title", title: read.data.title };
@@ -439,7 +439,7 @@ async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow)
 
 /** The card takes the names the server holds now — the current book first,
  *  then the scene's own current title when the answer carried one. */
-function showContext(deps: ReaderDeps, group: RecoveryGroup, server: ServerScene, bookTitle: string): void {
+function showContext(_deps: ReaderDeps, group: RecoveryGroup, server: ServerScene, bookTitle: string): void {
   const bookName = group.card?.querySelector(".draft__book");
   if (bookName) bookName.textContent = bookTitle;
   if (!server.title) return;
@@ -507,7 +507,7 @@ function putBody(row: RecoveryRow, server: ServerScene): Record<string, unknown>
  *  any non-2xx keeps the draft and names the refusal. */
 async function putDraft(row: RecoveryRow, server: ServerScene): Promise<boolean> {
   try {
-    const response = await fetch("/api/writing/scenes/" + encodeURIComponent(row.sceneId) + "/recovery-apply", {
+    const response = await fetch(`/api/writing/scenes/${encodeURIComponent(row.sceneId)}/recovery-apply`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(putBody(row, server)),

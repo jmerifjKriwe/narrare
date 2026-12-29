@@ -1,0 +1,88 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-08",
+  "split": "heldout",
+  "title": "Collateral",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Ein Rest von Sommer",
+      "chapter_title": "Pfand",
+      "body": "„Das behältst du für dich.“ Im selben Moment nieste Pina so heftig, dass ihr das Gebiss auf den Schoß fiel. Neben ihr auf der Bank tat Kuno, als müsse er sich die Schuhe binden. Drüben am Ufer von Lindwerder stand das Karussell still. Nur der goldene Schwan, den alle Majestät nannten, wippte in seinen Federn. Pina wickelte die Zähne ins Taschentuch. „Ich meine das mit dem Geld.“ Kuno nickte, das Gesicht immer noch dicht über den blanken Schuhspitzen.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Pina",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Kuno",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Lindwerder",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Majestät",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "A Scrap of Summer",
+      "chapter_title": "Collateral",
+      "body": "“Keep that to yourself.” Just then Pina sneezed so violently her false teeth landed in her lap. Beside her on the bench Kuno pretended to tie his shoes. Across the water on the shore of Lindwerder the carousel stood still. Only the golden swan everyone called Majesty bobbed on its springs. Pina wrapped her teeth in a handkerchief. “I mean the bit about the money.” Kuno nodded, his face still down by the polished toes of his shoes.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Pina",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Kuno",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Lindwerder",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Majesty",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

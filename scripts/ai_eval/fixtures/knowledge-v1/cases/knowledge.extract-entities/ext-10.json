@@ -1,0 +1,30 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-10",
+  "split": "heldout",
+  "title": "Under the Tongue",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Was übrig bleibt",
+      "chapter_title": "Unter der Zunge",
+      "body": "Zuerst schmeckte es nach gar nichts. Dann zog es mir die Wangen nach innen, und hinten am Gaumen ging eine kleine, helle Hitze auf. Ich wollte ausspucken. Der Mund blieb zu. Durch die Nase holte ich Luft, langsam, wie ich es geübt hatte, bis das Brennen nachließ. Draußen scharrten nackte Füße über den Kies. Sie hielten an, gingen weiter, kamen zurück. Mit der Zungenspitze schob ich den letzten bitteren Krümel unter einen hohlen Zahn und wartete auf das Klopfen.",
+      "reference": {
+        "entities": [],
+        "expect_abstain": true
+      }
+    },
+    "en": {
+      "novel_title": "What Remains",
+      "chapter_title": "Under the Tongue",
+      "body": "At first it tasted of nothing at all. Then my cheeks puckered and a small bright heat blossomed at the back of my palate. I wanted to spit. My mouth stayed shut. I drew breath through my nose, slowly, the way I’d practised, until the burning eased. Outside, bare feet scuffed the gravel. They stopped, moved on, came back. With the tip of my tongue I tucked the last bitter crumb into the hollow of a tooth and waited for the knock.",
+      "reference": {
+        "entities": [],
+        "expect_abstain": true
+      }
+    }
+  }
+}

@@ -1167,7 +1167,8 @@ async def test_dump_and_restore_with_roles_keeps_password_out_of_argv_and_logs(
                 )
                 pg_restore = shutil.which("pg_restore")
                 assert pg_restore is not None
-                restore = subprocess.run(  # noqa: S603  fixed argv, resolved tool
+                restore = await asyncio.to_thread(  # fixed argv, resolved tool
+                    subprocess.run,
                     [
                         pg_restore,
                         "--no-owner",

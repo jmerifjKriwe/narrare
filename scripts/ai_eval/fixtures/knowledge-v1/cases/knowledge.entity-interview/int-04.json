@@ -1,0 +1,70 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-04",
+  "split": "dev",
+  "title": "Silt Guild",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Die leeren Boote",
+      "entity_type": "faction",
+      "text": "Die Schlickgilde, kurz Schlick, wurde von Varo gegründet. Sie nimmt nur Erwachsene auf und trifft sich bei Ebbe. Kannst du das festhalten?",
+      "reference": {
+        "name": "Schlickgilde",
+        "aliases": [
+          "Schlick"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Varo"
+          ],
+          [
+            "Erwachsene"
+          ],
+          [
+            "Ebbe"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Varo",
+            "type": "founded_by"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "Empty Boats",
+      "entity_type": "faction",
+      "text": "The Silt Guild, or Silt for short, was founded by Varo. It only admits adults and meets at low tide. Could you jot that down?",
+      "reference": {
+        "name": "Silt Guild",
+        "aliases": [
+          "Silt"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Varo"
+          ],
+          [
+            "adults"
+          ],
+          [
+            "low tide"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Varo",
+            "type": "founded_by"
+          }
+        ]
+      }
+    }
+  }
+}

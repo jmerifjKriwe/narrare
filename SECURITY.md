@@ -73,7 +73,11 @@ hostile internet is what it does not defend against by itself.
   CI; CodeQL and Scorecard scan the repository.
 - **Path traversal / file handling.** Asset and upload paths are resolved against a
   fixed root and validated; the SPA catch-all (`app/api/static_delivery.py`) keeps
-  unknown `/api` paths as JSON and missing bundles as 404.
+  unknown `/api` paths as JSON and missing bundles as 404. Note that CodeQL's
+  `py/path-injection` does not treat `Path.resolve()` plus `is_relative_to` as a
+  sanitizer — those alerts persist; the taint is killed instead by feeding sinks
+  from a whitelist walked out of the own tree, keeping the request path a
+  dictionary key only (`app/kernel/testing/vendor.py`, `_served_files`).
 - **Residual copies outside the app.** Deleting a book or its runs cannot erase
   backups, dumps, snapshots or server stdout logs, nor what a cloud provider
   received. See

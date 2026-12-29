@@ -41,6 +41,9 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 TEXT = "\n\n".join(["Wort " * 100, "Leuchtturm " * 41, "Nebel " * 100])
 
+# Resolved at import, off the event loop: the tests pointing the catalogue here are async.
+TEST_CATALOG = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
+
 
 def _upload(title: str | None, text: str) -> dict[str, str] | None:
     return {"title": title} if title else None
@@ -273,8 +276,7 @@ async def test_an_upload_with_a_missing_model_file_answers_409_with_the_file_nam
 ) -> None:
     """The upload rides the production ``onnx`` map entry: the missing download
     is the named refusal, the file's own name, and no row is written."""
-    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
-    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
     monkeypatch.setenv("NARRE_MODEL_DIR", str(tmp_path))  # no file, no manifest
@@ -696,8 +698,7 @@ async def test_a_moved_pin_answers_the_coded_not_configured_response(
     """An active profile whose pin no longer matches the catalog: the
     upload — a route that resolves the provider — answers the coded
     not-configured 409 — not a 500."""
-    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
-    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
     await _activate_onnx_profile("0" * 64)  # not the catalog's pinned sha256
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post(
@@ -717,8 +718,7 @@ async def test_a_broken_profile_does_not_block_the_reads_and_the_state_read(
     state read answers 200 naming the broken profile — the one read the
     settings screen shows the problem through — the document list answers
     200, and only the upload answers its coded 409."""
-    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
-    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
     await _activate_onnx_profile("0" * 64)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         state = await client.get("/api/knowledge/embedding")
@@ -776,8 +776,7 @@ async def test_a_deterministic_refusal_ends_the_reembed_as_failed(
     """The resolver's deterministic refusal is the terminal JobFailed, not
     a lane re-run on the same refusal: the error names the problem and the
     row's retry count shows the re-run was not spent."""
-    catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
-    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
     await _activate_onnx_profile("0" * 64)
     job = await service.enqueue_reembed()
     job = await run_job(job.id)

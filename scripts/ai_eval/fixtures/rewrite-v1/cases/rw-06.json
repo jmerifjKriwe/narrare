@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-06",
+  "title": "Brief an Zimmer vier",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Du darfst das Fenster gern wieder aufmachen. Es war nur gestern so, dass die Blätter von deinem Notenständer bis in meinen Suppentopf geflogen sind. Die ersten beiden Seiten habe ich auf die Heizung gelegt; die dritte liegt, glaube ich, noch zwischen den Kartoffeln. Wenn du heute Abend übst, lass vielleicht trotzdem offen. Durch die Wand höre ich nur den Takt, und ohne Melodie klingt er, als würde jemand an meine Tür klopfen.\n\nDeine Nachbarin",
+      "instruction": "Schreibe den Brief in höflicher Sie-Anrede. Halte die widersprüchlichen Bitten und die Unterschrift als Nachbarin aufrecht."
+    }
+  }
+}

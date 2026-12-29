@@ -198,7 +198,7 @@ export function EmbeddingFace({
       <span>{t("setup.connection.embed.probing")}</span>
     </>
   );
-  const gated = selected !== null && selected.license_requires_acceptance && selected.license_accepted_at === null;
+  const gated = selected?.license_requires_acceptance && selected.license_accepted_at === null;
   const downloadBlocked = gated && !licence;
   // One download at a time: every download button closes behind any ask or
   // running job. The faces themselves are per-entry (see `downloadingHere`).

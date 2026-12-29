@@ -1,0 +1,54 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-03",
+  "split": "dev",
+  "title": "Midge",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Nachtpost",
+      "entity_type": "object",
+      "text": "Zur Taschenuhr Mücke: Ihr Gehäuse ist aus Zinn, und sie geht jeden Tag elf Minuten nach. Gib ihr das Schlagwort Uhr.",
+      "reference": {
+        "name": "Mücke",
+        "aliases": [],
+        "tags": [
+          "Uhr"
+        ],
+        "content_terms": [
+          [
+            "Zinn"
+          ],
+          [
+            "elf Minuten"
+          ]
+        ],
+        "relations": []
+      }
+    },
+    "en": {
+      "novel_title": "Night Mail",
+      "entity_type": "object",
+      "text": "A note on the pocket watch Midge: the case is made of tin and it loses eleven minutes a day. Use the tag Watch.",
+      "reference": {
+        "name": "Midge",
+        "aliases": [],
+        "tags": [
+          "Watch"
+        ],
+        "content_terms": [
+          [
+            "tin"
+          ],
+          [
+            "eleven minutes"
+          ]
+        ],
+        "relations": []
+      }
+    }
+  }
+}

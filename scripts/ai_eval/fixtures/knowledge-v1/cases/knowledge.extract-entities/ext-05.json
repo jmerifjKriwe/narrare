@@ -1,0 +1,30 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-05",
+  "split": "dev",
+  "title": "Inside the Wall",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Eine Handvoll Luft",
+      "chapter_title": "In der Wand",
+      "body": "Es tropfte. Zwischen zwei Tropfen passte erst ein Atemzug, dann ein ganzer, langsam gesprochener Satz. Ich presste das Ohr an die feuchte Stelle. Auf der anderen Seite schob sich etwas über den Boden, schwer und weich, mit einem kurzen Ruck zum Schluss. Ich rückte ab. Das Geräusch kam wieder, diesmal ein Stück weiter links. So ging es einmal um mich herum. Als es hinter meinem Rücken still wurde, fiel mir auf, wie lange ich schon auf den nächsten Tropfen wartete.",
+      "reference": {
+        "entities": [],
+        "expect_abstain": true
+      }
+    },
+    "en": {
+      "novel_title": "A Handful of Air",
+      "chapter_title": "Inside the Wall",
+      "body": "A drip. At first there was room for a breath between drops, then for a whole sentence spoken slowly. I pressed my ear to the damp patch. Something heavy and soft slid across the floor on the other side, ending in a little jerk. I drew back. The sound came again, a little farther to the left this time. It went all the way around me like that. When it went quiet behind my back, I realised how long I’d been waiting for the next drop.",
+      "reference": {
+        "entities": [],
+        "expect_abstain": true
+      }
+    }
+  }
+}

@@ -65,7 +65,7 @@ def structured_body(count: int, prefix: str = "") -> str:
         end = min(len(tokens), at + (83, 127, 61)[len(paragraphs) % 3])
         paragraphs.append(" ".join(tokens[at:end])); at = end
     body = "\n\n".join(paragraphs)
-    assert len(body.split()) == count
+    if len(body.split()) != count: raise RuntimeError(f"structured_body built {len(body.split())} words, not {count}")
     return body
 def text_fields(value: Any) -> tuple[int, int]:
     """Count body/text string fields and UTF-8 bytes in a JSON payload."""

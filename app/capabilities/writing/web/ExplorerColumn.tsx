@@ -68,7 +68,7 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 function gripIds(root: ParentNode, selector: string, prefix: string): string[] {
   return Array.from(root.querySelectorAll<HTMLElement>(selector))
     .map((grip) => grip.dataset.treeGrip)
-    .filter((value): value is string => value !== undefined && value.startsWith(prefix))
+    .filter((value): value is string => value?.startsWith(prefix) ?? false)
     .map((value) => value.slice(prefix.length));
 }
 

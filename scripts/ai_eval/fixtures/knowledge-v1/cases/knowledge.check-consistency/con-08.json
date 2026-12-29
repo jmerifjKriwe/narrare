@@ -1,0 +1,60 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-08",
+  "split": "heldout",
+  "title": "Stair Light",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Das Haus im Hang",
+      "chapter_title": "Treppenlicht",
+      "bodies": [
+        "Das Haus am Hang hatte noch nie einen Keller gehabt. Wenn der Frost kam, rückten wir die Kartoffelsäcke von der Außenwand ab.",
+        "Im Haus am Hang knackte die Treppe. Seit dem Bau des Hauses lag unter der Küche ein gemauerter Weinkeller. Von dort unten zog ein säuerlicher Geruch durch die Ritzen."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Keller",
+              "Weinkeller"
+            ],
+            "quotes": [
+              "Das Haus am Hang hatte noch nie einen Keller gehabt.",
+              "Seit dem Bau des Hauses lag unter der Küche ein gemauerter Weinkeller."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "rephrased"
+      }
+    },
+    "en": {
+      "novel_title": "The Hillside House",
+      "chapter_title": "Stair Light",
+      "bodies": [
+        "The house on the hillside had never had a cellar. When the frost came we moved the sacks of potatoes away from the outside wall.",
+        "The stairs creaked in the hillside house. There had been a brick wine cellar beneath the kitchen ever since the house was built. A sour smell seeped up through the cracks."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "cellar",
+              "basement"
+            ],
+            "quotes": [
+              "The house on the hillside had never had a cellar.",
+              "There had been a brick wine cellar beneath the kitchen ever since the house was built."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "rephrased"
+      }
+    }
+  }
+}

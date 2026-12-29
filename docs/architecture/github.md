@@ -150,6 +150,11 @@ Three named, deliberate shapes a reader should not "fix":
      self-reference.
   The trade is commented at every site (`ci.yml`, `release-gates.yml`,
   `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`, `_container-gates.yml`).
+  Placement rule for every suppression: an inline `# zizmor: ignore[...]` only
+  works trailing on the exact flagged line (for example
+  `run: |  # zizmor: ignore[github-env]` in `.github/actions/setup/action.yml`);
+  a comment on its own line above the finding or above a `with:` block
+  suppresses nothing. Explanatory prose can sit above as a normal comment.
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
   Five values it cannot see are read from the tree by

@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-07",
+  "title": "Das fremde Siegel",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "An der Pforte standen wir zu viert. Wir hatten den Korb mit den Quitten und die Liste der Namen dabeigehabt, wie es bei jedem Besuch verlangt wurde. Die Wachfrau legte beides auf den Sims und zeigte uns den Brief, der dort bereits lag. In seinem Wachs steckte der Abdruck einer Schwalbe, nicht der erwartete Schlüssel. Ich glaubte, dass uns heute jemand anders empfangen würde. Die anderen sagten nicht, was sie glaubten.",
+      "instruction": "Verkürze den Absatz auf drei Sätze. Erhalte die Gegenstände, die Schlussfolgerung als Vermutung und den Wechsel vom Wir zum Ich."
+    }
+  }
+}

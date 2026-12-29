@@ -350,7 +350,7 @@ export function InspectorDock({
               if (narratrixDock)
                 void navigate({ to: narratrixDock.path, params: { novelId: novel.id } });
             }}
-            className={"flex flex-1 items-center justify-between rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-muted transition-colors hover:text-foreground " + FOCUS}
+            className={`flex flex-1 items-center justify-between rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
           >
             <div className="flex items-center gap-1.5">
               {/* The keycap carries the shortcut as its accessible name —

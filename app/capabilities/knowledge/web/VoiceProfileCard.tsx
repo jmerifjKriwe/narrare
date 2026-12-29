@@ -142,7 +142,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
 
   const busy = update.isPending;
   const readFailed = profile.isError && statusOf(profile.error) !== 404;
-  const disabled = busy || profile.isPending || readFailed;
+  const disabled = busy || profile.isPending || readFailed || !draft.seeded;
   // A pristine save asks nothing (the author form's rule): the button
   // rests until an answer differs from the stored baseline.
   const saveDisabled = disabled || !draft.dirty;
@@ -150,7 +150,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
   const set = (key: keyof Fields) => (value: string) => draft.setField(key, value);
 
   function save() {
-    if (busy || !draft.dirty) return;
+    if (disabled || saveDisabled) return;
     setFailed(false);
     update.mutate(
       {
@@ -188,7 +188,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
   return (
     <>
       <div data-testid="dossier-voice-psych" className="flex flex-col gap-2">
-        <h3 className={CARD_EYEBROW + " flex items-center gap-1.5"}>
+        <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
           <Icon name="person" size={13} /> {t("knowledge.dossiers.psychProfile")}
         </h3>
         {field("want", t("knowledge.voiceProfile.want"), 2)}
@@ -196,7 +196,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
         {field("lie", t("knowledge.voiceProfile.lie"), 2)}
       </div>
       <div data-testid="dossier-voice-linguistic" className="flex flex-col gap-2">
-        <h3 className={CARD_EYEBROW + " flex items-center gap-1.5"}>
+        <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
           <Icon name="chat" size={13} /> {t("knowledge.dossiers.linguisticProfile")}
         </h3>
         {TEXT_FIELDS.map((key) =>

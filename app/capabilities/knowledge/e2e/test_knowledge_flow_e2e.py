@@ -185,7 +185,7 @@ def test_the_knowledge_flow_runs_end_to_end(page: Page, installed: Stack) -> Non
 
     # --- The check: a finding reads the manuscript's truth ------------------
     _open_dock(page, novel_id)
-    page.get_by_role("button", name=t("knowledge.dock.check")).click()
+    page.get_by_role("button", name=t("knowledge.check-consistency.title")).click()
     finding = page.get_by_test_id("knowledge-finding")
     expect(finding).to_have_count(1, timeout=SETTLE_TIMEOUT)
     expect(finding).to_contain_text(FINDING_SUMMARY)
@@ -426,4 +426,25 @@ def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -
     expect(
         cards.filter(has=page.get_by_role("heading", name="Mira", exact=True, level=3))
     ).to_contain_text(t("knowledge.type.character"))
+    assert_accessible(page)
+
+
+def test_the_check_control_is_named_and_described_from_the_operation(
+    page: Page, installed: Stack
+) -> None:
+    """The check control is named by the operation's title and described by
+    its purpose and limits through the real browser's accessible description;
+    the click starts the check and the dock card clears the axe floor."""
+    novel_id, _chapter_id = _seed_flow_novel()
+    _open_dock(page, novel_id)
+    dock = page.get_by_test_id("knowledge-dock")
+    control = dock.get_by_role("button", name=t("knowledge.check-consistency.title"))
+    expect(control).to_be_visible()
+    expect(control).to_have_accessible_name(t("knowledge.check-consistency.title"))
+    expect(control).to_have_accessible_description(
+        f"{t('knowledge.check-consistency.purpose')} {t('knowledge.check-consistency.limits')}"
+    )
+    expect(control).to_be_enabled()
+    control.click()
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
     assert_accessible(page)

@@ -190,6 +190,17 @@ change ships as two files in **one commit** — the model change and its revisio
 6. **Commit both files together** — the commit message states *why* the
    schema changed; one that does not is a review finding.
 
+**Check the heads against `main` before pushing.** `git fetch narrare`, then
+compute the heads against the merge ref — your version folders united with
+`refs/remotes/narrare/main` — not just `alembic heads` in your own checkout. A
+checkout behind `main` sees exactly one head while CI (the merge ref) sees two;
+the app then refuses to start (`MigrationRefused`) and `tests` plus every E2E
+suite go red. Unite the lines with an empty merge revision,
+`down_revision = (own head, main head)`; the pattern is
+`fb75b8008b67_merge_main_and_notes_heads.py`. If `main` moves again, add
+another splice or re-point the not-yet-pushed revision. A merge of `main` into
+the branch unites the code, never the migration lines.
+
 ## Before You PR
 
 Before requesting review, follow the

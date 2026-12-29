@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-02",
+  "title": "Nach dem letzten Bus",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "„Der letzte Bus ist weg“, sagte meine Tante. Sie klopfte die Taschen ihres Mantels ab, immer in derselben Reihenfolge, als würde der Schlüssel beim dritten Versuch aus dem Futter springen. Ich hätte ihr sagen können, wo er war. Stattdessen stellte ich meine Schuhe nebeneinander und fragte, ob wir jetzt doch bei Oma schliefen. Erst da sah sie auf meine geschlossene Faust und hörte auf zu suchen.",
+      "instruction": "Verwandle die Szene in einen knappen Dialog. Bewahre, dass das Kind den Schlüssel absichtlich versteckt und die Tante es erst am Ende begreift."
+    }
+  }
+}

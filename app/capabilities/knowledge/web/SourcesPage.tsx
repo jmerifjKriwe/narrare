@@ -60,7 +60,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { client, isModelChange, type KnowledgeDocument } from "@shell/lib/api/client";
-import { ApiError, aiSetupPath, codeOf, useLocalizedError } from "@shell/lib/api/errors";
+import { type ApiError, aiSetupPath, codeOf, useLocalizedError } from "@shell/lib/api/errors";
 import type { components } from "@shell/lib/api/schema";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";

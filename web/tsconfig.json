@@ -6,6 +6,9 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
     "noEmit": true,
     // vite.config.ts imports its worker-cap helper with the .ts extension,
     // which Vite's native config loader needs.

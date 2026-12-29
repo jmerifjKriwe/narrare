@@ -54,8 +54,11 @@ def _no_processes(monkeypatch: pytest.MonkeyPatch) -> mock.MagicMock:
     def mark_stopped(process: mock.MagicMock) -> None:
         process.poll.return_value = 0
 
+    def spawn_fake_process(*_args: object, **_kwargs: object) -> mock.MagicMock:
+        return mock.MagicMock()
+
     stop_mock = mock.MagicMock(side_effect=mark_stopped)
-    spawn_mock = mock.MagicMock(side_effect=lambda *_args, **_kwargs: mock.MagicMock())
+    spawn_mock = mock.MagicMock(side_effect=spawn_fake_process)
     monkeypatch.setattr(stack, "_stop", stop_mock)  # pyright: ignore[reportUnknownMemberType]
     monkeypatch.setattr(stack, "_group_exists", mock.Mock(return_value=False))
     monkeypatch.setattr(stack, "API_PORT", 0)  # let the OS choose a free test port

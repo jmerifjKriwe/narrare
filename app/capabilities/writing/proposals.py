@@ -43,6 +43,7 @@ from app.capabilities.writing.errors import (
     SelectionUnresolvedError,
 )
 from app.capabilities.writing.models import ProposalHunk
+from app.capabilities.writing.scene_compare import stamp_differs, word_delta
 from app.capabilities.writing.scenes import body_version
 from app.capabilities.writing.schemas import (
     ProposalCreate,
@@ -300,7 +301,7 @@ class ProposalMixin(WritingServiceBase):
         body = await self.scenes.committed_body(scene.id)
         if body is None:
             raise NotFoundError("scene not found")
-        if body_version(body) != payload.expected_version:
+        if stamp_differs(payload.expected_version, body):
             # The conflict face shows the stored scene, re-read: the
             # pre-read instance may predate the committed body just read.
             scene = await self._reload_scene(scene)
@@ -374,7 +375,7 @@ class ProposalMixin(WritingServiceBase):
             )
             await self.session.commit()
             raise NotFoundError("scene not found")
-        if body_version(current) != payload.expected_version or (
+        if stamp_differs(payload.expected_version, current) or (
             current[base_start : base_start + len(payload.passage)] != payload.passage
         ):
             # The generation raced a save and lost: booked as the error it
@@ -497,7 +498,7 @@ class ProposalMixin(WritingServiceBase):
         committed = await self.scenes.committed_body(scene.id)
         if committed is None:
             raise NotFoundError("scene not found")
-        if proposal.status == "stale" or body_version(committed) != proposal.body_version:
+        if proposal.status == "stale" or stamp_differs(proposal.body_version, committed):
             # A stale proposal's accept stays refused even if the scene
             # later returned to the stamped text: staleness was recorded
             # honestly and the writer discards or regenerates (D5).
@@ -516,13 +517,13 @@ class ProposalMixin(WritingServiceBase):
             proposal.base_passage, [*regions, (hunk.base_start, hunk.base_end, hunk.replacement)]
         )
         new_body = committed[: proposal.base_start] + derived + committed[span_end:]
-        old_words, new_words = await self.scenes.count_words(committed, new_body)
+        counts = await self.scenes.count_words(committed, new_body)
         scene = await self.scenes.save(scene, {"body": new_body}, novel_id)
         # The landed write shares the one anchor hook (autosave/restore):
         # passage comments re-resolve against the accepted body in this
         # same transaction (existence-guarded inside the hook).
         await self._reresolve_scene(scene)
-        delta = new_words - old_words
+        delta = word_delta(counts)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
         hunk.status = "accepted"
@@ -530,7 +531,7 @@ class ProposalMixin(WritingServiceBase):
         proposal.body_version = body_version(new_body)
         proposal.status = _recompute_status(proposal.status, hunks)
         await self.session.commit()
-        return self._scene_with_words(scene, new_words)
+        return self._scene_with_words(scene, counts[1])
 
     async def discard_hunk(
         self, novel_id: UUID, scene_id: UUID, proposal_id: UUID, hunk_id: UUID

@@ -1,0 +1,60 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-03",
+  "split": "dev",
+  "title": "The Foundling",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Kein Platz im Wagen",
+      "chapter_title": "Der Findling",
+      "bodies": [
+        "Der Säugling schlief im Wäschekorb. Im Geburtsregister stand als einziger Vorname des Findelkindes Lurin. Die Pflegerin wärmte das Fläschchen zwischen den Knien.",
+        "Mit sechzehn sah der Findling zum ersten Mal den Eintrag. Seit dem Tag seiner Eintragung stand im Geburtsregister unverändert sein einziger Vorname Luran. Er fuhr mit dem Nagel unter der Zeile entlang."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Vorname",
+              "Name"
+            ],
+            "quotes": [
+              "Im Geburtsregister stand als einziger Vorname des Findelkindes Lurin.",
+              "Seit dem Tag seiner Eintragung stand im Geburtsregister unverändert sein einziger Vorname Luran."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "name"
+      }
+    },
+    "en": {
+      "novel_title": "No Room in the Cart",
+      "chapter_title": "The Foundling",
+      "bodies": [
+        "The baby was asleep in the laundry basket. The foundling’s only given name in the birth register was Lurin. The nurse warmed the bottle between her knees.",
+        "At sixteen the foundling saw the entry for the first time. His only given name in the birth register had stood unchanged since the day of registration: Luran. He ran a fingernail under the line."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "name",
+              "spelling"
+            ],
+            "quotes": [
+              "The foundling’s only given name in the birth register was Lurin.",
+              "His only given name in the birth register had stood unchanged since the day of registration: Luran."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "name"
+      }
+    }
+  }
+}

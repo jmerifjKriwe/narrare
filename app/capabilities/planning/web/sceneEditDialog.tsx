@@ -5,7 +5,7 @@
 
 import { useId, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { type SceneDraft } from "./planningQuery";
+import type { SceneDraft } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
@@ -180,7 +180,6 @@ export function SceneEditDialog({
             </p>
           </>
         ) : (
-          <>
             <Input
               id={`scene-title-${suffix}`}
               ref={(el) => {
@@ -194,7 +193,6 @@ export function SceneEditDialog({
               onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
               className="font-semibold"
             />
-          </>
         )}
       </div>
       <Input

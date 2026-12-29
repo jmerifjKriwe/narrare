@@ -1,0 +1,136 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-04",
+  "split": "dev",
+  "title": "The Second Knot",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Oben am Grat",
+      "chapter_title": "Der zweite Knoten",
+      "body": "Das Seil schnitt eine blaue Kerbe in den Schnee. „Führer vor!“, rief Jori von hinten. Reto machte einen Schritt und stieß mit Eno zusammen. Sie waren beide Bergführer, aber heute war Reto gemeint; ihm gehörte der Eispickel Blitz, und nur mit dessen langer Spitze kam man hier bis auf den Fels. Am Nebeljoch hatte der Wind den Hang glatt geleckt. Unten im Dorf Tannried gingen die ersten Lichter an. Reto kniete sich hin. Unter der Kruste, kaum eine Handbreit tief, fand er das andere Ende ihres Seils. Es war sauber abgeschnitten.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Reto",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Führer",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Blitz",
+                "type": "owns"
+              }
+            ]
+          },
+          {
+            "name": "Eno",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Nebeljoch",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Blitz",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Jori",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Tannried",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "Up on the Ridge",
+      "chapter_title": "The Second Knot",
+      "body": "The rope cut a blue groove in the snow. “Guide to the front!” Jori called from the rear. Reto stepped forward and bumped into Eno. Both were mountain guides, but today the call was for Reto. He owned the ice axe Flash, the only one with a spike long enough to reach rock here. The wind had licked the slope smooth at Mist Pass. The first lights came on down in the village of Tannried. Reto knelt. Barely a hand’s breadth below the crust he found the other end of their rope. It had been cut clean through.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Reto",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Guide",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Flash",
+                "type": "owns"
+              }
+            ]
+          },
+          {
+            "name": "Eno",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Mist Pass",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Flash",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Jori",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Tannried",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

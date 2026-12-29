@@ -1,0 +1,88 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-03",
+  "split": "dev",
+  "title": "After the Applause",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Drei Minuten Blau",
+      "chapter_title": "Nach dem Applaus",
+      "body": "Auf der Bühne lag noch der Glitzer vom Vorabend. Mit jeder Verbeugung stieg ein bisschen davon auf und setzte sich in den Schweiß auf Lios Stirn. „Zugabe!“, brüllte jemand. Lio sah hinauf zur Loge. Da saß Orsa, in ihrem besten Kleid, die Schuhe auf der Brüstung. Im ganzen Tivoli brannte nur noch das grüne Licht über dem Ausgang. Aus dem Graben kam ein einzelner Ton. So tief konnte keine Geige spielen, nicht einmal die berühmte Nachtigall mit ihrem schwarzen Korpus.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Lio",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Orsa",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Tivoli",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Nachtigall",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "Three Minutes of Blue",
+      "chapter_title": "After the Applause",
+      "body": "Last night’s glitter still lay on the stage. A little rose with every bow and stuck to the sweat on Lio’s forehead. “Encore!” somebody bellowed. Lio looked up at the box. There sat Orsa in her best dress, her shoes propped on the rail. The green light over the exit was the only light left in the entire Tivoli. A single note rose from the pit. No violin could play that low, not even the famous Nightingale with its black body.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Lio",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Orsa",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Tivoli",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Nightingale",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

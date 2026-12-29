@@ -105,7 +105,8 @@ class SettingsService:
         # schema refuses a carried ``null`` (a switch has no third state), so
         # a carried value is always a bool here.
         if "ai_disabled" in update.model_fields_set:
-            assert update.ai_disabled is not None  # the schema refuses the carried null
+            if update.ai_disabled is None:  # the schema refuses the carried null
+                raise RuntimeError("ai_disabled came as null; the schema refuses the carried null")
             user.ai_disabled = update.ai_disabled
         await self.session.commit()
         return user

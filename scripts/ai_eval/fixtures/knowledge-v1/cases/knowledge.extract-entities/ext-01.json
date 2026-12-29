@@ -1,0 +1,122 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-01",
+  "split": "dev",
+  "title": "Lock Dues",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Unter Kiel",
+      "chapter_title": "Schleusengeld",
+      "body": "„Kapitänin!“ Zwei Frauen drehten sich um. Pell, der Junge mit der Blechbüchse, zögerte. „Die von der Möwe“, half ihm Jette über die Verlegenheit hinweg. „Das bin ich.“ Sie führte die Möwe seit dem Eiswinter. Außer ihr hatte nur Nele das Kapitänspatent im Hafen von Brack. Die zog jetzt eine Münze hinter dem Ohr des Jungen hervor. „Für die Durchfahrt.“ Der Junge schüttelte den Kopf. Mit beiden Händen hielt er Jette die Büchse hin. Aus den Luftlöchern im Deckel quoll gelber Rauch.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Jette",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Kapitänin",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Möwe",
+                "type": "commands"
+              }
+            ]
+          },
+          {
+            "name": "Nele",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Brack",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Möwe",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Pell",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "Below the Keel",
+      "chapter_title": "Lock Dues",
+      "body": "“Captain!” Two women turned. Pell, the boy with the tin, hesitated. “The one off the Gull,” Jette supplied, to spare him the embarrassment. “That’s me.” She’d commanded the Gull since the winter the sea froze. Nele was the only other licensed captain in the port of Brack. Now she plucked a coin from behind the boy’s ear. “For the lock.” He shook his head. With both hands he offered Jette the tin. Yellow smoke curled out of the air holes in the lid.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Jette",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Captain",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Gull",
+                "type": "commands"
+              }
+            ]
+          },
+          {
+            "name": "Nele",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Brack",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Gull",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Pell",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

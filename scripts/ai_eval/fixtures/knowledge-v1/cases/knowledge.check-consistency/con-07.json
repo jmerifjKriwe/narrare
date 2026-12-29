@@ -1,0 +1,60 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-07",
+  "split": "heldout",
+  "title": "The Walk to School",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Neun Pfund Wind",
+      "chapter_title": "Schulweg",
+      "bodies": [
+        "Als Jo am 19. März 2001 zur Schule aufbrach, war er acht Jahre alt. In seiner Tasche klapperten die Murmeln bei jedem zweiten Schritt.",
+        "Noch vor der ersten Stunde hatte Jo die Hälfte verspielt. An diesem Morgen des 19. März 2001 war Jo erst sechs Jahre alt. Er biss sich auf die Lippe, bis er Blut schmeckte."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Alter",
+              "Jahre"
+            ],
+            "quotes": [
+              "Als Jo am 19. März 2001 zur Schule aufbrach, war er acht Jahre alt.",
+              "An diesem Morgen des 19. März 2001 war Jo erst sechs Jahre alt."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "age"
+      }
+    },
+    "en": {
+      "novel_title": "Nine Pounds of Wind",
+      "chapter_title": "The Walk to School",
+      "bodies": [
+        "When Jo left for school on 19 March 2001, he was eight years old. The marbles in his pocket clicked together every other step.",
+        "Before the first bell Jo had lost half of them. That morning of 19 March 2001, Jo was only six years old. He bit his lip until he tasted blood."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "age",
+              "old"
+            ],
+            "quotes": [
+              "When Jo left for school on 19 March 2001, he was eight years old.",
+              "That morning of 19 March 2001, Jo was only six years old."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "age"
+      }
+    }
+  }
+}

@@ -1378,7 +1378,7 @@ describe("the honest gates and the shared chrome", () => {
 
   it("a failed detail read is the outage face, never a perpetual loading card; the retry re-asks it", async () => {
     // The list and the novels answer; only the editor's detail read fails.
-    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
+    api.GET.mockImplementation(async (path: string, _init?: { params?: { path?: Record<string, string> } }) => {
       if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
       if (path === "/api/prompts") return reply.get("/api/prompts", 200, summaries);
       return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });

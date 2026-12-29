@@ -766,3 +766,21 @@ async def test_a_theme_write_before_setup_is_refused() -> None:
         refused = await client.patch("/api/settings/theme", json={"theme": "dark"})
         assert refused.status_code == 409
         assert (await client.get("/api/settings")).json() == FRESH
+
+
+async def test_a_null_flag_that_slipped_past_the_schema_is_refused() -> None:
+    """The schema refuses a carried ``null`` for the switch at the door. A model
+    built without validation can still carry one; the write then refuses by
+    name and leaves the switch standing — a null is never stored."""
+    await seed_user(LOCAL_USER_ID)
+    carried = SettingsUpdate.model_construct(ai_disabled=None)
+    async with Session() as session:
+        before = await session.get(User, LOCAL_USER_ID)
+        assert before is not None
+        flag = before.ai_disabled
+        with pytest.raises(RuntimeError, match="ai_disabled came as null"):
+            await SettingsService(session, LOCAL_USER_ID).write(carried)
+    async with Session() as session:
+        after = await session.get(User, LOCAL_USER_ID)
+        assert after is not None
+        assert after.ai_disabled == flag

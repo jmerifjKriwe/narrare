@@ -50,6 +50,9 @@ pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
+# Resolved at import, off the event loop: the test reading the corpus is async.
+CORPUS_PATH = Path(__file__).resolve().parents[4] / "app/kernel/content/corpus/corpus.json"
+
 
 def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
@@ -1351,6 +1354,71 @@ async def test_undo_refuses_an_absent_or_unowned_next_scene() -> None:
     assert kept == 1
 
 
+@pytest.mark.parametrize("operation", ["split", "undo-split"])
+async def test_split_and_undo_compare_through_the_seam(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """A split and its undo each ask the compare seam (``scene_compare``) for every
+    stamp verdict before the word delta: the symbols the ``scenes`` module binds
+    are patched there, and each write is seen asking exactly in that order -- the
+    split once, the undo twice (the URL's subject first, then the successor) --
+    with the carried stamps and the committed prose, and answering 201 or 200."""
+    real_stamp_moved, real_bodies_delta = scenes.stamp_moved, scenes.bodies_delta
+    seen: list[tuple[object, ...]] = []
+
+    def stamp_moved(expected: str | None, old_body: str, *, body_written: bool = True) -> bool:
+        seen.append(("stamp_moved", expected, old_body, body_written))
+        return real_stamp_moved(expected, old_body, body_written=body_written)
+
+    def bodies_delta(before: list[int], after: list[int]) -> int:
+        seen.append(("bodies_delta", before, after))
+        return real_bodies_delta(before, after)
+
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        if operation == "split":
+            scene = await _create_scene(client, chapter_id, body="eins zwei drei")
+            monkeypatch.setattr(scenes, "stamp_moved", stamp_moved)
+            monkeypatch.setattr(scenes, "bodies_delta", bodies_delta)
+            response = await _split(
+                client,
+                scene["id"],
+                title="Teil",
+                before="eins zwei",
+                after="drei vier fünf",
+                expected_version=scene["body_version"],
+            )
+            asks = [
+                ("stamp_moved", scene["body_version"], "eins zwei drei", True),
+                ("bodies_delta", [3], [2, 3]),
+            ]
+            assert response.json()["scene"]["body"] == "eins zwei"
+            assert response.json()["created"]["body"] == "drei vier fünf"
+        else:
+            # The split that makes the successor runs unspied: only the undo's asks count.
+            old_scene, created = await _split_for_undo(client, chapter_id)
+            monkeypatch.setattr(scenes, "stamp_moved", stamp_moved)
+            monkeypatch.setattr(scenes, "bodies_delta", bodies_delta)
+            restored = "Der Nebel kam von See.\n\nDer Hafen lag noch immer still."
+            response = await _undo_split(
+                client,
+                old_scene["id"],
+                body=restored,
+                next_scene_id=created["id"],
+                expected_version=old_scene["body_version"],
+                next_expected_version=created["body_version"],
+            )
+            asks = [
+                ("stamp_moved", old_scene["body_version"], "Der Nebel kam von See.", True),
+                ("stamp_moved", created["body_version"], "Der Hafen lag still.", True),
+                ("bodies_delta", [5, 4], [11]),
+            ]
+            assert response.json()["body"] == restored
+
+    assert response.status_code == (201 if operation == "split" else 200), response.text
+    assert seen == asks
+
+
 # --- Positions: the allocator under the book's lock (#521) ----------------
 
 
@@ -1423,19 +1491,8 @@ async def test_scene_word_count_keeps_escaped_literal_markers() -> None:
 
 
 async def test_scene_word_count_matches_the_shared_content_projection() -> None:
-    corpus_path = (
-        Path(__file__).resolve().parents[4]
-        / "app"
-        / "kernel"
-        / "content"
-        / "corpus"
-        / "corpus.json"
-    )
-    entries = [
-        entry
-        for entry in json.loads(corpus_path.read_text(encoding="utf-8"))["entries"]
-        if entry["profile"].startswith("scene-prose/")
-    ]
+    corpus = json.loads(await asyncio.to_thread(CORPUS_PATH.read_text, encoding="utf-8"))
+    entries = [entry for entry in corpus["entries"] if entry["profile"].startswith("scene-prose/")]
     async with _client() as client:
         chapter_id = await _create_chapter(client, await _create_novel(client))
         for entry in entries:

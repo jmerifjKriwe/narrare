@@ -1,0 +1,108 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-07",
+  "split": "heldout",
+  "title": "Four Hands",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Glasregen",
+      "chapter_title": "Vier Hände",
+      "body": "„Meisterin, das Glas läuft!“ Ena und Ula griffen im selben Augenblick zur Zange. Erst im Frühjahr hatte die Zunft beide zu Meisterinnen ernannt. Der Lehrling zeigte auf Ena. „Euer Ofen!“ Tatsächlich rann ein dünner Faden aus der Fuge unter der Tür. Ena hatte den Ofen gebaut, den alle Vielfraß nannten. Jetzt fraß er sich durch den Boden. Unter den Dielen lag der alte Eiskeller von Riedfurt. Aus der Tiefe stieg schon der Geruch nassen Holzes auf.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Ena",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Meisterin",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Vielfraß",
+                "type": "built"
+              }
+            ]
+          },
+          {
+            "name": "Ula",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Riedfurt",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Vielfraß",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "Glass Rain",
+      "chapter_title": "Four Hands",
+      "body": "“Master, the glass is leaking!” Ena and Ula grabbed for the tongs at the same instant. The guild had made them both master glassblowers only this spring. The apprentice pointed at Ena. “Your furnace!” Sure enough, a fine thread ran from the seam below the door. Ena had built the furnace everyone called Glutton. Now it was eating through the floor. Beneath the boards lay the old ice cellar of Riedfurt. The smell of wet wood was already rising from below.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Ena",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Master",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Glutton",
+                "type": "built"
+              }
+            ]
+          },
+          {
+            "name": "Ula",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Riedfurt",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Glutton",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

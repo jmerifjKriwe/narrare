@@ -104,27 +104,34 @@ async def _backfill_plan(chapter_id: str, scene_id: str, plan_id: UUID) -> None:
         await session.commit()
 
 
-async def _wait_for_a_lock_waiter(timeout: float = 10.0) -> None:
+async def _wait_for_a_lock_waiter(budget: float = 10.0) -> None:
     """Wait until one backend of this test database waits on a row lock.
 
     The Postgres wait state is the proof a writer reached the lock; polling
     it keeps the test deterministic where a fixed sleep would only guess.
+    The budget bounds the polling through ``asyncio.timeout``; running out of
+    it is the failure, not a hung test. A timeout the database raises itself
+    passes through unchanged: only an exhausted budget is that failure.
     """
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while loop.time() < deadline:
-        async with Session() as session:
-            waiting = await session.scalar(
-                text(
-                    "SELECT count(*) FROM pg_stat_activity"
-                    " WHERE datname = current_database()"
-                    " AND wait_event_type = 'Lock'"
-                )
-            )
-        if waiting:
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError("no backend reached a row-lock wait")
+    timer = asyncio.timeout(budget)
+    try:
+        async with timer:
+            while True:
+                async with Session() as session:
+                    waiting = await session.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity"
+                            " WHERE datname = current_database()"
+                            " AND wait_event_type = 'Lock'"
+                        )
+                    )
+                if waiting:
+                    return
+                await asyncio.sleep(0.02)
+    except TimeoutError:
+        if not timer.expired():
+            raise
+        raise AssertionError("no backend reached a row-lock wait") from None
 
 
 async def test_get_returns_the_empty_aggregate_without_creating_rows() -> None:

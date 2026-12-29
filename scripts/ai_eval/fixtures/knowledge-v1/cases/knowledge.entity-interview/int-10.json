@@ -1,0 +1,74 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-10",
+  "split": "heldout",
+  "title": "Ney",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Der letzte Aufguss",
+      "entity_type": "character",
+      "text": "Für meine Notizen: Ney, Spitzname Spatz, leitet den Teekreis. Sie ist Linkshänderin und spricht im Schlaf. Tag: Tee.",
+      "reference": {
+        "name": "Ney",
+        "aliases": [
+          "Spatz"
+        ],
+        "tags": [
+          "Tee"
+        ],
+        "content_terms": [
+          [
+            "Teekreis"
+          ],
+          [
+            "Linkshänderin"
+          ],
+          [
+            "im Schlaf"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Teekreis",
+            "type": "leads"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "The Last Brew",
+      "entity_type": "character",
+      "text": "For my notes: Ney, nicknamed Sparrow, leads the Tea Circle. She’s left-handed and talks in her sleep. Tag: Tea.",
+      "reference": {
+        "name": "Ney",
+        "aliases": [
+          "Sparrow"
+        ],
+        "tags": [
+          "Tea"
+        ],
+        "content_terms": [
+          [
+            "Tea Circle"
+          ],
+          [
+            "left-handed"
+          ],
+          [
+            "in her sleep"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Tea Circle",
+            "type": "leads"
+          }
+        ]
+      }
+    }
+  }
+}

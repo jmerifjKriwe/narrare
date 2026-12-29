@@ -1,0 +1,70 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-08",
+  "split": "heldout",
+  "title": "Thorn",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Das dritte Siegel",
+      "entity_type": "object",
+      "text": "Halte bitte fest: Der Schlüssel Dorn gehört Imla. Er besteht aus Knochen und öffnet nur von innen. Im Dorf heißt er auch Knochenbart.",
+      "reference": {
+        "name": "Dorn",
+        "aliases": [
+          "Knochenbart"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Imla"
+          ],
+          [
+            "Knochen"
+          ],
+          [
+            "von innen"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Imla",
+            "type": "owned_by"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "The Third Seal",
+      "entity_type": "object",
+      "text": "Please record this: the key Thorn belongs to Imla. It’s made of bone and only works from the inside. In the village it also goes by Bonebeard.",
+      "reference": {
+        "name": "Thorn",
+        "aliases": [
+          "Bonebeard"
+        ],
+        "tags": [],
+        "content_terms": [
+          [
+            "Imla"
+          ],
+          [
+            "bone"
+          ],
+          [
+            "inside"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Imla",
+            "type": "owned_by"
+          }
+        ]
+      }
+    }
+  }
+}

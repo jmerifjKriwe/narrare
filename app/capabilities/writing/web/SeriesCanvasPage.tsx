@@ -56,12 +56,37 @@ function refusalStatus(error: Error): number | undefined {
 
 export function SeriesCanvasPage() {
   const { seriesId } = routeApi.useParams();
-  const detail = useSeriesDetailQuery(seriesId);
+  // The deleted series and the detail it last showed: keyed by id so a
+  // route param change never inherits a stale gate or stale retained
+  // canvas. While it matches, the reads stand gated and the pending
+  // navigation window keeps rendering the canvas instead of a loading
+  // flash (#1460).
+  const [deletedState, setDeletedState] = useState<{
+    seriesId: string;
+    detail: SeriesDetail;
+  } | null>(null);
+  const retained = deletedState?.seriesId === seriesId ? deletedState.detail : null;
+  const deleted = retained !== null;
+  const detail = useSeriesDetailQuery(seriesId, deleted);
+  const shownDetail = retained ?? detail.data;
   const t = useTranslation();
-  usePageTitle(detail.data?.title ?? t("writing.series.titleLabel"));
+  usePageTitle(shownDetail?.title ?? t("writing.series.titleLabel"));
+
+  function handleDeleted(deletedDetail: SeriesDetail) {
+    setDeletedState({ seriesId, detail: deletedDetail });
+  }
 
   let body;
-  if (detail.isPending) {
+  if (retained !== null) {
+    body = (
+      <SeriesCanvas
+        key={retained.id}
+        detail={retained}
+        deleted={deleted}
+        onDeleted={handleDeleted}
+      />
+    );
+  } else if (detail.isPending) {
     body = (
       <div role="status" className="space-y-3">
         <p className="text-meta text-muted">{t("writing.series.loading")}</p>
@@ -85,7 +110,14 @@ export function SeriesCanvasPage() {
       </div>
     );
   } else {
-    body = <SeriesCanvas key={detail.data.id} detail={detail.data} />;
+    body = (
+      <SeriesCanvas
+        key={detail.data.id}
+        detail={detail.data}
+        deleted={deleted}
+        onDeleted={handleDeleted}
+      />
+    );
   }
 
   return (
@@ -106,7 +138,15 @@ export function SeriesCanvasPage() {
   );
 }
 
-function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
+function SeriesCanvas({
+  detail,
+  deleted,
+  onDeleted,
+}: {
+  detail: SeriesDetail;
+  deleted: boolean;
+  onDeleted: (detail: SeriesDetail) => void;
+}) {
   const t = useTranslation();
   const navigate = useNavigate();
   const updateSeries = useUpdateSeries();
@@ -117,7 +157,10 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const [saveError, setSaveError] = useState<"duplicate" | "failed" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
-  const canon = useSeriesCanonQuery(detail.id);
+  const canon = useSeriesCanonQuery(detail.id, deleted);
+  const lastCanon = useRef(canon.data);
+  if (canon.data !== undefined) lastCanon.current = canon.data;
+  const shownCanon = deleted ? (lastCanon.current ?? canon.data) : canon.data;
   const [canonChoice, setCanonChoice] = useState<"demote" | "delete">("demote");
   const [demoteTargetId, setDemoteTargetId] = useState(detail.volumes?.[0]?.id ?? "");
   const [deleteBlocked, setDeleteBlocked] = useState<{
@@ -177,6 +220,10 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
     }
     deleteSeries.mutate(variables, {
       onSuccess: () => {
+        // Gate the reads and retain this canvas detail before the dialog
+        // close re-renders mounted observers and before navigation
+        // unmounts them (#1460).
+        onDeleted(detail);
         setConfirmOpen(false);
         void navigate({ to: "/" });
       },
@@ -304,21 +351,21 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         <h2 id="series-canon-heading" className={`${SERIF} text-title font-semibold text-primary`}>
           {t("writing.series.canon.heading")}
         </h2>
-        {canon.isPending ? (
+        {deleted && shownCanon === undefined ? null : !deleted && canon.isPending ? (
           <p role="status" className="text-meta text-muted">
             {t("writing.series.loading")}
           </p>
-        ) : canon.isError ? (
+        ) : !deleted && canon.isError ? (
           <p role="alert" className="text-meta text-danger">
             {t("writing.series.canon.loadError")}
           </p>
-        ) : (Array.isArray(canon.data) ? canon.data : []).length === 0 ? (
+        ) : (Array.isArray(shownCanon) ? shownCanon : []).length === 0 ? (
           <p data-testid="series-canon-empty" className="text-body text-muted">
             {t("writing.series.canon.empty")}
           </p>
         ) : (
           <ul className="space-y-2">
-            {(Array.isArray(canon.data) ? canon.data : []).map((row) => (
+            {(Array.isArray(shownCanon) ? shownCanon : []).map((row) => (
               <li
                 key={row.id}
                 data-testid="series-canon-row"
@@ -347,7 +394,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         )}
       </section>
 
-      <SeriesVoicePanel seriesId={detail.id} />
+      <SeriesVoicePanel seriesId={detail.id} deleted={deleted} />
 
       <footer className="border-t border-rule pt-6">
         <Button variant="destructive" size="md" onClick={openDelete}>
@@ -617,15 +664,17 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
  *  own row and ahead of the global tier — unless a volume opted out
  *  in its book settings. The draft stands local until Speichern; a
  *  gate refusal keeps it and shows the error line. */
-function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
+function SeriesVoicePanel({ seriesId, deleted }: { seriesId: string; deleted: boolean }) {
   const t = useTranslation();
-  const prompt = useSeriesPromptQuery(seriesId);
+  const prompt = useSeriesPromptQuery(seriesId, deleted);
+  const lastPrompt = useRef(prompt.data);
+  if (prompt.data !== undefined) lastPrompt.current = prompt.data;
   const savePrompt = useSaveSeriesPrompt();
   const resetPrompt = useResetSeriesPrompt();
   const [draft, setDraft] = useState<string | null>(null);
   const [notice, setNotice] = useState<"saved" | "failed" | null>(null);
 
-  const detail = prompt.data;
+  const detail = deleted ? (lastPrompt.current ?? prompt.data) : prompt.data;
   const seriesContent =
     detail?.override?.scope === "series" ? detail.override.content : null;
   // Seeded from the effective template (Greptile F4): with no series
@@ -673,9 +722,9 @@ function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
         {t("writing.series.voice.heading")}
       </h2>
       <p className="text-body text-muted">{t("writing.series.voice.description")}</p>
-      {prompt.isPending ? (
+      {!deleted && prompt.isPending ? (
         <p className="text-meta text-muted">{t("writing.series.loading")}</p>
-      ) : prompt.isError || detail === undefined ? (
+      ) : !deleted && (prompt.isError || detail === undefined) ? (
         <div className="space-y-2">
           <p role="alert" className="text-meta text-danger">
             {t("writing.series.voice.error")}
@@ -684,7 +733,7 @@ function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
             {t("writing.series.voice.retry")}
           </Button>
         </div>
-      ) : (
+      ) : detail === undefined ? null : (
         <div className="space-y-3">
           <p data-testid="series-voice-state" className="text-meta text-muted">
             {seriesContent !== null

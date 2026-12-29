@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-09",
+  "title": "Fünf Spuren",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Ilja war am Morgen mit dem Korb losgegangen; daran erinnerte sich selbst Mara, die beim Frühstück sonst nur auf den Kessel achtete. Jetzt lag der Korb umgedreht im Schnee. Daneben führten fünf Spuren über den Hof. Zwei davon endeten unter der Dachrinne, eine verlor sich am Brunnen, und zwei lagen so dicht beieinander, dass Mara die Abdrücke nicht unterscheiden konnte. Am Griff des Korbes hing noch der rote Bindfaden, den Ilja vor dem Aufbruch darum gewickelt hatte.",
+      "instruction": "Beginne mit der einzigen eindeutigen Beobachtung. Lass offen, wer außer Ilja im Schnee war, und füge keine Erklärung hinzu."
+    }
+  }
+}

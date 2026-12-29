@@ -429,7 +429,7 @@ describe("the shell's tokens", () => {
     const geometry = /^[+-]?(\d|\.\d)/;
     const cssWideKeyword = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
     const ownToken = (name: string): string | undefined =>
-      Object.prototype.hasOwnProperty.call(tokens, name) && typeof tokens[name] === "string"
+      Object.hasOwn(tokens, name) && typeof tokens[name] === "string"
         ? tokens[name]
         : undefined;
     const varNames = (text: string): string[] =>

@@ -152,7 +152,8 @@ def catalog_diffs(metadata: MetaData, connection: Connection) -> list[tuple[obje
         ]
         for constraint in expected_fks:
             name = constraint.name
-            assert name is not None
+            if name is None:  # the list above keeps named constraints only
+                raise RuntimeError("a nameless foreign key reached the catalog comparison")
             actual = actual_fks.get(name)
             expected_cols = [column.name for column in constraint.columns]
             expected_ref_table = constraint.referred_table.name
@@ -223,7 +224,8 @@ def catalog_diffs(metadata: MetaData, connection: Connection) -> list[tuple[obje
         ]
         for constraint in expected_uniques:
             name = constraint.name
-            assert name is not None
+            if name is None:  # the list above keeps named constraints only
+                raise RuntimeError("a nameless unique constraint reached the catalog comparison")
             actual = actual_uniques.get(name)
             expected_cols = [column.name for column in constraint.columns]
             expected_deferrable = bool(constraint.deferrable)

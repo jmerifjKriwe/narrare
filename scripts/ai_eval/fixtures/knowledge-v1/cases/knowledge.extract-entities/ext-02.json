@@ -1,0 +1,108 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-02",
+  "split": "dev",
+  "title": "Proof",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Die siebte Lage",
+      "chapter_title": "Abzug",
+      "body": "Beim letzten Bogen riss das Papier. Siva fluchte so leise, dass nur ihr Bruder Tamo es hörte. „Du kannst es noch einmal setzen“, sagte Tamo. Sie strich die Fetzen auf dem Tisch glatt. Durch den Riss lief eine Straße, die es in Dornau längst nicht mehr gab. An ihrem Ende stand ein winziges Haus mit zwei Schornsteinen. Genau dort hatte Siva den Abendbund gegründet, oben in der Küche. Sie nahm den Bogen gegen das Licht. In einem der Fenster war ein Kreuz. „Hast du das geschnitten?“",
+      "reference": {
+        "entities": [
+          {
+            "name": "Siva",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Abendbund",
+                "type": "founded"
+              }
+            ]
+          },
+          {
+            "name": "Tamo",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Siva",
+                "type": "brother_of"
+              }
+            ]
+          },
+          {
+            "name": "Dornau",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Abendbund",
+            "type": "faction",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "The Seventh Gathering",
+      "chapter_title": "Proof",
+      "body": "The paper tore on the last sheet. Siva swore so softly that only her brother Tamo heard. “You can set it again,” Tamo said. She smoothed the scraps out on the table. The tear ran down a street that had long since vanished from Dornau. At the end stood a tiny house with two chimneys. That was where Siva had founded the Dusk League, upstairs in the kitchen. She held the sheet up to the light. There was a cross in one of the windows. “Did you cut that?”",
+      "reference": {
+        "entities": [
+          {
+            "name": "Siva",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Dusk League",
+                "type": "founded"
+              }
+            ]
+          },
+          {
+            "name": "Tamo",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Siva",
+                "type": "brother_of"
+              }
+            ]
+          },
+          {
+            "name": "Dornau",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Dusk League",
+            "type": "faction",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

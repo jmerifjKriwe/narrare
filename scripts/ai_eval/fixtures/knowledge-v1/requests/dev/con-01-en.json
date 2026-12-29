@@ -1,0 +1,76 @@
+{
+  "body": {
+    "max_tokens": 4096,
+    "messages": [
+      {
+        "content": "PURPOSE: check-consistency\n\nRead the chapters below as one story and find where the text contradicts itself: an age that changes between chapters, a date or a timeline that cannot hold, a name that drifts, a fact stated one way and later another. For each contradiction write a short summary and a detail that quotes the readings that disagree, and name each reading verbatim in its own quotes entry. Answer with a JSON object containing an \"items\" array of objects {\"summary\": string, \"detail\": string, \"quotes\": [{\"quote\": string}]} and nothing else: no prose around it, no commentary. Answer with {\"items\": []} when the chapters agree.\n\nThe story's accepted entities, as grounding:\nNone accepted yet.\n\nChapter: The Outdoor Pools 1\nText:\nSOURCE: On the morning of 3 July 1987, Fenja was exactly twelve years old. With the pool deserted she could curl her toes over the edge of the ten-metre board without anyone counting down below.\n\nChapter: The Outdoor Pools 2\nText:\nSOURCE: That same evening, 3 July 1987, Fenja was fourteen years old. She sat in the bath washing the chlorine out of her hair. At supper she said nothing about the dive.\n",
+        "role": "user"
+      }
+    ],
+    "model": "chat-stand-in",
+    "response_format": {
+      "json_schema": {
+        "name": "answer",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "detail": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "quotes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "quote"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "summary",
+                  "detail",
+                  "quotes"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "json_schema"
+    },
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "case_id": "con-01-en",
+  "lang": "en",
+  "prompt_fingerprint": "acc396946f9f01267095e9b07467e08b86e24127d070a89d57309621780cea3f",
+  "prompt_key": "knowledge.check-consistency",
+  "schema_fingerprint": "1e015b3bc9f94f07d51d5cb8a749ea05fdbf0cff66b24610f968161fc0647107",
+  "sha256": "f2f381f1f15c201fda8c161961143b8c54012b52aa771eea53350e71cdbc9d4c",
+  "text_id": "con-01"
+}

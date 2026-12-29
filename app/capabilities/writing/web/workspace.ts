@@ -109,11 +109,16 @@ export function useCreateSeries(): UseMutationResult<Series, Error, { title: str
 
 /** One series with its volumes (Contract 2.6 Task 1): the canvas read.
  *  The key carries the series' own id so two canvases never share a
- *  cache row; the writes below invalidate it beside the list. */
-export function useSeriesDetailQuery(seriesId: string): UseQueryResult<SeriesDetail> {
+ *  cache row; the writes below invalidate it beside the list. The
+ *  trailing deleted flag gates the read while the canvas deletes the
+ *  series, so a still-mounted observer never refetches the gone row. */
+export function useSeriesDetailQuery(
+  seriesId: string,
+  deleted = false,
+): UseQueryResult<SeriesDetail> {
   return useQuery({
     queryKey: ["series", seriesId],
-    enabled: seriesId !== "",
+    enabled: seriesId !== "" && !deleted,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/writing/series/{series_id}", {
         params: { path: { series_id: seriesId } },
@@ -130,10 +135,13 @@ export function useSeriesDetailQuery(seriesId: string): UseQueryResult<SeriesDet
  *  never an import from the knowledge capability (Rule 1). The key
  *  hangs beside the series detail; the canon moves below invalidate
  *  through the detail's own family. */
-export function useSeriesCanonQuery(seriesId: string): UseQueryResult<Entity[]> {
+export function useSeriesCanonQuery(
+  seriesId: string,
+  deleted = false,
+): UseQueryResult<Entity[]> {
   return useQuery({
     queryKey: ["series", seriesId, "canon"],
-    enabled: seriesId !== "",
+    enabled: seriesId !== "" && !deleted,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/knowledge/series/{series_id}/entities", {
         params: { path: { series_id: seriesId } },
@@ -149,10 +157,13 @@ export function useSeriesCanonQuery(seriesId: string): UseQueryResult<Entity[]> 
  *  canvas's voice panel rides it through the typed client, never an
  *  import from the prompts capability (Rule 1). The key hangs beside
  *  the series detail like the canon read. */
-export function useSeriesPromptQuery(seriesId: string): UseQueryResult<PromptDetail> {
+export function useSeriesPromptQuery(
+  seriesId: string,
+  deleted = false,
+): UseQueryResult<PromptDetail> {
   return useQuery({
     queryKey: ["series", seriesId, "prompt"],
-    enabled: seriesId !== "",
+    enabled: seriesId !== "" && !deleted,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/prompts/{key}", {
         params: { path: { key: "writing.continuation" }, query: { series_id: seriesId } },

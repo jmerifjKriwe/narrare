@@ -1,0 +1,38 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-10",
+  "split": "heldout",
+  "title": "A Coat of Paint",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Rostblüten",
+      "chapter_title": "Der Anstrich",
+      "bodies": [
+        "Den ganzen Sommer blieb das Tor blau. Erst im Oktober kratzte Per die Farbe ab, bis das nackte Eisen zum Vorschein kam. Für den neuen Anstrich hatte er Zinnoberrot besorgt.",
+        "Der Novemberregen perlte vom frisch gestrichenen roten Tor. Per strich mit dem Daumen über eine raue Stelle. Schon wieder Rost."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "change"
+      }
+    },
+    "en": {
+      "novel_title": "Rust Flowers",
+      "chapter_title": "A Coat of Paint",
+      "bodies": [
+        "The gate stayed blue all summer. It was October before Per scraped the paint down to bare iron. He had bought vermilion for the new coat.",
+        "November rain beaded on the freshly painted red gate. Per ran his thumb over a rough patch. Rust again."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "change"
+      }
+    }
+  }
+}

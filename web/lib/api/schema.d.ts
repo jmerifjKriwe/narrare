@@ -1009,6 +1009,32 @@ export interface paths {
         patch: operations["update_note_api_notes__note_id__patch"];
         trace?: never;
     };
+    "/api/operations/{operation_id}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation Availability
+         * @description Answer whether the operation's check can run for the open novel.
+         *
+         *     The operation must be declared with a check target and its bound route
+         *     must be mounted; the target must belong to the requesting user; then one
+         *     call to the existing model resolution answers ready or unavailable with
+         *     an existing setup code. No key, destination, model name or internal
+         *     message leaves the route.
+         */
+        get: operations["operation_availability_api_operations__operation_id__availability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
         parameters: {
             query?: never;
@@ -3344,6 +3370,21 @@ export interface components {
             tense?: string | null;
             /** Want */
             want?: string | null;
+        };
+        /**
+         * AvailabilityRead
+         * @description The route's answer: the operation id beside its state and reason.
+         */
+        AvailabilityRead: {
+            /** Operation Id */
+            operation_id: string;
+            /** Reason */
+            reason?: ("ai-disabled" | "llm-not-configured" | "key-unavailable") | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "unavailable" | "forbidden";
         };
         /** Body_import_novel_api_writing_novels_import_post */
         Body_import_novel_api_writing_novels_import_post: {
@@ -11130,6 +11171,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotesErrorRead"] | components["schemas"]["NotesValidationBody"];
                 };
+            };
+        };
+    };
+    operation_availability_api_operations__operation_id__availability_get: {
+        parameters: {
+            query: {
+                novel_id: string;
+            };
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityRead"];
+                };
+            };
+            /** @description Unknown, retired or uncheckable operation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or malformed novel_id */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

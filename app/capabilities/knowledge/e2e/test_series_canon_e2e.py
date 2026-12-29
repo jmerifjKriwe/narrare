@@ -269,7 +269,7 @@ def test_cross_volume_continuation_and_consistency_check_against_series_canon(
     with page.expect_response(
         lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
     ) as accepted:
-        page.get_by_role("button", name=t("knowledge.dock.check")).click()
+        page.get_by_role("button", name=t("knowledge.check-consistency.title")).click()
     job_id = str(accepted.value.json()["job_id"])
     with httpx.Client(base_url=API_URL, timeout=30.0) as client:
         job = wait_for_job(client, job_id)

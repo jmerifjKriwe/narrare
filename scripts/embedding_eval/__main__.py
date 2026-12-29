@@ -401,6 +401,11 @@ async def run_bench(
         "per_query": per_query,
     }
 
+    return await asyncio.to_thread(_write_record, runs_dir, record, created, model)
+
+
+def _write_record(runs_dir: Path, record: RunRecord, created: datetime, model: str) -> Path:
+    """Write the record under a free name; the writes block, so ``run_bench`` offloads it."""
     runs_dir.mkdir(parents=True, exist_ok=True)
     path = free_path(runs_dir, f"{created:%Y-%m-%d-%H%M}-{slug(model)}", created)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

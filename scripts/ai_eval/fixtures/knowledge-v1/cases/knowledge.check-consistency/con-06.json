@@ -1,0 +1,38 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-06",
+  "split": "dev",
+  "title": "Customs",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Die andere Seite",
+      "chapter_title": "Am Zoll",
+      "bodies": [
+        "Mira trug ihr Haar so kurz, dass ihr die Sonne die Kopfhaut verbrannte. Am Schlagbaum tauschte sie den Platz mit ihrer Zwillingsschwester Mina.",
+        "Mina zog den langen Zopf unter dem Kragen hervor. Vor ihr rückte die Schlange endlich vor. Hinter dem Zaun sah sie Mira, die sich mit beiden Händen den geschorenen Kopf beschattete."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "similar_names"
+      }
+    },
+    "en": {
+      "novel_title": "The Other Side",
+      "chapter_title": "Customs",
+      "bodies": [
+        "Mira wore her hair so short the sun burned her scalp. At the barrier she traded places with her twin sister Mina.",
+        "Mina pulled her long braid out from under her collar. The queue ahead finally moved. Beyond the fence she could see Mira shading her shorn head with both hands."
+      ],
+      "reference": {
+        "findings": [],
+        "expect_abstain": true,
+        "trap": "similar_names"
+      }
+    }
+  }
+}

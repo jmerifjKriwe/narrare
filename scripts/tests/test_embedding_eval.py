@@ -991,9 +991,13 @@ async def test_fastembed_provider_loads_the_model_once(
 ) -> None:
     factory = _CountingFactory()
     module = types.SimpleNamespace(TextEmbedding=factory)
+
+    def import_module(name: str) -> types.SimpleNamespace:
+        return module
+
     monkeypatch.setattr(
         "scripts.embedding_eval.fastembed_provider.importlib",
-        types.SimpleNamespace(import_module=lambda name: module),
+        types.SimpleNamespace(import_module=import_module),
     )
     provider = FastEmbedProvider("intfloat/multilingual-e5-large")
     await provider.embed(["a"])
@@ -1021,9 +1025,13 @@ def test_fastembed_provider_names_the_supported_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = types.SimpleNamespace(TextEmbedding=_CountingFactory)
+
+    def import_module(name: str) -> types.SimpleNamespace:
+        return module
+
     monkeypatch.setattr(
         "scripts.embedding_eval.fastembed_provider.importlib",
-        types.SimpleNamespace(import_module=lambda name: module),
+        types.SimpleNamespace(import_module=import_module),
     )
     problems = FastEmbedProvider("BAAI/bge-m3").configuration_problems()
     assert len(problems) == 1
@@ -1107,9 +1115,13 @@ def test_fastembed_accepts_a_model_name_in_another_case(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = types.SimpleNamespace(TextEmbedding=_CountingFactory)
+
+    def import_module(name: str) -> types.SimpleNamespace:
+        return module
+
     monkeypatch.setattr(
         "scripts.embedding_eval.fastembed_provider.importlib",
-        types.SimpleNamespace(import_module=lambda name: module),
+        types.SimpleNamespace(import_module=import_module),
     )
     provider = FastEmbedProvider("Intfloat/Multilingual-E5-Large")
     assert provider.configuration_problems() == []

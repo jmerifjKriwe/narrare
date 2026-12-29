@@ -48,7 +48,7 @@ import { Spinner } from "./TreeDialogs";
  *  truncates with an ellipsis; the full passage stays on the chip's
  *  tooltip and accessible label. One home so card and dialogs agree. */
 export function passageExcerpt(text: string): string {
-  return text.length <= 80 ? text : text.slice(0, 80) + "…";
+  return text.length <= 80 ? text : `${text.slice(0, 80)}…`;
 }
 
 /** The shell's busy face (the quick menu's spinner): a ring with one

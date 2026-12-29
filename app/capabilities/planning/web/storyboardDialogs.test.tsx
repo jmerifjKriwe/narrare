@@ -17,7 +17,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { type SceneDraft } from "./planningQuery";
+import type { SceneDraft } from "./planningQuery";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
@@ -276,7 +276,7 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
       target: { value: "Der Ausfall (neu)" },
     });
     expect(cross.disabled).toBe(true);
-    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(cross.className.trim()).toBe(`${CROSS_PIN} cursor-not-allowed opacity-50`);
   });
 
   it("remap face (filmed): exact max-w-md panel/scrim strings, body id wired, cross held while the preview runs, landing on the cancel door", async () => {
@@ -304,7 +304,7 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
     expect(body?.textContent).toContain("Drei Akte");
     const cross = screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }) as HTMLButtonElement;
     expect(cross.disabled).toBe(true);
-    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(cross.className.trim()).toBe(`${CROSS_PIN} cursor-not-allowed opacity-50`);
     const cancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
     expect(document.activeElement).toBe(cancel);
     // While the preview runs the confirm door stands on its plain word.
@@ -465,8 +465,8 @@ describe("Task 4 fix round: only busy-labelled doors ride the shared Button at s
   const BUTTON_BASE =
     "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ";
   const BUTTON_TAIL = " h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-  const PRIMARY_SM_PIN = BUTTON_BASE + "bg-primary font-semibold text-primary-foreground hover:bg-primary/90" + BUTTON_TAIL;
-  const SECONDARY_SM_PIN = BUTTON_BASE + "border border-border bg-card text-foreground hover:bg-soft" + BUTTON_TAIL;
+  const PRIMARY_SM_PIN = `${BUTTON_BASE}bg-primary font-semibold text-primary-foreground hover:bg-primary/90${BUTTON_TAIL}`;
+  const SECONDARY_SM_PIN = `${BUTTON_BASE}border border-border bg-card text-foreground hover:bg-soft${BUTTON_TAIL}`;
 
   it("scene-edit pair (filmed face): exact BASE bespoke strings restored — no busy state ever rode this door", () => {
     mount(

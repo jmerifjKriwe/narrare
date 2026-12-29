@@ -1,0 +1,471 @@
+"""In-process behavior checks for the app evaluation worker's logic."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+from contextlib import ExitStack
+from secrets import token_hex
+from typing import TYPE_CHECKING, Any, cast
+
+import pytest
+from sqlalchemy import text
+
+from scripts.ai_eval import contract as c
+from scripts.ai_eval.adapters import app_worker
+from scripts.ai_eval.runner import IsolationError
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
+pytestmark = pytest.mark.timeout(30)
+
+
+def test_worker_protocol_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = io.StringIO()
+    app_worker._write(stream, "prepared", database="db")  # pyright: ignore[reportPrivateUsage]
+    assert json.loads(stream.getvalue()) == {"op": "prepared", "database": "db"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"op": "stop"}\n'))
+    assert app_worker._read() == {"op": "stop"}  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert app_worker._read() == {"op": "stop"}  # pyright: ignore[reportPrivateUsage]
+
+
+def test_lease_marker_validates_and_formats() -> None:
+    lease = token_hex(16)
+    assert (
+        app_worker._lease_marker(lease)  # pyright: ignore[reportPrivateUsage]
+        == f"narrare-ai-eval lease={lease}"
+    )
+    for invalid in (None, 1, "short", "A" * 32, "g" * 32):
+        with pytest.raises(IsolationError, match="invalid_database_lease"):
+            app_worker._lease_marker(invalid)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_conditions_and_origins_shape_observed_facts() -> None:
+    facts: dict[str, Any] = {
+        "prompt_key": "task",
+        "prompt_version": "p" * 64,
+        "schema_version": "s" * 64,
+        "provider_kind": "fake",
+        "model": "synthetic",
+        "model_revision": "r1",
+        "model_config_hash": "c" * 64,
+    }
+    environment = {"python": "3.14", "origin": {"python": "observed"}}
+    conditions = app_worker._conditions(facts, environment)  # pyright: ignore[reportPrivateUsage]
+    assert conditions["prompt"] == {"key": "task", "fingerprint": "p" * 64}
+    assert conditions["output_schema"] == {"fingerprint": "s" * 64}
+    assert conditions["model"] == {
+        "provider_kind": "fake",
+        "id": "synthetic",
+        "revision": "r1",
+        "quantization": None,
+        "tokenizer": None,
+        "runtime": None,
+        "origin": {
+            "provider_kind": "observed",
+            "id": "observed",
+            "revision": "unknown",
+            "quantization": "unknown",
+            "tokenizer": "unknown",
+            "runtime": "unknown",
+        },
+    }
+    assert conditions["environment"] is environment
+    assert app_worker._with_origins({"a": None, "b": "value"}) == {  # pyright: ignore[reportPrivateUsage]
+        "a": {"value": None, "origin": "unknown"},
+        "b": {"value": "value", "origin": "observed"},
+    }
+
+
+class _FakeProvider:
+    def __init__(self, events: list[dict[str, object]]) -> None:
+        self.events = events
+
+    async def stream(self, _request: object) -> AsyncIterator[dict[str, object]]:
+        for event in self.events:
+            yield event
+
+
+async def test_bounded_provider_meters_and_enforces_the_bound() -> None:
+    product = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.EXTRACTION, {"provider": "stand-in", "fail_first_attempt": False}
+    )
+    provider = cast("Any", _FakeProvider([{"event": "text"}, {"event": "done"}]))
+    bounded = app_worker._BoundedProvider(provider, product)  # pyright: ignore[reportPrivateUsage]
+    events = [event async for event in bounded.stream(cast("Any", {"synthetic": True}))]
+    assert events == [{"event": "text"}, {"event": "done"}]
+    assert (product.started_calls, product.claim_calls) == (1, 1)
+    product.claim_calls = 2
+    with pytest.raises(IsolationError, match="call_bound_exceeded"):
+        async for _event in bounded.stream(cast("Any", {})):
+            pass
+    failing = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.EXTRACTION, {"provider": "stand-in", "fail_first_attempt": True}
+    )
+    failing.claim = 1
+    failing.claim_calls = 1
+    failing_bounded = app_worker._BoundedProvider(provider, failing)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(RuntimeError, match="synthetic_claim_failure"):
+        async for _event in failing_bounded.stream(cast("Any", {})):
+            pass
+
+
+class _Response:
+    def __init__(
+        self, payload: object = None, *, status_code: int = 200, is_success: bool = True
+    ) -> None:
+        self.payload = payload
+        self.status_code = status_code
+        self.is_success = is_success
+
+    def json(self) -> object:
+        return self.payload
+
+
+class _QueueClient:
+    def __init__(self, responses: list[_Response]) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
+
+    async def request(self, method: str, route: str, **kwargs: object) -> _Response:
+        self.calls.append((method, route, kwargs))
+        return self.responses.pop(0)
+
+
+async def test_seed_creates_the_task_shaped_novel() -> None:
+    start = {"provider": "stand-in", "fail_first_attempt": False}
+    extraction = app_worker._Product(c.EXTRACTION, start)  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient(
+        [_Response({"id": "novel-1"}), _Response({"id": "chapter-1"}), _Response({"id": "scene-1"})]
+    )
+    assert await extraction._seed(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client),
+        {"novel_title": "Novel", "chapter_title": "Chapter", "body": "Body"},
+    ) == ("novel-1", "chapter-1")
+    assert [call[1] for call in client.calls] == [
+        "/api/writing/novels",
+        "/api/writing/novels/novel-1/chapters",
+        "/api/writing/chapters/chapter-1/scenes",
+    ]
+    consistency = app_worker._Product(c.CONSISTENCY, start)  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient(
+        [
+            _Response({"id": "novel-2"}),
+            _Response({"id": "chapter-2"}),
+            _Response({"id": "scene-2"}),
+            _Response({"id": "chapter-3"}),
+            _Response({"id": "scene-3"}),
+        ]
+    )
+    assert await consistency._seed(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client),
+        {"novel_title": "Novel", "chapter_title": "Chapter", "bodies": ["One", "Two"]},
+    ) == ("novel-2", "chapter-3")
+    interview = app_worker._Product(c.INTERVIEW, start)  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient([_Response({"id": "novel-3"})])
+    assert await interview._seed(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client), {"novel_title": "Novel", "text": "Hello"}
+    ) == ("novel-3", None)
+    assert len(client.calls) == 1
+
+
+async def test_operation_preview_and_failure_paths() -> None:
+    start = {"provider": "stand-in", "fail_first_attempt": False}
+    rewrite = app_worker._Product(c.REWRITE, start)  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient([])
+    with pytest.raises(IsolationError, match="unsupported_preview"):
+        await rewrite.operation(cast("Any", client), {}, preview=True)
+    interview = app_worker._Product(c.INTERVIEW, start)  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient([_Response({"id": "novel-1"})])
+    with pytest.raises(IsolationError, match="unsupported_preview"):
+        await interview.operation(
+            cast("Any", client), {"novel_title": "Novel", "text": "Hello"}, preview=True
+        )
+    extraction = app_worker._Product(c.EXTRACTION, start)  # pyright: ignore[reportPrivateUsage]
+    plan = {
+        "planned_calls": 1,
+        "max_calls": app_worker.BOUNDS[c.EXTRACTION],
+        "answer_retries": 1,
+        "job_attempts": 2,
+        "plan_digest": "d" * 64,
+    }
+    client = _QueueClient(
+        [
+            _Response({"id": "novel-1"}),
+            _Response({"id": "chapter-1"}),
+            _Response({"id": "scene-1"}),
+            _Response(plan),
+        ]
+    )
+    result = await extraction.operation(
+        cast("Any", client),
+        {"novel_title": "Novel", "chapter_title": "Chapter", "body": "Body"},
+        preview=True,
+    )
+    assert result == {"plan": plan}
+    bad_plan = {**plan, "planned_calls": 2}
+    client = _QueueClient(
+        [
+            _Response({"id": "novel-1"}),
+            _Response({"id": "chapter-1"}),
+            _Response({"id": "scene-1"}),
+            _Response(bad_plan),
+        ]
+    )
+    with pytest.raises(IsolationError, match="call_bound_exceeded"):
+        await extraction.operation(
+            cast("Any", client),
+            {"novel_title": "Novel", "chapter_title": "Chapter", "body": "Body"},
+            preview=False,
+        )
+
+
+async def test_json_helper_refuses_failed_responses() -> None:
+    client = _QueueClient([_Response({"ok": True})])
+    assert await app_worker._json(cast("Any", client), "GET", "/ok") == {"ok": True}  # pyright: ignore[reportPrivateUsage]
+    client = _QueueClient([_Response(None, status_code=500, is_success=False)])
+    with pytest.raises(IsolationError, match="product_route_failed_500"):
+        await app_worker._json(cast("Any", client), "POST", "/failed")  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_product_result_and_capture_calls() -> None:
+    product = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.EXTRACTION, {"provider": "stand-in", "fail_first_attempt": False}
+    )
+    product.claim = 1
+    product.started_calls = 1
+    product.claim_calls = 1
+    facts = {"prompt_version": "p", "schema_version": "s"}
+    ok = await product._result({"items": [{"name": "x"}]}, 1, 12, facts, {})  # pyright: ignore[reportPrivateUsage]
+    assert ok["output"]["outcome"] == "ok"
+    assert ok["output"]["calls"] == []
+    assert ok["booked_calls"] == 0
+    assert ok["observed"] == {
+        "prompt_version": {"value": "p", "origin": "observed"},
+        "schema_version": {"value": "s", "origin": "observed"},
+    }
+    error = await product._result(None, 2, 12, facts, {})  # pyright: ignore[reportPrivateUsage]
+    assert error["output"]["outcome"] == "error"
+    assert error["output"]["error_code"] == "task_failed"
+    abstain = await product._result({"items": []}, 1, 12, facts, {})  # pyright: ignore[reportPrivateUsage]
+    assert abstain["output"]["outcome"] == "abstain"
+    product.claim_calls = 3
+    with pytest.raises(IsolationError, match="call_bound_exceeded"):
+        await product._capture_calls(1)  # pyright: ignore[reportPrivateUsage]
+    product.claim_calls = 1
+    product.started_calls = app_worker.BOUNDS[c.EXTRACTION] + 1
+    with pytest.raises(IsolationError, match="call_bound_exceeded"):
+        await product._capture_calls(1)  # pyright: ignore[reportPrivateUsage]
+    empty = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.EXTRACTION, {"provider": "stand-in", "fail_first_attempt": False}
+    )
+    assert await empty._bookings() == 0  # pyright: ignore[reportPrivateUsage]
+
+
+class _PostClient(_QueueClient):
+    def __init__(self, pre: list[_Response], proposal: object) -> None:
+        super().__init__(pre)
+        self.proposal = proposal
+
+    async def post(self, route: str, json: object = None) -> _Response:
+        self.calls.append(("POST", route, {"json": json}))
+        return _Response({"proposal": self.proposal})
+
+
+async def test_product_rewrite_answers_unchanged_and_changed() -> None:
+    start = {"provider": "stand-in", "fail_first_attempt": False}
+    passage = "Base passage."
+    product = app_worker._Product(c.REWRITE, start)  # pyright: ignore[reportPrivateUsage]
+    client = _PostClient(
+        [
+            _Response({"id": "novel-1"}),
+            _Response({"id": "chapter-1"}),
+            _Response({"id": "scene-1", "body_version": 1}),
+        ],
+        None,
+    )
+    unchanged = await product._rewrite(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client), {"passage": passage, "instruction": "Shorten."}
+    )
+    assert unchanged["output"]["outcome"] == "unchanged"
+    assert unchanged["output"]["raw"] == passage
+    assert unchanged["output"]["extra_scores"]["canonical_stable"] == 1
+    proposal = {
+        "base_passage": passage,
+        "hunks": [{"base_start": 0, "base_end": 4, "replacement": "New"}],
+        "prompt_version": "p" * 64,
+        "schema_version": "s" * 64,
+    }
+    product = app_worker._Product(c.REWRITE, start)  # pyright: ignore[reportPrivateUsage]
+    client = _PostClient(
+        [
+            _Response({"id": "novel-1"}),
+            _Response({"id": "chapter-1"}),
+            _Response({"id": "scene-1", "body_version": 1}),
+        ],
+        proposal,
+    )
+    changed = await product._rewrite(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client), {"passage": passage, "instruction": "Shorten."}
+    )
+    assert changed["output"]["outcome"] == "ok"
+    assert changed["output"]["raw"] == "New passage."
+    assert changed["output"]["prompt_version"] == "p" * 64
+    assert changed["output"]["schema_version"] == "s" * 64
+
+
+class _FailingPostClient(_PostClient):
+    async def post(self, route: str, json: object = None) -> _Response:
+        self.calls.append(("POST", route, {"json": json}))
+        raise RuntimeError("synthetic route failure")
+
+
+async def test_product_rewrite_route_failure_is_recorded() -> None:
+    product = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.REWRITE, {"provider": "stand-in", "fail_first_attempt": False}
+    )
+    client = _FailingPostClient(
+        [
+            _Response({"id": "novel-1"}),
+            _Response({"id": "chapter-1"}),
+            _Response({"id": "scene-1", "body_version": 1}),
+        ],
+        None,
+    )
+    failed = await product._rewrite(  # pyright: ignore[reportPrivateUsage]
+        cast("Any", client), {"passage": "Base passage.", "instruction": "Shorten."}
+    )
+    assert failed["output"]["outcome"] == "error"
+    assert failed["output"]["error_code"] == "task_failed"
+    assert failed["output"]["raw"] is None
+
+
+def test_configure_fake_provider_sets_and_restores_environment() -> None:
+    keys = (
+        "NARRE_ALLOW_FAKE",
+        "NARRE_EMBEDDING_PROVIDER",
+        "NARRE_LLM_PROVIDER",
+        "NARRE_LLM_BASE_URL",
+        "NARRE_LLM_MODEL",
+        "NARRE_LLM_API_KEY",
+    )
+    original = dict(os.environ)
+    try:
+        for key in keys:
+            os.environ.pop(key, None)
+        ports: set[int] = set()
+        with ExitStack() as stack:
+            assert (
+                app_worker._configure(  # pyright: ignore[reportPrivateUsage]
+                    stack, {"provider": "fake", "task": c.EXTRACTION}, ports
+                )
+                is None
+            )
+        assert os.environ["NARRE_ALLOW_FAKE"] == "1"
+        assert os.environ["NARRE_EMBEDDING_PROVIDER"] == "fake"
+        assert os.environ["NARRE_LLM_PROVIDER"] == "fake"
+        assert ports == set()
+        with ExitStack() as stack, pytest.raises(IsolationError, match="unsupported_provider"):
+            app_worker._configure(  # pyright: ignore[reportPrivateUsage]
+                stack, {"provider": "unsupported", "task": c.EXTRACTION}, ports
+            )
+    finally:
+        os.environ.clear()
+        os.environ.update(original)
+    assert dict(os.environ) == original
+
+
+def test_configure_stand_in_and_environment_providers() -> None:
+    original = dict(os.environ)
+    try:
+        ports: set[int] = set()
+        with ExitStack() as stack:
+            stand = app_worker._configure(  # pyright: ignore[reportPrivateUsage]
+                stack,
+                {
+                    "provider": "stand-in",
+                    "task": c.EXTRACTION,
+                    "omit_done": False,
+                    "answers": [],
+                    "usage": True,
+                },
+                ports,
+            )
+            assert stand is not None
+            assert os.environ["NARRE_LLM_PROVIDER"] == "openai-compatible"
+            assert os.environ["NARRE_LLM_BASE_URL"] == stand.base_url
+            assert os.environ["NARRE_LLM_MODEL"] == "chat-stand-in"
+            assert os.environ["NARRE_LLM_API_KEY"] == "stand-in-not-a-key"
+            assert len(ports) == 1
+        environment_ports: set[int] = set()
+        with ExitStack() as stack:
+            assert (
+                app_worker._configure(  # pyright: ignore[reportPrivateUsage]
+                    stack,
+                    {
+                        "provider": "environment",
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "model": "synthetic-model",
+                        "key": "synthetic-key",
+                        "task": c.EXTRACTION,
+                    },
+                    environment_ports,
+                )
+                is None
+            )
+            assert os.environ["NARRE_LLM_BASE_URL"] == "http://127.0.0.1:9/v1"
+            assert os.environ["NARRE_LLM_MODEL"] == "synthetic-model"
+            assert os.environ["NARRE_LLM_API_KEY"] == "synthetic-key"
+            assert environment_ports == {9}
+    finally:
+        os.environ.clear()
+        os.environ.update(original)
+    assert dict(os.environ) == original
+
+
+def test_network_boundary_guard_refuses_non_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    hooks: list[Callable[[str, tuple[object, ...]], None]] = []
+    monkeypatch.setattr(sys, "addaudithook", hooks.append)
+    app_worker._network_boundary({5433})  # pyright: ignore[reportPrivateUsage]
+    [guard] = hooks
+    with pytest.raises(OSError, match="non_loopback_dns"):
+        guard("socket.getaddrinfo", ("outside.invalid", 80))
+    guard("open", ("/synthetic/path", "r"))
+
+
+async def test_database_lifecycle_helpers() -> None:
+    from app.kernel.db import testsupport
+
+    prefix = f"narrare_ai_eval_{token_hex(8)}"
+    database = f"{prefix}_{token_hex(8)}"
+    marker = app_worker._lease_marker(token_hex(16))  # pyright: ignore[reportPrivateUsage]
+    oid: int | None = None
+    try:
+        oid = await app_worker._create(database, marker)  # pyright: ignore[reportPrivateUsage]
+        assert oid > 0
+        async with app_worker._admin() as connection:  # pyright: ignore[reportPrivateUsage]
+            assert await app_worker._database_row(connection, database) == (  # pyright: ignore[reportPrivateUsage]
+                oid,
+                database,
+            )
+            assert await app_worker._role_is_owned(connection, database, marker)  # pyright: ignore[reportPrivateUsage]
+            assert not await app_worker._role_is_owned(connection, database, marker + "x")  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(IsolationError, match="database_ownership_unproven"):
+            await app_worker._drop(database, prefix, marker, oid + 1)  # pyright: ignore[reportPrivateUsage]
+        url = testsupport.url_for(database)
+        async with app_worker._owned_database(url, database, marker, oid):  # pyright: ignore[reportPrivateUsage]
+            pass
+        assert await app_worker._drop(database, prefix, marker, oid) is True  # pyright: ignore[reportPrivateUsage]
+        oid = None
+        async with app_worker._admin() as connection:  # pyright: ignore[reportPrivateUsage]
+            assert await app_worker._database_row(connection, database) is None  # pyright: ignore[reportPrivateUsage]
+            assert not await app_worker._role_is_owned(connection, database, marker)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        if oid is not None:
+            async with app_worker._admin(autocommit=True) as connection:  # pyright: ignore[reportPrivateUsage]
+                await connection.execute(text(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)'))
+                await connection.execute(text(f'DROP ROLE IF EXISTS "{database}"'))

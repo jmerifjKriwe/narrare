@@ -133,7 +133,7 @@ async function consumeContinuation(
     // (never interpolated) — one path segment, no SSRF-shaped template.
     // SSRF false positive: the base is a constant relative path and the id a
     // server-issued UUID — no user-controlled URL (PR #901's Codacy round).
-    response = await fetch("/api/writing/scenes/" + encodeURIComponent(sceneId) + "/continue", { // nosemgrep: Semgrep_rules_lgpl_javascript_ssrf_rule-node-ssrf
+    response = await fetch(`/api/writing/scenes/${encodeURIComponent(sceneId)}/continue`, { // nosemgrep: Semgrep_rules_lgpl_javascript_ssrf_rule-node-ssrf
       method: "POST",
       signal,
       // The bare continuation carries no body at all — the endpoint's own

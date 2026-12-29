@@ -1,0 +1,66 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-06",
+  "split": "dev",
+  "title": "Ovel",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Leichte Beute",
+      "entity_type": "character",
+      "text": "Mach mir bitte einen Eintrag für Ovel. Er ist der Bruder von Juna, arbeitet als Kürschner und hat Angst vor Hunden.",
+      "reference": {
+        "name": "Ovel",
+        "aliases": [],
+        "tags": [],
+        "content_terms": [
+          [
+            "Juna"
+          ],
+          [
+            "Kürschner"
+          ],
+          [
+            "Hunden"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Juna",
+            "type": "brother_of"
+          }
+        ]
+      }
+    },
+    "en": {
+      "novel_title": "Easy Prey",
+      "entity_type": "character",
+      "text": "Could you make an entry for Ovel? He’s the brother of Juna, works as a furrier and is afraid of dogs.",
+      "reference": {
+        "name": "Ovel",
+        "aliases": [],
+        "tags": [],
+        "content_terms": [
+          [
+            "Juna"
+          ],
+          [
+            "furrier"
+          ],
+          [
+            "dogs"
+          ]
+        ],
+        "relations": [
+          {
+            "target": "Juna",
+            "type": "brother_of"
+          }
+        ]
+      }
+    }
+  }
+}

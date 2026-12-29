@@ -180,7 +180,7 @@ export function useDeleteNovel(): UseMutationResult<void, Error, string> {
       });
       if (!response.ok) throw refused("novel delete refused", response, error);
     },
-    onSuccess: (ignored, novelId) => {
+    onSuccess: (_ignored, novelId) => {
       // The confirmed book deletion is the local purge boundary (spec):
       // only an observed successful DELETE fences and removes this book's
       // drafts on this profile. A refusal never purges.

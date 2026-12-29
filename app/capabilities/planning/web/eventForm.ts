@@ -4,7 +4,7 @@
  */
 
 import type { TimelineEvent } from "@shell/lib/api/client";
-import { type TimelineEventChanges } from "./planningQuery";
+import type { TimelineEventChanges } from "./planningQuery";
 
 
 /** The event form's shared fields: the state a create seeds empty and an

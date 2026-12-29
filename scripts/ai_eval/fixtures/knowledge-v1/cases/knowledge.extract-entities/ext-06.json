@@ -1,0 +1,108 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-06",
+  "split": "dev",
+  "title": "The Token",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Schicht im Salz",
+      "chapter_title": "Die Marke",
+      "body": "An der Tür zur Kaue klebte ein Zettel. „Steiger, sofort ans Telefon.“ Das konnte ebenso gut Birk sein, der Steiger von der Frühschicht. Aber als der Nachtsteiger Malte nach dem Hörer griff, zog der andere die Hand zurück. „Für dich. Es geht um den Tiefenrat.“ Seit Malte dem Tiefenrat beigetreten war, schlief er schlecht. Nun hörte er durchs Telefon das vertraute Quietschen der Förderkörbe von Schacht Elf und, ganz nah am Mundstück, ein Kind, das die Zahlen rückwärts aufsagte.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Malte",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Steiger",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Tiefenrat",
+                "type": "member_of"
+              }
+            ]
+          },
+          {
+            "name": "Birk",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Schacht Elf",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Tiefenrat",
+            "type": "faction",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "Salt Shift",
+      "chapter_title": "The Token",
+      "body": "A note was stuck to the changing room door. “Foreman wanted on the phone at once.” That could just as well mean Birk, the morning foreman. But as Malte, the night foreman, reached for the receiver the other man drew his hand back. “For you. It’s about the Deep Council.” Malte had slept badly ever since he joined the Deep Council. Now, down the line, he heard the familiar squeal of the cages at Shaft Eleven and, very close to the mouthpiece, a child counting backwards.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Malte",
+            "type": "character",
+            "aliases": [
+              {
+                "name": "Foreman",
+                "ambiguous": true
+              }
+            ],
+            "required": true,
+            "relations": [
+              {
+                "target": "Deep Council",
+                "type": "member_of"
+              }
+            ]
+          },
+          {
+            "name": "Birk",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Shaft Eleven",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Deep Council",
+            "type": "faction",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

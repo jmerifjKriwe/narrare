@@ -28,7 +28,7 @@ export function useCleanup() {
 export async function prepareRecoveryReader(): Promise<boolean> {
   if (!("serviceWorker" in navigator)) return false;
   try {
-    const registration = await navigator.serviceWorker.register(scope + "recovery-worker.js", {scope});
+    const registration = await navigator.serviceWorker.register(`${scope}recovery-worker.js`, {scope});
     const worker = registration.active ?? registration.installing ?? registration.waiting;
     if (!worker) return false;
     if (worker.state !== "activated") {

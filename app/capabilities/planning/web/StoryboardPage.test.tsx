@@ -926,7 +926,7 @@ describe("the scene drill-in", () => {
 
     // Edit the first scene: purpose and a beat.
     fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
-    let dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Die Isolation des Außenpostens zeigen." },
     });
@@ -970,7 +970,7 @@ describe("the scene drill-in", () => {
     fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     fireEvent.click(within(dock).getByRole("button", { name: /Szene zu Kapitel 2 hinzufügen/ }));
-    let scenes = await within(dock).findAllByTestId("drill-in-scene");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
     expect(scenes).toHaveLength(3);
     expect(within(scenes[2]!).getByText(/Ohne Titel/)).toBeTruthy();
 
@@ -1012,7 +1012,7 @@ describe("the scene drill-in", () => {
     // The conflict face stands and NO PUT crossed the wire.
     expect(await within(dock).findByTestId("drill-in-conflict")).toBeTruthy();
     expect(
-      api.PUT.mock.calls.some(([p, init]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"),
+      api.PUT.mock.calls.some(([p, _init]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"),
     ).toBe(false);
 
     // „Trotzdem speichern" names the API's last-writer-wins and PUTs — with

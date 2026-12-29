@@ -655,7 +655,7 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
     expect(cross.className.trim()).toBe(CROSS_PIN);
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "x" } });
     expect(cross.disabled).toBe(true);
-    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(cross.className.trim()).toBe(`${CROSS_PIN} cursor-not-allowed opacity-50`);
     expect(screen.getAllByRole("button", { name: catalogText(de, "planning.crud.close") })).toHaveLength(1);
   });
 
@@ -767,9 +767,9 @@ describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at th
   const BUTTON_BASE =
     "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ";
   const BUTTON_TAIL = " h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-  const PRIMARY_SM_PIN = BUTTON_BASE + "bg-primary font-semibold text-primary-foreground hover:bg-primary/90" + BUTTON_TAIL;
-  const SECONDARY_SM_PIN = BUTTON_BASE + "border border-border bg-card text-foreground hover:bg-soft" + BUTTON_TAIL;
-  const DESTRUCTIVE_SM_PIN = BUTTON_BASE + "border border-danger text-danger hover:bg-danger/10" + BUTTON_TAIL;
+  const PRIMARY_SM_PIN = `${BUTTON_BASE}bg-primary font-semibold text-primary-foreground hover:bg-primary/90${BUTTON_TAIL}`;
+  const SECONDARY_SM_PIN = `${BUTTON_BASE}border border-border bg-card text-foreground hover:bg-soft${BUTTON_TAIL}`;
+  const DESTRUCTIVE_SM_PIN = `${BUTTON_BASE}border border-danger text-danger hover:bg-danger/10${BUTTON_TAIL}`;
 
   it("form pair: cancel secondary exact, save primary exact, busy gains aria-busy and the shared spinner", async () => {
     let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
