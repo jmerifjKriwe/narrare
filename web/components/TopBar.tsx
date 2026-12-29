@@ -411,13 +411,13 @@ export function TopBar({
                 mono's Latin subset has no U+2318, and setting the glyph as
                 text would hand the cap back to the machine's system font.
                 Off Apple platforms the cap names the Ctrl key it means. */}
-            <kbd
+            <span
               aria-hidden="true"
               className="inline-flex items-center gap-px rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-1.5 py-0.5 font-mono text-eyebrow text-muted"
             >
               {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
               K
-            </kbd>
+            </span>
           </button>
           <div
             id={searchNoteId}

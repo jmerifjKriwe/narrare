@@ -21,10 +21,9 @@ export function StatisticsWindowSwitch({
 }) {
   const t = useTranslation();
   return (
-    <div
-      role="group"
+    <fieldset
       aria-label={t("writing.statistics.window.label")}
-      className="grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1 sm:flex"
+      className="min-w-0 grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1 sm:flex"
     >
       {WINDOWS.map((window) => {
         const active = window === days;
@@ -44,6 +43,6 @@ export function StatisticsWindowSwitch({
           </button>
         );
       })}
-    </div>
+    </fieldset>
   );
 }

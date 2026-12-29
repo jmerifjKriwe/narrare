@@ -570,18 +570,25 @@ export function Menu({
     ) : null;
 
   const panelNode = open ? (
-    <div id={menuId} ref={panelRef} role={role} aria-label={label} style={panelStyleFinal} className={panelClass}>
+    <div
+      id={menuId}
+      ref={panelRef}
+      // Both roles of the typed prop are named containers; role and name travel
+      // as one spread because the rule cannot read the union — a suppression
+      // here would silence the rule for the whole menu.
+      {...(role === "dialog"
+        ? { role: "dialog" as const, "aria-label": label }
+        : { role: "menu" as const, "aria-label": label })}
+      style={panelStyleFinal}
+      className={panelClass}
+    >
       {stageEntry !== undefined ? (
         stageNode
       ) : (
         items.map((entry, index) => {
           if (entry.type === "separator") {
             return (
-              <div
-                key={entry.key}
-                role="separator"
-                className={separatorClassName ?? DEFAULT_SEPARATOR_CLASS}
-              />
+              <hr key={entry.key} className={separatorClassName ?? DEFAULT_SEPARATOR_CLASS} />
             );
           }
           if (entry.type === "header") {
@@ -599,7 +606,7 @@ export function Menu({
               key={entry.key}
               type="button"
               role={role === "menu" ? (entry.checked !== undefined ? "menuitemradio" : "menuitem") : undefined}
-              aria-checked={role === "menu" && entry.checked !== undefined ? entry.checked : undefined}
+              {...(role === "menu" && entry.checked !== undefined ? { "aria-checked": entry.checked } : {})}
               aria-busy={entry.busy || undefined}
               ref={(node) => {
                 itemRefs.current[index] = node;

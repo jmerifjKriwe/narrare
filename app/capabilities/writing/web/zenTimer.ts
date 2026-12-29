@@ -54,8 +54,8 @@ export function sentenceSpans(text: string): Array<readonly [number, number]> {
   // terminal run — no nested quantifier to rescan the run.
   const terminal = /[.!?…][»"“”'’)\]]*(?=\s|$)/g;
   let start = 0;
-  let match: RegExpExecArray | null;
-  while ((match = terminal.exec(text)) !== null) {
+  let match = terminal.exec(text);
+  while (match !== null) {
     const end = match.index + match[0].length;
     if (text.slice(start, end).trim() !== "") spans.push([start, end]);
     start = end;
@@ -65,6 +65,7 @@ export function sentenceSpans(text: string): Array<readonly [number, number]> {
       start += 1;
     }
     terminal.lastIndex = start;
+    match = terminal.exec(text);
   }
   if (start < text.length && text.slice(start).trim() !== "") spans.push([start, text.length]);
   return spans;

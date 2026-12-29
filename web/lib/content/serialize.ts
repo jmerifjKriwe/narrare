@@ -61,6 +61,8 @@ function serializeInlines(nodes: Inline[], profile: Profile): string {
           inner: serializeInlines(node.children, profile),
           url: node.url,
         };
+      default:
+      return { kind: "text", text: "" };
     }
   });
 

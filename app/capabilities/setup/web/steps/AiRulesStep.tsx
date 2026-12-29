@@ -234,25 +234,32 @@ export function AiRulesStep() {
               {ROLE_DEFS.map((def, at) => {
                 const selected = state.aiRole === def.id;
                 return (
-                  <div
+                  // The card is its radio's label: a click anywhere selects, the sr-only input
+                  // takes the focus (the ring rides the label), and radioKey keeps the wizard's contract.
+                  <label
                     key={def.id}
-                    role="radio"
-                    aria-checked={selected}
-                    aria-labelledby={`role-${def.id}-label`}
-                    tabIndex={selected || (state.aiRole === null && at === 0) ? 0 : -1}
-                    ref={(node) => {
-                      roleRefs.current[def.id] = node;
-                    }}
-                    onClick={() => update({ aiRole: def.id })}
-                    onKeyDown={(event) =>
-                      radioKey(event, ROLE_ORDER, at, (id) => update({ aiRole: id }), roleRefs)
-                    }
                     className={
                       selected
-                        ? `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-4 shadow-card ring-1 ring-primary/20 transition-[border-color,box-shadow] ${FOCUS}`
-                        : `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-panel p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
+                        ? `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-4 shadow-card ring-1 ring-primary/20 transition-[border-color,box-shadow] has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`
+                        : `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-panel p-4 transition-[border-color,box-shadow] hover:border-outline-variant has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`
                     }
                   >
+                    <input
+                      type="radio"
+                      name="setup-ai-role"
+                      value={def.id}
+                      aria-labelledby={`role-${def.id}-label`}
+                      checked={selected}
+                      onChange={() => update({ aiRole: def.id })}
+                      tabIndex={selected || (state.aiRole === null && at === 0) ? 0 : -1}
+                      ref={(node) => {
+                        roleRefs.current[def.id] = node;
+                      }}
+                      onKeyDown={(event) =>
+                        radioKey(event, ROLE_ORDER, at, (id) => update({ aiRole: id }), roleRefs)
+                      }
+                      className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                    />
                     {def.recommended && (
                       <span className="absolute -top-2.5 right-3 rounded-full bg-primary px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-primary-foreground shadow-card">
                         {t("setup.aiRules.role.recommended")}
@@ -295,7 +302,7 @@ export function AiRulesStep() {
                       <Icon name={def.metaIcon} size={16} />
                       <span>{t(def.meta)}</span>
                     </span>
-                  </div>
+                  </label>
                 );
               })}
             </div>

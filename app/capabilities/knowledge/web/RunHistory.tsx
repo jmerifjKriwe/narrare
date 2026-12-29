@@ -407,7 +407,7 @@ export function RunHistory({
     <section aria-label={t("knowledge.dock.runs")} data-testid="knowledge-runs" className="space-y-2">
       <span className={CARD_EYEBROW}>{t("knowledge.dock.runs")}</span>
 
-      <div role="group" aria-label={t("knowledge.dock.runs")} className="flex flex-wrap gap-1.5">
+      <fieldset aria-label={t("knowledge.dock.runs")} className="min-w-0 flex flex-wrap gap-1.5">
         {filters.map((filter) => {
           const active = analysis === filter.value;
           return (
@@ -422,7 +422,7 @@ export function RunHistory({
             </button>
           );
         })}
-      </div>
+      </fieldset>
 
       {standalone && detailBlock}
 

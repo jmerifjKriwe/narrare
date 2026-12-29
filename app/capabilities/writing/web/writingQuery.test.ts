@@ -211,7 +211,7 @@ describe("useDeleteNovel — the local purge boundary", () => {
   function queuedOperation() {
     const calls = cleanup.queueCleanup.mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    return calls.at(-1)![0] as () => Promise<boolean | void>;
+    return calls.at(-1)![0] as () => Promise<unknown>;
   }
 
   it("a confirmed delete purges this book's drafts only once the server confirms it is gone", async () => {

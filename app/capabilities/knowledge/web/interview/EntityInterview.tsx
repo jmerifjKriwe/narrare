@@ -218,7 +218,6 @@ function EntityInterviewView({
   return (
     <aside
       data-testid="entity-interview"
-      role="complementary"
       aria-labelledby={titleId}
       className="absolute inset-0 z-20 flex min-h-0 w-full flex-col overflow-hidden border-l border-rule bg-panel lg:static lg:w-[380px] lg:shrink-0"
     >

@@ -155,6 +155,7 @@ export function StatisticsChart({
               const visibleHeight = column.words === 0 ? 3 : column.height;
               const visibleY = column.words === 0 ? s.zero - 3 : column.y;
               return (
+                // biome-ignore lint/a11y/noStaticElementInteractions: hover is the pointer readout of a bar under the slider, which owns the keyboard.
                 <g
                   key={column.day}
                   data-day={column.day}

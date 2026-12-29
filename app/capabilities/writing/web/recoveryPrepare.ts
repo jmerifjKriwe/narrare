@@ -3,10 +3,12 @@ import { activeLocale } from "@shell/lib/locale";
 import { probeDraftStorage } from "./draftStore";
 
 const scope = "/recovery/";
-const failed = new Set<() => Promise<boolean | void>>();
+/** A cleanup reports only its refusal: a `false` is a failed operation; any other
+ *  outcome — a void or a true — is a pass. */
+const failed = new Set<() => Promise<unknown>>();
 const changes = new EventTarget();
 
-export function queueCleanup(operation: () => Promise<boolean | void>) {
+export function queueCleanup(operation: () => Promise<unknown>) {
   void operation().catch(() => false).then(ok => {
     if (ok === false) failed.add(operation);
     else failed.delete(operation);

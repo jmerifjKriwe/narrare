@@ -284,25 +284,32 @@ export function StructureStep() {
                 {TYPOLOGY_DEFS.map((def, at) => {
                   const selected = state.typology === def.id;
                   return (
-                    <div
+                    // The card is its radio's label: a click anywhere selects, the sr-only input
+                    // takes the focus (the ring rides the label), and radioKey keeps the wizard's contract.
+                    <label
                       key={def.id}
-                      role="radio"
-                      aria-checked={selected}
-                      aria-labelledby={`typology-${def.id}-label`}
-                      tabIndex={selected || (state.typology === null && at === 0) ? 0 : -1}
-                      ref={(node) => {
-                        typologyRefs.current[def.id] = node;
-                      }}
-                      onClick={() => update({ typology: def.id })}
-                      onKeyDown={(event) =>
-                        radioKey(event, TYPOLOGY_ORDER, at, (id) => update({ typology: id }), typologyRefs)
-                      }
                       className={
                         selected
-                          ? `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] ${FOCUS}`
-                          : `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
+                          ? `relative flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`
+                          : `relative flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 transition-[border-color,box-shadow] hover:border-outline-variant has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`
                       }
                     >
+                      <input
+                        type="radio"
+                        name="setup-typology"
+                        value={def.id}
+                        aria-labelledby={`typology-${def.id}-label`}
+                        checked={selected}
+                        onChange={() => update({ typology: def.id })}
+                        tabIndex={selected || (state.typology === null && at === 0) ? 0 : -1}
+                        ref={(node) => {
+                          typologyRefs.current[def.id] = node;
+                        }}
+                        onKeyDown={(event) =>
+                          radioKey(event, TYPOLOGY_ORDER, at, (id) => update({ typology: id }), typologyRefs)
+                        }
+                        className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                      />
                       {/* The draft's radio dot, drawn in tokens */}
                       <span
                         aria-hidden="true"
@@ -333,7 +340,7 @@ export function StructureStep() {
                         </span>
                         <span className="mt-0.5 text-meta leading-relaxed text-muted">{t(def.body)}</span>
                       </span>
-                    </div>
+                    </label>
                   );
                 })}
               </div>
@@ -366,26 +373,33 @@ export function StructureStep() {
                   const selected = state.form === def.id;
                   const threeAct = def.id === "three-act";
                   return (
-                    <div
+                    // The card is its radio's label: a click anywhere selects, the sr-only input
+                    // takes the focus (the ring rides the label), and radioKey keeps the wizard's contract.
+                    <label
                       key={def.id}
-                      role="radio"
-                      aria-checked={selected}
-                      aria-labelledby={`form-${def.id}-label`}
-                      tabIndex={selected || (state.form === null && at === 0) ? 0 : -1}
-                      ref={(node) => {
-                        formRefs.current[def.id] = node;
-                      }}
-                      onClick={() => update({ form: def.id })}
-                      onKeyDown={(event) =>
-                        radioKey(event, FORM_ORDER, at, (id) => update({ form: id }), formRefs)
-                      }
                       className={
                         (selected
-                          ? `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] ${FOCUS}`
-                          : `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-card transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`) +
+                          ? `relative flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`
+                          : `relative flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-card transition-[border-color,box-shadow] hover:border-outline-variant has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`) +
                         (def.id === "save-the-cat" ? " sm:col-span-2 md:col-span-1" : "")
                       }
                     >
+                      <input
+                        type="radio"
+                        name="setup-form"
+                        value={def.id}
+                        aria-labelledby={`form-${def.id}-label`}
+                        checked={selected}
+                        onChange={() => update({ form: def.id })}
+                        tabIndex={selected || (state.form === null && at === 0) ? 0 : -1}
+                        ref={(node) => {
+                          formRefs.current[def.id] = node;
+                        }}
+                        onKeyDown={(event) =>
+                          radioKey(event, FORM_ORDER, at, (id) => update({ form: id }), formRefs)
+                        }
+                        className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                      />
                       <span className="flex items-start justify-between">
                         <span className="flex items-center gap-2">
                           <span
@@ -442,7 +456,7 @@ export function StructureStep() {
                       ) : def.meta !== null ? (
                         <span className="text-meta font-medium text-muted">{t(def.meta)}</span>
                       ) : null}
-                    </div>
+                    </label>
                   );
                 })}
               </div>

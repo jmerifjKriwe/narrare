@@ -364,6 +364,16 @@ export function Dialog({
     </div>
   ) : null;
 
+  // The panel's role and the attributes that depend on it travel as one object:
+  // the typed prop is "dialog" | "alertdialog" (both modal, both named by the
+  // heading), a union the ARIA rule cannot read — and a suppression on the panel
+  // would silence the rule for everything inside it.
+  const panelSemantics = {
+    role,
+    "aria-modal": "true",
+    "aria-labelledby": resolvedHeadingId,
+  } as const;
+
   return (
     <div
       data-testid={scrimTestId}
@@ -383,9 +393,7 @@ export function Dialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={resolvedHeadingId}
+        {...panelSemantics}
         aria-describedby={resolvedDescriptionId}
         data-testid={panelTestId}
         inert={suspended}

@@ -154,6 +154,7 @@ export function ReleaseNotesDialog({
     >
       {/* tabIndex gives the scroll region keyboard access (axe scrollable-region-focusable). */}
       <div
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
         tabIndex={0}
         data-testid="release-notes-body"
         className={`overflow-y-auto px-6 py-4 ${FOCUS}`}

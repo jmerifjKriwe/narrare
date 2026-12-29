@@ -153,6 +153,7 @@ function SceneRow({
     title: sceneTitle(scene.title, t("writing.workspace.untitledScene")),
   });
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the row is the drag contract's drop target; the keyboard moves scenes through the grip inside it.
     <div
       data-testid={`tree-scene-${scene.id}`}
       onDragOver={(event) => contract.over(event, "scene", scene.id, chapter.id)}
@@ -260,6 +261,7 @@ export function ChapterCard({
   const ordered = [...scenes].sort((a, b) => a.position - b.position);
   const sceneIds = ordered.map((scene) => scene.id);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the card is the drag contract's drop target; the keyboard moves chapters through the grip inside it.
     <div
       data-testid={`tree-chapter-${chapter.id}`}
       onDragOver={(event) => contract.over(event, "chapter", chapter.id, null)}

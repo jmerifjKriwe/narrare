@@ -36,7 +36,7 @@ export function TypeChooser({
     <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-4">
       <div>
         <p className="mb-4 text-center text-title text-primary">{t("knowledge.interview.chooserQuestion")}</p>
-        <div role="group" aria-label={t("knowledge.interview.chooserQuestion")} className="mb-4 grid grid-cols-2 gap-1.5">
+        <fieldset aria-label={t("knowledge.interview.chooserQuestion")} className="min-w-0 mb-4 grid grid-cols-2 gap-1.5">
           {ENTITY_TYPE_ORDER.map((type) => {
             const active = selected === type;
             const theme = typeTheme(type);
@@ -60,7 +60,7 @@ export function TypeChooser({
               </button>
             );
           })}
-        </div>
+        </fieldset>
         <p className="px-2 text-center text-eyebrow leading-relaxed text-muted">
           {t("knowledge.interview.chooserHint")}
         </p>

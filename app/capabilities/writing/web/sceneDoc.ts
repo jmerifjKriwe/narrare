@@ -37,6 +37,8 @@ function inlineJson(nodes: Inline[], marks: Mark[] = []): JSONContent[] {
       case "link":
         // The scene profile degrades links before this point.
         return inlineJson(node.children, marks);
+      default:
+      return [];
     }
   });
 }

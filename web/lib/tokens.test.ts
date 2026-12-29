@@ -1338,7 +1338,7 @@ describe("the ratchet lexer", () => {
       "const half = total / 2;",
       "// rounded in a line comment",
       "/* rounded in a block comment */",
-      'const t = `x ${"rounded"} ${FOCUS} y`;',
+      `const t = \`x \${"rounded"} \${FOCUS} y\`;`,
     ].join("\n");
     expect(stringContents(source).match(/rounded/g)).toHaveLength(2);
   });

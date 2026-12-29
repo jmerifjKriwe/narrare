@@ -204,7 +204,9 @@ export function LoreGraphPage() {
     const slots = new Map<string, { index: number; count: number }>();
     for (const group of groups.values()) {
       group.sort((a, b) => compareParallelArcs(a, b, nameById));
-      group.forEach((relation, index) => slots.set(relation.id, { index, count: group.length }));
+      group.forEach((relation, index) => {
+        slots.set(relation.id, { index, count: group.length });
+      });
     }
     return slots;
   }, [nameById, relationList]);
@@ -675,7 +677,7 @@ export function LoreGraphPage() {
           <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
         </button>
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
-        <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+        <fieldset aria-label={t("knowledge.graph.allTypes")} className="min-w-0 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="type-chip"
@@ -711,7 +713,7 @@ export function LoreGraphPage() {
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </SubBar>
 
       {/* The body — the honest state's own face; the bar above stays. While
@@ -786,6 +788,7 @@ export function LoreGraphPage() {
               </div>
             ) : (
               <div data-testid="graph-world" className="absolute left-0 top-0" style={worldStyle}>
+                {/* biome-ignore lint/a11y/useSemanticElements: SVG has no fieldset; the svg root is the relations' named group over the edges' buttons. */}
                 <svg
                   className="absolute left-0 top-0 overflow-visible"
                   width={1}
@@ -811,6 +814,7 @@ export function LoreGraphPage() {
                     const py = ux * 6;
                     const arrow = `${tipX},${tipY} ${bx + px},${by + py} ${bx - px},${by - py}`;
                     return (
+                      // biome-ignore lint/a11y/useSemanticElements: SVG has no button element; the g is the edge's focusable control (role, tab stop, Enter/Space).
                       <g
                         key={relation.id}
                         ref={(node) => {
@@ -837,6 +841,7 @@ export function LoreGraphPage() {
                       >
                         {/* The geometry is decorative; the button's aria-label
                             names the edge, so the drawing stays hidden from AT. */}
+                        {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a g is not focusable; the drawing is decorative under the named button. */}
                         <g aria-hidden="true">
                           {/* A wide transparent stroke makes the thin line easy to click. */}
                           <path d={geometry.d} fill="none" stroke="transparent" strokeWidth={24} />

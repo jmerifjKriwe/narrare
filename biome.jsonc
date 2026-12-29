@@ -1,0 +1,53 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "web/**/*.ts",
+      "web/**/*.tsx",
+      "app/capabilities/*/web/**/*.ts",
+      "app/capabilities/*/web/**/*.tsx",
+      "!web/lib/generated",
+      "!!web/lib/api/schema.d.ts"
+    ]
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      // The recommended preset plus the rules the lint hardening activated one
+      // package at a time (PRs #1572–#1580). The three rules PR 4 autofixed stay
+      // at warn. The lint gate fails on warnings via --error-on-warnings.
+      "preset": "recommended",
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "useHookAtTopLevel": "error",
+        "useExhaustiveDependencies": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
+      },
+      "style": { "useTemplate": "warn" },
+      "complexity": { "noUselessFragments": "warn", "useLiteralKeys": "warn" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.test.ts", "**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            // The owner's one web exception (design, 20.12.2026): tests assert
+            // their fixtures with `!`. The narrow test-only exception keeps the
+            // rule fully on in production code instead of rewriting ~827 test
+            // assertions.
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
+    }
+  ]
+}

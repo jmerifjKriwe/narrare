@@ -118,6 +118,48 @@ afterEach(() => {
   applyLocale(null);
 });
 
+// The opener harness: a real opener button handed over by ref (no id — the
+// TopBar help door's shape), closable by Escape through local state.
+function OpenerHarness() {
+  const [open, setOpen] = useState(true);
+  const [showOpener, setShowOpener] = useState(true);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  return createElement(
+    "div",
+    null,
+    showOpener
+      ? createElement("button", { type: "button", ref: openerRef }, "Harness opener")
+      : null,
+    createElement(
+      "button",
+      { type: "button", "data-testid": "drop-opener", onClick: () => setShowOpener(false) },
+      "Drop opener",
+    ),
+    createElement(HelpCentreDialog, {
+      surface: "help-centre",
+      open,
+      onClose: () => setOpen(false),
+      returnFocusTo: openerRef,
+    }),
+  );
+}
+
+// The ref-less opener harness: no opener ref is handed over, so the capture
+// path — not the Dialog landing — decides where the focus returns.
+function RefLessHarness() {
+  const [open, setOpen] = useState(false);
+  return createElement(
+    "div",
+    null,
+    createElement("button", { type: "button", onClick: () => setOpen(true) }, "Ref-less opener"),
+    createElement(HelpCentreDialog, {
+      surface: "help-centre",
+      open,
+      onClose: () => setOpen(false),
+    }),
+  );
+}
+
 describe("HelpCentreDialog — the topic list", () => {
   it("lists the surface's topics grouped by capability, and no topic from another surface", async () => {
     renderDialog("help-centre");
@@ -371,32 +413,6 @@ describe("HelpCentreDialog — the migration pins (Issue #1397 Task 10)", () => 
     expect(scroller?.parentElement?.parentElement?.className).toBe("flex min-h-0 flex-1 flex-col");
   });
 
-  // The opener harness: a real opener button handed over by ref (no id —
-  // the TopBar help door's shape), closable by Escape through local state.
-  function OpenerHarness() {
-    const [open, setOpen] = useState(true);
-    const [showOpener, setShowOpener] = useState(true);
-    const openerRef = useRef<HTMLButtonElement | null>(null);
-    return createElement(
-      "div",
-      null,
-      showOpener
-        ? createElement("button", { type: "button", ref: openerRef }, "Harness opener")
-        : null,
-      createElement(
-        "button",
-        { type: "button", "data-testid": "drop-opener", onClick: () => setShowOpener(false) },
-        "Drop opener",
-      ),
-      createElement(HelpCentreDialog, {
-        surface: "help-centre",
-        open,
-        onClose: () => setOpen(false),
-        returnFocusTo: openerRef,
-      }),
-    );
-  }
-
   function renderHarness() {
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(
@@ -421,19 +437,6 @@ describe("HelpCentreDialog — the migration pins (Issue #1397 Task 10)", () => 
   });
 
   it("Escape returns focus to the ref-less opener, not #main (capture precedes the Dialog landing)", async () => {
-    function RefLessHarness() {
-      const [open, setOpen] = useState(false);
-      return createElement(
-        "div",
-        null,
-        createElement("button", { type: "button", onClick: () => setOpen(true) }, "Ref-less opener"),
-        createElement(HelpCentreDialog, {
-          surface: "help-centre",
-          open,
-          onClose: () => setOpen(false),
-        }),
-      );
-    }
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(
         ShellOverlayProvider,

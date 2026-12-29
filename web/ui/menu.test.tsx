@@ -703,6 +703,86 @@ describe("Menu staged confirm", () => {
   });
 });
 
+/** The review round's confirm spec — the staged doors' shared fixture. */
+function confirmSpec(extra: Partial<ConfirmSpec> = {}): ConfirmSpec {
+  return {
+    icon: <span>roundel-icon</span>,
+    title: <h4>Stage title</h4>,
+    body: <p>Stage body</p>,
+    confirmLabel: "Ja, archivieren",
+    cancelLabel: "Abbrechen",
+    onConfirm: vi.fn(),
+    ...extra,
+  };
+}
+
+// The controlled-stage harnesses — module-scope components (Biome
+// noComponentHookFactories).
+function StagedPanelHarness() {
+  const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setStage("archive");
+          setOpen(true);
+        }}
+      >
+        retry-archive
+      </button>
+      <Menu
+        role="dialog"
+        label="Buch-Optionen"
+        triggerLabel="Optionen öffnen"
+        triggerContent={<span>du</span>}
+        open={open}
+        onOpenChange={setOpen}
+        stagedConfirmKey={stage}
+        onStagedConfirmKeyChange={setStage}
+        panelClassName={stage ? "panel-stage" : "panel-list"}
+        items={[
+          {
+            key: "archive",
+            label: "Archivieren",
+            confirm: {
+              title: <span>Stage title</span>,
+              body: <span>Stage body</span>,
+              confirmLabel: "Ja, archivieren",
+              cancelLabel: "Abbrechen",
+              onConfirm: () => {},
+            },
+          },
+          { key: "other", label: "Other" },
+        ]}
+      />
+    </>
+  );
+}
+
+function ParentCloseHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(false)}>
+        parent-close
+      </button>
+      <Menu
+        label="Buch-Optionen"
+        triggerLabel="Optionen öffnen"
+        triggerContent={<span>du</span>}
+        open={open}
+        onOpenChange={setOpen}
+        items={[
+          { key: "archive", label: "Archivieren", confirm: confirmSpec() },
+          { key: "other", label: "Other" },
+        ]}
+      />
+    </>
+  );
+}
+
 describe("Menu controlled open/stage", () => {
   it("controlled open: onOpenChange sequence; caller state wins", () => {
     const onOpenChange = vi.fn();
@@ -753,49 +833,7 @@ describe("Menu controlled open/stage", () => {
   });
 
   it("controlled stage: parent sets stagedConfirmKey and the panel opens at the stage; panelClassName switches by stage", () => {
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      const [stage, setStage] = useState<string | null>(null);
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              setStage("archive");
-              setOpen(true);
-            }}
-          >
-            retry-archive
-          </button>
-          <Menu
-            role="dialog"
-            label="Buch-Optionen"
-            triggerLabel="Optionen öffnen"
-            triggerContent={<span>du</span>}
-            open={open}
-            onOpenChange={setOpen}
-            stagedConfirmKey={stage}
-            onStagedConfirmKeyChange={setStage}
-            panelClassName={stage ? "panel-stage" : "panel-list"}
-            items={[
-              {
-                key: "archive",
-                label: "Archivieren",
-                confirm: {
-                  title: <span>Stage title</span>,
-                  body: <span>Stage body</span>,
-                  confirmLabel: "Ja, archivieren",
-                  cancelLabel: "Abbrechen",
-                  onConfirm: () => {},
-                },
-              },
-              { key: "other", label: "Other" },
-            ]}
-          />
-        </>
-      );
-    }
-    render(<Harness />);
+    render(<StagedPanelHarness />);
     fireEvent.click(screen.getByRole("button", { name: "retry-archive" }));
     const panel = screen.getByRole("dialog", { name: "Buch-Optionen" });
     expect(panel.className).toBe("panel-stage");
@@ -951,18 +989,6 @@ describe("Menu portal", () => {
   });
 });
 describe("Menu fix round (review)", () => {
-  function confirmSpec(extra: Partial<ConfirmSpec> = {}): ConfirmSpec {
-    return {
-      icon: <span>roundel-icon</span>,
-      title: <h4>Stage title</h4>,
-      body: <p>Stage body</p>,
-      confirmLabel: "Ja, archivieren",
-      cancelLabel: "Abbrechen",
-      onConfirm: vi.fn(),
-      ...extra,
-    };
-  }
-
   it("I1: stage doors walk [cancel, confirm] with wrap and Home/End; Tab in stage does not close", () => {
     render(
       <Menu
@@ -1044,28 +1070,7 @@ describe("Menu fix round (review)", () => {
   });
 
   it("M6: controlled open=false resets the uncontrolled stage; reopen lands on the list", () => {
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(false)}>
-            parent-close
-          </button>
-          <Menu
-            label="Buch-Optionen"
-            triggerLabel="Optionen öffnen"
-            triggerContent={<span>du</span>}
-            open={open}
-            onOpenChange={setOpen}
-            items={[
-              { key: "archive", label: "Archivieren", confirm: confirmSpec() },
-              { key: "other", label: "Other" },
-            ]}
-          />
-        </>
-      );
-    }
-    render(<Harness />);
+    render(<ParentCloseHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Optionen öffnen" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Archivieren" }));
     expect(screen.getByText("Stage title")).toBeTruthy();

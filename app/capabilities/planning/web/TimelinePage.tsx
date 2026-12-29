@@ -463,10 +463,10 @@ export function TimelinePage() {
                 <span className="text-label font-semibold text-foreground">{t("planning.timeline.subtitle")}</span>
               </div>
               {counters !== null ? (
-                <div
+                <fieldset
                   data-testid="timeline-counters"
                   aria-label={t("planning.timeline.scenesLabel")}
-                  className="flex flex-wrap items-center gap-3 text-meta text-muted"
+                  className="min-w-0 flex flex-wrap items-center gap-3 text-meta text-muted"
                 >
                   <span className="flex items-center gap-1">
                     <span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />
@@ -488,7 +488,7 @@ export function TimelinePage() {
                     <span aria-hidden="true" className="h-2 w-2 rounded-full bg-outline" />
                     {t("planning.timeline.eventsWithoutDate", { count: counters.withoutDate })}
                   </span>
-                </div>
+                </fieldset>
               ) : (
                 (scenes.isError || chapters.isError) && (
                   // A failed fan-out — or a chapters outage, whose empty

@@ -119,7 +119,8 @@ export function groupDrafts(drafts: RecoveryRow[]): RecoveryGroup[] {
   }
   const list = [...groups.values()];
   for (const group of list) group.rows.sort((a, b) => (b.capturedAt || 0) - (a.capturedAt || 0));
-  return list.sort((a, b) => (b.rows[0]!.capturedAt || 0) - (a.rows[0]!.capturedAt || 0));
+  // Every group holds at least the row that created it.
+  return list.sort((a, b) => (b.rows[0]?.capturedAt || 0) - (a.rows[0]?.capturedAt || 0));
 }
 
 function exportText(name: string, text: string): void {
@@ -143,6 +144,13 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** The copy is the build-time catalog: every key the core names is in it.
+ *  One typed read stands in for the non-null assertion at each use — the
+ *  value handed on is the catalog's own, unchanged. */
+function say(deps: ReaderDeps, key: string): string {
+  return deps.copy[key] as string;
 }
 
 function show(deps: ReaderDeps, text: string, tone?: string): void {
@@ -178,7 +186,7 @@ async function selectionAlreadyGone(deps: ReaderDeps, rows: readonly RecoveryRow
 }
 
 function removeCards(group: RecoveryGroup): void {
-  group.rows.forEach((item) => group.items.get(item.sessionId)?.remove());
+  for (const item of group.rows) group.items.get(item.sessionId)?.remove();
   group.items.clear();
 }
 
@@ -189,7 +197,9 @@ function render(deps: ReaderDeps, drafts: RecoveryRow[]): void {
     return;
   }
   for (const group of groupDrafts(drafts)) {
-    const article = card(deps, group.rows[0]!, group);
+    const [lead] = group.rows;
+    if (lead === undefined) continue;
+    const article = card(deps, lead, group);
     group.card = article;
     // One card per group; every session identity maps to it so a landed
     // apply or a group discard removes the card it named.
@@ -253,7 +263,7 @@ async function discardCard(deps: ReaderDeps, group: RecoveryGroup, button: HTMLB
     // already gone is not a failed discard: the removal already happened.
     if (await removeGroup(deps, group.rows) === false) {
       const gone = await selectionAlreadyGone(deps, group.rows);
-      show(deps, gone ? deps.copy.alreadyRemoved! : deps.copy.discardFailed!, gone ? "warning" : "error");
+      show(deps, gone ? say(deps, "alreadyRemoved") : say(deps, "discardFailed"), gone ? "warning" : "error");
       render(deps, await deps.store.listDrafts());
       focusAfterRemoval(deps);
       return;
@@ -262,7 +272,7 @@ async function discardCard(deps: ReaderDeps, group: RecoveryGroup, button: HTMLB
     if (!deps.list.querySelector(".draft")) render(deps, []);
     focusAfterRemoval(deps);
   } catch {
-    show(deps, deps.copy.discardFailed!, "error");
+    show(deps, say(deps, "discardFailed"), "error");
   } finally {
     button.disabled = false;
   }
@@ -385,7 +395,7 @@ async function readCurrentBook(novelId: string): Promise<BookRead> {
 }
 
 function showCompareFailed(deps: ReaderDeps): void {
-  show(deps, navigator.onLine ? deps.copy.compareFailed! : deps.copy.offlineNote!, "error");
+  show(deps, navigator.onLine ? say(deps, "compareFailed") : say(deps, "offlineNote"), "error");
 }
 
 /** A new comparison starts on a clean card: the previous comparison and
@@ -402,14 +412,14 @@ function clearComparison(group: RecoveryGroup): void {
  *  the comparison impossible. */
 async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow): Promise<void> {
   clearComparison(group);
-  show(deps, deps.copy.offlineNote!, "warning");
+  show(deps, say(deps, "offlineNote"), "warning");
   const read = await readScene(row);
   if (read.kind === "book-deleted") {
-    show(deps, deps.copy.bookDeleted!, "error");
+    show(deps, say(deps, "bookDeleted"), "error");
     return;
   }
   if (read.kind === "scene-deleted") {
-    show(deps, deps.copy.sceneDeleted!, "warning");
+    show(deps, say(deps, "sceneDeleted"), "warning");
     return;
   }
   if (read.kind === "failed") {
@@ -418,7 +428,7 @@ async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow)
   }
   const chapter = await readChapter(read.server.chapterId);
   if (chapter.kind === "book-deleted") {
-    show(deps, deps.copy.bookDeleted!, "error");
+    show(deps, say(deps, "bookDeleted"), "error");
     return;
   }
   if (chapter.kind === "failed") {
@@ -427,7 +437,7 @@ async function compare(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow)
   }
   const book = await readCurrentBook(chapter.novelId);
   if (book.kind === "book-deleted") {
-    show(deps, deps.copy.bookDeleted!, "error");
+    show(deps, say(deps, "bookDeleted"), "error");
     return;
   }
   if (book.kind === "failed") {
@@ -462,10 +472,10 @@ function showDiff(deps: ReaderDeps, group: RecoveryGroup, row: RecoveryRow, serv
   diff.append(before, after);
   showContext(deps, group, server, bookTitle);
   if (server.body === row.text) {
-    show(deps, deps.copy.sameText!, "warning");
+    show(deps, say(deps, "sameText"), "warning");
     return;
   }
-  show(deps, deps.copy.differs!, "warning");
+  show(deps, say(deps, "differs"), "warning");
   diff.append(applyButton(deps, group, row, server));
 }
 
@@ -525,7 +535,7 @@ async function refreshCards(deps: ReaderDeps): Promise<void> {
   try {
     render(deps, await deps.store.listDrafts());
   } catch {
-    show(deps, deps.copy.cleanupRefreshFailed!, "error");
+    show(deps, say(deps, "cleanupRefreshFailed"), "error");
   }
 }
 
@@ -543,7 +553,7 @@ async function retireGroup(deps: ReaderDeps, group: RecoveryGroup): Promise<void
     if (!deps.list.querySelector(".draft")) render(deps, []);
     focusAfterRemoval(deps);
   } catch {
-    show(deps, deps.copy.cleanupFailed!, "error");
+    show(deps, say(deps, "cleanupFailed"), "error");
     await refreshCards(deps);
     focusAfterRemoval(deps);
   }
@@ -551,9 +561,9 @@ async function retireGroup(deps: ReaderDeps, group: RecoveryGroup): Promise<void
 
 async function nameCleanupRefusal(deps: ReaderDeps, group: RecoveryGroup): Promise<void> {
   if (await selectionAlreadyGone(deps, group.rows)) {
-    show(deps, deps.copy.alreadyRemoved!, "warning");
+    show(deps, say(deps, "alreadyRemoved"), "warning");
   } else {
-    show(deps, deps.copy.cleanupFailed!, "error");
+    show(deps, say(deps, "cleanupFailed"), "error");
   }
 }
 
@@ -562,12 +572,12 @@ async function nameCleanupRefusal(deps: ReaderDeps, group: RecoveryGroup): Promi
  *  is required; a failing read keeps the card exportable and names the
  *  storage. */
 async function refreshAfterDrift(deps: ReaderDeps): Promise<void> {
-  show(deps, deps.copy.drift!, "error");
+  show(deps, say(deps, "drift"), "error");
   try {
     render(deps, await deps.store.listDrafts());
     focusAfterRemoval(deps);
   } catch {
-    show(deps, deps.copy.driftRefreshFailed!, "warning");
+    show(deps, say(deps, "driftRefreshFailed"), "warning");
   }
 }
 
@@ -595,12 +605,12 @@ async function applyDraft(
     return;
   }
   if (await pendingEditRefuses(deps, row)) {
-    show(deps, deps.copy.pendingEdit!, "warning");
+    show(deps, say(deps, "pendingEdit"), "warning");
     button.disabled = false;
     return;
   }
   if (!(await putDraft(row, server))) {
-    show(deps, deps.copy.applyFailed!, "error");
+    show(deps, say(deps, "applyFailed"), "error");
     button.disabled = false;
     return;
   }
@@ -663,7 +673,7 @@ async function onProtectionChange(deps: ReaderDeps, ui: ProtectionUi): Promise<v
     deps.announcePolicyChange();
   } catch {
     input.checked = false;
-    show(deps, deps.copy.storageBlocked!, "error");
+    show(deps, say(deps, "storageBlocked"), "error");
   } finally {
     input.disabled = false;
     ui.sync();
@@ -690,7 +700,8 @@ function onConfirmKeydown(deps: ReaderDeps, ui: ProtectionUi, event: KeyboardEve
   const doors = [ui.cancel, ui.confirm];
   const at = doors.indexOf(document.activeElement as HTMLButtonElement);
   event.preventDefault();
-  doors[(at + (event.shiftKey ? doors.length - 1 : 1)) % doors.length]!.focus();
+  const next = (at + (event.shiftKey ? doors.length - 1 : 1)) % doors.length;
+  doors[next]?.focus();
 }
 
 /** Another open reader confirmed the profile purge: re-read the store's
@@ -701,7 +712,7 @@ async function refreshAfterPurge(deps: ReaderDeps): Promise<void> {
     render(deps, await deps.store.listDrafts());
   } catch {
     deps.list.replaceChildren();
-    show(deps, deps.copy.storageBlocked!, "error");
+    show(deps, say(deps, "storageBlocked"), "error");
   }
 }
 
@@ -717,7 +728,7 @@ async function onConfirmDisable(deps: ReaderDeps, ui: ProtectionUi): Promise<voi
     render(deps, []);
     focusAfterRemoval(deps);
   } catch {
-    show(deps, deps.copy.purgeFailed!, "error");
+    show(deps, say(deps, "purgeFailed"), "error");
     ui.input.checked = true;
   } finally {
     ui.confirm.disabled = false;

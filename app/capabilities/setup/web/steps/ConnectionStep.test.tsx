@@ -459,13 +459,13 @@ describe("the connection step — the embedding face", () => {
     // would nest the licence link, the acceptance checkbox and the buttons
     // inside an interactive role (axe nested-interactive). The state is
     // therefore read off the radio, the facts off the card.
-    const radios = Array.from(group.querySelectorAll("[role='radio']")) as HTMLElement[];
+    const radios = Array.from(group.querySelectorAll("input[type='radio']")) as HTMLInputElement[];
     const cards = Array.from(
       group.querySelectorAll("[data-testid^='embed-card-']"),
     ) as HTMLElement[];
     expect(radios).toHaveLength(2);
     expect(cards).toHaveLength(2);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios[0]!.checked).toBe(true);
 
     // The card's facts are the wire's own: the localized label, the variant
     // line, the languages, the minimums (the formatter reproduces the
@@ -479,7 +479,7 @@ describe("the connection step — the embedding face", () => {
     expect(cards[0]!.textContent).toContain(catalogText(de, "settings.ai.embedding.license.gemma"));
     // The second card waits unselected; the mode's default never reaches the
     // address (the serialize drops it).
-    expect(radios[1]!.getAttribute("aria-checked")).toBe("false");
+    expect(radios[1]!.checked).toBe(false);
     expect(address(router).embedMode).toBeUndefined();
   });
 

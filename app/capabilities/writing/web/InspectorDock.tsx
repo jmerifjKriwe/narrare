@@ -164,8 +164,9 @@ export function InspectorDock({
         </div>
         <span
           data-testid="dock-findings-badge"
-          role={findings.isSuccess ? "img" : undefined}
-          aria-label={findings.isSuccess ? t("knowledge.dock.openCount", { count: findingCount }) : undefined}
+          {...(findings.isSuccess
+            ? { role: "img" as const, "aria-label": t("knowledge.dock.openCount", { count: findingCount }) }
+            : {})}
           className={`rounded-full border border-border bg-surface-container-low px-2 py-0.5 font-mono text-eyebrow ${
             findings.isSuccess && findingCount > 0 ? "text-warning" : "text-muted"
           }`}
@@ -193,10 +194,9 @@ export function InspectorDock({
           retired) reads the real pending findings: the warning circle
           stands only while there is one, and never renames the tab. */}
       {docks.length > 0 && (
-        <div
-          role="group"
+        <fieldset
           aria-label={t("writing.workspace.dock.tabs")}
-          className="flex shrink-0 items-center gap-1 border-b border-border bg-surface-container-low p-1.5"
+          className="min-w-0 flex shrink-0 items-center gap-1 border-b border-border bg-surface-container-low p-1.5"
         >
           {docks.map((dock) => {
             const active = activeDock?.id === dock.id;
@@ -247,7 +247,7 @@ export function InspectorDock({
               </button>
             );
           })}
-        </div>
+        </fieldset>
       )}
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
@@ -359,14 +359,14 @@ export function InspectorDock({
                   bundled mono J beside the app's own SVG. The SVG alone is
                   aria-hidden, so without this name the modifier would leave
                   the accessibility tree. */}
-              <kbd
+              <span
                 role="img"
                 aria-label={assistantShortcut}
                 className="inline-flex items-center gap-px rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-1 font-mono text-eyebrow"
               >
                 {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
                 J
-              </kbd>
+              </span>
               <span className="text-meta">{t("writing.workspace.dock.assistant")}</span>
             </div>
           </button>

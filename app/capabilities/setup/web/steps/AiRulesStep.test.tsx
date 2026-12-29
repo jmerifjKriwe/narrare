@@ -74,6 +74,11 @@ const continueButton = () => screen.getByRole("button", { name: catalogText(de, 
 const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.aiRules.back") });
 const roleRadio = (key: "archivar" | "lektor" | "coautor" | "sparring") =>
   screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label`) });
+
+/** The native radio's state is the input's own. */
+function isChecked(el: HTMLElement): boolean {
+  return (el as HTMLInputElement).checked;
+}
 const canonSlider = () => screen.getByRole("slider", { name: catalogText(de, "setup.aiRules.canon.label") });
 /** A native range speaks its stop through the value property, not an attribute. */
 const canonValue = () => (canonSlider() as HTMLInputElement).value;
@@ -168,10 +173,10 @@ describe("the AI-rules step — selection and the address", () => {
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
     fireEvent.click(roleRadio("coautor"));
-    await waitFor(() => expect(roleRadio("coautor").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(isChecked(roleRadio("coautor"))).toBe(true));
     // „Empfohlen" is the draft's standing recommendation: it stays on lektor
     // while coautor holds the selection, never following the live choice.
-    expect(within(roleRadio("lektor")).getByText(catalogText(de, "setup.aiRules.role.recommended"))).toBeTruthy();
+    expect(within(roleRadio("lektor").closest("label") as HTMLElement).getByText(catalogText(de, "setup.aiRules.role.recommended"))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(false);
   });
 
@@ -189,7 +194,7 @@ describe("the AI-rules step — selection and the address", () => {
     renderAiRules("/setup/ai-rules?role=coautor&canon=5");
     await screen.findByRole("heading", { level: 1 });
 
-    expect(roleRadio("coautor").getAttribute("aria-checked")).toBe("true");
+    expect(isChecked(roleRadio("coautor"))).toBe(true);
     expect(canonValue()).toBe("5");
     expect(screen.getByText(t("setup.aiRules.canon.badge", { n: 5 }))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(false);
@@ -285,7 +290,7 @@ describe("the AI-rules step — the canon slider and the keyboard", () => {
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
     await waitFor(() => expect(address(router).role).toBe("lektor"));
-    expect(roleRadio("lektor").getAttribute("aria-checked")).toBe("true");
+    expect(isChecked(roleRadio("lektor"))).toBe(true);
   });
 });
 
@@ -311,8 +316,8 @@ describe("the AI-rules step's header", () => {
 
     const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect(isChecked(radios[0]!)).toBe(true);
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 2, name: en["setup.aiRules.heroTitle"] });

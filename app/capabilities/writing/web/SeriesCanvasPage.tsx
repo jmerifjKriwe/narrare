@@ -18,7 +18,7 @@
  * each speak their own sentence, and nothing is silently saved.
  */
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 
@@ -76,7 +76,7 @@ export function SeriesCanvasPage() {
     setDeletedState({ seriesId, detail: deletedDetail });
   }
 
-  let body;
+  let body: ReactNode;
   if (retained !== null) {
     body = (
       <SeriesCanvas
@@ -371,10 +371,10 @@ function SeriesCanvas({
                 data-testid="series-canon-row"
                 className="flex flex-wrap items-center gap-2 rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-3 shadow-card"
               >
-                {volumes.length > 0 ? (
+                {volumes[0] !== undefined ? (
                   <Link
                     to="/novels/$novelId/knowledge/dossiers"
-                    params={{ novelId: volumes[0]!.id }}
+                    params={{ novelId: volumes[0].id }}
                     className={`text-emph font-medium text-foreground transition-colors hover:text-primary ${FOCUS} rounded-[var(--radius-sm)]`}
                   >
                     {row.name}

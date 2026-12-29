@@ -61,6 +61,8 @@ function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
             <InlineNodes nodes={node.children} />
           </a>
         );
+      default:
+      return null;
     }
   });
 }
@@ -95,7 +97,7 @@ function BlockNodes({ blocks, minLevel }: { blocks: Block[]; minLevel: number })
           </Heading>
         );
       case "thematicBreak":
-        return <hr key={index} aria-hidden="true" className="my-3 border-rule" />;
+        return <hr key={index} role="presentation" className="my-3 border-rule" />;
       case "blockquote":
         return (
           <blockquote key={index} className="border-l-2 border-rule pl-3 italic text-muted">
@@ -122,6 +124,8 @@ function BlockNodes({ blocks, minLevel }: { blocks: Block[]; minLevel: number })
           </Tag>
         );
       }
+      default:
+      return null;
     }
   });
 }

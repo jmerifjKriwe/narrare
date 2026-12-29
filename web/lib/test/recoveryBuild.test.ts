@@ -117,7 +117,9 @@ async function withMiddleware(
   const handler = standIn.handlerFor("/recovery");
   expect(handler, "no middleware mounted at /recovery").toBeDefined();
   const fire = (file: string) => {
-    standIn.watchers.forEach((listener) => listener(file));
+    standIn.watchers.forEach((listener) => {
+      listener(file);
+    });
   };
   const server = createServer((req, res) => {
     // Stand-in detail: Connect strips the mounted route's prefix from
