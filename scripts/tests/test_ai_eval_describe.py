@@ -278,6 +278,25 @@ def test_an_undefined_value_stays_undefined_in_its_pair() -> None:
     assert row.n_pairs_evaluable == row.n_pairs_blocked_by_error == row.equal == 0
 
 
+def test_json_valid_aggregates_error_repetitions_with_answer_text() -> None:
+    a = _record(reps=3)
+    b = deepcopy(a)
+    for case in a["cases"]:
+        case["scores"]["json_valid"] = 1
+    for case in b["cases"]:
+        case["scores"]["json_valid"] = 1
+    b["cases"][0].update(
+        outcome="error",
+        error_code="invalid_json",
+        task_success=0,
+        scores={"task_success": 0, "json_valid": 0},
+    )
+    assert aggregate(b, "json_valid") == {("t0", "de"): Aggregate(2 / 3, 3, 1, True)}
+    row = compare(a, b, allow=()).metrics["json_valid"]["de"]
+    assert row.n_pairs_evaluable == 1
+    assert row.pairs[0].difference == pytest.approx(-1 / 3)
+
+
 def test_consistency_has_no_task_success() -> None:
     record = _record()
     record["task"] = CONSISTENCY

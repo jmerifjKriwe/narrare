@@ -391,6 +391,94 @@ def test_channels_are_disjoint(record: c.RunRecord, tree: Path, channel: str) ->
     assert validate(record, datasets_root=tree, channel="private").verdict == "inconsistent"
 
 
+def test_validate_accepts_languages_declared_by_the_fixture_manifest(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import dataset as dataset_module
+    from scripts.ai_eval.dataset import load_dataset
+
+    registry = tmp_path / "locales.json"
+    registry.write_text(json.dumps({"locales": ["es", "de", "en"]}), encoding="utf-8")
+    monkeypatch.setattr(dataset_module, "_LOCALES_PATH", registry, raising=False)
+    root = tmp_path / "copied-fixtures"
+    shutil.copytree(tree, root)
+    manifest_path = root / "knowledge-v1/manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["languages"] = ["es", "de", "en"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    for case_path in (root / "knowledge-v1/cases" / c.EXTRACTION).glob("*.json"):
+        data = json.loads(case_path.read_text(encoding="utf-8"))
+        data["units"]["es"] = data["units"]["de"]
+        case_path.write_text(json.dumps(data), encoding="utf-8")
+    data = load_dataset(root, "knowledge-v1", task=c.EXTRACTION, split="dev", langs=("es",))
+    record = asyncio.run(
+        runner.run(
+            data,
+            FakeAdapter("empty"),
+            task=c.EXTRACTION,
+            repetitions=1,
+            variant="empty",
+            execution={
+                "kind": "fake",
+                "form": "harness",
+                "path": "empty",
+                "code_version": "unknown",
+                "stream": False,
+                "repair_retry": False,
+            },
+            declared={},
+            scorers={"domain": "1"},
+            limitations=[],
+            max_calls=0,
+        )
+    )
+    assert record["dataset"]["languages"] == ["es"]
+    assert validate(record, datasets_root=root).problems == ()
+
+
+def test_validate_requires_json_valid_for_text_bearing_portable_cases(tree: Path) -> None:
+    record = asyncio.run(
+        runner.run(
+            dataset(tree),
+            FakeAdapter("empty"),
+            task=c.EXTRACTION,
+            repetitions=1,
+            variant="empty",
+            execution={
+                "kind": "openai-compatible",
+                "form": "portable-raw",
+                "path": "empty",
+                "code_version": "unknown",
+                "stream": True,
+                "repair_retry": False,
+            },
+            declared={},
+            scorers={"domain": "1", "hygiene": "1"},
+            limitations=[],
+            max_calls=0,
+        )
+    )
+    assert all(case["answer_sha256"] is not None for case in record["cases"])
+    problems = validate(record, datasets_root=tree).problems
+    assert sum(
+        problem.startswith("missing_metric:cases[") and problem.endswith(".scores.json_valid")
+        for problem in problems
+    ) == len(record["cases"])
+    for case in record["cases"]:
+        case["scores"]["json_valid"] = 1
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert validate(record, datasets_root=tree).problems == ()
+    record["cases"][0]["answer_sha256"] = None
+    record["cases"][0]["scores"]["json_valid"] = 0
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    assert any(
+        problem.startswith("undefined_metric:") and problem.endswith(".scores.json_valid")
+        for problem in validate(record, datasets_root=tree).problems
+    )
+
+
 def test_an_oversized_export_is_refused(record: c.RunRecord, tree: Path) -> None:
     p = _project(record, tree)
     path = tree.parent / "size.json"
@@ -550,6 +638,9 @@ def test_valid_adapter_pairs_preserve_incomplete_capture(
 ) -> None:
     _quality(record)
     record["execution"].update(kind=kind, form=form)
+    if kind == "openai-compatible":
+        for item in record["cases"]:
+            item["scores"]["json_valid"] = 1
     case = record["cases"][0]
     case["calls_complete"] = False
     case["calls"][0].update(input_tokens=42, cost_usd=1.5)

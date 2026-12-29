@@ -132,6 +132,7 @@ def check_comparable(a: RunRecord, b: RunRecord, *, allow: tuple[str, ...]) -> l
 
 def _aggregate(cases: list[CaseResult], metric: str) -> Aggregate:
     success = metric == "task_success"
+    error_defined = not success and METRICS[metric].error is not None
     errors = 0
     values: list[float] = []
     for case in cases:
@@ -139,7 +140,7 @@ def _aggregate(cases: list[CaseResult], metric: str) -> Aggregate:
             errors += 1
             if success:
                 values.append(0)
-            continue
+                continue
         value = case["task_success"] if success else case["scores"].get(metric)
         if value is not None:
             values.append(value)
@@ -149,7 +150,7 @@ def _aggregate(cases: list[CaseResult], metric: str) -> Aggregate:
         fmean(values) if values else None,
         len(values),
         errors,
-        bool(values) and (success or errors == 0),
+        bool(values) and (success or errors == 0 or error_defined),
     )
 
 

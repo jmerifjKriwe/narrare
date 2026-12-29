@@ -64,10 +64,12 @@ just ai-eval run --adapter app --provider stand-in --dataset knowledge-v1 \
   --task knowledge.check-consistency --split dev --variant stand-in
 ```
 
-Both the product adapter tests and the **full** portable adapter test file
-require the repository's isolated PostgreSQL/pgvector test database service:
-the portable file also verifies request export through the app. A standalone
-replay or validation in a copy requires no test database. Copy `scripts/__init__.py`
+The product adapter tests, the **full** portable adapter test file and
+`scripts/tests/test_ai_eval_app_worker.py` require the repository's isolated
+PostgreSQL/pgvector test database service: the portable file also verifies
+request export through the app, and the worker file exercises real worker
+lifecycle and database helpers. A standalone replay or validation in a copy
+requires no test database. Copy `scripts/__init__.py`
 and `scripts/ai_eval/` into a clean directory, with no active virtual environment,
 and validate an exported public projection there:
 

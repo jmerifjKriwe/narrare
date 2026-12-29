@@ -33,6 +33,7 @@ _INTRO = (
 _SECTIONS = (
     "Technical proof",
     "Local quality runs",
+    "Published portable evidence",
     "Community self-reports — validated for consistency only",
     "Reproduced and curated — maintainer decisions",
 )
@@ -233,7 +234,11 @@ def _read_record(
             raise ValueError
     except ValueError:
         return None, ("invalid_date",)
-    if channel == "published" and data["execution"]["form"] not in (*c.PROOF_FORMS, "product"):
+    if channel == "published" and data["execution"]["form"] not in (
+        *c.PROOF_FORMS,
+        "product",
+        "portable-raw",
+    ):
         return None, ("wrong_publication_form",)
     return _Record(path, channel, key, created, data), ()
 
@@ -428,11 +433,14 @@ def _build(
                 section = _SECTIONS[0]
             elif channel == "local":
                 section = "Unpublished local runs"
+            elif channel == "published":
+                form = row.data["execution"]["form"]
+                section = _SECTIONS[2] if form == "portable-raw" else _SECTIONS[1]
             else:
-                section = _SECTIONS[1 if channel == "published" else 2]
+                section = _SECTIONS[3]
             sections[section].append((row, None))
     for entry in curated:
-        sections[_SECTIONS[3]].append((_check_decision(entry, records), entry))
+        sections[_SECTIONS[4]].append((_check_decision(entry, records), entry))
     parts = [_INTRO]
     for title, rows in sections.items():
         parts.extend(_render_section(title, rows))

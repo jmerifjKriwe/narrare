@@ -63,8 +63,19 @@ class FakeAdapter:
         elif unit.task == REWRITE:
             raw = cast("str", unit.payload["passage"])
             outcome = "unchanged"
+        elif unit.task == INTERVIEW:
+            prediction = {
+                "reply": "No proposal.",
+                "name": "",
+                "aliases": [],
+                "tags": [],
+                "content": "",
+                "relations": [],
+            }
+            raw = json.dumps({"reply": "No proposal.", "slots": {}})
+            outcome = "abstain"
         else:
-            prediction = {"reply": "No proposal."} if unit.task == INTERVIEW else {"items": []}
+            prediction = {"items": []}
             raw = json.dumps(prediction)
             outcome = "abstain"
         return UnitOutput(

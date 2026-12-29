@@ -584,7 +584,11 @@ METRICS: dict[str, MetricSpec] = {
     "tags_f1": _rate((INTERVIEW,), "ok with reference or predicted tags", Requires("tags")),
     "content_term_coverage": _rate((INTERVIEW,), "ok; lexical hint", COMPUTED),
     "json_valid": _success(
-        TASK_KEYS, "portable answer text", ok=_PORTABLE_ANSWER, abstain=_PORTABLE_ANSWER
+        TASK_KEYS,
+        "portable answer text, including parse failures",
+        ok=_PORTABLE_ANSWER,
+        error=_PORTABLE_ANSWER,
+        abstain=_PORTABLE_ANSWER,
     ),
     "answer_chars": MetricSpec(
         TASK_KEYS,

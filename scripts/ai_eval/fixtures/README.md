@@ -36,6 +36,13 @@ a separate AI session (openai/gpt-6.3-astra) independently checked the initial
 references and identified corrections. The manifest records that check under
 `independent_ai_review`. There was no human domain review or second rating.
 
+## Language declarations
+
+Each manifest declares its ordered `languages`. When the repository locale
+registry (`i18n/registry/locales.json`) is present, the declaration must be a
+registry-ordered subset of its locales. A standalone copy of `scripts/` without
+the registry uses the manifest's declared order as its language source.
+
 ## Versioning
 
 The fingerprint covers the paths and exact bytes of the manifest and case JSON

@@ -8,12 +8,10 @@ import re
 import stat
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import cast
 
 from .contract import CONSISTENCY, EXTRACTION, INTERVIEW, REWRITE, SPLITS, TASK_KEYS, CaseFacts
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 # Keep the portable tool independent of the app. A test checks domain parity.
 ENTITY_TYPES = (
@@ -26,7 +24,8 @@ ENTITY_TYPES = (
     "event",
     "generic",
 )
-_LANGUAGES = ("de", "en", "fr")
+LANGUAGE_PATTERN = r"[a-z]{2,3}(?:-[A-Za-z0-9]+)*"
+_LOCALES_PATH = Path(__file__).resolve().parents[2] / "i18n/registry/locales.json"
 _TEXT_ID = re.compile(r"[a-z]+-[0-9]{2}")
 _KNOWLEDGE_SPLITS = ("dev", "heldout")
 
@@ -80,6 +79,36 @@ def norm(text: str) -> str:
 
 def _error(file: Path, field: str, message: str) -> DatasetError:
     return DatasetError(f"{file}: {field}: {message}")
+
+
+def is_language(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(LANGUAGE_PATTERN, value) is not None
+
+
+def registry_languages() -> tuple[str, ...] | None:
+    """Read the app locale registry when present; the standalone copy falls back to manifests."""
+    try:
+        raw = _LOCALES_PATH.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise DatasetError("locales: cannot read the locale registry") from None
+    try:
+        parsed: object = json.loads(raw)
+    except ValueError:
+        raise DatasetError("locales: invalid locale registry") from None
+    if not isinstance(parsed, dict):
+        raise DatasetError("locales: invalid locale registry")
+    locales = cast("dict[str, object]", parsed).get("locales")
+    if not isinstance(locales, list):
+        raise DatasetError("locales: invalid locale registry")
+    values = cast("list[object]", locales)
+    if not values or not all(is_language(locale) for locale in values):
+        raise DatasetError("locales: invalid locale registry")
+    ordered = cast("list[str]", values)
+    if len(set(ordered)) != len(ordered):
+        raise DatasetError("locales: invalid locale registry")
+    return tuple(ordered)
 
 
 def _dataset_folder(root: Path, dataset_id: str) -> Path:
@@ -216,7 +245,15 @@ def _manifest(file: Path, data: dict[str, object], dataset_id: str) -> _Manifest
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise _error(file, "version", "expected an integer of at least one")
     languages = _strings(data.get("languages"), file, "languages")
-    if not languages or set(languages) - set(_LANGUAGES) or len(set(languages)) != len(languages):
+    if not languages or len(set(languages)) != len(languages):
+        raise _error(file, "languages", "expected distinct supported languages")
+    registry = registry_languages()
+    if registry is not None:
+        if set(languages) - set(registry):
+            raise _error(file, "languages", "expected languages from the locale registry")
+        if languages != tuple(language for language in registry if language in languages):
+            raise _error(file, "languages", "expected languages in registry order")
+    elif any(not is_language(language) for language in languages):
         raise _error(file, "languages", "expected distinct supported languages")
     tasks = tuple(_object(data.get("tasks"), file, "tasks"))
     if not tasks or any(task not in TASK_KEYS for task in tasks):

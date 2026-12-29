@@ -26,7 +26,11 @@ override, and `localhost` must resolve to loopback. Portable replay refuses
 defaults to the planned upper bound for knowledge; app rewrite requires an
 explicit limit. The runner reserves the safe call bound of each unit, and records `limit_reached` rather than starting a
 unit it cannot afford. Incomplete capture keeps its reservation and is
-reported explicitly. Unknown token counts or prices are not zeros.
+reported explicitly. Unknown token counts or prices are not zeros. For
+portable replay, `json_valid` is defined whenever an answer text exists: 1
+when its JSON parsed (including `wrong_shape`) and 0 when parsing failed
+(`invalid_json`). It is undefined only for a transport error with no answer
+text, and its totals and comparison denominator use those text-bearing cases.
 
 The product worker starts with a restricted environment, refuses an inherited
 database URL, and uses only its owned throwaway database. Its stand-in uses
@@ -49,6 +53,11 @@ and credentials. Local records under `runs/` are ignored by Git.
    app. The full file requires the isolated PostgreSQL/pgvector test database
    service because it checks request export through the app. The standalone
    copy needs no test database or model.
+
+`scripts/tests/test_ai_eval_app_worker.py` also requires the isolated
+PostgreSQL/pgvector test database service: it exercises in-process worker
+logic, including its real database lifecycle and cleanup checks. The remaining
+pure ai_eval unit suites need no database.
 
 To run standalone public validation, copy `scripts/__init__.py` and
 `scripts/ai_eval/` into a clean directory. With no active virtual environment,
@@ -106,8 +115,10 @@ Provenance follows the directory: `published/` is the project's own evidence,
 `submissions/` contains community self-reports, and `curated.json` records only
 maintainer promotions. Harness, product fake and stand-in projections always
 appear under Technical proof, wherever submitted. Product projections under
-`published/` appear under Local quality runs. Portable evidence can be a
-community self-report; it cannot substitute for a project's product run.
+`published/` appear under Local quality runs. Locally published portable
+projections appear under Published portable evidence, separate from product
+quality runs; portable evidence can also be a community self-report, but it
+cannot substitute for a project's product run.
 Promoted rows retain their original section and also appear under the separate
 maintainer decisions section.
 

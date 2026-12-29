@@ -286,6 +286,7 @@ async def _run(args: argparse.Namespace) -> int:
         split=args.split,
         langs=tuple(args.lang) if args.lang else None,
     )
+    runner.check_case_limit(data, args.task, args.repetitions)
     if args.adapter == "app":
         from .adapters.app import AppAdapter
 

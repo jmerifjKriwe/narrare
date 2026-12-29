@@ -549,6 +549,21 @@ def test_answer_evidence_controls_conditional_metrics(
     assert not any(problem.endswith(f".{metric}") for problem in issues({metric: value}, True))
 
 
+@pytest.mark.parametrize("value", [0, 1])
+def test_json_valid_is_defined_for_text_bearing_portable_errors(value: int) -> None:
+    task = "knowledge.extract-entities"
+    scores = {"task_success": 0, "json_valid": value}
+    assert (
+        score_problems(task, "error", scores, CaseFacts(), evidence={"portable_answer": True}) == []
+    )
+    assert "undefined_metric:scores.json_valid" in score_problems(
+        task, "error", scores, CaseFacts(), evidence={"portable_answer": False}
+    )
+    assert "missing_metric:scores.json_valid" in score_problems(
+        task, "error", {"task_success": 0}, CaseFacts(), evidence={"portable_answer": True}
+    )
+
+
 @pytest.mark.parametrize(
     ("task", "split", "path"),
     [

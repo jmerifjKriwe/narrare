@@ -15,13 +15,13 @@ import stat
 from contextlib import contextmanager, suppress
 from itertools import chain, combinations
 from pathlib import Path
-from random import Random
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from . import contract as c
-from .dataset import load_dataset
+from .dataset import LANGUAGE_PATTERN, is_language, load_dataset, registry_languages
 from .describe import bootstrap_interval
+from .normalize import prediction
 from .scoring import findings
 from .validate import has_secret, valid_scorer_versions, validate
 
@@ -40,6 +40,15 @@ _CHOICES = {
 }
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 _DIRECTORY_FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _rank(seed: int, purpose: str, value: str) -> bytes:
+    """Deterministic ordering rank; no PRNG and no secret material."""
+    return hashlib.sha256(f"{seed}\0{purpose}\0{value}".encode()).digest()
+
+
+def _order(seed: int, purpose: str, values: list[str]) -> list[str]:
+    return sorted(values, key=lambda value: (_rank(seed, purpose, value), value))
 
 
 class HumanError(ValueError):
@@ -183,14 +192,32 @@ def _handover(
                     if not isinstance(value, str):
                         raise ValueError("wrong_answer")
                     content = value.encode("utf-8")
-                else:
-                    value = view["result_view"]
-                    if not isinstance(value, dict):
-                        raise ValueError("wrong_result_view")
-                    content = c.canonical_json(cast("dict[str, Any]", value))
+                    if hashlib.sha256(content).hexdigest() != case["answer_sha256"]:
+                        raise ValueError("digest_mismatch")
+                    bound[case["case_id"]] = value
+                    continue
+                result_view = view.get("result_view")
+                answer = view.get("answer")
+                if isinstance(result_view, dict):
+                    value = cast("dict[str, Any]", result_view)
+                    content = c.canonical_json(value)
+                    if hashlib.sha256(content).hexdigest() != case["answer_sha256"]:
+                        raise ValueError("digest_mismatch")
+                    bound[case["case_id"]] = value
+                    continue
+                if not isinstance(answer, str):
+                    raise ValueError("wrong_result_view")
+                content = answer.encode("utf-8")
                 if hashlib.sha256(content).hexdigest() != case["answer_sha256"]:
                     raise ValueError("digest_mismatch")
-                bound[case["case_id"]] = value
+                try:
+                    parsed: object = json.loads(answer)
+                except ValueError:
+                    raise ValueError("wrong_result_view") from None
+                shaped = prediction(task, parsed)
+                if shaped is None:
+                    raise ValueError("wrong_result_view")
+                bound[case["case_id"]] = shaped[0]
     except OSError, ValueError, KeyError, RecursionError:
         # Even a missing private directory names the first required handover.
         if name == dataset.id:
@@ -310,12 +337,18 @@ def prepare_rewrite(
     incomplete = sorted(units.keys() - set(complete))
     raw_a = _handover(raw_dir_a, data, c.REWRITE, [first_a[case] for case in complete])
     raw_b = _handover(raw_dir_b, data, c.REWRITE, [first_b[case] for case in complete])
-    rng = Random(seed)  # noqa: S311 - repeatable ordering and balance, not a secret key
-    rng.shuffle(complete)
-    sides = ["a", "b"] * (len(complete) // 2)
+    # Order and balance come from SHA-256 ranks of the seed and case id.
+    complete = _order(seed, "rewrite-order", complete)
+    side_tokens = [("a", index) for index in range(len(complete) // 2)] + [
+        ("b", index) for index in range(len(complete) // 2)
+    ]
     if len(complete) % 2:
-        sides.append(rng.choice(("a", "b")))
-    rng.shuffle(sides)
+        extra = "a" if _rank(seed, "rewrite-extra", "side")[0] % 2 == 0 else "b"
+        side_tokens.append((extra, len(complete) // 2))
+    side_tokens.sort(
+        key=lambda token: (_rank(seed, "rewrite-side", f"{token[0]}:{token[1]}"), token)
+    )
+    sides = [side for side, _ in side_tokens]
     pairs: dict[str, Any] = {}
     sheet = [
         "# Blinded rewrite review\n\n"
@@ -401,7 +434,7 @@ def prepare_knowledge(run: Path, raw_dir: Path, *, n: int, seed: int, out_dir: P
     takes = _first_takes(record, ("ok", "abstain"))
     if type(n) is not int or not 1 <= n <= len(takes):
         raise HumanError("invalid_sample_size")
-    sample = Random(seed).sample(sorted(takes), n)  # noqa: S311 - repeatable sample
+    sample = _order(seed, "knowledge-sample", sorted(takes))[:n]
     cases = [takes[case_id] for case_id in sample]
     views = _handover(raw_dir, data, task, cases)
     units = {unit.case_id: unit for unit in data.units}
@@ -488,7 +521,7 @@ def _digest(value: object) -> bool:
 
 
 def _case_id(value: object) -> bool:
-    return _matches(r"[a-z]+-[0-9]{2}-(de|en|fr)", value)
+    return _matches(rf"[a-z]+-[0-9]{{2}}-{LANGUAGE_PATTERN}", value)
 
 
 def _read_key(directory: int) -> dict[str, Any]:
@@ -519,6 +552,7 @@ def _read_key(directory: int) -> dict[str, Any]:
                 or not valid_scorer_versions(run["scorers"])
             ):
                 raise ValueError("wrong_run")
+        known_languages = registry_languages()
         seen: set[str] = set()
         incomplete_ids = cast("list[str]", key["incomplete_pairs"])
         incomplete = set(incomplete_ids)
@@ -536,11 +570,15 @@ def _read_key(directory: int) -> dict[str, Any]:
             ):
                 raise ValueError("wrong_pair")
             for take in pair["takes"].values():
+                language = take["lang"]
+                valid_language = is_language(language) and (
+                    known_languages is None or language in known_languages
+                )
                 if (
                     set(take) != {"case_id", "lang", "repetition", "answer_sha256"}
                     or not _case_id(take["case_id"])
-                    or take["lang"] not in ("de", "en", "fr")
-                    or not take["case_id"].endswith("-" + take["lang"])
+                    or not valid_language
+                    or not take["case_id"].endswith("-" + language)
                     or type(take["repetition"]) is not int
                     or take["repetition"] < 1
                     or not _digest(take["answer_sha256"])

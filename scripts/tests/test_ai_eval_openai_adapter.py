@@ -325,6 +325,7 @@ async def test_a_stream_without_a_finish_frame_is_ok_with_the_closed_hint(
         assert all(case["outcome"] == "error" for case in second["cases"])
         assert all(case["error_code"] == "invalid_json" for case in second["cases"])
         assert all("incomplete_stream" not in case["hints"] for case in second["cases"])
+        assert all(case["scores"]["json_valid"] == 0 for case in second["cases"])
         valid_record(tmp_path, second)
 
 
@@ -355,7 +356,7 @@ async def test_valid_json_with_the_wrong_answer_shape_is_wrong_shape(
         [call] = case["calls"]
         assert call["outcome"] == "error"
         assert call["error_code"] == "wrong-shape"
-        assert case["scores"]["json_valid"] is None
+        assert case["scores"]["json_valid"] == 1
         assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
     portable_submission(tmp_path, record)
 
@@ -426,7 +427,7 @@ async def test_invalid_json_is_an_error_not_a_repaired_answer(tmp_path: Path) ->
         assert len(case["calls"]) == 1
         assert case["calls"][0]["outcome"] == "error"
         assert case["calls"][0]["error_code"] == "invalid-json"
-        assert case["scores"]["json_valid"] is None
+        assert case["scores"]["json_valid"] == 0
         assert case["answer_sha256"] == hashlib.sha256(answer.encode()).hexdigest()
     assert record["totals"]["error_rate"] == 1
     portable_submission(tmp_path, record)

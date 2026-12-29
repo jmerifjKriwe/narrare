@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from . import contract as c
+from . import validate
 from .adapters.base import UnitOutput
 from .dataset import case_facts
 from .scoring import Score, entities, findings, hygiene, interview
@@ -116,6 +117,11 @@ def planned_calls(dataset: Dataset, task: str, repetitions: int, adapter: Adapte
     )
 
 
+def check_case_limit(dataset: Dataset, task: str, repetitions: int) -> None:
+    if sum(u.task == task for u in dataset.units) * repetitions > validate.MAX_CASES:
+        raise ValueError("too_many_cases")
+
+
 def _conditions(adapter: Adapter, declared: dict[str, str]) -> Conditions:
     groups = deepcopy(adapter.conditions())
     for group in (groups.model, groups.settings, groups.environment):
@@ -193,8 +199,6 @@ def _score(unit: Unit, out: UnitOutput) -> Score:
     domain = SCORE_BY_TASK[unit.task](unit, out, reference)
     clean = hygiene.score(out.raw, outcome=out.outcome)
     scores = {**domain.scores, **clean.scores, **out.extra_scores}
-    if out.outcome == "error":
-        scores["json_valid"] = None
     if c.score_problems(unit.task, out.outcome, scores, case_facts(unit)):
         raise ValueError("invalid_scores")
     return Score(scores, [*out.hints, *domain.hints, *clean.hints])
@@ -288,6 +292,7 @@ async def run(
     units = [u for u in dataset.units if u.task == task]
     if not units:
         raise ValueError("empty_selection")
+    check_case_limit(dataset, task, repetitions)
     print(
         f"plan units={len(units)} repetitions={repetitions} bound={bound} "
         f"planned={planned} max_calls={max_calls}",

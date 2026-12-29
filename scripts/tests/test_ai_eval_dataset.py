@@ -22,7 +22,13 @@ def _write(file: Path, payload: dict[str, object]) -> Path:
     return file
 
 
-def _manifest(root: Path, task: str, *, confirmations: list[object] | None = None) -> Path:
+def _manifest(
+    root: Path,
+    task: str,
+    *,
+    confirmations: list[object] | None = None,
+    languages: list[str] | None = None,
+) -> Path:
     if confirmations is None:
         confirmations = [
             {
@@ -36,7 +42,9 @@ def _manifest(root: Path, task: str, *, confirmations: list[object] | None = Non
         {
             "id": "tiny",
             "version": 1,
-            "languages": ["de"] if task == REWRITE else ["de", "en"],
+            "languages": (
+                (["de"] if task == REWRITE else ["de", "en"]) if languages is None else languages
+            ),
             "tasks": {task: {}},
             "review": "single",
             "rights": {
@@ -288,6 +296,46 @@ def test_the_fingerprint_covers_manifest_and_every_case_file(tmp_path: Path) -> 
     moved = heldout.with_name("text-03.json")
     heldout.rename(moved)
     assert fingerprint(tmp_path, "tiny") != original
+
+
+def test_manifest_languages_come_from_the_locale_registry_when_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import dataset as dataset_module
+
+    registry = tmp_path / "locales.json"
+    registry.write_text(json.dumps({"locales": ["es", "de", "en"]}), encoding="utf-8")
+    monkeypatch.setattr(dataset_module, "_LOCALES_PATH", registry, raising=False)
+    _manifest(tmp_path, EXTRACT, languages=["es", "de"])
+    _case(tmp_path, EXTRACT, langs=("es", "de"))
+    data = load_dataset(tmp_path, "tiny", task=EXTRACT, split="all")
+    assert data.languages == ("es", "de")
+
+
+def test_manifest_languages_must_follow_registry_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import dataset as dataset_module
+
+    registry = tmp_path / "locales.json"
+    registry.write_text(json.dumps({"locales": ["de", "en", "fr"]}), encoding="utf-8")
+    monkeypatch.setattr(dataset_module, "_LOCALES_PATH", registry, raising=False)
+    _manifest(tmp_path, EXTRACT, languages=["en", "de"])
+    _case(tmp_path, EXTRACT, langs=("en", "de"))
+    with pytest.raises(DatasetError, match=r"manifest\.json.*languages"):
+        load_dataset(tmp_path, "tiny", task=EXTRACT, split="all")
+
+
+def test_manifest_languages_are_the_standalone_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import dataset as dataset_module
+
+    monkeypatch.setattr(dataset_module, "_LOCALES_PATH", tmp_path / "missing.json", raising=False)
+    _manifest(tmp_path, EXTRACT, languages=["es", "de"])
+    _case(tmp_path, EXTRACT, langs=("es", "de"))
+    data = load_dataset(tmp_path, "tiny", task=EXTRACT, split="all")
+    assert data.languages == ("es", "de")
 
 
 def test_the_entity_types_equal_the_app_s() -> None:

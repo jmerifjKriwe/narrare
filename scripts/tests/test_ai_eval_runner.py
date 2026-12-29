@@ -269,7 +269,7 @@ async def test_cancellation_and_invalid_bounds_stop_before_another_unit(tree: Pa
         budget.settle(1, 2, True)
 
 
-async def test_portable_extra_scores_follow_hygiene_and_json_valid_is_undefined_on_error(
+async def test_portable_extra_scores_follow_hygiene_and_json_valid_survives_text_errors(
     tree: Path,
 ):
     class Portable(Capture):
@@ -292,8 +292,28 @@ async def test_portable_extra_scores_follow_hygiene_and_json_valid_is_undefined_
     assert first["scores"]["json_valid"] == 1
     assert first["scores"]["answer_chars"] == 12
     assert first["task_success"] == 1
-    assert second["scores"]["json_valid"] is None
-    assert record["totals"]["metrics"]["json_valid"]["n_defined"] == 4
+    assert second["scores"]["json_valid"] == 0
+    assert record["totals"]["metrics"]["json_valid"]["n_defined"] == 8
+
+
+async def test_portable_json_valid_is_undefined_without_answer_text(tree: Path):
+    class Refused(Capture):
+        kind = "openai-compatible"
+        form = "portable-raw"
+
+        async def run_unit(self, unit: Unit, repetition: int) -> UnitOutput:
+            out = await super().run_unit(unit, repetition)
+            return out._replace(
+                prediction=None,
+                outcome="error",
+                error_code="refused",
+                raw=None,
+                extra_scores={},
+            )
+
+    record = await execute(dataset(tree), Refused())
+    assert all(case["scores"]["json_valid"] is None for case in record["cases"])
+    assert record["totals"]["metrics"].get("json_valid") is None
 
 
 async def test_observations_win_and_no_conditions_are_inferred(tree: Path):
@@ -575,6 +595,93 @@ async def test_filename_uses_the_run_variant_and_never_overwrites(tree: Path, tm
     assert path.name.endswith("-extract-entities-trial.json")
     with pytest.raises(FileExistsError):
         runner.write_record(record, tmp_path)
+
+
+async def test_a_run_over_max_cases_is_refused_before_adapter_or_raw_directory(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import validate as validate_module
+
+    data = dataset(tree)
+    monkeypatch.setattr(validate_module, "MAX_CASES", len(data.units) - 1)
+    raw = tmp_path / "raw"
+    raw.mkdir(mode=0o700)
+    cap = Capture()
+    with pytest.raises(ValueError, match="too_many_cases"):
+        await runner.run(
+            data,
+            cap,
+            task=EXTRACTION,
+            repetitions=1,
+            variant="trial",
+            execution={
+                "kind": cap.kind,
+                "form": cap.form,
+                "path": cap.path,
+                "code_version": "test",
+                "stream": False,
+                "repair_retry": False,
+            },
+            declared={},
+            scorers={"domain": "1"},
+            limitations=[],
+            keep_raw=raw,
+            max_calls=16,
+        )
+    assert cap.started == []
+    assert list(raw.iterdir()) == []
+
+
+def test_cli_refuses_too_many_cases_before_starting_the_app_adapter(
+    tree: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.ai_eval import validate as validate_module
+    from scripts.ai_eval.adapters.app import AppAdapter
+
+    monkeypatch.setattr(validate_module, "MAX_CASES", 3)
+    started: list[bool] = []
+
+    def enter(_self: AppAdapter) -> AppAdapter:
+        started.append(True)
+        raise RuntimeError("adapter_started")
+
+    monkeypatch.setattr(AppAdapter, "__enter__", enter)
+    raw = tmp_path / "raw"
+    raw.mkdir(mode=0o700)
+    out = tmp_path / "out"
+    assert (
+        cli.main(
+            [
+                "run",
+                "--dataset",
+                "knowledge-v1",
+                "--task",
+                EXTRACTION,
+                "--split",
+                "dev",
+                "--adapter",
+                "app",
+                "--provider",
+                "fake",
+                "--variant",
+                "empty",
+                "--repetitions",
+                "1",
+                "--keep-raw",
+                str(raw),
+                "--out",
+                str(out),
+            ]
+        )
+        == 2
+    )
+    assert started == []
+    assert capsys.readouterr().err.strip() == "refused"
+    assert list(raw.iterdir()) == []
+    assert not out.exists()
 
 
 def test_raw_collision_fails_before_invocation_and_record_write(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 import stat
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from scripts.ai_eval.validate import validate_file
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Any
 
 FIXTURES = runner.repository_root() / "scripts/ai_eval/fixtures"
 ANSWER = (
@@ -178,6 +180,98 @@ async def two_runs(tmp_path: Path) -> tuple[Run, Run]:
         await sample(tmp_path, "alpha", c.REWRITE, repetitions=3),
         await sample(tmp_path, "beta", c.REWRITE, repetitions=3),
     )
+
+
+async def portable_knowledge(parent: Path, name: str = "portable", task: str = c.EXTRACTION) -> Run:
+    from app.kernel.testing.vendor import chat_vendor
+    from scripts.ai_eval.adapters.openai_compatible import OpenAICompatibleAdapter
+
+    raw = private(parent, f"{name}-raw")
+    answer = '{"reply":"No proposal.","slots":{}}' if task == c.INTERVIEW else '{"items":[]}'
+    data = load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev", langs=("en",))
+    with chat_vendor() as vendor:
+        vendor.set_answer(answer)
+        record = await OpenAICompatibleAdapter(vendor.base_url, "synthetic-model").run(
+            data,
+            repetitions=1,
+            variant="portable",
+            code_version="test",
+            declared={},
+            scorers={"domain": "1", "hygiene": "1"},
+            max_calls=len(data.units),
+            keep_raw=raw,
+        )
+    path = runner.write_record(record, parent)
+    assert not validate_file(path, datasets_root=FIXTURES).problems
+    return Run(path, raw, record)
+
+
+async def product_knowledge(parent: Path, name: str = "product", task: str = c.EXTRACTION) -> Run:
+    raw = private(parent, f"{name}-raw")
+    data = load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev", langs=("en",))
+    with AppAdapter(task, provider="fake") as adapter:
+        record = await adapter.run(
+            data,
+            repetitions=1,
+            variant=name,
+            code_version="test",
+            declared={},
+            scorers={"domain": "1", "hygiene": "1"},
+            max_calls=runner.planned_calls(data, task, 1, adapter),
+            keep_raw=raw,
+        )
+    assert adapter.database_dropped
+    path = runner.write_record(record, parent)
+    assert not validate_file(path, datasets_root=FIXTURES).problems
+    return Run(path, raw, record)
+
+
+@pytest.mark.parametrize("task", [c.EXTRACTION, c.CONSISTENCY, c.INTERVIEW])
+@pytest.mark.parametrize("adapter_kind", ["fake", "product", "portable"])
+async def test_prepare_knowledge_positive_chain_for_every_adapter(
+    tmp_path: Path, task: str, adapter_kind: str
+) -> None:
+    suffix = task.split(".")[-1]
+    if adapter_kind == "fake":
+        run = await sample(tmp_path, f"fake-{suffix}", task)
+    elif adapter_kind == "product":
+        run = await product_knowledge(tmp_path, f"product-{suffix}", task)
+    else:
+        run = await portable_knowledge(tmp_path, f"portable-{suffix}", task)
+    prepared = human.prepare_knowledge(
+        run.file,
+        run.raw,
+        n=1,
+        seed=2,
+        out_dir=private(tmp_path, f"review-{adapter_kind}-{suffix}"),
+    )
+    sheet = (prepared / "sheet-1.md").read_text()
+    assert "# Knowledge scoring check" in sheet
+    assert "## p01" in sheet
+
+
+async def test_a_portable_knowledge_run_reaches_the_check_sheet(tmp_path: Path) -> None:
+    run = await portable_knowledge(tmp_path)
+    handover = read(run.handover())
+    assert handover["result_view"] is None
+    assert handover["answer"] == '{"items":[]}'
+    prepared = human.prepare_knowledge(
+        run.file, run.raw, n=1, seed=2, out_dir=private(tmp_path, "review")
+    )
+    sheet = (prepared / "sheet-1.md").read_text()
+    assert "Result view" in sheet
+    assert '"items": []' in sheet
+
+
+async def test_a_portable_handover_still_binds_its_raw_digest(tmp_path: Path) -> None:
+    run = await portable_knowledge(tmp_path)
+    for index in range(len(run.record["cases"])):
+        handover = run.handover(index)
+        take = read(handover)
+        take["answer"] = '{"items": []}'
+        put(handover, take)
+    with pytest.raises(human.HumanError, match=r"invalid_handover: ext-[0-9]{2}-en-r1\.json"):
+        human.prepare_knowledge(run.file, run.raw, n=1, seed=2, out_dir=private(tmp_path, "review"))
 
 
 def replace_take(run: Run, index: int, *, answer: str | None = None) -> None:
@@ -421,8 +515,21 @@ def test_a_consistency_result_view_reaches_the_check_sheet(
 def test_sides_are_balanced_and_reproducible(tmp_path: Path, two_runs: tuple[Run, Run]) -> None:
     one = prepare(tmp_path, two_runs, raters=2)
     two = prepare(tmp_path, two_runs, name="second")
+    other_seed = prepare(tmp_path, two_runs, name="other-seed", seed=73)
     sides = [pair["left"] for pair in read(one / "key.json")["pairs"].values()]
     assert sides.count("a") == sides.count("b") == 5
+    mapping = {
+        pair["takes"]["a"]["case_id"]: pair["left"]
+        for pair in read(one / "key.json")["pairs"].values()
+    }
+    assert mapping == {
+        pair["takes"]["a"]["case_id"]: pair["left"]
+        for pair in read(two / "key.json")["pairs"].values()
+    }
+    assert mapping != {
+        pair["takes"]["a"]["case_id"]: pair["left"]
+        for pair in read(other_seed / "key.json")["pairs"].values()
+    }
     sheets = [
         (path / name).read_text()
         for path, name in (
@@ -675,6 +782,45 @@ async def test_unknown_run_hint_is_refused_before_sheet_creation(tmp_path: Path)
         human.prepare_knowledge(run.file, run.raw, n=1, seed=3, out_dir=out)
     assert planted not in str(denied.value)
     assert not list(out.iterdir())
+
+
+def test_key_accepts_a_registry_language_outside_the_old_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ai_eval import dataset as dataset_module
+
+    registry = tmp_path / "locales.json"
+    registry.write_text(json.dumps({"locales": ["es", "de", "en", "fr"]}), encoding="utf-8")
+    monkeypatch.setattr(dataset_module, "_LOCALES_PATH", registry, raising=False)
+    directory = private(tmp_path, "key")
+    key: dict[str, Any] = {
+        "task": c.EXTRACTION,
+        "raters": 1,
+        "runs": {"a": {"sha256": "a" * 64, "scorers": {"domain": "1"}}},
+        "dataset_sha256": "b" * 64,
+        "sheet_nonce": "c" * 64,
+        "pairs": {
+            "p01.1": {
+                "takes": {
+                    "a": {
+                        "case_id": "text-01-es",
+                        "lang": "es",
+                        "repetition": 1,
+                        "answer_sha256": "d" * 64,
+                    }
+                }
+            }
+        },
+        "incomplete_pairs": [],
+        "errors": {"a": 0},
+    }
+    put(directory / "key.json", key)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        parsed = human._read_key(fd)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        os.close(fd)
+    assert parsed == key
 
 
 @pytest.mark.parametrize("difference", ["seed", "runs"])

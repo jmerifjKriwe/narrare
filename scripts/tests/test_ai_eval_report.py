@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 PROOF = "Technical proof"
 QUALITY = "Local quality runs"
+PORTABLE = "Published portable evidence"
 COMMUNITY = "Community self-reports — validated for consistency only"
 CURATED = "Reproduced and curated — maintainer decisions"
 
@@ -315,7 +316,7 @@ def test_provenance_follows_the_directory(records: Records) -> None:
     assert path.name not in _section(public, QUALITY)
 
 
-def test_the_report_keeps_the_four_sections_apart(records: Records) -> None:
+def test_the_report_keeps_the_sections_apart(records: Records) -> None:
     record = records.record()
     basis = records.publish(record, "project")
     subject = records.publish(record, "community", "submissions")
@@ -325,6 +326,7 @@ def test_the_report_keeps_the_four_sections_apart(records: Records) -> None:
     assert [line[3:] for line in report.splitlines() if line.startswith("## ")] == [
         PROOF,
         QUALITY,
+        PORTABLE,
         COMMUNITY,
         CURATED,
     ]
@@ -335,6 +337,27 @@ def test_the_report_keeps_the_four_sections_apart(records: Records) -> None:
     assert subject.name in _section(report, CURATED)
     assert "Maintainer" in _section(report, CURATED)
     assert subject.name not in _section(report, QUALITY)
+
+
+def test_published_portable_evidence_has_its_own_section(records: Records) -> None:
+    record = records.record(form="harness")
+    record["execution"].update(
+        kind="openai-compatible", form="portable-raw", stream=True, repair_retry=False
+    )
+    for case in record["cases"]:
+        case["scores"]["json_valid"] = 1
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+    path = records.publish(record, "portable")
+    report = records.render()
+    portable = _section(report, PORTABLE)
+    assert path.name in portable
+    assert "published" in portable
+    assert "portable-raw" in portable
+    assert path.name not in _section(report, QUALITY)
+    assert path.name not in _section(report, COMMUNITY)
+    assert path.name not in _section(report, PROOF)
+    assert "Rejected files" not in report
 
 
 def test_a_fake_provider_run_appears_under_technical_proof(records: Records) -> None:

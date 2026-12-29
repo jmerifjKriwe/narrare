@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from . import contract as c
-from .dataset import DatasetError, case_facts, fingerprint, load_dataset
+from .dataset import LANGUAGE_PATTERN, DatasetError, case_facts, fingerprint, load_dataset
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -140,7 +140,37 @@ _server_version = _optional(
 _schema_revision = _optional(_pattern(r"[0-9][0-9A-Za-z._-]{0,31}|[a-fA-F0-9]{1,32}"))
 _hardware_class = ("cpu", "gpu", "unknown").__contains__
 _number = _optional(math.isfinite)
-_LANGS = ("de", "en", "fr")
+_language = _pattern(LANGUAGE_PATTERN)
+_CASE_ID = re.compile(rf"(?P<text>[a-z]+-[0-9]{{2}})-(?P<lang>{LANGUAGE_PATTERN})")
+
+
+def _languages(value: object, allowed: frozenset[str] | None = None) -> bool:
+    if not isinstance(value, list):
+        return False
+    items = cast("list[object]", value)
+    return bool(items) and all(
+        _language(item) and (allowed is None or item in allowed) for item in items
+    )
+
+
+def _case_id(value: object, allowed: frozenset[str] | None = None) -> bool:
+    if not isinstance(value, str) or not _safe(value):
+        return False
+    match = _CASE_ID.fullmatch(value)
+    return match is not None and (allowed is None or match.group("lang") in allowed)
+
+
+def _language_rule(allowed: frozenset[str], rule: str) -> Rule:
+    def check(item: object) -> bool:
+        if rule == "dataset.languages":
+            return _languages(item, allowed)
+        if rule == "cases[].lang":
+            return _language(item) and isinstance(item, str) and item in allowed
+        return _case_id(item, allowed)
+
+    return check
+
+
 EXPORT_PATTERNS: dict[str, Rule] = {
     "schema": lambda n: n == c.PUBLIC_SCHEMA,
     "created": _utc,
@@ -148,7 +178,7 @@ EXPORT_PATTERNS: dict[str, Rule] = {
     "dataset.version": _positive,
     "dataset.sha256": _hex,
     "dataset.split": c.SPLITS.__contains__,
-    "dataset.languages": lambda xs: bool(xs) and all(x in _LANGS for x in xs),
+    "dataset.languages": _languages,
     "dataset.texts": _count,
     "dataset.units": _count,
     "task": c.TASK_KEYS.__contains__,
@@ -181,9 +211,9 @@ EXPORT_PATTERNS: dict[str, Rule] = {
     "repetitions": _positive,
     "scorers": valid_scorer_versions,
     "public_key": _hex,
-    "cases[].case_id": _pattern("[a-z]+-[0-9]{2}-(de|en|fr)"),
+    "cases[].case_id": _case_id,
     "cases[].text_id": _pattern("[a-z]+-[0-9]{2}"),
-    "cases[].lang": _LANGS.__contains__,
+    "cases[].lang": _language,
     "cases[].repetition": _positive,
     "cases[].outcome": c.OUTCOMES.__contains__,
     "cases[].error_code": _optional(c.ERROR_CODES.__contains__),
@@ -291,7 +321,14 @@ def check_run_metadata(note: str, declared: dict[str, str]) -> None:
         raise InvalidRecordError(", ".join(problems))
 
 
-def _content(data: dict[str, Any], *, public: bool, prefix: str = "", path: str = "") -> list[str]:
+def _content(
+    data: dict[str, Any],
+    *,
+    public: bool,
+    prefix: str = "",
+    path: str = "",
+    allowed_languages: frozenset[str] | None = None,
+) -> list[str]:
     problems: list[str] = []
     rules = EXPORT_PATTERNS if public else _LOCAL_CONTENT
     for key, value in data.items():
@@ -309,12 +346,19 @@ def _content(data: dict[str, Any], *, public: bool, prefix: str = "", path: str 
                         public=public,
                         prefix=rule + ".*.",
                         path=f"{field}.{_metric(metric)}.",
+                        allowed_languages=allowed_languages,
                     )
                 )
         elif rule in ("cases", "cases[].calls"):
             for i, item in enumerate(value):
                 problems.extend(
-                    _content(item, public=public, prefix=rule + "[].", path=f"{field}[{i}].")
+                    _content(
+                        item,
+                        public=public,
+                        prefix=rule + "[].",
+                        path=f"{field}[{i}].",
+                        allowed_languages=allowed_languages,
+                    )
                 )
         elif key == "origin":
             for name, origin in value.items():
@@ -331,10 +375,23 @@ def _content(data: dict[str, Any], *, public: bool, prefix: str = "", path: str 
                     public=public,
                     prefix=rule + ".",
                     path=field + ".",
+                    allowed_languages=allowed_languages,
                 )
             )
         else:
-            problems.extend(_value_problems(field, cast("object", value), rules.get(rule)))
+            leaf = rules.get(rule)
+            if (
+                public
+                and allowed_languages is not None
+                and rule
+                in (
+                    "dataset.languages",
+                    "cases[].lang",
+                    "cases[].case_id",
+                )
+            ):
+                leaf = _language_rule(allowed_languages, rule)
+            problems.extend(_value_problems(field, cast("object", value), leaf))
     return problems
 
 
@@ -446,14 +503,26 @@ def _checks(record: c.RunRecord, root: Path, public: bool) -> list[str]:
     execution = record["execution"]
     if execution["form"] not in _ADAPTER_FORMS.get(execution["kind"], ()):
         problems.append("wrong_form:execution.form")
-    problems.extend(_content(cast("dict[str, Any]", record), public=public))
+    problems.extend(
+        _content(
+            cast("dict[str, Any]", record),
+            public=public,
+            allowed_languages=frozenset(data.languages),
+        )
+    )
     if len(record["cases"]) > MAX_CASES:
         problems.append("too_many:cases")
     if public and len(c.canonical_json(record)) > MAX_EXPORT_BYTES:
         problems.append("too_large:$")
+    portable = execution["kind"] == "openai-compatible" and execution["form"] == "portable-raw"
     for i, case in enumerate(record["cases"]):
         if unit := units.get(case["case_id"]):
-            for issue in c.score_problems(task, case["outcome"], case["scores"], case_facts(unit)):
+            evidence = {
+                "portable_answer": portable and case["answer_sha256"] is not None,
+            }
+            for issue in c.score_problems(
+                task, case["outcome"], case["scores"], case_facts(unit), evidence=evidence
+            ):
                 code, path = issue.split(":", 1)
                 problems.append(f"{code}:cases[{i}].{path}")
     return problems
