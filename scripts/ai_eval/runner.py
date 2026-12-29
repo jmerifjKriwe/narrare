@@ -31,13 +31,17 @@ def _items(out: UnitOutput) -> list[Row] | None:
     return cast("list[Row] | None", (out.prediction or {}).get("items"))
 
 
+def _rewrite_score(_unit: Unit, _out: UnitOutput, _ref: Row) -> Score:
+    return Score({}, [])
+
+
 SCORE_BY_TASK: dict[str, Callable[[Unit, UnitOutput, Row], Score]] = {
     c.EXTRACTION: lambda _, out, ref: entities.score(_items(out), ref, outcome=out.outcome),
     c.CONSISTENCY: lambda unit, out, ref: findings.score(
         _items(out), ref, cast("list[str]", unit.payload["bodies"]), outcome=out.outcome
     ),
     c.INTERVIEW: lambda _, out, ref: interview.score(out.prediction, ref, outcome=out.outcome),
-    c.REWRITE: lambda *_: Score({}, []),
+    c.REWRITE: _rewrite_score,
 }
 
 
