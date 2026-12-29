@@ -660,7 +660,7 @@ describe("the CRUD round-trips through the page", () => {
     // A plain-string className once left the literal „${FOCUS}" standing
     // where the ring classes belong.
     expect(placeholder.className).toContain("focus-visible:ring-2");
-    expect(placeholder.className).not.toContain("${FOCUS}");
+    expect(placeholder.className).not.toContain(`\${FOCUS}`);
   });
 
   it("a card opens the edit; the remove hands off to the confirm and DELETEs", async () => {

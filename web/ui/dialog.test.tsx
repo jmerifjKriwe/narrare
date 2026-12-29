@@ -41,6 +41,139 @@ function Harness({ onCloseSpy }: { onCloseSpy?: () => void }) {
   );
 }
 
+// The harnesses the focus cases render — module-scope components (one type
+// across rerenders; Biome noComponentHookFactories).
+function SurvivorHarness() {
+  const [open, setOpen] = useState(false);
+  const retiredRef = useRef(true);
+  return (
+    <>
+      <button type="button" id="gone" onClick={() => setOpen(true)}>weg</button>
+      <button type="button" id="survivor">bleibt</button>
+      {open && (
+        <Dialog
+          title="T"
+          closeLabel="Schließen"
+          onClose={() => setOpen(false)}
+          openerId="gone"
+          survivorFocusId="survivor"
+          retiredRef={retiredRef}
+        >
+          <button type="button">drinnen</button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function SuspendHarness({ suspended, onClose }: { suspended: boolean; onClose: () => void }) {
+  const firstRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <>
+      <button type="button" id="elsewhere">anderswo</button>
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={onClose}
+        suspended={suspended}
+        panelTestId="suspended-panel"
+        initialFocusRef={firstRef}
+      >
+        <button type="button" ref={firstRef}>innen</button>
+        <button type="button">zwei</button>
+      </Dialog>
+    </>
+  );
+}
+
+function TabHarness({ suspended, onClose }: { suspended: boolean; onClose: () => void }) {
+  return (
+    <Dialog title="T" closeLabel="Schließen" onClose={onClose} suspended={suspended}>
+      <button type="button">erster</button>
+      <button type="button">zwei</button>
+    </Dialog>
+  );
+}
+
+function LandingHarness({ landingScroll }: { landingScroll?: boolean }) {
+  const firstRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <Dialog
+      title="T"
+      closeLabel="Schließen"
+      onClose={vi.fn()}
+      initialFocusRef={firstRef}
+      {...(landingScroll !== undefined ? { landingScroll } : {})}
+    >
+      <button type="button" ref={firstRef}>innen</button>
+    </Dialog>
+  );
+}
+
+function ReturnHarness() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" id="opener">öffner</button>
+      <button type="button" id="target">ziel</button>
+      {open && (
+        <Dialog
+          title="T"
+          closeLabel="Schließen"
+          onClose={() => setOpen(false)}
+          openerId="opener"
+          returnFocusId={() => "target"}
+        >
+          <button type="button">innen</button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function NullReturnHarness() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" id="opener">öffner</button>
+      <button type="button" id="target">ziel</button>
+      {open && (
+        <Dialog
+          title="T"
+          closeLabel="Schließen"
+          onClose={() => setOpen(false)}
+          openerId="opener"
+          returnFocusId={() => null}
+        >
+          <button type="button">innen</button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function LatestReturnHarness({ targetId }: { targetId: string }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" id="opener">öffner</button>
+      <button type="button" id="target-a">ziel a</button>
+      <button type="button" id="target-b">ziel b</button>
+      {open && (
+        <Dialog
+          title="T"
+          closeLabel="Schließen"
+          onClose={() => setOpen(false)}
+          openerId="opener"
+          returnFocusId={() => targetId}
+        >
+          <button type="button">innen</button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 describe("Dialog", () => {
   it("labels itself by its heading and describes itself by its body", () => {
     render(<Harness />);
@@ -179,28 +312,6 @@ describe("Dialog", () => {
   });
 
   it("a retired opener returns focus to the survivor, not the body", () => {
-    function SurvivorHarness() {
-      const [open, setOpen] = useState(false);
-      const retiredRef = useRef(true);
-      return (
-        <>
-          <button type="button" id="gone" onClick={() => setOpen(true)}>weg</button>
-          <button type="button" id="survivor">bleibt</button>
-          {open && (
-            <Dialog
-              title="T"
-              closeLabel="Schließen"
-              onClose={() => setOpen(false)}
-              openerId="gone"
-              survivorFocusId="survivor"
-              retiredRef={retiredRef}
-            >
-              <button type="button">drinnen</button>
-            </Dialog>
-          )}
-        </>
-      );
-    }
     render(<SurvivorHarness />);
     fireEvent.click(screen.getByRole("button", { name: "weg" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -613,31 +724,12 @@ describe("Dialog", () => {
 
   it("suspended stands the trap down, inerts the panel, hides the scrim, and re-lands on unsuspend without a return", () => {
     const onClose = vi.fn();
-    function SuspendHarness({ suspended }: { suspended: boolean }) {
-      const firstRef = useRef<HTMLButtonElement | null>(null);
-      return (
-        <>
-          <button type="button" id="elsewhere">anderswo</button>
-          <Dialog
-            title="T"
-            closeLabel="Schließen"
-            onClose={onClose}
-            suspended={suspended}
-            panelTestId="suspended-panel"
-            initialFocusRef={firstRef}
-          >
-            <button type="button" ref={firstRef}>innen</button>
-            <button type="button">zwei</button>
-          </Dialog>
-        </>
-      );
-    }
-    const { rerender } = render(<SuspendHarness suspended={false} />);
+    const { rerender } = render(<SuspendHarness suspended={false} onClose={onClose} />);
     const inside = screen.getByRole("button", { name: "innen" });
     expect(document.activeElement).toBe(inside);
     const elsewhere = screen.getByRole("button", { name: "anderswo" });
     elsewhere.focus();
-    rerender(<SuspendHarness suspended />);
+    rerender(<SuspendHarness suspended onClose={onClose} />);
     // While suspended the scrim is aria-hidden, so the panel leaves the
     // accessibility tree and is addressed by its testid instead of a role.
     const panel = screen.getByTestId("suspended-panel");
@@ -650,7 +742,7 @@ describe("Dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.mouseDown(scrim);
     expect(onClose).not.toHaveBeenCalled();
-    rerender(<SuspendHarness suspended={false} />);
+    rerender(<SuspendHarness suspended={false} onClose={onClose} />);
     expect(screen.getByTestId("suspended-panel").hasAttribute("inert")).toBe(false);
     expect(scrim.getAttribute("aria-hidden")).toBeNull();
     expect(document.activeElement).toBe(inside);
@@ -658,29 +750,21 @@ describe("Dialog", () => {
 
   it("while suspended, Tab does not wrap into the panel (trap stood down)", () => {
     const onClose = vi.fn();
-    function TabHarness({ suspended }: { suspended: boolean }) {
-      return (
-        <Dialog title="T" closeLabel="Schließen" onClose={onClose} suspended={suspended}>
-          <button type="button">erster</button>
-          <button type="button">zwei</button>
-        </Dialog>
-      );
-    }
-    const { rerender } = render(<TabHarness suspended={false} />);
+    const { rerender } = render(<TabHarness suspended={false} onClose={onClose} />);
     const last = screen.getByRole("button", { name: "zwei" });
     // Captured before suspending: while suspended the scrim is aria-hidden,
     // so the panel leaves role queries (addressed by element ref instead).
     const first = screen.getByRole("button", { name: "erster" });
     last.focus();
-    rerender(<TabHarness suspended />);
+    rerender(<TabHarness suspended onClose={onClose} />);
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(last);
     // Backwards direction: unsuspending re-lands on the first content
     // control; suspending again must not let Shift+Tab wrap out of it.
     // (Focusing into the inert panel directly is a no-op, by design.)
-    rerender(<TabHarness suspended={false} />);
+    rerender(<TabHarness suspended={false} onClose={onClose} />);
     expect(document.activeElement).toBe(first);
-    rerender(<TabHarness suspended />);
+    rerender(<TabHarness suspended onClose={onClose} />);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(first);
   });
@@ -692,20 +776,6 @@ describe("Dialog", () => {
       calls.push({ el: this, options });
       return original.call(this, options);
     });
-    function LandingHarness({ landingScroll }: { landingScroll?: boolean }) {
-      const firstRef = useRef<HTMLButtonElement | null>(null);
-      return (
-        <Dialog
-          title="T"
-          closeLabel="Schließen"
-          onClose={vi.fn()}
-          initialFocusRef={firstRef}
-          {...(landingScroll !== undefined ? { landingScroll } : {})}
-        >
-          <button type="button" ref={firstRef}>innen</button>
-        </Dialog>
-      );
-    }
     try {
       const first = render(<LandingHarness />);
       const inside = screen.getByRole("button", { name: "innen" });
@@ -722,26 +792,6 @@ describe("Dialog", () => {
   });
 
   it("returnFocusId outranks the opener at unmount", () => {
-    function ReturnHarness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <>
-          <button type="button" id="opener">öffner</button>
-          <button type="button" id="target">ziel</button>
-          {open && (
-            <Dialog
-              title="T"
-              closeLabel="Schließen"
-              onClose={() => setOpen(false)}
-              openerId="opener"
-              returnFocusId={() => "target"}
-            >
-              <button type="button">innen</button>
-            </Dialog>
-          )}
-        </>
-      );
-    }
     render(<ReturnHarness />);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -749,53 +799,12 @@ describe("Dialog", () => {
   });
 
   it("returnFocusId returning null falls through to the opener", () => {
-    function NullReturnHarness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <>
-          <button type="button" id="opener">öffner</button>
-          <button type="button" id="target">ziel</button>
-          {open && (
-            <Dialog
-              title="T"
-              closeLabel="Schließen"
-              onClose={() => setOpen(false)}
-              openerId="opener"
-              returnFocusId={() => null}
-            >
-              <button type="button">innen</button>
-            </Dialog>
-          )}
-        </>
-      );
-    }
     render(<NullReturnHarness />);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "öffner" }));
   });
 
   it("a fresh returnFocusId identity never moves focus; unmount uses the latest callback", () => {
-    function LatestReturnHarness({ targetId }: { targetId: string }) {
-      const [open, setOpen] = useState(true);
-      return (
-        <>
-          <button type="button" id="opener">öffner</button>
-          <button type="button" id="target-a">ziel a</button>
-          <button type="button" id="target-b">ziel b</button>
-          {open && (
-            <Dialog
-              title="T"
-              closeLabel="Schließen"
-              onClose={() => setOpen(false)}
-              openerId="opener"
-              returnFocusId={() => targetId}
-            >
-              <button type="button">innen</button>
-            </Dialog>
-          )}
-        </>
-      );
-    }
     const { rerender } = render(<LatestReturnHarness targetId="target-a" />);
     const inside = screen.getByRole("button", { name: "innen" });
     expect(document.activeElement).toBe(inside);

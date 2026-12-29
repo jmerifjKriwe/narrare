@@ -47,6 +47,7 @@ export function StatisticsBooks({
         </select>
       </label>
       <div
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
         tabIndex={0}
         className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
       >

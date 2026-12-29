@@ -958,7 +958,8 @@ describe("the scene drill-in", () => {
       ),
     );
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
-    const body = (call?.[1] as { body: { scenes: { id: string; purpose: string; beats: string[] }[] } }).body;
+    const callInit = call?.[1] as { body: { scenes: { id: string; purpose: string; beats: string[] }[] } };
+    const body = callInit.body;
     expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-1", "s-2-2"]);
     expect(body.scenes[0]!.purpose).toBe("Die Isolation des Außenpostens zeigen.");
     expect(body.scenes[0]!.beats).toContain("Dritter Beat");
@@ -982,7 +983,8 @@ describe("the scene drill-in", () => {
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
-    const body = (call?.[1] as { body: { scenes: { id: string; title: string }[] } }).body;
+    const callInit = call?.[1] as { body: { scenes: { id: string; title: string }[] } };
+    const body = callInit.body;
     expect(body.scenes).toHaveLength(2);
     expect(body.scenes.map((scene) => scene.id)).not.toContain("s-2-1");
     const added = body.scenes.find((scene) => scene.id !== "s-2-2");
@@ -1026,7 +1028,8 @@ describe("the scene drill-in", () => {
     const overwrite = api.PUT.mock.calls.find(
       ([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
     );
-    expect((overwrite?.[1] as { body: { expected_version?: string } }).body.expected_version).toBeUndefined();
+    const callInit = overwrite?.[1] as { body: { expected_version?: string } };
+    expect(callInit.body.expected_version).toBeUndefined();
   });
 
   it("the conflict's fresh load adopts the server's copy and drops the draft", async () => {
@@ -1157,7 +1160,8 @@ describe("the review fixes", () => {
     const call = api.PUT.mock.calls.find(
       ([p]) => p === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
     );
-    expect((call?.[1] as { body: { expected_version?: string } }).body.expected_version).toBe(
+    const callInit = call?.[1] as { body: { expected_version?: string } };
+    expect(callInit.body.expected_version).toBe(
       "2026-11-19T10:00:00Z",
     );
 
@@ -1420,7 +1424,8 @@ describe("the review fixes, second round", () => {
       ).toBe(true),
     );
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
-    const body = (call?.[1] as { body: { scenes: { id: string }[] } }).body;
+    const callInit = call?.[1] as { body: { scenes: { id: string }[] } };
+    const body = callInit.body;
     const added = body.scenes.find((scene) => scene.id !== "s-2-1" && scene.id !== "s-2-2");
     // Bytes 0..15 with the v4/variant bits set read as exactly this UUID.
     expect(added?.id).toBe("00010203-0405-4607-8809-0a0b0c0d0e0f");
@@ -1663,8 +1668,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
         path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes" &&
         (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2",
     );
-    return (call?.[1] as { body: { scenes: { id: string; scene_id?: string | null; title: string; confirm_link?: boolean }[] } })
-      .body.scenes;
+    const callInit = call?.[1] as { body: { scenes: { id: string; scene_id?: string | null; title: string; confirm_link?: boolean }[] } };
+    return callInit.body.scenes;
   }
 
   it("the chapter card counts written scenes and the plan progress", async () => {
@@ -2085,8 +2090,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
         path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes" &&
         (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2",
     );
-    const last = (calls.at(-1)?.[1] as { body: { scenes: { title: string; scene_id?: string | null }[] } })
-      .body.scenes;
+    const callInit = calls.at(-1)?.[1] as { body: { scenes: { title: string; scene_id?: string | null }[] } };
+    const last = callInit.body.scenes;
     expect(last[0]!.title).toBe("Plan aus der Struktur");
     expect(last[0]!.scene_id).toBeNull();
   });

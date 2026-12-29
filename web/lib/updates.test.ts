@@ -45,11 +45,16 @@ function freshClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-/** The app's own provider shape: one client, the hook's real defaults. */
+/** The app's own provider shape: one client, the hook's real defaults. The
+ *  client rides a module-level slot so the wrapper component itself stands at
+ *  module scope (one component type, whatever the test hands in). */
+let wrapperClient: QueryClient;
+function Wrapper({ children }: { children: ReactNode }) {
+  return createElement(QueryClientProvider, { client: wrapperClient }, children);
+}
 function wrapperFor(queryClient: QueryClient) {
-  return function Wrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client: queryClient }, children);
-  };
+  wrapperClient = queryClient;
+  return Wrapper;
 }
 
 afterEach(() => {

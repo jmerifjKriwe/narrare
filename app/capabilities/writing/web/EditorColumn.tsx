@@ -724,6 +724,7 @@ export function EditorColumn({
           padding clears the floating prompt bar when a scene stands, so
           the card foot stays reachable behind it. */}
       <div
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
         tabIndex={0}
         className={`flex flex-1 justify-center overflow-y-auto px-3 pt-4 sm:px-6 sm:pt-7 ${entry !== null ? "pb-36" : "pb-16"}`}
       >

@@ -105,7 +105,7 @@ describe("queueCleanup", () => {
     let calls = 0;
     const operation = vi.fn(async () => {
       calls += 1;
-      return calls < 2 ? false : true;
+      return calls >= 2;
     });
     queueCleanup(operation);
     await vi.waitFor(() => expect(calls).toBe(1));

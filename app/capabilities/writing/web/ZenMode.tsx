@@ -359,10 +359,9 @@ export function ZenMode({
           {/* The pomodoro — session-only (design §12): pause/resume as
               drafted, the reset the design's start/pause/reset contract
               (§6.5) names; the round draws no reset key of its own. */}
-          <div
-            role="group"
+          <fieldset
             aria-label={t("writing.workspace.zen.timer.label")}
-            className="flex items-center gap-2 rounded-[var(--radius-control)] border border-border/60 bg-card/70 px-2.5 py-1.5 shadow-card backdrop-blur-md"
+            className="min-w-0 flex items-center gap-2 rounded-[var(--radius-control)] border border-border/60 bg-card/70 px-2.5 py-1.5 shadow-card backdrop-blur-md"
           >
             <button
               type="button"
@@ -383,7 +382,7 @@ export function ZenMode({
             >
               <Icon name="refresh" size={12} />
             </button>
-          </div>
+          </fieldset>
         </div>
       </header>
 
@@ -473,10 +472,9 @@ export function ZenMode({
           soundscape (INTERIM #877), the fullscreen toggle. NO sepia (D18). */}
       <footer className="fixed bottom-6 left-1/2 z-30 -translate-x-1/2 select-none">
         <div className="flex items-center gap-2 rounded-full border border-border/80 bg-card/90 p-1.5 shadow-overlay backdrop-blur-md">
-          <div
-            role="group"
+          <fieldset
             aria-label={t("writing.workspace.zen.focus.label")}
-            className="flex items-center gap-1 rounded-full bg-soft/80 p-0.5"
+            className="min-w-0 flex items-center gap-1 rounded-full bg-soft/80 p-0.5"
           >
             {PRESETS.map((preset) => (
               <button
@@ -493,7 +491,7 @@ export function ZenMode({
                 {t(preset.key)}
               </button>
             ))}
-          </div>
+          </fieldset>
           <div aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
           {/* Soundscape: INTERIM #877 — the audio wave's assets + playback;
               the geometry stays, disabled with the lock and the drafted

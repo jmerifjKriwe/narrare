@@ -37,6 +37,7 @@
 import {
   Fragment,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -464,12 +465,13 @@ export function LanguageSwitcher({
 }) {
   const t = useTranslation();
   const { locale, choose } = useLanguageChoice({ preSetup });
-  const radioRefs = useRef<Partial<Record<Locale, HTMLButtonElement | null>>>({});
+  const radioRefs = useRef<Partial<Record<Locale, HTMLInputElement | null>>>({});
+  const groupId = useId();
   const face = RADIO_FACES[variant];
 
   /** The radio group's keyboard contract: arrows cycle and wrap, Home/End
    *  jump to the ends, Space/Enter select; the move selects and focuses. */
-  function radioKey(event: KeyboardEvent<HTMLButtonElement>, at: number) {
+  function radioKey(event: KeyboardEvent<HTMLInputElement>, at: number) {
     const span = localeOrder.length;
     let next: number;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (at + 1) % span;
@@ -493,23 +495,33 @@ export function LanguageSwitcher({
               |
             </span>
           ) : null}
-          <button
-            type="button"
-            role="radio"
-            // The endonym names the radio for assistive tech — the visible
-            // face stays the draft's compact code.
-            aria-label={endonyms[code]}
-            aria-checked={code === locale}
-            tabIndex={code === locale ? 0 : -1}
-            ref={(node) => {
-              radioRefs.current[code] = node;
-            }}
-            onKeyDown={(event) => radioKey(event, at)}
-            onClick={() => void choose(code)}
-            className={`${code === locale ? face.active : face.inactive} inline-flex min-h-6 items-center ${FOCUS}`}
+          {/* The chip is its radio's label (the settings page's language cards
+              pattern): the visible code stays the draft's, the endonym names it. */}
+          <label
+            className={`relative ${code === locale ? face.active : face.inactive} inline-flex min-h-6 items-center has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus`}
           >
+            <input
+              type="radio"
+              name={groupId}
+              value={code}
+              // The endonym names the radio for assistive tech — the visible
+              // face stays the draft's compact code.
+              aria-label={endonyms[code]}
+              checked={code === locale}
+              // The click — not a change — applies the choice: the chip of the
+              // already-active (browser-derived) language must still write it,
+              // and a checked native radio fires no change.
+              readOnly
+              onClick={() => void choose(code)}
+              tabIndex={code === locale ? 0 : -1}
+              ref={(node) => {
+                radioRefs.current[code] = node;
+              }}
+              onKeyDown={(event) => radioKey(event, at)}
+              className="absolute inset-0 m-0 h-full w-full cursor-default appearance-none opacity-0"
+            />
             {code.toUpperCase()}
-          </button>
+          </label>
         </Fragment>
       ))}
     </div>

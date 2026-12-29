@@ -111,6 +111,7 @@ function UsageSection({
         {t(headingKey)}
       </h2>
       <div
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the tab stop is the keyboard's way into scrolling this region (axe scrollable-region-focusable); no interactive role fits a scroll area.
         tabIndex={0}
         className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
       >
@@ -224,10 +225,9 @@ export function UsagePage() {
           <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>
             {t("settings.usage")}
           </h1>
-          <div
-            role="group"
+          <fieldset
             aria-label={t("settings.usage.period")}
-            className="grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1 sm:flex"
+            className="min-w-0 grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1 sm:flex"
           >
             {PERIODS.map((period) => {
               const active = period === days;
@@ -248,7 +248,7 @@ export function UsagePage() {
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         </section>
 
         {query.isPending ? (

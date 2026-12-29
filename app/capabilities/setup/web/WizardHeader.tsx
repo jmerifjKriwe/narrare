@@ -71,6 +71,7 @@ export function WizardHeader({
   return (
     // Sticky, the drafts' surface-bright bar; the inner line wraps so the
     // right controls stay reachable in every catalog at every width.
+    // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: the shell's <main> wraps this header, so the implicit banner role is lost — the explicit one keeps the landmark (setup E2E counts one banner).
     <header role="banner" className="sticky top-0 z-30 w-full bg-surface shadow-card">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 gap-y-2 px-6 py-3">
         {/* Brand & context */}

@@ -384,8 +384,9 @@ describe("the topbar — save, search, language", () => {
     expect(search.textContent).toBe(`${catalogText(de, "shell.topbar.search")} Ctrl+K`);
     expect(search.textContent).not.toContain("⌘");
     // The keycap carries the platform's modifier as bundled mono text — no
-    // U+2318 and no SVG where the platform has no Command key.
-    const keycap = search.querySelector("kbd") as HTMLElement | null;
+    // U+2318 and no SVG where the platform has no Command key. (The cap is a
+    // span: Biome counts kbd as focusable, so aria-hidden on it is refused.)
+    const keycap = search.querySelector("span[aria-hidden='true']") as HTMLElement | null;
     expect(keycap).not.toBeNull();
     expect(keycap?.querySelector("svg")).toBeNull();
     expect(keycap?.textContent).toBe("Ctrl+K");
@@ -432,7 +433,7 @@ describe("the topbar — save, search, language", () => {
     });
     // The keycap draws the command mark as the app's own SVG; the only text
     // it carries is the bundled mono K, and the name spells ⌘ out.
-    const keycap = search.querySelector("kbd") as HTMLElement | null;
+    const keycap = search.querySelector("span[aria-hidden='true']") as HTMLElement | null;
     expect(keycap).not.toBeNull();
     const command = keycap?.querySelector("svg");
     expect(command).toBeTruthy();
@@ -699,11 +700,9 @@ describe("the user block menu — the migrated faces (Task 11 pins)", () => {
     );
     // No Aktiv meta stands off the settings surface.
     expect(within(rows[2]!).queryByText(catalogText(de, "shell.menu.settingsActive"))).toBeNull();
-    // The hairline under the rows.
-    const separator = [...menu.querySelectorAll("div")].find(
-      (div) => div.className === "mx-0 my-1 border-t border-rule",
-    );
-    expect(separator).toBeDefined();
+    // The hairline under the rows — a real <hr> (Biome useSemanticElements).
+    const separator = menu.querySelector("hr.mx-0.my-1.border-t.border-rule");
+    expect(separator).not.toBeNull();
     // The honest sign-out block: wrapper, struck label row, badge, note box.
     const signOut = menu.lastElementChild;
     expect(signOut?.className).toBe("px-4 py-2");

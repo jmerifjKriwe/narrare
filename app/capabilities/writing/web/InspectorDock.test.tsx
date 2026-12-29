@@ -397,7 +397,7 @@ describe("the remaining interims speak their child issue's own language", () => 
     // Off Apple platforms the cap names the Ctrl key it means — the visible
     // ink and the accessible name agree, and no U+2318 is rendered.
     const keycap = within(foot).getByRole("img", { name: "Ctrl+J" });
-    expect(keycap.tagName).toBe("KBD");
+    expect(keycap.tagName).toBe("SPAN");
     expect(keycap.querySelector("svg")).toBeNull();
     expect(keycap.textContent).toBe("Ctrl+J");
     expect(foot.textContent).not.toContain("⌘");
@@ -415,7 +415,7 @@ describe("the remaining interims speak their child issue's own language", () => 
     // ink is the app's SVG plus the bundled mono J, and no U+2318 text.
     const keycap = within(foot).getByRole("img", { name: "⌘J" });
     expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Meta+J");
-    expect(keycap.tagName).toBe("KBD");
+    expect(keycap.tagName).toBe("SPAN");
     const command = keycap.querySelector("svg");
     expect(command).toBeTruthy();
     expect(command?.getAttribute("aria-hidden")).toBe("true");

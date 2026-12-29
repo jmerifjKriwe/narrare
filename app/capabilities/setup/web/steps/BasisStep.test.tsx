@@ -456,8 +456,8 @@ describe("the step's header", () => {
 
     const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
-    expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios.map((radio) => radio.closest("label")?.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect((radios[0] as HTMLInputElement).checked).toBe(true);
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 2, name: en["setup.basis.heroTitle"] });

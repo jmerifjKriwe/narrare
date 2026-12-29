@@ -55,13 +55,19 @@ import { TARGET_WORDS_MAX } from "./newBook";
 const api = apiMock();
 
 /** The repo's plain assertions (no jest-dom): the input's value and the
- *  radio's checked state read through the DOM's own faces. */
-function valueOf(el: HTMLElement): string {
+ *  radio's checked state read through the DOM's own faces; a radio card's
+ *  visible text sits on the label that wraps the native input. */
+function inputValue(el: HTMLElement): string {
   return (el as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
 }
 
 function checked(el: HTMLElement): string | null {
-  return el.getAttribute("aria-checked");
+  // A native radio carries its state on the input; a switch button (role="switch") on aria-checked.
+  return el instanceof HTMLInputElement ? String(el.checked) : el.getAttribute("aria-checked");
+}
+
+function faceText(el: HTMLElement): string | null {
+  return el.closest("label")?.textContent ?? null;
 }
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
@@ -298,13 +304,13 @@ describe("the pure model", () => {
 describe("the fields read the real rows", () => {
   it("opens on the novel's metadata and the wizard answers — no settings row ask", async () => {
     await openDialog();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Dead Signal");
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("H. Calder");
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.blurbLabel")))).toBe(
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Dead Signal");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("H. Calder");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.blurbLabel")))).toBe(
       "Die Sensorenbatterie der Station Erebus schwieg seit drei Tagen.",
     );
     // The draft's grouped figure — the input opens on the locale's face.
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("65.000");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("65.000");
 
     // The settings row left with the atelier section (W7): the dialog asks
     // the series list alone — a settings read here would be the corpse.
@@ -323,7 +329,7 @@ describe("the fields read the real rows", () => {
     expect(checked(screen.getByRole("radio", { name: "DE" }))).toBe("true");
     expect(checked(screen.getByRole("radio", { name: "Plantser" }))).toBe("true");
     expect(checked(screen.getByRole("radio", { name: catalogText(de, "writing.settings.roleCoautorLabel") }))).toBe("true");
-    expect(valueOf(screen.getByRole("slider", { name: catalogText(de, "writing.settings.canonLabel") }))).toBe("3");
+    expect(inputValue(screen.getByRole("slider", { name: catalogText(de, "writing.settings.canonLabel") }))).toBe("3");
     expect(screen.getByText(catalogText(de, "writing.settings.canonBadgeNamed").replace("{n}", "3").replace("{name}", catalogText(de, "writing.settings.canonBalanced")))).toBeTruthy();
 
     // The genre pills: the two known parts selected, the rest offered.
@@ -333,8 +339,8 @@ describe("the fields read the real rows", () => {
     expect(screen.getByRole("button", { name: catalogText(de, "writing.shelf.dialog.genre.historical") }).getAttribute("aria-pressed")).toBe("false");
 
     // The series select carries the link and the volume.
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("1");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("1");
 
     // The progress line is the book's own count against its target.
     expect(screen.getByText(catalogText(de, "writing.settings.targetWritten").replace("{count, number}", "15.620"))).toBeTruthy();
@@ -348,15 +354,15 @@ describe("the fields read the real rows", () => {
     await openDialog();
     const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const options = within(segment).getAllByRole("radio");
-    expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR"]);
+    expect(options.map(faceText)).toEqual(["DE", "EN", "FR"]);
   });
 
   it("shows a stored language outside the list as its own selected option", async () => {
     await openDialog(novelRow({ language: "ja" }));
     const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const options = within(segment).getAllByRole("radio");
-    expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR", "JA"]);
-    expect(options.map((option) => option.getAttribute("aria-checked"))).toEqual([
+    expect(options.map(faceText)).toEqual(["DE", "EN", "FR", "JA"]);
+    expect(options.map(checked)).toEqual([
       "false",
       "false",
       "false",
@@ -375,9 +381,7 @@ describe("the fields read the real rows", () => {
     const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     fireEvent.click(within(segment).getByRole("radio", { name: "DE" }));
 
-    expect(
-      within(segment).getByRole("radio", { name: "DE" }).getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(checked(within(segment).getByRole("radio", { name: "DE" }))).toBe("true");
     expect(within(segment).queryByRole("radio", { name: "JA" })).toBeNull();
   });
 
@@ -385,8 +389,8 @@ describe("the fields read the real rows", () => {
     await openDialog(novelRow({ language: "zh-Hans-CN" }));
     const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const option = within(segment).getByRole("radio", { name: "ZH-HANS-CN" });
-    expect(option.textContent).toBe("ZH-HANS-CN");
-    expect(option.getAttribute("title")).toBe("ZH-HANS-CN");
+    expect(faceText(option)).toBe("ZH-HANS-CN");
+    expect(option.closest("label")?.getAttribute("title")).toBe("ZH-HANS-CN");
   });
 
 
@@ -394,7 +398,7 @@ describe("the fields read the real rows", () => {
     // The joined title is stale ("Ehemaliger Name" names no listed series):
     // only the id binds the link — the retired title lookup would unlink.
     const router = await openDialog(novelRow({ series_title: "Ehemaliger Name" }));
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.open") }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/series/se2"));
   });
@@ -435,12 +439,12 @@ describe("the fields read the real rows", () => {
         author: null,
       }),
     );
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("");
     expect(screen.getByText(catalogText(de, "writing.shelf.noTarget"))).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
     expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("false");
     expect(screen.getByText(catalogText(de, "writing.settings.canonUnset"))).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.formLabel")))).toBe("");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.formLabel")))).toBe("");
   });
 });
 
@@ -522,7 +526,7 @@ describe("the save round-trip", () => {
   it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
     await openDialog(novelRow({ dramatic_form: "opera-cycle" }));
     const select = screen.getByLabelText(catalogText(de, "writing.settings.formLabel"));
-    expect(valueOf(select)).toBe("opera-cycle");
+    expect(inputValue(select)).toBe("opera-cycle");
     expect(
       screen.getByRole("option", {
         name: catalogText(de, "writing.settings.formCustom").replace("{form}", "opera-cycle"),
@@ -569,7 +573,7 @@ describe("the series section", () => {
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
     expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "Neue Chroniken" });
     // The fresh row is selected at once; the list refetch carries it.
-    await waitFor(() => expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se3"));
+    await waitFor(() => expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se3"));
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
@@ -614,7 +618,7 @@ describe("the series section", () => {
     // The generic line does not stand beside the named blockers, and the
     // dialog stays open with every answer kept.
     expect(screen.queryByText(catalogText(de, "writing.settings.error"))).toBeNull();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
   });
 
   it("the series-voice switch rides the save only when it moves", async () => {
@@ -650,7 +654,7 @@ describe("the series section", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
     expect(await screen.findByText(catalogText(de, "writing.settings.seriesDuplicate"))).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
   });
 
   it("Speichern waits for the inline create — one write family at a time", async () => {
@@ -759,7 +763,7 @@ describe("a refused save keeps the answers", () => {
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.settings.error"))).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Neu");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Neu");
     expect(screen.queryByRole("dialog")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
@@ -1009,9 +1013,9 @@ describe("a refetch landing while the dialog stands (#1360)", () => {
     });
 
     // Every untouched field adopts the arriving values...
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("M. Voss");
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("70.000");
-    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("3");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("M. Voss");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("70.000");
+    expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("3");
     expect(checked(screen.getByRole("radio", { name: "Überarbeitung" }))).toBe("true");
     // ...and the form is clean against the baseline it just adopted: the
     // clean-only doors answer again (the CI flake's 30 s click timeout).
@@ -1033,7 +1037,7 @@ describe("a refetch landing while the dialog stands (#1360)", () => {
 
     // The typed answer stands, still measured against the baseline the
     // writer started from — the arriving row is not adopted over it.
-    expect(valueOf(author)).toBe("Eigene Feder");
+    expect(inputValue(author)).toBe("Eigene Feder");
     expect(door.disabled).toBe(true);
     // Nor is any unrelated arriving field adopted piecemeal: the arriving
     // `status: "revision"` never reached the segment — adoption is the

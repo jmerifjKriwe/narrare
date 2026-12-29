@@ -196,26 +196,32 @@ function Segment({
         {options.map((option, at) => {
           const selected = value === option.id;
           return (
-            <button
+            // The cell is its radio's label (the settings page's language cards
+            // pattern): the visible text names the sr-only input, radioKey keeps the contract.
+            <label
               key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              tabIndex={selected || (value === null && at === 0) ? 0 : -1}
               title={option.label}
-              ref={(node) => {
-                refs.current[option.id] = node;
-              }}
-              onClick={() => onChange(option.id)}
-              onKeyDown={(event) => radioKey(event, order, at, onChange, refs)}
-              className={`min-w-0 truncate rounded-[var(--radius-sm)] py-1.5 text-label transition-colors ${FOCUS} ${
+              className={`relative block min-w-0 truncate text-center rounded-[var(--radius-sm)] py-1.5 text-label transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                 selected
                   ? "bg-primary font-semibold text-primary-foreground shadow-card"
                   : "text-muted hover:text-foreground"
               }`}
             >
+              <input
+                type="radio"
+                name={labelId}
+                value={option.id}
+                checked={selected}
+                onChange={() => onChange(option.id)}
+                tabIndex={selected || (value === null && at === 0) ? 0 : -1}
+                ref={(node) => {
+                  refs.current[option.id] = node;
+                }}
+                onKeyDown={(event) => radioKey(event, order, at, onChange, refs)}
+                className="absolute inset-0 m-0 h-full w-full cursor-default appearance-none opacity-0"
+              />
               {option.label}
-            </button>
+            </label>
           );
         })}
       </div>
@@ -661,7 +667,7 @@ function SettingsForm({
                 <span id={`${headingId}-genre`} className="mb-1.5 block text-label font-medium text-foreground">
                   {t("writing.settings.genreLabel")}
                 </span>
-                <div role="group" aria-labelledby={`${headingId}-genre`} className="flex flex-wrap gap-2">
+                <fieldset aria-labelledby={`${headingId}-genre`} className="min-w-0 flex flex-wrap gap-2">
                   {GENRE_PILL_DEFS.map((pill) => {
                     const selected = pills.includes(pill.value);
                     const blocked = !selected && wouldOverflow(pills, pill.value);
@@ -691,7 +697,7 @@ function SettingsForm({
                       </button>
                     );
                   })}
-                </div>
+                </fieldset>
                 {capBlocked && (
                   <p className="mt-1 text-meta text-muted">
                     {t("writing.shelf.dialog.genreCapNote", { cap: GENRE_CAP })}
@@ -809,25 +815,32 @@ function SettingsForm({
                 {TYPOLOGIES.map((entry, at) => {
                   const selected = typology === entry.id;
                   return (
-                    <div
+                    // The card is its radio's label: a click anywhere selects, the sr-only input
+                    // takes the focus (the ring rides the label), and radioKey keeps the wizard's contract.
+                    <label
                       key={entry.id}
-                      role="radio"
-                      aria-checked={selected}
-                      aria-labelledby={`${headingId}-typology-${entry.id}-label`}
-                      tabIndex={selected || (typology === null && at === 0) ? 0 : -1}
-                      ref={(node) => {
-                        typologyRefs.current[entry.id] = node;
-                      }}
-                      onClick={() => setTypology(entry.id)}
-                      onKeyDown={(event) =>
-                        radioKey(event, TYPOLOGIES.map((row) => row.id), at, setTypology, typologyRefs)
-                      }
-                      className={`cursor-pointer space-y-1 rounded-[var(--radius-sm)] border p-3 transition-colors ${FOCUS} ${
+                      className={`relative block cursor-pointer space-y-1 rounded-[var(--radius-sm)] border p-3 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                         selected
                           ? "border-2 border-primary bg-surface-container"
                           : "border-border bg-surface-container-lowest hover:bg-surface-container"
                       }`}
                     >
+                      <input
+                        type="radio"
+                        name={`${headingId}-typology`}
+                        value={entry.id}
+                        aria-labelledby={`${headingId}-typology-${entry.id}-label`}
+                        checked={selected}
+                        onChange={() => setTypology(entry.id)}
+                        tabIndex={selected || (typology === null && at === 0) ? 0 : -1}
+                        ref={(node) => {
+                          typologyRefs.current[entry.id] = node;
+                        }}
+                        onKeyDown={(event) =>
+                          radioKey(event, TYPOLOGIES.map((row) => row.id), at, setTypology, typologyRefs)
+                        }
+                        className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                      />
                       <div className="flex items-center justify-between gap-2">
                         <span
                           id={`${headingId}-typology-${entry.id}-label`}
@@ -847,7 +860,7 @@ function SettingsForm({
                       <p className={`text-meta leading-snug ${selected ? "font-medium text-foreground" : "text-muted"}`}>
                         {t(entry.body)}
                       </p>
-                    </div>
+                    </label>
                   );
                 })}
               </div>
@@ -878,23 +891,30 @@ function SettingsForm({
                 {ROLES.map((entry, at) => {
                   const selected = role === entry.id;
                   return (
-                    <div
+                    // The card is its radio's label: a click anywhere selects, the sr-only input
+                    // takes the focus (the ring rides the label), and radioKey keeps the wizard's contract.
+                    <label
                       key={entry.id}
-                      role="radio"
-                      aria-checked={selected}
-                      aria-labelledby={`${headingId}-role-${entry.id}-label`}
-                      tabIndex={selected || (role === null && at === 0) ? 0 : -1}
-                      ref={(node) => {
-                        roleRefs.current[entry.id] = node;
-                      }}
-                      onClick={() => setRole(entry.id)}
-                      onKeyDown={(event) => radioKey(event, ROLES.map((row) => row.id), at, setRole, roleRefs)}
-                      className={`cursor-pointer rounded-[var(--radius-sm)] border p-2.5 transition-colors ${FOCUS} ${
+                      className={`relative block cursor-pointer rounded-[var(--radius-sm)] border p-2.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                         selected
                           ? "border-2 border-primary bg-surface-container"
                           : "border-border bg-surface-container-lowest hover:bg-surface-container"
                       }`}
                     >
+                      <input
+                        type="radio"
+                        name={`${headingId}-role`}
+                        value={entry.id}
+                        aria-labelledby={`${headingId}-role-${entry.id}-label`}
+                        checked={selected}
+                        onChange={() => setRole(entry.id)}
+                        tabIndex={selected || (role === null && at === 0) ? 0 : -1}
+                        ref={(node) => {
+                          roleRefs.current[entry.id] = node;
+                        }}
+                        onKeyDown={(event) => radioKey(event, ROLES.map((row) => row.id), at, setRole, roleRefs)}
+                        className="absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                      />
                       <div className="mb-0.5 flex items-center justify-between gap-1">
                         <span
                           id={`${headingId}-role-${entry.id}-label`}
@@ -911,7 +931,7 @@ function SettingsForm({
                       <p className={`text-meta leading-snug ${selected ? "font-medium text-foreground" : "text-muted"}`}>
                         {t(entry.meta)}
                       </p>
-                    </div>
+                    </label>
                   );
                 })}
               </div>

@@ -225,7 +225,8 @@ describe("the provisioning step — the one POST", () => {
     // The flag rides as a boolean either way (the wire type has no third
     // state); the schema's model validator admits exactly one of the two
     // fields — a connection with the flag false is the keyed way.
-    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const callInit = api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> };
+    const body = callInit.body;
     expect(body.ai_disabled).toBe(false);
     // The keys are taken (read-and-clear): nothing of the secret outlives
     // the successful bind.
@@ -238,7 +239,8 @@ describe("the provisioning step — the one POST", () => {
     renderProvisioning(KEYED_ENDPOINT);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
-    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const callInit = api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> };
+    const body = callInit.body;
     expect(body.connection).toEqual({
       llm: {
         preset_id: undefined,
@@ -292,7 +294,8 @@ describe("the provisioning step — the one POST", () => {
     renderProvisioning(DEMO_ENTRY);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
-    const body = (api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const callInit = api.POST.mock.calls[0]?.[1] as { body: Record<string, unknown> };
+    const body = callInit.body;
     expect(body.ai_disabled).toBe(true);
     expect(body.connection).toBeUndefined();
   });

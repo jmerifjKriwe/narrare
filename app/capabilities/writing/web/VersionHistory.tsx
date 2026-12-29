@@ -258,11 +258,10 @@ export function VersionHistory({
       )}
 
       {pendingRestore !== null && (
-        <div
+        <fieldset
           data-testid="version-restore-confirm"
-          role="group"
           aria-label={t("writing.versions.restoreConfirm")}
-          className="mt-3 rounded-[var(--radius-surface)] border border-border bg-panel p-3"
+          className="min-w-0 mt-3 rounded-[var(--radius-surface)] border border-border bg-panel p-3"
         >
           <p className="text-meta font-semibold text-foreground">
             {t("writing.versions.restoreConfirm")}
@@ -314,7 +313,7 @@ export function VersionHistory({
               {t("writing.versions.cancel")}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       <div className="mt-4">

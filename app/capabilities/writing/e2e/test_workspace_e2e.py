@@ -615,7 +615,7 @@ def test_the_book_settings_edit_the_real_family(page: Page, installed: Stack) ->
     )
     expect(
         dialog.get_by_role("radio", name=t("writing.shelf.status.draft"), exact=True)
-    ).to_have_attribute("aria-checked", "true")
+    ).to_be_checked()
     # The atelier section retired (W7): the profile's fields live on
     # /settings — the retired section's door stands in its place.
     expect(
@@ -638,7 +638,7 @@ def test_the_book_settings_edit_the_real_family(page: Page, installed: Stack) ->
     )
     expect(
         dialog.get_by_role("radio", name=t("writing.shelf.status.revision"), exact=True)
-    ).to_have_attribute("aria-checked", "true")
+    ).to_be_checked()
     dialog.get_by_role("button", name=t("writing.settings.seriesCreate"), exact=True).click()
     dialog.get_by_label(t("writing.settings.seriesCreateLabel"), exact=True).fill(
         "Tiefsee-Chroniken"

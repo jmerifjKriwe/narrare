@@ -73,6 +73,23 @@ describe("listOf — the server's list normalisation, mirrored", () => {
   });
 });
 
+// The beginScope probe: a mounted hook whose draft lands in a module-level
+// slot (the harness component stands at module scope).
+const probeSlot: { draft: ReturnType<typeof useVoiceDraft<Row, F>> | null } = { draft: null };
+function Probe() {
+  const draft = useVoiceDraft<Row, F>({
+    seedKey: "scope-1",
+    source: { status: "ok", row: V1, version: "v1" },
+    empty: EMPTY,
+    textKeys: TEXT_KEYS,
+    listKeys: LIST_KEYS,
+    toFields,
+  });
+  probeSlot.draft = draft;
+  useLayoutEffect(() => draft.beginScope(), [draft.beginScope]);
+  return null;
+}
+
 describe("useVoiceDraft — seeding", () => {
   it("seeds baseline and fields from the ok row, clean", () => {
     const { hook } = setup({ status: "ok", row: V1, version: "v1" });
@@ -148,23 +165,9 @@ describe("useVoiceDraft — seeding", () => {
   });
 
   it("beginScope in a layout effect stops the same commit's pending seed", () => {
-    const probe: { draft: ReturnType<typeof useVoiceDraft<Row, F>> | null } = { draft: null };
-    function Probe() {
-      const draft = useVoiceDraft<Row, F>({
-        seedKey: "scope-1",
-        source: { status: "ok", row: V1, version: "v1" },
-        empty: EMPTY,
-        textKeys: TEXT_KEYS,
-        listKeys: LIST_KEYS,
-        toFields,
-      });
-      probe.draft = draft;
-      useLayoutEffect(() => draft.beginScope(), [draft.beginScope]);
-      return null;
-    }
     render(createElement(Probe));
-    expect(probe.draft?.fields).toEqual(EMPTY);
-    expect(probe.draft?.seeded).toBe(false);
+    expect(probeSlot.draft?.fields).toEqual(EMPTY);
+    expect(probeSlot.draft?.seeded).toBe(false);
   });
 });
 

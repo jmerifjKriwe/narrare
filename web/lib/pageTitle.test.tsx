@@ -30,6 +30,24 @@ afterEach(() => {
   document.title = "";
 });
 
+// The workspace shape: the page (ancestor) calls the hook and renders a dock
+// pane (descendant) that calls it too.
+function Workspace() {
+  usePageTitle("Romane");
+  return <Pane />;
+}
+function Pane() {
+  usePageTitle("Chat");
+  return null;
+}
+
+// The top bar's face of the title: the harness writes the slot, the test reads it.
+const barShown: { value: string | null | undefined } = { value: undefined };
+function Bar() {
+  barShown.value = usePageTitleValue();
+  return null;
+}
+
 describe("usePageTitle", () => {
   it("wears `<page> — Narrare` and restores the previous title on unmount", () => {
     document.title = "Vorher";
@@ -70,15 +88,6 @@ describe("usePageTitle", () => {
     // dock pane (descendant) that calls it too. Effects run child-first, so
     // the pane pushed first and the page pushed last — the stack's top, what
     // the tab wears, is the page's name; the pane is a pane, not the page.
-    function Workspace() {
-      usePageTitle("Romane");
-      return <Pane />;
-    }
-    function Pane() {
-      usePageTitle("Chat");
-      return null;
-    }
-
     document.title = "Vorher";
     const view = render(
       <PageTitleProvider>
@@ -93,12 +102,6 @@ describe("usePageTitle", () => {
   });
 
   it("publishes the page's name for the top bar", () => {
-    let shown: string | null | undefined;
-    function Bar() {
-      shown = usePageTitleValue();
-      return null;
-    }
-
     document.title = "Vorher";
     const view = render(
       <PageTitleProvider>
@@ -107,7 +110,7 @@ describe("usePageTitle", () => {
       </PageTitleProvider>,
     );
 
-    expect(shown).toBe("Romane");
+    expect(barShown.value).toBe("Romane");
 
     view.unmount();
   });

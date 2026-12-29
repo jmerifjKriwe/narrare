@@ -1371,10 +1371,9 @@ export function SceneEditor({
           the one-frame window where the lock just lifted and the render ran
           before the live instance's own setEditable effect did. */}
       {editor !== null && showControl && canEdit && (
-        <div
-          role="group"
+        <fieldset
           aria-label={t("writing.workspace.editor.blockFormatting")}
-          className="mb-2 flex items-center gap-1 font-sans"
+          className="min-w-0 mb-2 flex items-center gap-1 font-sans"
         >
           <button
             type="button"
@@ -1410,7 +1409,7 @@ export function SceneEditor({
           >
             <span aria-hidden="true">—</span>
           </button>
-        </div>
+        </fieldset>
       )}
       {/* A live region speaks changes only; it mounts empty and the report
           text changes at each paste. The visible box carries no role. */}
@@ -1500,9 +1499,9 @@ export function SceneEditor({
                   B
                 </span>
                 <span>{t("writing.workspace.editor.bold")}</span>
-                <kbd aria-hidden="true" className="editor-float-keycap">
+                <span aria-hidden="true" className="editor-float-keycap">
                   {`${modifierKey} + B`}
-                </kbd>
+                </span>
               </button>
               <span id="editor-format-bold-tip" role="tooltip" className="editor-float-tip">
                 {`${t("writing.workspace.editor.bold")} (${modifierKey} + B)`}
@@ -1524,9 +1523,9 @@ export function SceneEditor({
                   I
                 </span>
                 <span>{t("writing.workspace.editor.italic")}</span>
-                <kbd aria-hidden="true" className="editor-float-keycap">
+                <span aria-hidden="true" className="editor-float-keycap">
                   {`${modifierKey} + I`}
-                </kbd>
+                </span>
               </button>
               <span id="editor-format-italic-tip" role="tooltip" className="editor-float-tip">
                 {`${t("writing.workspace.editor.italic")} (${modifierKey} + I)`}
@@ -1645,10 +1644,9 @@ export function SceneEditor({
                 <span className="mb-1 block text-eyebrow font-medium text-muted">
                   {t("writing.workspace.proposals.toneLabel")}
                 </span>
-                <div
-                  role="group"
+                <fieldset
                   aria-label={t("writing.workspace.proposals.toneLabel")}
-                  className="grid grid-cols-3 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-low p-0.5"
+                  className="min-w-0 grid grid-cols-3 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-low p-0.5"
                 >
                   {(
                     [
@@ -1673,7 +1671,7 @@ export function SceneEditor({
                       {t(key)}
                     </button>
                   ))}
-                </div>
+                </fieldset>
               </div>
               <div>
                 <label

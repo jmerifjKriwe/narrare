@@ -349,7 +349,7 @@ export function BasisStep() {
                       <span id={genreLabelId} className="mb-2 block text-label font-semibold text-foreground">
                         {t("setup.basis.genreLabel")}
                       </span>
-                      <div role="group" aria-labelledby={genreLabelId} className="flex flex-wrap gap-2">
+                      <fieldset aria-labelledby={genreLabelId} className="min-w-0 flex flex-wrap gap-2">
                         {GENRE_PILL_DEFS.map((pill) => {
                           const selected = state.genrePills.includes(pill.value);
                           const blocked = !selected && wouldOverflow(state.genrePills, pill.value);
@@ -373,7 +373,7 @@ export function BasisStep() {
                             </button>
                           );
                         })}
-                      </div>
+                      </fieldset>
                       {capBlocked && (
                         <p className="mt-2 text-meta text-muted">
                           {t("setup.basis.genreCapNote", { cap: GENRE_CAP })}

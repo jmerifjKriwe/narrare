@@ -47,7 +47,7 @@ describe("DossierBody", () => {
     expect(container.querySelector("em")?.textContent).toBe("soft");
     expect(container.querySelector("strong")?.textContent).toBe("strong");
     expect(container.querySelector("blockquote")?.textContent).toContain("quoted");
-    expect(container.querySelector("hr")?.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("hr")?.getAttribute("role")).toBe("presentation");
   });
 
   it("renders a safe link with a hardened rel", () => {

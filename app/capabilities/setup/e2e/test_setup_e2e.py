@@ -127,7 +127,7 @@ def _continue_into_connection(page: Page) -> None:
     expect(page.get_by_role("heading", level=1, name=t("setup.welcome.wordmark"))).to_have_count(1)
     expect(
         page.locator("section[aria-labelledby='connection-embed-title']")
-        .locator("[role='radio']")
+        .locator("input[type='radio']")
         .first
     ).to_be_visible()
     assert_accessible(page)
@@ -574,7 +574,7 @@ def test_the_language_contract_rides_one_home_and_the_chrome_frames_only_the_she
     # too, and the mirrored choice is the step's own language.
     page.get_by_role("link", name="Set up the atelier").click()
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
-    expect(page.get_by_role("radio", name="English")).to_have_attribute("aria-checked", "true")
+    expect(page.get_by_role("radio", name="English")).to_be_checked()
     expect(page.get_by_role("navigation", name=t("shell.nav.label"))).to_have_count(0)
     expect(
         page.get_by_role("heading", name="How would you like to begin your literary work?")

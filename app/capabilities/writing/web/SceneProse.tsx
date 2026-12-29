@@ -29,6 +29,8 @@ function InlineNodes({ nodes }: { nodes: Inline[] }): ReactNode {
             <InlineNodes nodes={node.children} />
           </span>
         );
+      default:
+      return null;
     }
   });
 }
@@ -68,7 +70,7 @@ function BlockNode({ block }: { block: Block }) {
     case "paragraph":
       return <ParagraphNode block={block} />;
     case "thematicBreak":
-      return <hr aria-hidden="true" className="my-4 border-rule" />;
+      return <hr role="presentation" className="my-4 border-rule" />;
     case "list":
       return <ListBlock block={block} />;
     default:
