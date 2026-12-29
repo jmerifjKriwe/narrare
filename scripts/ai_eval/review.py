@@ -189,6 +189,18 @@ def build_state(
         try:
             for pull in client.open_submission_pull_requests(REPORT_PREFIX):
                 for reference in pull.submissions:
+                    if not pull.head_repository:
+                        open_submissions.append(
+                            OpenSubmission(
+                                pull.number,
+                                pull.title,
+                                pull.author,
+                                reference,
+                                Validation("inconsistent", ("content_unavailable:",)),
+                                None,
+                            )
+                        )
+                        continue
                     raw = client.file_at(
                         pull.head_repository,
                         f"{REPORT_PREFIX}/{reference}",

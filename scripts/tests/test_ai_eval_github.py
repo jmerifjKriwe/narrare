@@ -120,7 +120,8 @@ def test_open_submission_pull_requests_filters_files() -> None:
     finally:
         client.close()
     assert [(p.number, p.author, p.head_repository, p.head_sha, p.submissions) for p in prs] == [
-        (7, "m", "acme/narrare", "abc", ("submissions/ok.public.json",))
+        (7, "m", "acme/narrare", "abc", ("submissions/ok.public.json",)),
+        (8, "ghost", "", "d", ("submissions/ok.public.json",)),
     ]
 
 

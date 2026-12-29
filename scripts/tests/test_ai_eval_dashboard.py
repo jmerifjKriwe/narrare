@@ -415,3 +415,80 @@ def test_the_cli_dashboard_validates_its_arguments() -> None:
     assert arguments.port == 8765
     assert arguments.offline is False
     assert arguments.repo is None
+
+
+def test_a_failed_post_never_calls_github(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, server = running
+    fake = cast("FakeGitHub", server.context.client)
+    before = fake.github_calls
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        failed = client.post(
+            "/promote",
+            data={
+                "token": token,
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "bad label!",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "101",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+        )
+        refused = client.post(
+            "/remove",
+            data={"token": token, "record": "submissions/missing.public.json"},
+            headers={"Origin": base},
+        )
+    assert failed.status_code == 422
+    assert refused.status_code == 422
+    assert fake.github_calls == before
+
+
+def test_a_non_ascii_token_is_refused(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, _server = running
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        response = client.post(
+            "/promote",
+            data={
+                "token": "t\u00f6k\u00e9n",
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "Maintainer",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "101",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+        )
+    assert response.status_code == 403
+
+
+def test_a_superscript_pr_number_is_refused(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, token, _server = running
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        response = client.post(
+            "/promote",
+            data={
+                "token": token,
+                "record": "submissions/subject.public.json",
+                "level": "curated",
+                "by": "Maintainer",
+                "on": "2026-12-29",
+                "basis_record": "published/basis.public.json",
+                "basis_pull_request": "\u00b2",
+                "record_pull_request": "102",
+            },
+            headers={"Origin": base},
+        )
+    assert response.status_code == 422
+    assert "invalid_curated" in response.text
+    assert not records.manifest.exists()

@@ -187,21 +187,20 @@ class GitHubClient:
             return None
         data = cast("dict[str, object]", item)
         number, head, title = data.get("number"), data.get("head"), data.get("title")
-        if not isinstance(head, dict):
+        if not isinstance(number, int) or isinstance(number, bool):
             return None
-        head_row = cast("dict[str, object]", head)
-        sha, repository_row = head_row.get("sha"), head_row.get("repo")
-        if (
-            not isinstance(number, int)
-            or isinstance(number, bool)
-            or not isinstance(sha, str)
-            or not isinstance(repository_row, dict)
-        ):
-            return None
-        repository_head = cast("dict[str, object]", repository_row)
-        repository = repository_head.get("full_name")
-        if not isinstance(repository, str):
-            return None
+        head_repository, head_sha = "", ""
+        if isinstance(head, dict):
+            head_row = cast("dict[str, object]", head)
+            sha = head_row.get("sha")
+            repository_row = head_row.get("repo")
+            if isinstance(sha, str):
+                head_sha = sha
+            if isinstance(repository_row, dict):
+                repository_head = cast("dict[str, object]", repository_row)
+                repository = repository_head.get("full_name")
+                if isinstance(repository, str):
+                    head_repository = repository
         user = data.get("user")
         user_row = cast("dict[str, object]", user) if isinstance(user, dict) else None
         login = user_row.get("login") if user_row is not None else None
@@ -231,8 +230,8 @@ class GitHubClient:
             number,
             title if isinstance(title, str) else "",
             author,
-            repository,
-            sha,
+            head_repository,
+            head_sha,
             tuple(submissions),
         )
 
