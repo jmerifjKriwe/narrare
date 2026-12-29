@@ -1381,3 +1381,66 @@ def test_the_e2e_shard_audit_guard_runs_every_other_week_and_on_dispatch(
     assert f"run={expected}" in output.read_text(encoding="utf-8")
     if event == "schedule" and week_parity == 1:
         assert "skipping this week" in completed.stdout
+
+
+PLAYWRIGHT_JOBS: tuple[tuple[str, str], ...] = (
+    ("_e2e.yml", "e2e"),
+    ("_container-gates.yml", "container-e2e"),
+    ("e2e-map-pilot.yml", "record"),
+    ("screenshots.yml", "screenshots"),
+    ("demo-videos.yml", "render"),
+)
+
+PLAYWRIGHT_BROWSER_CACHE_WITH: dict[str, str] = {
+    "path": "~/.cache/ms-playwright",
+    "key": "${{ runner.os }}-playwright-${{ hashFiles('uv.lock') }}",
+    "restore-keys": "${{ runner.os }}-playwright-",
+}
+
+
+@pytest.mark.parametrize(("workflow_file", "job_id"), PLAYWRIGHT_JOBS)
+def test_every_playwright_job_sets_the_utf8_locale(workflow_file: str, job_id: str) -> None:
+    job = _load_yaml(WORKFLOWS / workflow_file)["jobs"][job_id]
+    env = job["env"]
+    assert env["LANG"] == "C.UTF-8"
+    assert env["LC_ALL"] == "C.UTF-8"
+
+
+def test_the_demo_render_job_keeps_its_existing_env_beside_the_locale() -> None:
+    env = _load_yaml(WORKFLOWS / "demo-videos.yml")["jobs"]["render"]["env"]
+    assert env["RECIPE"] == "${{ matrix.recipe }}"
+    assert env["TMPDIR"] == "${{ github.workspace }}/demo-sheets-tmp"
+
+
+def test_the_reusable_e2e_job_caches_browsers_by_the_lockfile_key() -> None:
+    job = _load_yaml(E2E)["jobs"]["e2e"]
+    cache = next(step for step in _steps(job) if step.get("name") == "Cache Playwright browsers")
+    assert cache["uses"] == "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+    assert cache["with"] == PLAYWRIGHT_BROWSER_CACHE_WITH
+
+
+@pytest.mark.parametrize(
+    ("workflow_file", "job_id"),
+    [
+        ("_container-gates.yml", "container-e2e"),
+        ("e2e-map-pilot.yml", "record"),
+    ],
+)
+def test_every_playwright_job_caches_browsers_immediately_before_the_install(
+    workflow_file: str, job_id: str
+) -> None:
+    canonical = next(
+        step
+        for step in _steps(_load_yaml(E2E)["jobs"]["e2e"])
+        if step.get("name") == "Cache Playwright browsers"
+    )
+    steps = _steps(_load_yaml(WORKFLOWS / workflow_file)["jobs"][job_id])
+    install_index = next(
+        index
+        for index, step in enumerate(steps)
+        if step.get("run") == "uv run playwright install chromium"
+    )
+    assert "if" not in steps[install_index]
+    cache = steps[install_index - 1]
+    assert cache["uses"] == canonical["uses"]
+    assert cache["with"] == PLAYWRIGHT_BROWSER_CACHE_WITH
