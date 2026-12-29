@@ -521,7 +521,12 @@ def _checks(record: c.RunRecord, root: Path, public: bool) -> list[str]:
                 "portable_answer": portable and case["answer_sha256"] is not None,
             }
             for issue in c.score_problems(
-                task, case["outcome"], case["scores"], case_facts(unit), evidence=evidence
+                task,
+                case["outcome"],
+                case["scores"],
+                case_facts(unit),
+                evidence=evidence,
+                error_code=case["error_code"],
             ):
                 code, path = issue.split(":", 1)
                 problems.append(f"{code}:cases[{i}].{path}")

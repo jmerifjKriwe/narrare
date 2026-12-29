@@ -391,6 +391,98 @@ def test_channels_are_disjoint(record: c.RunRecord, tree: Path, channel: str) ->
     assert validate(record, datasets_root=tree, channel="private").verdict == "inconsistent"
 
 
+def _refresh_keys(record: c.RunRecord) -> None:
+    record["totals"] = c.totals(record["cases"])
+    record["compatibility_key"] = c.compatibility_key(record)
+
+
+def _portable_record(tree: Path) -> c.RunRecord:
+    record = asyncio.run(
+        runner.run(
+            dataset(tree),
+            FakeAdapter("empty"),
+            task=c.EXTRACTION,
+            repetitions=1,
+            variant="empty",
+            execution={
+                "kind": "openai-compatible",
+                "form": "portable-raw",
+                "path": "empty",
+                "code_version": "unknown",
+                "stream": True,
+                "repair_retry": False,
+            },
+            declared={},
+            scorers={"domain": "1", "hygiene": "1"},
+            limitations=[],
+            max_calls=0,
+        )
+    )
+    record["environment"]["python"] = "3.14"
+    for case in record["cases"]:
+        case["scores"]["json_valid"] = 1
+    _refresh_keys(record)
+    return record
+
+
+def _portable_error_record(tree: Path, error_code: str, value: int) -> c.RunRecord:
+    record = _portable_record(tree)
+    record["cases"][0].update(outcome="error", error_code=error_code, task_success=0)
+    record["cases"][0]["scores"] = {"task_success": 0, "json_valid": value}
+    _refresh_keys(record)
+    return record
+
+
+@pytest.mark.parametrize(("error_code", "value"), [("invalid_json", 1), ("wrong_shape", 0)])
+def test_portable_error_code_and_json_valid_cannot_contradict(
+    tree: Path, error_code: str, value: int
+) -> None:
+    record = _portable_error_record(tree, error_code, value)
+    problems = validate(record, datasets_root=tree).problems
+    assert "wrong_outcome_value:cases[0].scores.json_valid" in problems
+    assert not any(
+        problem.startswith(("totals_mismatch:", "key_mismatch:")) for problem in problems
+    )
+    with pytest.raises(ValueError, match=r"wrong_outcome_value:cases\[0\]\.scores\.json_valid"):
+        _project(record, tree)
+
+
+@pytest.mark.parametrize(
+    ("error_code", "value"),
+    [("invalid_json", 0), ("wrong_shape", 1), ("refused", 0), ("refused", 1)],
+)
+def test_portable_error_code_and_json_valid_valid_combinations(
+    tree: Path, error_code: str, value: int
+) -> None:
+    record = _portable_error_record(tree, error_code, value)
+    assert validate(record, datasets_root=tree).problems == ()
+    projection = _project(record, tree)
+    assert validate(projection, datasets_root=tree, channel="published").problems == ()
+
+
+def test_portable_successful_case_requires_json_valid_one(tree: Path) -> None:
+    record = _portable_record(tree)
+    assert validate(record, datasets_root=tree).problems == ()
+    case = record["cases"][0]
+    case.update(outcome="ok", error_code=None, task_success=0)
+    case["scores"] = {
+        "task_success": 0,
+        "type_mismatches": 0,
+        "duplicate_suggestions": 0,
+        "correct_abstention": 0,
+        "answer_chars": 12,
+        "json_valid": 1,
+    }
+    _refresh_keys(record)
+    assert validate(record, datasets_root=tree).problems == ()
+    case["scores"]["json_valid"] = 0
+    _refresh_keys(record)
+    assert (
+        "wrong_outcome_value:cases[0].scores.json_valid"
+        in validate(record, datasets_root=tree).problems
+    )
+
+
 def test_validate_accepts_languages_declared_by_the_fixture_manifest(
     tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

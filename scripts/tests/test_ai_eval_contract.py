@@ -554,7 +554,15 @@ def test_json_valid_is_defined_for_text_bearing_portable_errors(value: int) -> N
     task = "knowledge.extract-entities"
     scores = {"task_success": 0, "json_valid": value}
     assert (
-        score_problems(task, "error", scores, CaseFacts(), evidence={"portable_answer": True}) == []
+        score_problems(
+            task,
+            "error",
+            scores,
+            CaseFacts(),
+            evidence={"portable_answer": True},
+            error_code="invalid_json" if value == 0 else "wrong_shape",
+        )
+        == []
     )
     assert "undefined_metric:scores.json_valid" in score_problems(
         task, "error", scores, CaseFacts(), evidence={"portable_answer": False}
@@ -562,6 +570,34 @@ def test_json_valid_is_defined_for_text_bearing_portable_errors(value: int) -> N
     assert "missing_metric:scores.json_valid" in score_problems(
         task, "error", {"task_success": 0}, CaseFacts(), evidence={"portable_answer": True}
     )
+
+
+@pytest.mark.parametrize(
+    ("error_code", "value", "valid"),
+    [
+        ("invalid_json", 0, True),
+        ("invalid_json", 1, False),
+        ("wrong_shape", 1, True),
+        ("wrong_shape", 0, False),
+        ("refused", 0, True),
+        ("refused", 1, True),
+    ],
+)
+def test_json_valid_must_match_the_portable_error_kind(
+    error_code: str, value: int, valid: bool
+) -> None:
+    problems = score_problems(
+        "knowledge.extract-entities",
+        "error",
+        {"task_success": 0, "json_valid": value},
+        CaseFacts(),
+        evidence={"portable_answer": True},
+        error_code=error_code,
+    )
+    if valid:
+        assert problems == []
+    else:
+        assert "wrong_outcome_value:scores.json_valid" in problems
 
 
 @pytest.mark.parametrize(

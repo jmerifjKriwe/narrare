@@ -199,7 +199,9 @@ def _score(unit: Unit, out: UnitOutput) -> Score:
     domain = SCORE_BY_TASK[unit.task](unit, out, reference)
     clean = hygiene.score(out.raw, outcome=out.outcome)
     scores = {**domain.scores, **clean.scores, **out.extra_scores}
-    if c.score_problems(unit.task, out.outcome, scores, case_facts(unit)):
+    if c.score_problems(
+        unit.task, out.outcome, scores, case_facts(unit), error_code=out.error_code
+    ):
         raise ValueError("invalid_scores")
     return Score(scores, [*out.hints, *domain.hints, *clean.hints])
 

@@ -630,6 +630,7 @@ def score_problems(
     facts: CaseFacts,
     *,
     evidence: Mapping[str, bool] | None = None,
+    error_code: str | None = None,
 ) -> list[str]:
     """Check all decidable rules. Omitted answer facts are unknown, not false."""
     if not _valid_outcome(task, outcome):
@@ -664,6 +665,17 @@ def score_problems(
             and not spec.consistent(cast("float", value), scores)
         ):
             problems.append(f"wrong_outcome_value:{path}")
+    json_value = scores.get("json_valid")
+    if json_value is not None and _valid_metric(json_value, METRICS["json_valid"]):
+        required: int | None = None
+        if outcome in ("ok", "abstain"):
+            required = 1
+        elif outcome == "error" and error_code == "invalid_json":
+            required = 0
+        elif outcome == "error" and error_code == "wrong_shape":
+            required = 1
+        if required is not None and json_value != required:
+            problems.append("wrong_outcome_value:scores.json_valid")
     return problems
 
 

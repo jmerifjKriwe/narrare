@@ -31,6 +31,9 @@ portable replay, `json_valid` is defined whenever an answer text exists: 1
 when its JSON parsed (including `wrong_shape`) and 0 when parsing failed
 (`invalid_json`). It is undefined only for a transport error with no answer
 text, and its totals and comparison denominator use those text-bearing cases.
+The value is bound to the error kind: `invalid_json` carries 0, `wrong_shape`
+carries 1, successful portable cases carry 1, and only a transport failure
+with partial answer text may carry either value.
 
 The product worker starts with a restricted environment, refuses an inherited
 database URL, and uses only its owned throwaway database. Its stand-in uses
