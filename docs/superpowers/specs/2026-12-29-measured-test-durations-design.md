@@ -106,17 +106,23 @@ seconds-per-estimate ratio instead of failing.
 
 ### Python shards and coverage merge
 
+The production modules use the `suite_*` prefix rather than `test_*`, keeping
+them clear of the `**/test_*.py` coverage exclusion in `pyproject.toml` and
+the matching Sonar test-file exclusion pattern; their unit tests live in
+`scripts/tests/test_suite_durations.py`, `scripts/tests/test_suite_shards.py`
+and `scripts/tests/test_suite_run.py`.
+
 - `scripts/test_durations.json` holds measured seconds per test file; it starts
   empty so the first partition estimates by test-function count and is refreshed
   from the PR's own green CI run before merge.
-- `scripts/test_durations.py [run-id ...]` reads the last three successful
+- `scripts/suite_durations.py [run-id ...]` reads the last three successful
   `ci.yml` push runs on main (or given ids), selects successful jobs whose
   name starts with `tests / tests`, parses logs and keeps the maximum per file.
-- `scripts/test_shards.py` discovers test files from `pyproject.toml`
+- `scripts/suite_shards.py` discovers test files from `pyproject.toml`
   (`testpaths`, `norecursedirs`, `python_files`), applies the same measured /
   estimated weights and greedy LPT partition as E2E, and prints the files of a
-  shard (`python -m scripts.test_shards K/N`).
-- `scripts/test_run.py` runs pytest on the selected files with the usual
+  shard (`python -m scripts.suite_shards K/N`).
+- `scripts/suite_run.py` runs pytest on the selected files with the usual
   xdist worker count (`scripts.worker_count`, mode `test`); `--coverage` adds
   `--cov --cov-branch` without XML and without the ratchet. Recipes
   `just test-shard K/N` and `just test-cov-shard K/N` wrap it.

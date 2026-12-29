@@ -287,4 +287,51 @@ def test_main_writes_sorted_summary_with_source_first(
     assert output.read_text(encoding="utf-8") == pytest_durations.summarize(
         e2e_durations.source_note([3, 1]), {"a.py": 5, "b.py": 2}
     )
+    assert list(tmp_path.iterdir()) == [output]
     assert "wrote 2 file duration(s)" in capsys.readouterr().out
+
+
+def test_failed_replace_preserves_existing_durations_and_removes_temp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "e2e_durations.json"
+    existing = '{"source": "existing", "files": {}}\n'
+    output.write_text(existing, encoding="utf-8")
+
+    def fake_gather(_run_ids: Sequence[int], **_kwargs: object) -> tuple[list[int], dict[str, int]]:
+        return [1], {"a.py": 5}
+
+    def fail_replace(_source: object, _destination: object) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(e2e_durations, "DURATIONS_PATH", output)
+    monkeypatch.setattr(e2e_durations, "gather_durations", fake_gather)
+    monkeypatch.setattr(e2e_durations.os, "replace", fail_replace)
+
+    assert e2e_durations.main(["1"]) == 2
+    assert output.read_text(encoding="utf-8") == existing
+    assert list(tmp_path.iterdir()) == [output]
+    assert "replace failed" in capsys.readouterr().err
+
+
+def test_failed_write_preserves_existing_durations_and_removes_temp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "e2e_durations.json"
+    existing = '{"source": "existing", "files": {}}\n'
+    output.write_text(existing, encoding="utf-8")
+
+    def fake_gather(_run_ids: Sequence[int], **_kwargs: object) -> tuple[list[int], dict[str, int]]:
+        return [1], {"a.py": 5}
+
+    def fail_fsync(_descriptor: int) -> None:
+        raise OSError("write failed")
+
+    monkeypatch.setattr(e2e_durations, "DURATIONS_PATH", output)
+    monkeypatch.setattr(e2e_durations, "gather_durations", fake_gather)
+    monkeypatch.setattr(e2e_durations.os, "fsync", fail_fsync)
+
+    assert e2e_durations.main(["1"]) == 2
+    assert output.read_text(encoding="utf-8") == existing
+    assert list(tmp_path.iterdir()) == [output]
+    assert "write failed" in capsys.readouterr().err
