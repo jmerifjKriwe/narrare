@@ -37,6 +37,23 @@ REQUESTS = FIXTURES / "knowledge-v1/requests/dev"
 EMPTY = '{"items":[]}'
 INTERVIEW_EMPTY = '{"reply":"What else should we know?","slots":{},"relations":[]}'
 
+# The total-timeout tests below run a 50 ms deadline against trickling
+# local servers. The deadline timer fires on time, but a loaded coverage
+# runner overshoots it by scheduling delays (0.39 s total elapsed in
+# CI run 4079, attempt 1, where the identical tree had passed in the
+# PR run 4078).
+# This bound is a hang guard, not a precision check on the deadline —
+# the refused/status asserts pin the outcome — and it stays below the
+# ~1.6 s the byte-trickled response headers need to complete at all
+# (80 bytes at a 20 ms trickle interval).
+# The client-closed waits share the cause: the server thread observes
+# the disconnect on its next trickle write (normally within ~80 ms),
+# but under load that thread can be starved for seconds before it gets
+# to write at all, as single-node runs of the header-trickle test
+# showed well past a 1 s wait.
+TOTAL_TIMEOUT_ELAPSED_BOUND_S = 1.0
+CLIENT_CLOSED_WAIT_S = 10.0
+
 
 def dataset(task: str) -> Dataset:
     return load_dataset(FIXTURES, "knowledge-v1", task=task, split="dev")
@@ -459,8 +476,8 @@ async def test_a_heartbeat_stream_cannot_outlive_the_total_timeout(
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
-        assert elapsed < 0.25
-        assert vendor.client_closed.wait(1)
+        assert elapsed < TOTAL_TIMEOUT_ELAPSED_BOUND_S
+        assert vendor.client_closed.wait(CLIENT_CLOSED_WAIT_S)
     [case] = record["cases"]
     assert case["outcome"] == "error"
     assert case["error_code"] == "refused"
@@ -512,8 +529,8 @@ async def test_a_stream_without_newlines_cannot_outlive_the_total_timeout(
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
-        assert elapsed < 0.25
-        assert vendor.client_closed.wait(1)
+        assert elapsed < TOTAL_TIMEOUT_ELAPSED_BOUND_S
+        assert vendor.client_closed.wait(CLIENT_CLOSED_WAIT_S)
     [case] = record["cases"]
     assert case["outcome"] == "error"
     assert case["error_code"] == "refused"
@@ -563,8 +580,8 @@ async def test_a_trickling_chunk_header_cannot_outlive_the_total_timeout(
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
-        assert elapsed < 0.25
-        assert vendor.client_closed.wait(1)
+        assert elapsed < TOTAL_TIMEOUT_ELAPSED_BOUND_S
+        assert vendor.client_closed.wait(CLIENT_CLOSED_WAIT_S)
     [case] = record["cases"]
     assert case["outcome"] == "error"
     assert case["error_code"] == "refused"
@@ -615,8 +632,8 @@ async def test_trickling_response_headers_cannot_outlive_the_total_timeout(
         started = monotonic()
         record = await run_adapter(adapter, data)
         elapsed = monotonic() - started
-        assert elapsed < 0.25
-        assert vendor.client_closed.wait(1)
+        assert elapsed < TOTAL_TIMEOUT_ELAPSED_BOUND_S
+        assert vendor.client_closed.wait(CLIENT_CLOSED_WAIT_S)
     [case] = record["cases"]
     assert case["outcome"] == "error"
     assert case["error_code"] == "refused"
