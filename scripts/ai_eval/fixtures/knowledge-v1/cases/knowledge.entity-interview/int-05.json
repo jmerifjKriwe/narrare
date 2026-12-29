@@ -1,0 +1,54 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-05",
+  "split": "dev",
+  "title": "Bread Bonfire",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Eine Nacht aus Mehl",
+      "entity_type": "event",
+      "text": "Für den Kalender: Das Brotfeuer beginnt jedes Jahr am 2. April und dauert bis Sonnenaufgang. Bitte mit Fest verschlagworten.",
+      "reference": {
+        "name": "Brotfeuer",
+        "aliases": [],
+        "tags": [
+          "Fest"
+        ],
+        "content_terms": [
+          [
+            "2. April"
+          ],
+          [
+            "Sonnenaufgang"
+          ]
+        ],
+        "relations": []
+      }
+    },
+    "en": {
+      "novel_title": "A Night of Flour",
+      "entity_type": "event",
+      "text": "For the calendar: the Bread Bonfire starts every year on 2 April and lasts until sunrise. Please tag it Festival.",
+      "reference": {
+        "name": "Bread Bonfire",
+        "aliases": [],
+        "tags": [
+          "Festival"
+        ],
+        "content_terms": [
+          [
+            "2 April"
+          ],
+          [
+            "sunrise"
+          ]
+        ],
+        "relations": []
+      }
+    }
+  }
+}

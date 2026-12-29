@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-10",
+  "title": "Tonband im Archiv",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Auf dem Band war erst das Scharren eines Stuhls zu hören, dann Stimme und Regen. „Bringen Sie den Kasten nicht ans Licht“, sagte jemand. Die Archivarin stoppte das Gerät, ließ das Band aber eingelegt. In der Inventarliste stand hinter der Nummer nur ein Bleistiftstrich. Sie hielt die Stimme für die des früheren Hausmeisters, weil ihr Vater beim Erzählen seinen abgehackten Ton imitiert hatte. Doch sie hatte den Mann selbst nie sprechen hören.",
+      "instruction": "Trenne die gehörte Aufnahme klar von der Deutung der Archivarin. Behalte das Zitat und die ungewisse Zuordnung der Stimme."
+    }
+  }
+}

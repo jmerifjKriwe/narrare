@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-08",
+  "title": "Eine Stunde ohne Uhr",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Ich nahm die Uhr von der Küchenwand, drückte mit dem Daumen auf die Lasche und fing die Batterie im Geschirrtuch auf. Auf der Rückseite stand der Name eines Kaufhauses, das seit Jahren geschlossen war. Bevor ich die neue Batterie einsetzte, schob ich den kleinen Zeiger zwei Striche zurück. In diesem Haushalt ging alles ein wenig vor, seit Marta hier nicht mehr wohnte. Schließlich hing ich die Uhr wieder an den Nagel und wartete auf den ersten Schlag.",
+      "instruction": "Wechsle ins Präsens und halte das ruhige Erzähltempo sowie die zeitliche Reihenfolge der Handgriffe bei."
+    }
+  }
+}

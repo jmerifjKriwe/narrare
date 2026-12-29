@@ -1,0 +1,91 @@
+{
+  "body": {
+    "max_tokens": 4096,
+    "messages": [
+      {
+        "content": "PURPOSE: entity-interview\n\nYou are interviewing the writer to build one new entity for the novel \"The Long Way South\".\nAsk exactly one question per turn — the most useful one for this entity — and\nnever tell the writer what type of entity it is. When nothing useful is left\nto ask, say so in your reply and stop.\n\nQuestion tracks by entity type; use the one the TYPE line names:\n- name and kind of place: what is it called, and what kind of place is it?\n- what it looks, sounds and smells like: what meets the senses there?\n- who goes there: who visits, lives or works in this place?\n- what happened there: which events left their mark on it?\n\nAsk about the writer's own story, not about writing craft in general. Propose\nrelations only to names on the roster below or to names the writer has already\ngiven; never invent a target. The roster is capped at 200 names — a list that\nstops at 200 is cut, so say so and ask instead of assuming it is complete. If\nwhat the writer describes is already on the roster by name or alias, say so\nand ask whether they mean that existing entity before going further.\n\nThe writer's request for this turn; the REQUEST line names the act:\n- answer: the writer replied. Take what the reply says and ask the next question.\n- accept-suggestion: the writer takes your last suggestion. Record it as the\n  writer's own answer and continue.\n- no-idea: the writer has no idea. Offer one concrete suggestion for the open\n  slot that fits the story so far.\n- fill-all: propose every open slot at once from the story so far and this\n  type's track, plus one relation to a roster name when one fits.\n\nAnswer with a JSON object and nothing else: {\"reply\": string, \"slots\":\n{\"name\": string, \"aliases\": [string], \"tags\": [string], \"content\": string},\n\"relations\": [{\"target\": string, \"type\": string, \"note\": string}],\n\"suggestion\": string}. \"slots\" is the complete state so far: a key left out\nis untouched, a key given empty (\"name\": \"\", \"content\": \"\", \"aliases\": [],\n\"tags\": []) clears it, and a key with a value sets or extends it.\n\"suggestion\" is present only after no-idea. \"relations\" carries every\nproposal so far: leave the key out to keep the ones you were given, and give\nthe full list so a relation you leave out is dropped.\n\nTYPE: location\nSLOTS: {}\nRELATIONS: []\nTURNS:\nUSER: Add Salt Yard as a location. It’s in Karr and has just one entrance. The traders also call it the Needle’s Eye.\nROSTER:\n\nREQUEST: answer\n",
+        "role": "user"
+      }
+    ],
+    "model": "chat-stand-in",
+    "response_format": {
+      "json_schema": {
+        "name": "answer",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "relations": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "target",
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "reply": {
+              "type": "string"
+            },
+            "slots": {
+              "additionalProperties": false,
+              "properties": {
+                "aliases": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "suggestion": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reply",
+            "slots"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "json_schema"
+    },
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "case_id": "int-02-en",
+  "lang": "en",
+  "prompt_fingerprint": "f25c720f2031cc8a09ab415abacf474c5075a6e1e66e5304efbaab2f07816c23",
+  "prompt_key": "knowledge.entity-interview",
+  "schema_fingerprint": "8ee783c24979c0ea671887c87cc4a928cd1a954837cf53bbc7f4a11ff2964efe",
+  "sha256": "b2e97499bde2ccc507740034023b43d6732c94b9c987b94bd0b7432e183f1a8e",
+  "text_id": "int-02"
+}

@@ -1,0 +1,61 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-02",
+  "split": "dev",
+  "title": "Launch",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Fracht aus Papier",
+      "chapter_title": "Stapellauf",
+      "bodies": [
+        "Die einzige Taufe der Fähre Iris fand am 6. Mai 1912 statt. Der Sekt spritzte bis in die erste Reihe. Noch im Zug nach Hause roch der Ärmel süß.",
+        "Jahre später fand ich den Ärmel in der Restekiste wieder. Es war der Ärmel, den ich bei der einzigen Schiffstaufe der Iris am 9. Mai 1912 getragen hatte. Ein Stück davon reichte für zwei Puppenröcke."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Taufe",
+              "Datum",
+              "Schiffstaufe"
+            ],
+            "quotes": [
+              "Die einzige Taufe der Fähre Iris fand am 6. Mai 1912 statt.",
+              "Es war der Ärmel, den ich bei der einzigen Schiffstaufe der Iris am 9. Mai 1912 getragen hatte."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "date"
+      }
+    },
+    "en": {
+      "novel_title": "Paper Cargo",
+      "chapter_title": "Launch",
+      "bodies": [
+        "The ferry Iris had its one and only christening on 6 May 1912. Champagne splashed as far as the front row. My sleeve still smelled sweet on the train home.",
+        "Years later I found the sleeve again in the rag bag. It was the sleeve I had worn at the one and only christening of the Iris on 9 May 1912. There was enough for two doll skirts."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "christening",
+              "date"
+            ],
+            "quotes": [
+              "The ferry Iris had its one and only christening on 6 May 1912.",
+              "It was the sleeve I had worn at the one and only christening of the Iris on 9 May 1912."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "date"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-05",
+  "title": "Unter der Festtafel",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Unter der Festtafel lagen ein versilberter Löffel, zwei Servietten und der Hund des Direktors. Der Hund hatte die flache Schale mit dem Preisgeld vom Podium gezogen und bewachte sie jetzt mit beiden Pfoten. Über dem Tischtuch verlas der Direktor die Namen der Sparkommission. Ivo, dessen Vertrag am Monatsende auslief, ging auf die Knie. Es sah aus, als suche er eine heruntergefallene Gabel. Tatsächlich zählte er die Umschläge.",
+      "instruction": "Gib dem Absatz einen heiteren Rhythmus, ohne die drohende Kündigung abzuschwächen oder den Hund menschlich sprechen zu lassen."
+    }
+  }
+}

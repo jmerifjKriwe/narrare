@@ -1,0 +1,112 @@
+{
+  "task": "knowledge.extract-entities",
+  "text_id": "ext-09",
+  "split": "heldout",
+  "title": "Listening In",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Frequenz der Fische",
+      "chapter_title": "Auf Empfang",
+      "body": "Yara nahm den Kopfhörer ab. In der Stille tickte der heiße Draht über dem Tisch. „Spiel es noch mal“, bat Ivo. Sie schob den Regler mit dem Knöchel hoch, weil ihre Finger voller Öl waren. Erst rauschte es, dann kam die Stimme, hoch und dünn wie immer um diese Zeit. Sie nannte die Wassertiefe vor Kap Run und las die Preise für Hering vor. Dann folgte der übliche Aufruf zum jährlichen Netzfest. Yara hatte den Sender Gräte selbst gebaut. Sie wusste auf die Stunde genau, seit wann er ohne Batterie auf dem Grund lag.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Yara",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Gräte",
+                "type": "built"
+              }
+            ]
+          },
+          {
+            "name": "Ivo",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Kap Run",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Gräte",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Netzfest",
+            "type": "event",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    },
+    "en": {
+      "novel_title": "The Frequency of Fish",
+      "chapter_title": "Listening In",
+      "body": "Yara took off the headphones. In the silence the hot wire above the table ticked. “Play it again,” Ivo begged. She pushed the slider up with a knuckle, her fingers slick with oil. First came static, then the voice, high and thin as it always was at this hour. It gave the depth of the water off Cape Run and read out the prices for herring. Then came the usual invitation to the annual Festival of Nets. Yara had built the transmitter Fishbone herself. She knew to the hour how long it had lain on the bottom without a battery.",
+      "reference": {
+        "entities": [
+          {
+            "name": "Yara",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": [
+              {
+                "target": "Fishbone",
+                "type": "built"
+              }
+            ]
+          },
+          {
+            "name": "Ivo",
+            "type": "character",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Cape Run",
+            "type": "location",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Fishbone",
+            "type": "object",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          },
+          {
+            "name": "Festival of Nets",
+            "type": "event",
+            "aliases": [],
+            "required": true,
+            "relations": []
+          }
+        ],
+        "expect_abstain": false
+      }
+    }
+  }
+}

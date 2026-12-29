@@ -1,0 +1,62 @@
+{
+  "task": "knowledge.check-consistency",
+  "text_id": "con-04",
+  "split": "dev",
+  "title": "The Empty Chair",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Schwestern im Schnee",
+      "chapter_title": "Der freie Stuhl",
+      "bodies": [
+        "Wieder war Weihnachten, wieder ein Gedeck zu viel. Dora war das einzige Kind, das ihre Mutter je zur Welt gebracht hatte. Sie kippte den kalten Kaffee in die Spüle.",
+        "Doras Mutter hatte außer Dora noch zwei Mädchen geboren. In der unteren Schublade lagen ihre winzigen Hauben, eine in die andere gesteckt wie die Schalen einer Zwiebel."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "Kinder",
+              "Einzelkind",
+              "Geschwister"
+            ],
+            "quotes": [
+              "Dora war das einzige Kind, das ihre Mutter je zur Welt gebracht hatte.",
+              "Doras Mutter hatte außer Dora noch zwei Mädchen geboren."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "rephrased"
+      }
+    },
+    "en": {
+      "novel_title": "Sisters in Snow",
+      "chapter_title": "The Empty Chair",
+      "bodies": [
+        "Another Christmas, another place set for one too many. Dora was the only child her mother had ever given birth to. She tipped the cold coffee into the sink.",
+        "Dora’s mother had borne two other girls besides Dora. Their tiny bonnets lay in the bottom drawer, one tucked inside the other like the layers of an onion."
+      ],
+      "reference": {
+        "findings": [
+          {
+            "match_terms": [
+              "children",
+              "siblings",
+              "sisters"
+            ],
+            "quotes": [
+              "Dora was the only child her mother had ever given birth to.",
+              "Dora’s mother had borne two other girls besides Dora."
+            ]
+          }
+        ],
+        "expect_abstain": false,
+        "trap": "rephrased"
+      }
+    }
+  }
+}

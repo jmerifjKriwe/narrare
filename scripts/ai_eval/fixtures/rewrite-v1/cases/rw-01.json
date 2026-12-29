@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-01",
+  "title": "Das Signal unter dem Fluss",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Am unteren Pegel hockte ich mich hin und lauschte auf das Rohr. Es vibrierte leise, so leise, dass ich das Geräusch eher in den Zähnen spürte als hörte.\n\nÜber mir führte die Treppe vom Wasser weg. Auf der dritten Stufe lag ein blauer Handschuh.\n\nIch legte die flache Hand auf den Stein und wartete. Vom anderen Ufer antwortete nichts.\n\nDie Kirchturmuhr war von hier aus nicht zu sehen.\n\nDer Handschuh gehörte nicht mir.\n\nAls die Schleuse zum zweiten Mal klackte, blieben noch sieben Minuten bis zur Ablösung.\n\nIch notierte die Uhrzeit auf der Rückseite meines Fahrscheins.",
+      "instruction": "Streiche Wiederholungen und straffe die Sätze. Erhalte Reihenfolge, Beobachtungen und die Ich-Perspektive."
+    }
+  }
+}

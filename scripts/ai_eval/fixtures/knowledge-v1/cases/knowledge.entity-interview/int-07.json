@@ -1,0 +1,58 @@
+{
+  "task": "knowledge.entity-interview",
+  "text_id": "int-07",
+  "split": "heldout",
+  "title": "Breath Trade",
+  "authors": [
+    "OpenCode (openai/gpt-6.3-astra)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.3-astra)",
+  "units": {
+    "de": {
+      "novel_title": "Die geliehene Stimme",
+      "entity_type": "system",
+      "text": "Meine Magie heißt Atemtausch, auch Leihgesang genannt. Sie kostet eine Stunde Schlaf pro Lied und versagt bei Regen. Stichwort: Magie.",
+      "reference": {
+        "name": "Atemtausch",
+        "aliases": [
+          "Leihgesang"
+        ],
+        "tags": [
+          "Magie"
+        ],
+        "content_terms": [
+          [
+            "Stunde Schlaf"
+          ],
+          [
+            "Regen"
+          ]
+        ],
+        "relations": []
+      }
+    },
+    "en": {
+      "novel_title": "The Borrowed Voice",
+      "entity_type": "system",
+      "text": "My magic system is called Breath Trade, also known as Borrowed Song. It costs an hour of sleep per song and fails in rain. Tag: Magic.",
+      "reference": {
+        "name": "Breath Trade",
+        "aliases": [
+          "Borrowed Song"
+        ],
+        "tags": [
+          "Magic"
+        ],
+        "content_terms": [
+          [
+            "hour of sleep"
+          ],
+          [
+            "rain"
+          ]
+        ],
+        "relations": []
+      }
+    }
+  }
+}

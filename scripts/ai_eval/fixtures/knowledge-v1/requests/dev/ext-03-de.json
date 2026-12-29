@@ -1,0 +1,94 @@
+{
+  "body": {
+    "max_tokens": 4096,
+    "messages": [
+      {
+        "content": "PURPOSE: extract-entities\n\nExtract the entities that appear in the chapter below. For each one judge a type — character|location|faction|object|system|timeline|event|generic — and write a one-sentence description of its role. Then, for each entity, name the relations it has to the other entities you found: a relation names its target entity and carries a short type (for example \"related_to\", \"member_of\", \"located_in\"). Answer with a JSON object containing an \"items\" array of objects {\"name\": string, \"type\": string, \"description\": string, \"relations\": [{\"target\": string, \"type\": string}]} and nothing else: no prose around it, no commentary. Every entity carries its relations array, empty when it proposes none. Answer with {\"items\": []} when the chapter proposes no entity.\n\nChapter: Nach dem Applaus\nText:\nSOURCE: Auf der Bühne lag noch der Glitzer vom Vorabend. Mit jeder Verbeugung stieg ein bisschen davon auf und setzte sich in den Schweiß auf Lios Stirn. „Zugabe!“, brüllte jemand. Lio sah hinauf zur Loge. Da saß Orsa, in ihrem besten Kleid, die Schuhe auf der Brüstung. Im ganzen Tivoli brannte nur noch das grüne Licht über dem Ausgang. Aus dem Graben kam ein einzelner Ton. So tief konnte keine Geige spielen, nicht einmal die berühmte Nachtigall mit ihrem schwarzen Korpus.\n",
+        "role": "user"
+      }
+    ],
+    "model": "chat-stand-in",
+    "response_format": {
+      "json_schema": {
+        "name": "answer",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "relations": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "target": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "type": {
+                    "enum": [
+                      "character",
+                      "location",
+                      "faction",
+                      "object",
+                      "system",
+                      "timeline",
+                      "event",
+                      "generic"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "description",
+                  "relations"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "json_schema"
+    },
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "case_id": "ext-03-de",
+  "lang": "de",
+  "prompt_fingerprint": "d0759f61278a4aede5f72de981342d67e48744f1645067dc23f932a4afae328b",
+  "prompt_key": "knowledge.extract-entities",
+  "schema_fingerprint": "7495215db6367924746289ac8530d1e278434756399751b8195d47f3ae87d6c2",
+  "sha256": "cc367e79f645953698ce4beb80f8d1d96dd06261447849dfed417b86152c00b2",
+  "text_id": "ext-03"
+}

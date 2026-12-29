@@ -1,0 +1,15 @@
+{
+  "task": "writing.rewrite",
+  "text_id": "rw-04",
+  "title": "Die leere Schleuse",
+  "authors": [
+    "OpenCode (openai/gpt-6.2-sol)"
+  ],
+  "reviewed_by": "OpenCode (openai/gpt-6.2-sol)",
+  "units": {
+    "de": {
+      "passage": "Neri kannte den Grund für die Verzögerung: Erst wenn die Schleuse leer war, durfte der zweite Hebel gezogen werden. Der Zeiger stand noch einen Strich über Null. Hinter der Scheibe hatte Atay bereits die Kappe abgenommen. Er tat das jedes Mal, wenn er glaubte, jemand sehe ihm nicht zu. Neri hielt die Hand am Hebel und zählte die drei Tropfen, die noch durch das Ventil fielen. Dann erst gab sie Atay das Zeichen.",
+      "instruction": "Mach aus der erklärenden Passage einen unmittelbaren Augenblick aus Neris Sicht. Verwende keine neuen Sinneseindrücke oder Fakten."
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "rewrite-v1",
+  "version": 1,
+  "languages": [
+    "de"
+  ],
+  "tasks": {
+    "writing.rewrite": {}
+  },
+  "review": "single",
+  "rights": {
+    "origin": "AI-generated in OpenCode (openai/gpt-6.2-sol) for this evaluation.",
+    "statement": "Original synthetic passages and instructions written for Narrare and redistributed under the repository’s MIT license. No third-party material, personal data or user manuscripts were used.",
+    "confirmations": [
+      {
+        "contributor": "OpenCode (openai/gpt-6.2-sol)",
+        "date": "2026-12-28",
+        "statement": "Original synthetic passages and instructions written for Narrare and redistributed under the repository’s MIT license. No third-party material, personal data or user manuscripts were used."
+      }
+    ]
+  }
+}
