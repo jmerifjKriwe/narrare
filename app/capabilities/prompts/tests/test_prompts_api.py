@@ -29,7 +29,8 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.prompts import get_registry
+from app.kernel.prompts import PromptRegistry, get_registry
+from app.kernel.prompts import registry as prompts_registry
 from app.kernel.prompts.models import (
     PromptRevision,
     PromptRevisionRepository,
@@ -429,28 +430,47 @@ async def test_a_dynamic_include_is_refused_by_name_and_stores_nothing() -> None
     assert await _rows() == [(CONTINUATION, None, current)]
 
 
-async def test_a_constant_include_still_saves_and_renders() -> None:
-    """Literal single and list include targets pass the gate and render."""
-    setup = (
-        "{% set purpose_line = 'PURPOSE: extract-entities' %}"
-        "{% set types = 'character|location' %}"
-        "{% set sources = 'SOURCE: The fog came from the lake.' %}"
-    )
+async def test_a_constant_include_still_saves_and_renders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Literal single and list include targets pass the gate and render, on a
+    test-local registry isolated from the bundled capability templates."""
+    registry = PromptRegistry()
+    registry.register("test.source", template="bundled source", sample_variables=lambda: {})
+    registry.register("test.target", template="TEST-TARGET-OUTPUT", sample_variables=lambda: {})
+    registry.register("test.other", template="OTHER-TARGET-OUTPUT", sample_variables=lambda: {})
+    monkeypatch.setattr(prompts_registry, "_registry", registry)
     targets = (
-        "{% include 'knowledge.extract-entities' %}",
-        "{% include ['knowledge.extract-entities', 'writing.continuation'] %}",
+        "{% include 'test.target' %}",
+        "{% include ['test.target', 'test.other'] %}",
     )
+    expected = "BEFORE TEST-TARGET-OUTPUT AFTER"
     async with _client() as client:
         for target in targets:
-            content = setup + target
-            saved = await client.put(f"/api/prompts/{CONTINUATION}", json={"content": content})
+            content = f"BEFORE {target} AFTER"
+            saved = await client.put("/api/prompts/test.source", json={"content": content})
             assert saved.status_code == 200, saved.text
             assert saved.json()["override"] == {"scope": "global", "content": content}
-            preview = await client.post(f"/api/prompts/{CONTINUATION}/preview")
+            preview = await client.post("/api/prompts/test.source/preview")
             assert preview.status_code == 200, preview.text
-            assert "Extract the entities" in preview.json()["rendered"]
+            assert preview.json()["rendered"] == expected
     rows = await _rows()
-    assert [row[2] for row in rows] == [setup + targets[-1]]
+    assert [row[2] for row in rows] == [f"BEFORE {targets[-1]} AFTER"]
+
+
+async def test_a_deeply_nested_draft_is_refused_runtime_and_stores_nothing() -> None:
+    """A draft too deeply nested to parse is the render's named runtime
+    refusal (422), never an uncaught RecursionError from the static include
+    gate; the preview agrees and PUT stores nothing."""
+    deep = "{{ " + "(" * 100 + "1" + ")" * 100 + " }}"
+    async with _client() as client:
+        saved = await client.put(f"/api/prompts/{CONTINUATION}", json={"content": deep})
+        assert saved.status_code == 422
+        assert saved.json()["detail"]["reason"] == "runtime"
+        preview = await client.post(f"/api/prompts/{CONTINUATION}/preview", json={"content": deep})
+        assert preview.status_code == 422
+        assert preview.json()["detail"]["reason"] == "runtime"
+    assert await _rows() == []
 
 
 async def test_an_unknown_key_is_a_404_on_every_route() -> None:

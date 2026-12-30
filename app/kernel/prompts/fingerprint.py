@@ -66,11 +66,11 @@ def _load_sites(source: str) -> list[_LoadSite]:
     One AST read shared by the fingerprint's closure and the save gate's
     dynamic-include refusal, so the two cannot disagree about what a load
     names. A source that cannot parse names nothing: the render's ``syntax``
-    refusal lands first.
+    (or ``runtime`` for a recursion-depth parse failure) refusal lands first.
     """
     try:
         tree = parse_source(source)
-    except TemplateSyntaxError:
+    except TemplateSyntaxError, RecursionError:
         return []
     sites: list[_LoadSite] = []
     for node in tree.find_all(_LOAD_NODES):
@@ -122,7 +122,7 @@ def has_dynamic_include(source: str) -> bool:
     snapshot and fingerprint while the render still resolved it through the
     live chain. The load-node set and AST parse are the fingerprint's own
     (:func:`_load_sites`); a source that cannot parse answers ``False``
-    because the render's ``syntax`` refusal lands first.
+    because the render's ``syntax`` or ``runtime`` refusal lands first.
     """
     return any(site.dynamic for site in _load_sites(source))
 

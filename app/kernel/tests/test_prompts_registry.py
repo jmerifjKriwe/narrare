@@ -416,6 +416,13 @@ def test_computed_load_targets_are_dynamic() -> None:
     assert has_dynamic_include("{% from module import x %}")
 
 
+def test_a_source_too_deep_to_parse_is_not_dynamic() -> None:
+    """A recursion-depth parse failure is the render's runtime refusal, not a
+    dynamic include; the static gate must not raise RecursionError."""
+    deep = "{{ " + "(" * 100 + "1" + ")" * 100 + " }}"
+    assert not has_dynamic_include(deep)
+
+
 def test_reason_vocabulary_exact() -> None:
     assert REASONS == (
         "syntax",
