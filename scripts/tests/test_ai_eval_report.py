@@ -19,8 +19,11 @@ from scripts.ai_eval.report import (
     build_local_report,
     build_report,
     changed_paths,
+    check_curated,
     dependency_changes,
     load_curated,
+    parse_curated,
+    write_curated,
     write_report,
 )
 from scripts.ai_eval.validate import validate_file
@@ -661,3 +664,51 @@ def test_cli_records_capture_clean_revisions_and_dirty_state(
     dirty = run("dirty")
     assert json.loads(dirty.read_bytes())["execution"]["code_version"] == f"{b}-dirty"
     assert cli.main(["compare", str(right), str(dirty), "--allow", "execution.code_version"]) == 2
+
+
+MANIFEST = {
+    "record": "submissions/subject.public.json",
+    "level": "reproduced",
+    "by": "Maintainer",
+    "on": "2026-12-29",
+    "basis": {
+        "record": "published/basis.public.json",
+        "pull_request": 101,
+        "record_pull_request": 102,
+    },
+}
+
+
+def test_check_curated_accepts_valid_and_rejects_duplicates_and_missing(
+    records: Records,
+) -> None:
+    subject = records.record()
+    records.publish(subject, "subject", channel="submissions")
+    records.publish(subject, "basis", channel="published")
+    entry = parse_curated(MANIFEST)
+    check_curated([entry], records.reports, datasets_root=records.root)
+    with pytest.raises(ValueError, match="invalid_curated"):
+        check_curated([entry, entry], records.reports, datasets_root=records.root)
+    missing = parse_curated({**MANIFEST, "record": "submissions/missing.public.json"})
+    with pytest.raises(ValueError, match="invalid_curated"):
+        check_curated([missing], records.reports, datasets_root=records.root)
+
+
+def test_dump_curated_and_write_curated_round_trip(records: Records) -> None:
+    subject = records.record()
+    records.publish(subject, "subject", channel="submissions")
+    records.publish(subject, "basis", channel="published")
+    entry = parse_curated(MANIFEST)
+    path = records.reports / "curated.json"
+    write_curated([entry], path)
+    assert json.loads(path.read_text()) == [MANIFEST]
+    assert path.read_text().endswith("\n")
+    assert load_curated(path, datasets_root=records.root) == [entry]
+
+
+def test_write_report_cleans_temp_file_when_replace_fails(tmp_path: Path) -> None:
+    target = tmp_path / "RESULTS.md"
+    target.mkdir()
+    with pytest.raises(OSError):
+        write_report("# x\n", target)
+    assert list(tmp_path.iterdir()) == [target]

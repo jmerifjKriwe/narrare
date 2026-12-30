@@ -73,6 +73,11 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     report = commands.add_parser("report", allow_abbrev=False)
     report.add_argument("--root", type=Path, default=REPORTS)
     report.add_argument("--local", action="store_true")
+    dashboard = commands.add_parser("dashboard", allow_abbrev=False)
+    dashboard.add_argument("--root", type=Path, default=REPORTS)
+    dashboard.add_argument("--repo")
+    dashboard.add_argument("--port", type=int, default=8765)
+    dashboard.add_argument("--offline", action="store_true")
     human = commands.add_parser("human", allow_abbrev=False)
     review = human.add_subparsers(dest="review", required=True)
     rewrite = review.add_parser("prepare-rewrite", allow_abbrev=False)
@@ -606,6 +611,14 @@ def main(argv: list[str] | None = None) -> int:
             return _comparison_command(args.a, args.b, tuple(args.allow), args.out)
         if args.command == "report":
             return _report_command(args.root, args.local)
+        if args.command == "dashboard":
+            if not 0 <= args.port <= 65535:
+                raise ValueError("invalid_arguments")
+            from . import dashboard as dashboard_module
+
+            return dashboard_module.run_dashboard(
+                args.root, repository=args.repo, port=args.port, offline=args.offline
+            )
         if args.command == "human":
             return _human_command(args)
         if args.command == "export-requests":
