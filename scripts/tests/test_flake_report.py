@@ -34,6 +34,15 @@ def _response_job(name: str, conclusion: object = "success") -> dict[str, object
     return {"id": 1, "name": name, "conclusion": conclusion}
 
 
+def _response_run_detail(
+    attempt: int,
+    *,
+    status: str = "completed",
+    conclusion: str | None = "success",
+) -> dict[str, object]:
+    return {"run_attempt": attempt, "status": status, "conclusion": conclusion}
+
+
 def _evaluation(
     run_id: int,
     *results: tuple[str, str, str | None],
@@ -213,6 +222,49 @@ def test_fetch_workflow_runs_paginates_and_counts_cancelled_and_incomplete(
     ]
 
 
+def test_fetch_workflow_runs_deduplicates_run_ids_across_overlapping_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(flake_report, "RUN_PAGE_SIZE", 2)
+    calls: list[str] = []
+
+    def fake_api(endpoint: str) -> object:
+        calls.append(endpoint)
+        if endpoint.endswith("?per_page=2&page=1"):
+            return {
+                "workflow_runs": [
+                    {"id": 12, "status": "completed", "conclusion": "success"},
+                    {"id": 13, "status": "completed", "conclusion": "cancelled"},
+                ]
+            }
+        if endpoint.endswith("?per_page=2&page=2"):
+            return {
+                "workflow_runs": [
+                    {"id": 13, "status": "completed", "conclusion": "cancelled"},
+                    {"id": 12, "status": "completed", "conclusion": "success"},
+                ]
+            }
+        if endpoint.endswith("?per_page=2&page=3"):
+            return {
+                "workflow_runs": [
+                    {"id": 11, "status": "completed", "conclusion": "success"},
+                    {"id": 10, "status": "completed", "conclusion": "success"},
+                ]
+            }
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    selection = fetch_workflow_runs("owner/repo", limit=2, api=fake_api)
+
+    assert [run.run_id for run in selection.runs] == [12, 11]
+    assert selection.cancelled == 1
+    assert selection.incomplete == 0
+    assert calls == [
+        "repos/owner/repo/actions/workflows/ci.yml/runs?per_page=2&page=1",
+        "repos/owner/repo/actions/workflows/ci.yml/runs?per_page=2&page=2",
+        "repos/owner/repo/actions/workflows/ci.yml/runs?per_page=2&page=3",
+    ]
+
+
 def test_fetch_workflow_runs_stops_on_short_page_or_empty_history() -> None:
     repo = "owner/repo"
 
@@ -280,15 +332,28 @@ def test_fetch_run_attempt_reads_detail_endpoint() -> None:
 
     def fake_api(endpoint: str) -> object:
         seen.append(endpoint)
-        return {"run_attempt": 3}
+        return _response_run_detail(3, status="completed", conclusion="failure")
 
     assert fetch_run_attempt("owner/repo", 42, fake_api) == 3
     assert seen == ["repos/owner/repo/actions/runs/42"]
+
+    detail = flake_report.fetch_run_detail("owner/repo", 42, fake_api)
+    assert detail == flake_report.RunDetail(run_attempt=3, status="completed", conclusion="failure")
 
     with pytest.raises(flake_report.ReportError, match="run_attempt"):
         fetch_run_attempt("owner/repo", 42, lambda endpoint: {})
     with pytest.raises(flake_report.ReportError, match="invalid run_attempt"):
         fetch_run_attempt("owner/repo", 42, lambda endpoint: {"run_attempt": 0})
+    with pytest.raises(flake_report.ReportError, match="no status"):
+        fetch_run_attempt(
+            "owner/repo", 42, lambda endpoint: {"run_attempt": 1, "conclusion": "success"}
+        )
+    with pytest.raises(flake_report.ReportError, match="invalid conclusion"):
+        fetch_run_attempt(
+            "owner/repo",
+            42,
+            lambda endpoint: {"run_attempt": 1, "status": "completed", "conclusion": 5},
+        )
 
 
 def test_evaluate_run_reuses_attempt_one_jobs_when_single_attempt() -> None:
@@ -297,7 +362,7 @@ def test_evaluate_run_reuses_attempt_one_jobs_when_single_attempt() -> None:
     def fake_api(endpoint: str) -> object:
         calls.append(endpoint)
         if endpoint == "repos/owner/repo/actions/runs/10":
-            return {"run_attempt": 1}
+            return _response_run_detail(1)
         if endpoint.endswith("/attempts/1/jobs?per_page=100&page=1"):
             return {
                 "jobs": [
@@ -326,7 +391,7 @@ def test_evaluate_run_fetches_final_attempt_jobs_for_a_rerun() -> None:
     def fake_api(endpoint: str) -> object:
         calls.append(endpoint)
         if endpoint == "repos/owner/repo/actions/runs/11":
-            return {"run_attempt": 2}
+            return _response_run_detail(2)
         if endpoint.endswith("/attempts/1/jobs?per_page=100&page=1"):
             return {"jobs": [_response_job("tests / tests (2)", "failure")]}
         if endpoint.endswith("/attempts/2/jobs?per_page=100&page=1"):
@@ -346,7 +411,7 @@ def test_evaluate_run_fetches_final_attempt_jobs_for_a_rerun() -> None:
 def test_evaluate_run_rejects_empty_attempt_one_jobs() -> None:
     def fake_api(endpoint: str) -> object:
         if endpoint.endswith("/runs/12"):
-            return {"run_attempt": 1}
+            return _response_run_detail(1)
         return {"jobs": []}
 
     with pytest.raises(flake_report.ReportError, match="has no jobs"):
@@ -452,7 +517,7 @@ def test_collect_report_records_per_run_fetch_failures_and_continues() -> None:
                 ]
             }
         if endpoint == "repos/owner/repo/actions/runs/10":
-            return {"run_attempt": 2}
+            return _response_run_detail(2)
         if endpoint.endswith("/runs/10/attempts/1/jobs?per_page=100&page=1"):
             return {
                 "jobs": [
@@ -468,11 +533,11 @@ def test_collect_report_records_per_run_fetch_failures_and_continues() -> None:
                 ]
             }
         if endpoint == "repos/owner/repo/actions/runs/11":
-            return {"run_attempt": 1}
+            return _response_run_detail(1, conclusion="failure")
         if endpoint.endswith("/runs/11/attempts/1/jobs?per_page=100&page=1"):
             return {"jobs": [_response_job("tests / tests (1)", "failure")]}
         if endpoint == "repos/owner/repo/actions/runs/12":
-            return {"run_attempt": 1}
+            return _response_run_detail(1, conclusion="failure")
         if endpoint.endswith("/runs/12/attempts/1/jobs?per_page=100&page=1"):
             raise flake_report.ReportError("gh api jobs failed: HTTP 502")
         if endpoint == "repos/owner/repo/actions/runs/13":
@@ -496,6 +561,43 @@ def test_collect_report_records_per_run_fetch_failures_and_continues() -> None:
     assert by_name["tests / tests (2)"].first_attempt_flake_rate == 1.0
 
 
+@pytest.mark.parametrize(
+    ("detail_status", "detail_conclusion", "excluded_kind"),
+    [
+        ("completed", "cancelled", "cancelled"),
+        ("in_progress", None, "incomplete"),
+    ],
+)
+def test_collect_report_rechecks_run_exclusions_in_detail_response(
+    detail_status: str,
+    detail_conclusion: str | None,
+    excluded_kind: str,
+) -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint.endswith("/workflows/ci.yml/runs?per_page=100&page=1"):
+            return {
+                "workflow_runs": [
+                    {"id": 10, "status": "completed", "conclusion": "success"},
+                ]
+            }
+        if endpoint == "repos/owner/repo/actions/runs/10":
+            return _response_run_detail(2, status=detail_status, conclusion=detail_conclusion)
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    report = collect_report("owner/repo", limit=1, api=fake_api)
+
+    assert report.runs_analyzed == 0
+    assert report.runs_errored == 0
+    assert report.errors == ()
+    assert report.jobs == ()
+    if excluded_kind == "cancelled":
+        assert report.runs_cancelled == 1
+        assert report.runs_in_progress == 0
+    else:
+        assert report.runs_in_progress == 1
+        assert report.runs_cancelled == 0
+
+
 def test_collect_report_records_duplicate_job_name_as_run_error_and_excludes_totals() -> None:
     def fake_api(endpoint: str) -> object:
         if endpoint.endswith("/workflows/ci.yml/runs?per_page=100&page=1"):
@@ -505,7 +607,7 @@ def test_collect_report_records_duplicate_job_name_as_run_error_and_excludes_tot
                 ]
             }
         if endpoint == "repos/owner/repo/actions/runs/1":
-            return {"run_attempt": 2}
+            return _response_run_detail(2)
         if endpoint.endswith("/runs/1/attempts/1/jobs?per_page=100&page=1"):
             return {"jobs": [_response_job("build", "success")]}
         if endpoint.endswith("/runs/1/attempts/2/jobs?per_page=100&page=1"):
@@ -748,6 +850,51 @@ def test_main_exits_nonzero_when_all_selected_runs_error(
     assert "Fetch errors (2):" in output.out
 
 
+def test_main_exits_nonzero_when_history_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fake_api(endpoint: str) -> object:
+        return {"workflow_runs": []}
+
+    monkeypatch.setattr(flake_report, "_gh_api", fake_api)
+
+    assert flake_report.main(["--repo", "owner/repo", "--runs", "1"]) == 1
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert (
+        "Runs: 0 analyzed (requested 1); 0 cancelled excluded; 0 incomplete skipped; 0 errored"
+        in output.out
+    )
+    assert "No jobs classified." in output.out
+
+
+def test_main_exits_nonzero_when_all_runs_excluded(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint.endswith("/workflows/ci.yml/runs?per_page=100&page=1"):
+            return {
+                "workflow_runs": [
+                    {"id": 1, "status": "completed", "conclusion": "cancelled"},
+                    {"id": 2, "status": "in_progress", "conclusion": None},
+                ]
+            }
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    monkeypatch.setattr(flake_report, "_gh_api", fake_api)
+
+    assert flake_report.main(["--repo", "owner/repo", "--runs", "2"]) == 1
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert (
+        "Runs: 0 analyzed (requested 2); 1 cancelled excluded; 1 incomplete skipped; 0 errored"
+        in output.out
+    )
+    assert "Excluded jobs: 0 cancelled, 0 skipped" in output.out
+
+
 def test_main_without_repo_passes_empty_slug_for_resolution(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -841,7 +988,7 @@ def test_collect_report_resolves_repo_once_when_unset() -> None:
                 ]
             }
         if endpoint == "repos/owner/repo/actions/runs/10":
-            return {"run_attempt": 1}
+            return _response_run_detail(1)
         if endpoint.endswith("/runs/10/attempts/1/jobs?per_page=100&page=1"):
             return {"jobs": [_response_job("build", "success")]}
         raise AssertionError(f"unexpected endpoint: {endpoint}")

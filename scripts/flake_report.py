@@ -32,6 +32,11 @@ Edge cases:
   `concurrency`) are excluded from denominators and counted;
 - duplicate job names within one attempt are rejected as a per-run error
   rather than matched in an order-dependent way;
+- duplicate run ids across pagination pages are skipped so a shifted page
+  boundary cannot select or analyze the same run twice;
+- the run detail response is rechecked before classifying: a run that is no
+  longer completed or became cancelled is excluded and counted like a
+  list-stage exclusion, and its detail `run_attempt` drives the final fetch;
 - a failed job fetch for one run is recorded in the report and the remaining
   runs still report;
 - pagination follows the durations_refresh precedent: workflow runs are read
@@ -49,8 +54,9 @@ Edge cases:
 CLI: `uv run python -m scripts.flake_report [--repo owner/name] [--runs N]
 [--workflow ci.yml] [--json]`. Stdlib only. Advisory measurement, not a gate.
 Exit status: 0 when the report was produced and at least one run was analyzed
-(or no run errored); 1 when the report was printed but every selected run
-failed to fetch; 2 on configuration or top-level fetch errors.
+(even if some runs errored); 1 when the report was printed but no run was
+analyzed (empty history, all excluded, or all errored); 2 on configuration or
+top-level fetch errors.
 """
 
 from __future__ import annotations
@@ -89,9 +95,25 @@ class ReportError(Exception):
     """The flake report could not read or interpret CI data."""
 
 
+class RunExcludedError(Exception):
+    """A selected run that became ineligible in its detail response."""
+
+    def __init__(self, run_id: int, kind: str) -> None:
+        super().__init__(f"run {run_id} excluded at detail fetch: {kind}")
+        self.run_id = run_id
+        self.kind = kind
+
+
 @dataclass(frozen=True)
 class WorkflowRun:
     run_id: int
+    status: str
+    conclusion: str | None
+
+
+@dataclass(frozen=True)
+class RunDetail:
+    run_attempt: int
     status: str
     conclusion: str | None
 
@@ -395,6 +417,7 @@ def fetch_workflow_runs(
         raise ReportError("--runs must be at least 1")
     call = api if api is not None else _gh_api
     selected: list[WorkflowRun] = []
+    seen_ids: set[int] = set()
     cancelled = 0
     incomplete = 0
     page = 1
@@ -406,6 +429,9 @@ def fetch_workflow_runs(
             break
         for raw_run in raw_runs:
             run = parse_workflow_run(raw_run)
+            if run.run_id in seen_ids:
+                continue
+            seen_ids.add(run.run_id)
             if run.status != "completed":
                 incomplete += 1
                 continue
@@ -421,19 +447,47 @@ def fetch_workflow_runs(
     return RunSelection(runs=tuple(selected), cancelled=cancelled, incomplete=incomplete)
 
 
+def parse_run_detail(raw: object, run_id: int) -> RunDetail:
+    """Parse a run detail response, including its live status and attempt."""
+    detail = _object(raw, f"run {run_id} answer")
+    attempt = _integer(detail.get("run_attempt"), f"run {run_id} run_attempt")
+    if attempt < 1:
+        raise ReportError(f"run {run_id} has invalid run_attempt {attempt}")
+    status_raw = detail.get("status")
+    if not isinstance(status_raw, str) or not status_raw.strip():
+        raise ReportError(f"run {run_id} detail has no status")
+    conclusion_raw = detail.get("conclusion")
+    if conclusion_raw is None:
+        conclusion: str | None = None
+    elif isinstance(conclusion_raw, str):
+        conclusion = conclusion_raw.strip().lower() or None
+    else:
+        raise ReportError(f"run {run_id} detail has an invalid conclusion")
+    return RunDetail(
+        run_attempt=attempt,
+        status=status_raw.strip().lower(),
+        conclusion=conclusion,
+    )
+
+
+def fetch_run_detail(
+    repo: str,
+    run_id: int,
+    api: Callable[[str], object] | None = None,
+) -> RunDetail:
+    """Read the run detail endpoint's attempt, status and conclusion."""
+    call = api if api is not None else _gh_api
+    payload = call(run_endpoint(repo, run_id))
+    return parse_run_detail(payload, run_id)
+
+
 def fetch_run_attempt(
     repo: str,
     run_id: int,
     api: Callable[[str], object] | None = None,
 ) -> int:
     """Read the run's final attempt number from the run detail endpoint."""
-    call = api if api is not None else _gh_api
-    payload = call(run_endpoint(repo, run_id))
-    detail = _object(payload, f"run {run_id} answer")
-    attempt = _integer(detail.get("run_attempt"), f"run {run_id} run_attempt")
-    if attempt < 1:
-        raise ReportError(f"run {run_id} has invalid run_attempt {attempt}")
-    return attempt
+    return fetch_run_detail(repo, run_id, api).run_attempt
 
 
 def fetch_attempt_jobs(
@@ -467,7 +521,12 @@ def evaluate_run(
 ) -> RunEvaluation:
     """Fetch attempt 1 and the final attempt's jobs and classify the run."""
     call = api if api is not None else _gh_api
-    final_attempt = fetch_run_attempt(repo, run_id, call)
+    detail = fetch_run_detail(repo, run_id, call)
+    if detail.status != "completed":
+        raise RunExcludedError(run_id, "incomplete")
+    if detail.conclusion == "cancelled":
+        raise RunExcludedError(run_id, "cancelled")
+    final_attempt = detail.run_attempt
     first_jobs = fetch_attempt_jobs(repo, run_id, 1, call)
     if not first_jobs:
         raise ReportError(f"attempt 1 of run {run_id} has no jobs")
@@ -524,9 +583,16 @@ def collect_report(
     selection = fetch_workflow_runs(resolved_repo, limit=limit, workflow=workflow, api=call)
     evaluations: list[RunEvaluation] = []
     errors: list[RunError] = []
+    detail_cancelled = 0
+    detail_incomplete = 0
     for run in selection.runs:
         try:
             evaluations.append(evaluate_run(resolved_repo, run.run_id, call))
+        except RunExcludedError as excluded:
+            if excluded.kind == "cancelled":
+                detail_cancelled += 1
+            else:
+                detail_incomplete += 1
         except ReportError as error:
             errors.append(RunError(run_id=run.run_id, message=str(error)))
     return aggregate(
@@ -534,8 +600,8 @@ def collect_report(
         repo=resolved_repo,
         workflow=workflow,
         runs_requested=limit,
-        runs_cancelled=selection.cancelled,
-        runs_in_progress=selection.incomplete,
+        runs_cancelled=selection.cancelled + detail_cancelled,
+        runs_in_progress=selection.incomplete + detail_incomplete,
         errors=errors,
     )
 
@@ -701,7 +767,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(report_payload(report)))
     else:
         print(format_report(report))
-    if report.runs_analyzed == 0 and report.runs_errored > 0:
+    if report.runs_analyzed == 0:
         return 1
     return 0
 
