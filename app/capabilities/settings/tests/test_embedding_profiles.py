@@ -11,6 +11,7 @@ the switch, and never starts a job: the stale count is the answer, the
 re-embed is the user's own next click.
 """
 
+import asyncio
 import json
 import logging
 import shutil
@@ -26,10 +27,12 @@ from keyring.backend import KeyringBackend
 from keyring.compat import properties
 from keyring.errors import KeyringError, PasswordDeleteError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from app.api.main import app
 from app.capabilities.settings import probing
 from app.capabilities.settings import profiles as profiles_module
+from app.capabilities.settings.embedding_errors import EmbeddingActivationConflictError
 from app.capabilities.settings.embedding_service import EmbeddingService
 from app.capabilities.settings.schemas import (
     EmbeddingNotReadyBody,
@@ -44,10 +47,11 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.knowledge import Document
 from app.kernel.db.session import Session
 from app.kernel.embeddings import onnx as onnx_embeddings
+from app.kernel.embeddings import provision as provision_module
 from app.kernel.embeddings.catalog import load_catalog
 from app.kernel.embeddings.jobs import handlers
 from app.kernel.embeddings.models import EmbeddingProfile
-from app.kernel.embeddings.provision import create_profile
+from app.kernel.embeddings.provision import create_profile, provision_endpoint_profile
 from app.kernel.jobs.models import Job
 from app.kernel.jobs.worker import Worker
 from app.kernel.secrets import load_key
@@ -1363,3 +1367,211 @@ async def test_delete_keeps_an_intact_keychain_key_when_capture_failed(
         assert row.api_key_hint == PRIOR_KEY[-4:]
 
     assert load_key(profile_id, "") == PRIOR_KEY
+
+
+# --- Concurrent activation races -------------------------------------------
+
+
+async def _active_profile_ids() -> list[UUID]:
+    async with Session() as session:
+        rows = (
+            await session.scalars(
+                select(EmbeddingProfile).where(
+                    EmbeddingProfile.user_id == LOCAL_USER_ID,
+                    EmbeddingProfile.is_active,
+                )
+            )
+        ).all()
+    return [row.id for row in rows]
+
+
+def _endpoint_values(name: str, model: str, dimensions: int) -> dict[str, object]:
+    return {
+        "name": name,
+        "kind": "openai-compatible",
+        "base_url": DEAD_ENDPOINT,
+        "model": model,
+        "dimensions": dimensions,
+        "normalisation": "",
+        "prefix_rules": "",
+        "language_range": "",
+        "batch_size": None,
+    }
+
+
+def _pause_scalar(
+    session: Any, entered: asyncio.Event, wait_for: asyncio.Event | None = None
+) -> None:
+    """Hold an activation between its bulk UPDATE and its own-row autoflush."""
+    original = session.scalar
+
+    async def paused(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        if wait_for is not None:
+            await wait_for.wait()
+        return await original(*args, **kwargs)
+
+    session.scalar = paused
+
+
+async def test_concurrent_activation_deadlock_maps_to_the_named_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two PATCH flips lock each other's row after their bulk UPDATE, then
+    each own-row flush waits on the other lock (40P01); one maps to the
+    named 409, the survivor commits, exactly one profile stays active."""
+    async with Session() as session:
+        first = await create_profile(session, LOCAL_USER_ID, _endpoint_values("A", "m-a", 8))
+        second = await create_profile(session, LOCAL_USER_ID, _endpoint_values("B", "m-b", 16))
+        await session.commit()
+        first_id, second_id = first.id, second.id
+
+    first_at, second_at = asyncio.Event(), asyncio.Event()
+    real_activate = profiles_module.activate
+
+    async def gated(session: Any, user_id: UUID, profile: EmbeddingProfile) -> int:
+        if profile.id == first_id:
+            _pause_scalar(session, first_at, second_at)
+        elif profile.id == second_id:
+            _pause_scalar(session, second_at)
+        try:
+            return await real_activate(session, user_id, profile)
+        finally:
+            session.__dict__.pop("scalar", None)
+
+    monkeypatch.setattr(profiles_module, "activate", gated)
+
+    async def attempt(profile_id: UUID) -> str:
+        async with Session() as session:
+            try:
+                await EmbeddingService(session, LOCAL_USER_ID).update(
+                    profile_id, EmbeddingProfileUpdate(is_active=True)
+                )
+                return "activated"
+            except EmbeddingActivationConflictError as error:
+                assert error.status == 409
+                assert "reload and retry" in str(error)
+                return "conflict"
+
+    tasks: list[asyncio.Task[str]] = []
+    try:
+        tasks.append(asyncio.create_task(attempt(first_id)))
+        await asyncio.wait_for(first_at.wait(), timeout=5)
+        tasks.append(asyncio.create_task(attempt(second_id)))
+        outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=15)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    assert sorted(outcomes) == ["activated", "conflict"]
+    active = await _active_profile_ids()
+    assert len(active) == 1 and active[0] in {first_id, second_id}
+
+
+@pytest.mark.parametrize("loser", ["patch", "catalog"])
+async def test_activation_insert_race_maps_unique_violation_to_the_named_409(
+    loser: str,
+    client: AsyncClient,
+    tmp_model_dir: Path,
+    pinned_catalog: None,
+    vendor: FilesVendor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flip paused after its bulk UPDATE loses to a new active provision
+    committing first: its own-row flush trips 23505 and maps to the same
+    named 409 — in the PATCH caller and in activate_entry's catalog caller —
+    and only the new profile stays active (the catalog newcomer rolls back)."""
+    existing_id: UUID | None = None
+    if loser == "patch":
+        async with Session() as session:
+            existing = await create_profile(
+                session, LOCAL_USER_ID, _endpoint_values("Alt", "m-a", 8)
+            )
+            await session.commit()
+            existing_id = existing.id
+    else:
+        await _download(client, ENTRY_ID)
+
+    paused, release = asyncio.Event(), asyncio.Event()
+    real_activate = provision_module.activate
+    left_session: dict[str, Any] = {}
+
+    async def held(session: Any, user_id: UUID, profile: EmbeddingProfile) -> int:
+        if session is left_session.get("session"):
+            _pause_scalar(session, paused, release)
+        try:
+            return await real_activate(session, user_id, profile)
+        finally:
+            session.__dict__.pop("scalar", None)
+
+    monkeypatch.setattr(profiles_module, "activate", held)
+    monkeypatch.setattr(provision_module, "activate", held)
+
+    async def activate_left() -> str:
+        assert existing_id is not None or loser == "catalog"
+        async with Session() as session:
+            left_session["session"] = session
+            service = EmbeddingService(session, LOCAL_USER_ID)
+            try:
+                if loser == "patch":
+                    assert existing_id is not None
+                    await service.update(existing_id, EmbeddingProfileUpdate(is_active=True))
+                else:
+                    await service.activate_entry(ENTRY_ID, None)
+                return "activated"
+            except EmbeddingActivationConflictError as error:
+                assert error.status == 409
+                assert "reload and retry" in str(error)
+                return "conflict"
+
+    async def provision_new() -> UUID:
+        async with Session() as session:
+            profile = await provision_endpoint_profile(
+                session, LOCAL_USER_ID, _endpoint_values("Neu", "m-b", 16)
+            )
+            await session.commit()
+            return profile.id
+
+    left = asyncio.create_task(activate_left())
+    try:
+        await asyncio.wait_for(paused.wait(), timeout=15)
+        new_id = await asyncio.wait_for(provision_new(), timeout=5)
+        release.set()
+        outcome = await asyncio.wait_for(left, timeout=10)
+    finally:
+        release.set()
+        if not left.done():
+            left.cancel()
+        await asyncio.gather(left, return_exceptions=True)
+    assert outcome == "conflict"
+    assert await _active_profile_ids() == [new_id]
+    if loser == "catalog":
+        async with Session() as session:
+            rows = (
+                await session.scalars(
+                    select(EmbeddingProfile).where(EmbeddingProfile.user_id == LOCAL_USER_ID)
+                )
+            ).all()
+        assert [row.id for row in rows] == [new_id]
+
+
+async def test_a_connection_operational_error_stays_unmapped(
+    profile: EmbeddingProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a deadlock is a conflict; a dropped connection stays raw."""
+
+    class DriverFailureError(Exception):
+        def __init__(self, sqlstate: str) -> None:
+            super().__init__(sqlstate)
+            self.sqlstate = self.pgcode = sqlstate
+
+    async def connection_lost(*args: Any, **kwargs: Any) -> int:
+        raise OperationalError("UPDATE", {}, DriverFailureError("08006"))
+
+    monkeypatch.setattr(profiles_module, "activate", connection_lost)
+    async with Session() as session:
+        with pytest.raises(OperationalError):
+            await EmbeddingService(session, LOCAL_USER_ID).update(
+                profile.id, EmbeddingProfileUpdate(is_active=True)
+            )

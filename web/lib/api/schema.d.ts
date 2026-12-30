@@ -12386,13 +12386,13 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
-            /** @description The entry is not ready — its state and missing files */
+            /** @description The entry is not ready, or an activation race lost */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmbeddingNotReadyBody"];
+                    "application/json": components["schemas"]["EmbeddingNotReadyBody"] | components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description Refused by name — field list, catalogue sentence, or licence facts. */
@@ -12661,13 +12661,13 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
-            /** @description Documents still embed with this profile */
+            /** @description Documents still embed with this profile, or an activation race lost */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmbeddingDeleteGuardBody"];
+                    "application/json": components["schemas"]["SettingsErrorRead"] | components["schemas"]["EmbeddingDeleteGuardBody"];
                 };
             };
             /** @description A framework field list or a refused snapshot column */

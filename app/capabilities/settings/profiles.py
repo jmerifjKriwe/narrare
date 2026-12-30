@@ -8,13 +8,15 @@ from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.capabilities.settings.embedding_base import ENDPOINT_KIND, EmbeddingServiceBase
 from app.capabilities.settings.embedding_errors import (
+    EmbeddingActivationConflictError,
     EmbeddingProfileActiveError,
     EmbeddingProfileInUseError,
     EmbeddingSnapshotRefusedError,
+    is_embedding_activation_conflict,
 )
 from app.kernel.contracts.knowledge import Document
 from app.kernel.embeddings.openai_compat import effective_base_url
@@ -143,7 +145,7 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
         new-true and probes nothing (the stamp stays whatever the last test
         wrote); ``false`` is refused with the document count while
         documents embed here. The answer carries the row and its document
-        count.
+        count. A lost activation race rolls back as the named 409.
         """
         profile = await self._owned(profile_id)
         extra = payload.model_extra or {}
@@ -200,40 +202,52 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
                     "changing the embedding endpoint's origin requires a new api_key;"
                     " the stored key stays bound to its previous origin",
                 )
-        if payload.is_active is True:
-            # The flip the profile row's own door offers: no probe, no stamp.
-            await activate(self.session, self.user_id, profile)
-        elif payload.is_active is False:
-            count = await self._document_count(profile.id)
-            if count:
-                raise EmbeddingProfileInUseError(
-                    count,
-                    f"{count} documents still embed with this profile;"
-                    " point them at another profile before deactivating it",
-                )
-            profile.is_active = False
-
         prior_column = profile.api_key
         prior_hint = profile.api_key_hint
-        prior_key = previous_key(profile.id, prior_column, prior_hint)
-        if "name" in set_fields and payload.name is not None:
-            profile.name = payload.name
-        if "base_url" in set_fields:
-            # The normalized spelling, never the payload's raw one.
-            profile.base_url = base_url
-        await self.session.flush()
+        prior_key = previous_key(profile_id, prior_column, prior_hint)
         written_column: str | None = None
+        compensated = False
         try:
-            if payload.api_key:
-                column, hint = store_key(profile.id, payload.api_key)
-                written_column = column
-                profile.api_key = column
-                profile.api_key_hint = hint
-            await self.session.commit()
-        except Exception:
-            rollback_key(profile.id, prior_column, prior_hint, prior_key, written_column)
-            await self.session.rollback()
-            raise
+            if payload.is_active is True:
+                # The flip the profile row's own door offers: no probe, no stamp.
+                await activate(self.session, self.user_id, profile)
+            elif payload.is_active is False:
+                count = await self._document_count(profile.id)
+                if count:
+                    raise EmbeddingProfileInUseError(
+                        count,
+                        f"{count} documents still embed with this profile;"
+                        " point them at another profile before deactivating it",
+                    )
+                profile.is_active = False
+
+            if "name" in set_fields and payload.name is not None:
+                profile.name = payload.name
+            if "base_url" in set_fields:
+                # The normalized spelling, never the payload's raw one.
+                profile.base_url = base_url
+            await self.session.flush()
+            try:
+                if payload.api_key:
+                    column, hint = store_key(profile_id, payload.api_key)
+                    written_column = column
+                    profile.api_key = column
+                    profile.api_key_hint = hint
+                await self.session.commit()
+            except Exception:
+                rollback_key(profile_id, prior_column, prior_hint, prior_key, written_column)
+                await self.session.rollback()
+                compensated = True
+                raise
+        except DBAPIError as error:
+            if not is_embedding_activation_conflict(error):
+                raise
+            if not compensated:
+                rollback_key(profile_id, prior_column, prior_hint, prior_key, written_column)
+                await self.session.rollback()
+            raise EmbeddingActivationConflictError(
+                "another profile was activated at the same moment; reload and retry"
+            ) from None
         return profile, await self._document_count(profile.id)
 
     async def delete(self, profile_id: UUID) -> None:
