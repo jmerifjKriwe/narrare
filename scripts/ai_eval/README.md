@@ -52,6 +52,13 @@ uv run python -m scripts.ai_eval run --dataset knowledge-v1 \
 - `export-requests` captures request bodies for the selected knowledge task
   and split (`dev` or `heldout`) with a loopback stand-in, overwriting existing
   versioned request files in `scripts/ai_eval/fixtures/<dataset>/requests/<split>/`.
+- `dashboard` serves the loopback-only review page (`--root`, `--repo`,
+  `--port`, `--offline`). It lists local projections and open GitHub PR
+  submissions, pre-fills PR numbers read-only from GitHub (token from
+  `GH_TOKEN` or `GITHUB_TOKEN`; without one it still works locally), and writes
+  a validated promotion or removal to `curated.json` and `RESULTS.md`. Open
+  PR submissions are preview-only until the projection exists locally. The
+  server binds `127.0.0.1` and never sends local data to GitHub.
 - `export RUN.json` creates a public projection of a local record in
   `docs/superpowers/reports/ai-eval/published/` by default.
 

@@ -125,6 +125,10 @@ cannot substitute for a project's product run.
 Promoted rows retain their original section and also appear under the separate
 maintainer decisions section.
 
+Maintainers can run `just ai-eval dashboard` locally to review open submission
+pull requests and local projections, and to promote or remove a decision: the
+tool reads GitHub read-only and writes only `curated.json` and `RESULTS.md`.
+
 Each promotion names the public path in `record`, `level` (`reproduced` or
 `curated`), maintainer label `by`, and date `on` (`YYYY-MM-DD`). Its `basis`
 contains `record` (the supporting public path), `pull_request` (the PR that

@@ -197,7 +197,7 @@ class CuratedEntry:
 
 
 @dataclass(frozen=True)
-class _Record:
+class Record:
     path: Path
     channel: str
     key: str
@@ -213,9 +213,9 @@ class _Record:
         return self.data["execution"]["form"] in c.PROOF_FORMS
 
 
-def _read_record(
+def read_record(
     path: Path, channel: str, datasets_root: Path
-) -> tuple[_Record | None, tuple[str, ...]]:
+) -> tuple[Record | None, tuple[str, ...]]:
     try:
         if not stat.S_ISREG(path.lstat().st_mode):
             return None, ("unsafe_file",)
@@ -241,10 +241,10 @@ def _read_record(
         "portable-raw",
     ):
         return None, ("wrong_publication_form",)
-    return _Record(path, channel, key, created, data), ()
+    return Record(path, channel, key, created, data), ()
 
 
-def _record_ref(value: object) -> str:
+def record_ref(value: object) -> str:
     if not isinstance(value, str) or not re.fullmatch(
         r"(?:published|submissions)/[a-zA-Z0-9][a-zA-Z0-9._-]*\.json", value
     ):
@@ -252,7 +252,7 @@ def _record_ref(value: object) -> str:
     return value
 
 
-def _decision(raw: object) -> CuratedEntry:
+def parse_curated(raw: object) -> CuratedEntry:
     if not isinstance(raw, dict) or raw.keys() != {"record", "level", "by", "on", "basis"}:
         raise ValueError("invalid_curated")
     fields = cast("dict[str,object]", raw)
@@ -281,15 +281,15 @@ def _decision(raw: object) -> CuratedEntry:
     ):
         raise ValueError("invalid_curated")
     return CuratedEntry(
-        _record_ref(fields["record"]),
+        record_ref(fields["record"]),
         level,
         by,
         date.fromisoformat(on),
-        CuratedBasis(_record_ref(evidence["record"]), pr, subject_pr),
+        CuratedBasis(record_ref(evidence["record"]), pr, subject_pr),
     )
 
 
-def _check_decision(entry: CuratedEntry, records: dict[str, _Record]) -> _Record:
+def _check_decision(entry: CuratedEntry, records: dict[str, Record]) -> Record:
     if entry.record == entry.basis.record:
         raise ValueError("invalid_curated")
     subject, basis = records.get(entry.record), records.get(entry.basis.record)
@@ -309,6 +309,28 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def check_curated(
+    entries: Sequence[CuratedEntry], root: Path, *, datasets_root: Path = FIXTURES
+) -> None:
+    """Verify maintainer decisions against the public projections under ``root``."""
+    try:
+        if len({entry.record for entry in entries}) != len(entries):
+            raise ValueError("invalid_curated")
+        references = {ref for entry in entries for ref in (entry.record, entry.basis.record)}
+        records: dict[str, Record] = {}
+        for ref in references:
+            channel, _ = ref.split("/", 1)
+            if (root / channel).is_symlink():
+                raise ValueError("invalid_curated")
+            row, _ = read_record(root / ref, channel, datasets_root)
+            if row is not None:
+                records[ref] = row
+        for entry in entries:
+            _check_decision(entry, records)
+    except OSError, ValueError, RecursionError:
+        raise ValueError("invalid_curated") from None
+
+
 def load_curated(path: Path, *, datasets_root: Path = FIXTURES) -> list[CuratedEntry]:
     """Read maintainers' decisions and verify their referenced public projections."""
     try:
@@ -321,23 +343,31 @@ def load_curated(path: Path, *, datasets_root: Path = FIXTURES) -> list[CuratedE
         document: object = json.loads(raw, object_pairs_hook=_unique_pairs)
         if not isinstance(document, list):
             raise ValueError
-        entries = [_decision(item) for item in cast("list[object]", document)]
-        if len({entry.record for entry in entries}) != len(entries):
-            raise ValueError
-        references = {ref for entry in entries for ref in (entry.record, entry.basis.record)}
-        records: dict[str, _Record] = {}
-        for ref in references:
-            channel, _ = ref.split("/", 1)
-            if (path.parent / channel).is_symlink():
-                raise ValueError
-            row, _ = _read_record(path.parent / ref, channel, datasets_root)
-            if row is not None:
-                records[ref] = row
-        for entry in entries:
-            _check_decision(entry, records)
-        return entries
+        entries = [parse_curated(item) for item in cast("list[object]", document)]
     except OSError, ValueError, RecursionError:
         raise ValueError("invalid_curated") from None
+    check_curated(entries, path.parent, datasets_root=datasets_root)
+    return entries
+
+
+def dump_curated(entries: Sequence[CuratedEntry]) -> str:
+    """Render maintainer decisions as the canonical curated manifest JSON."""
+    payload = [
+        {
+            "record": entry.record,
+            "level": entry.level,
+            "by": entry.by,
+            "on": entry.on.isoformat(),
+            "basis": asdict(entry.basis),
+        }
+        for entry in entries
+    ]
+    return json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
+
+
+def write_curated(entries: Sequence[CuratedEntry], path: Path) -> None:
+    """Replace the curated manifest atomically."""
+    write_report(dump_curated(entries), path)
 
 
 def _filename(name: str) -> str:
@@ -355,7 +385,7 @@ def _decision_label(entry: CuratedEntry) -> str:
     )
 
 
-def _record_row(record: _Record, decision: CuratedEntry | None) -> str:
+def _record_row(record: Record, decision: CuratedEntry | None) -> str:
     data = record.data
     totals = data["totals"]
     notes: list[str] = []
@@ -382,11 +412,11 @@ def _record_row(record: _Record, decision: CuratedEntry | None) -> str:
     )
 
 
-def _render_section(title: str, rows: list[tuple[_Record, CuratedEntry | None]]) -> list[str]:
+def _render_section(title: str, rows: list[tuple[Record, CuratedEntry | None]]) -> list[str]:
     parts = ["", f"## {title}", ""]
     if not rows:
         return [*parts, "No records."]
-    groups: dict[str, list[tuple[_Record, CuratedEntry | None]]] = defaultdict(list)
+    groups: dict[str, list[tuple[Record, CuratedEntry | None]]] = defaultdict(list)
     for row in rows:
         groups[row[0].key].append(row)
     for key, group in sorted(groups.items()):
@@ -408,11 +438,11 @@ def _render_section(title: str, rows: list[tuple[_Record, CuratedEntry | None]])
 def _build(
     directories: dict[str, Path], curated: Sequence[CuratedEntry], datasets_root: Path
 ) -> str:
-    sections: dict[str, list[tuple[_Record, CuratedEntry | None]]] = {
+    sections: dict[str, list[tuple[Record, CuratedEntry | None]]] = {
         title: [] for title in _SECTIONS
     }
     rejected: list[tuple[str, tuple[str, ...]]] = []
-    records: dict[str, _Record] = {}
+    records: dict[str, Record] = {}
     if "local" in directories:
         sections["Unpublished local runs"] = []
     for channel, directory in directories.items():
@@ -425,7 +455,7 @@ def _build(
         for path in sorted(directory.iterdir()):
             if not path.name.endswith(".json"):
                 continue
-            row, problems = _read_record(path, channel, datasets_root)
+            row, problems = read_record(path, channel, datasets_root)
             if row is None:
                 rejected.append((path.name, problems))
                 continue
@@ -484,4 +514,8 @@ def write_report(markdown: str, path: Path) -> None:
     with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as stream:
         stream.write(markdown.encode("utf-8"))
         stream.close()
-        Path(stream.name).replace(path)
+        try:
+            Path(stream.name).replace(path)
+        except OSError:
+            Path(stream.name).unlink(missing_ok=True)
+            raise
