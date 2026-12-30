@@ -61,6 +61,14 @@ def test_parse_durations_strips_a_bom_from_plain_pytest_output() -> None:
     assert pytest_durations.parse_durations(log) == {"app/x/e2e/test_a_e2e.py": 0.5}
 
 
+def test_parse_durations_keeps_the_spec_file_for_class_nodes_and_trailing_space() -> None:
+    # Class-based node ids carry a second "::"; trailing spaces must not change
+    # the spec file the duration is summed under.
+    log = "0.42s call     app/x/test_spec.py::TestClass::test_method[z]   \n"
+
+    assert pytest_durations.parse_durations(log) == {"app/x/test_spec.py": 0.42}
+
+
 def test_parse_durations_ignores_unrelated_lines() -> None:
     log = "\n".join(
         [

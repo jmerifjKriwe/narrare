@@ -136,11 +136,16 @@ function parseVersion(version: string): { rowId: string; updatedAt: string } {
  * carries it — "." sorts before "Z", so the raw strings would invert the
  * order within the same second. No Date.parse: millisecond truncation
  * would lose the sub-millisecond ordering. Non-ISO stamps pass through. */
-function normalizeStamp(stamp: string): string {
+export function normalizeStamp(stamp: string): string {
   if (stamp === "") return stamp;
-  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(.*)$/.exec(stamp);
+  // Match only the head and optional fraction: the old trailing "(.*)"
+  // overlapped the fraction's \d+ (SonarCloud typescript:S8786). The zone
+  // and any trailing text are the unmatched suffix, taken by slice.
+  // Inputs are single-line server timestamps, so the old dot's newline exclusion never applied.
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?/.exec(stamp);
   if (match === null) return stamp;
-  const [, head, fraction, tail] = match;
+  const [, head, fraction] = match;
+  const tail = stamp.slice(match[0].length);
   const padded = (fraction ?? "").slice(0, 6).padEnd(6, "0");
   return `${head}.${padded}${tail}`;
 }
