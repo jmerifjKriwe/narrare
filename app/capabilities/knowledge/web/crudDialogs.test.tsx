@@ -26,7 +26,7 @@ import type { Entity, Relation } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import {
@@ -348,13 +348,20 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
   });
 
   it("a refusal names the delete error and keeps the question", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 500, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 500, undefined), {
+        params: { path: { entity_id: MAYA.id } },
+      }),
+    );
     mount(harnessDelete);
     openDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
+      params: { path: { entity_id: "e1" } },
+    });
   });
 
   it("a canon 409 names its blockers instead of the generic line (fix round 1, finding 5)", async () => {
