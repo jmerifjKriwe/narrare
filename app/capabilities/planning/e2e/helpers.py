@@ -18,21 +18,15 @@ import httpx
 from playwright.sync_api import Page, expect
 
 from app.kernel.db import testsupport
+from app.kernel.testing.seed import SETUP_ANSWERS
+from app.kernel.testing.seed import complete_setup as _complete_setup
+from app.kernel.testing.seed import create_chapter as _create_chapter
+from app.kernel.testing.seed import create_novel as _create_novel
+from app.kernel.testing.seed import delete_novel as _delete_novel
+from app.kernel.testing.seed import write_scene as _write_scene
 from app.kernel.testing.stack import API_URL, WEB_URL
 
 DATABASE = testsupport.test_database("narrare_v2_planning_e2e")
-
-# The blank path's known answers — the wizard's step-1 defaults and one of
-# each settings vocabulary, so the installed instance is a real, complete one.
-SETUP_ANSWERS: dict[str, Any] = {
-    "novel_title": "Das Atelier-Buch",
-    "genre": "Literarische Belletristik",
-    "target_words": 65000,
-    "author_typology": "plantser",
-    "dramatic_form": "three-act",
-    "ai_role": "lektor",
-    "canon_strictness": 3,
-}
 
 
 def _client() -> httpx.Client:
@@ -43,56 +37,30 @@ def _client() -> httpx.Client:
 def complete_setup() -> dict[str, Any]:
     """The one POST that installs the instance; return the provisioning facts."""
     with _client() as client:
-        # Task 7's exactly-one contract: the seeding states the no-AI way
-        # forward, then switches it off — restoring the pre-3b state (flag
-        # false, no provider) every suite family assumes. A suite wanting
-        # the disabled state PATCHes true itself.
-        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
-        response.raise_for_status()
-        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
-        switched.raise_for_status()
-    result: dict[str, Any] = response.json()
-    assert result["novel_title"] == SETUP_ANSWERS["novel_title"]
-    return result
+        return _complete_setup(client, SETUP_ANSWERS)
 
 
 def delete_novel(novel_id: str) -> None:
     with _client() as client:
-        response = client.delete(f"/api/writing/novels/{novel_id}")
-    response.raise_for_status()
+        _delete_novel(client, novel_id)
 
 
 def create_novel(title: str, *, target_words: int | None = None) -> dict[str, Any]:
     """Seed one book through the writing API — the shelf's own create door."""
-    body: dict[str, Any] = {"title": title}
-    if target_words is not None:
-        body["target_words"] = target_words
     with _client() as client:
-        response = client.post("/api/writing/novels", json=body)
-    response.raise_for_status()
-    novel: dict[str, Any] = response.json()
-    return novel
+        return _create_novel(client, title, target_words=target_words)
 
 
 def create_chapter(novel_id: str, title: str = "") -> dict[str, Any]:
     with _client() as client:
-        response = client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": title})
-    response.raise_for_status()
-    chapter: dict[str, Any] = response.json()
-    return chapter
+        return _create_chapter(client, novel_id, title)
 
 
 def write_scene(chapter_id: str, body: str, *, title: str | None = None) -> dict[str, Any]:
     """Write one prose scene through the writing API — the manuscript's own
     door; planning reads the row back, it never writes it."""
-    payload: dict[str, Any] = {"body": body}
-    if title is not None:
-        payload["title"] = title
     with _client() as client:
-        response = client.post(f"/api/writing/chapters/{chapter_id}/scenes", json=payload)
-    response.raise_for_status()
-    scene: dict[str, Any] = response.json()
-    return scene
+        return _write_scene(client, chapter_id, body, title=title)
 
 
 def mint() -> str:
