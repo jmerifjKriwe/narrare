@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest, TextProvider
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -842,7 +843,9 @@ class _DyingProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         raise self.failure
         yield  # pragma: no cover — the raise above makes this an async generator
 

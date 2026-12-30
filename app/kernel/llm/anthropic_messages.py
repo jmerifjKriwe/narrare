@@ -42,6 +42,7 @@ from app.kernel.llm.contract import (
     Usage,
 )
 from app.kernel.llm.discovery import fetch_model_ids
+from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 from app.kernel.llm.streaming import attempt_budget
 
@@ -113,6 +114,11 @@ def _stream_error(model: str, payload: dict[str, Any]) -> RuntimeError:
 class AnthropicMessagesProvider:
     """Streams a chat completion from the Messages wire, hand-rolled over httpx."""
 
+    reports_wire_events: bool = False
+    """Whether ``stream`` reports observer events. The legacy adapter does not
+    (the replacement wave's does), so the audit keeps Gesamtbericht 07's
+    accounting for it."""
+
     def __init__(
         self,
         *,
@@ -153,10 +159,13 @@ class AnthropicMessagesProvider:
             problems.append("model is not set")
         return problems
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Stream text and reported usage, then DONE when the wire says message_stop.
 
-        System turns are hoisted out of the message list and joined with one
+        ``observer`` is accepted and ignored: this adapter reports no wire
+        events. System turns are hoisted out of the message list and joined with one
         newline — the wire wants them in a ``system`` field, and a prompt
         builder stacking instructions expects its paragraphs to survive.
         ``max_tokens`` always travels (the wire refuses the request without

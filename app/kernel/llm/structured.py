@@ -4,9 +4,9 @@ The helper is capability-neutral: the caller supplies the schema the provider
 must honour and a ``parse`` function that turns the answer into whatever shape
 it wants — the module knows nothing about that shape. It tries the answer
 through ``parse``, then its repaired form once without another provider call,
-and retries the provider exactly once with the parse reason. If that second
-answer is unreadable too, it raises ``MalformedAnswerError`` whose message is
-the reason.
+and retries the provider with the parse reason — as often as the retry policy
+allows (``RETRY_POLICY.output_retries``: one corrective retry). If every answer
+is unreadable, it raises ``MalformedAnswerError`` whose message is the reason.
 
 Every call, the retry included, carries its own attempt identifier generated
 before the provider call and the resolved output limit (or the safe default
@@ -25,6 +25,7 @@ from json_repair import repair_json
 
 from app.kernel.errors import SafeError
 from app.kernel.llm.contract import CompletionRequest, Delta, Message, TextProvider, Usage
+from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 
 if TYPE_CHECKING:
@@ -170,51 +171,36 @@ async def ask_structured[T](
     audit: Callable[[AuditedCall], Awaitable[None]],
     max_tokens: int | None = None,
 ) -> T:
-    """Ask for a schema-bound answer; repair, retry once, then raise the reason.
+    """Ask for a schema-bound answer; repair, retry, then raise the reason.
 
     ``parse`` raises ``ValueError`` with a message a writer can act on; that
-    message is what the retry sends back and what ``MalformedAnswerError``
-    carries when even the retry cannot be read. ``max_tokens`` is the task's
-    resolved output reservation; when absent the safe default applies so no
-    structured call is ever unbounded. Both requests carry that same limit and
-    each gets its own attempt UUID before its provider call. An attempt's
-    failure — cancellation included — is audited before it propagates
-    unchanged, with any usage the provider reported first.
+    message is what each retry sends back and what ``MalformedAnswerError``
+    carries when the last attempt cannot be read either. The attempts are the
+    policy's — the first call and ``RETRY_POLICY.output_retries`` corrective
+    retries, one today. ``max_tokens`` is the task's resolved output
+    reservation; when absent the safe default applies so no structured call is
+    ever unbounded. Every request carries that same limit and gets its own
+    attempt UUID before its provider call. An attempt's failure — cancellation
+    included — is audited before it propagates unchanged, with any usage the
+    provider reported first.
     """
     limit = max_tokens if max_tokens is not None else DEFAULT_MAX_TOKENS
-    first_id = uuid4()
-    first = CompletionRequest(
-        messages=(Message("user", prompt),),
-        max_tokens=limit,
-        response_schema=schema,
-    )
-    # The row is audited after the attempt's own read, so it carries whether
-    # THIS answer parsed — a malformed attempt beside a raising retry keeps
-    # its extraction failure instead of the retry's provider error.
-    parsed, reason = await _run_attempt(
-        provider,
-        first,
-        parse=parse,
-        audit=audit,
-        attempt_id=first_id,
-    )
-    if parsed is not _UNREAD:
-        return cast("T", parsed)
-
-    correction = correction_message(reason)
-    retry_id = uuid4()
-    retry = CompletionRequest(
-        messages=(Message("user", prompt), Message("user", correction)),
-        max_tokens=limit,
-        response_schema=schema,
-    )
-    parsed, reason = await _run_attempt(
-        provider,
-        retry,
-        parse=parse,
-        audit=audit,
-        attempt_id=retry_id,
-    )
-    if parsed is not _UNREAD:
-        return cast("T", parsed)
+    messages: tuple[Message, ...] = (Message("user", prompt),)
+    reason = ""
+    for attempt in range(1 + RETRY_POLICY.output_retries):
+        if attempt > 0:
+            messages = (*messages, Message("user", correction_message(reason)))
+        request = CompletionRequest(messages=messages, max_tokens=limit, response_schema=schema)
+        # The row is audited after the attempt's own read, so it carries whether
+        # THIS answer parsed — a malformed attempt beside a raising retry keeps
+        # its extraction failure instead of the retry's provider error.
+        parsed, reason = await _run_attempt(
+            provider,
+            request,
+            parse=parse,
+            audit=audit,
+            attempt_id=uuid4(),
+        )
+        if parsed is not _UNREAD:
+            return cast("T", parsed)
     raise MalformedAnswerError(reason)

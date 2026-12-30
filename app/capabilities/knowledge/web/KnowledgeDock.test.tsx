@@ -1617,7 +1617,7 @@ describe("the check control asks whether the check can run (U2)", () => {
     await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
   });
 
-  it("rechecks availability after a stale digest before starting an automatic retry", async () => {
+  it("rechecks availability after a stale refusal before showing the refreshed plan", async () => {
     const postPath = "/api/knowledge/consistency/{novel_id}";
     const planPath = "/api/knowledge/consistency/{novel_id}/plan";
     checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
@@ -1685,12 +1685,12 @@ describe("the check control asks whether the check can run (U2)", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it.each(["start", "automatic retry"] as const)(
-    "does not execute a single-call preview after a refetch locks its %s",
+  it.each(["start", "stale refresh"] as const)(
+    "does not offer a single-call preview after a refetch locks its %s",
     async (pathToPreview) => {
       const planPath = "/api/knowledge/consistency/{novel_id}/plan";
       const postPath = "/api/knowledge/consistency/{novel_id}";
-      const isRetry = pathToPreview === "automatic retry";
+      const isRetry = pathToPreview === "stale refresh";
       checkPlan = planRow({ planned_calls: isRetry ? 2 : 1, max_calls: 8 });
       let available = true;
       let planReads = 0;
@@ -3634,6 +3634,84 @@ describe("the plan preview and confirmation flow", () => {
     expect(previewedChapterIds).not.toContain("c3");
   });
 
+  it("a stale extraction refusal shows a shrunk one-call plan for confirmation and never resends it", async () => {
+    const postPath = "/api/knowledge/extraction/{novel_id}";
+    const planPath = "/api/knowledge/extraction/{novel_id}/plan";
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    const fresh = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 1,
+      max_calls: 4,
+      plan_digest: FRESH_DIGEST,
+    });
+    let posts = 0;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === postPath) {
+        posts += 1;
+        if (posts === 1) {
+          extractPlan = fresh;
+          return reply.post(postPath, 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post(postPath, 202, { job_id: "j-fresh" });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    // The refreshed plan shrank to one call: it is shown again, never sent.
+    await waitFor(() => {
+      dialog = screen.getByRole("alertdialog");
+      expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
+    });
+    const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
+    expect(calls()).toHaveLength(1);
+    expect(reads(planPath)).toBe(2);
+    // Only the explicit confirmation sends the refreshed plan — once.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls()[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: FRESH_DIGEST },
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls()).toHaveLength(2);
+  });
+
   it("a stale extraction retry fails without switching when the confirmed chapter is gone", async () => {
     extractPlan = planRow({
       analysis: "knowledge.extract-entities",
@@ -3717,21 +3795,21 @@ describe("the plan preview and confirmation flow", () => {
     expect(previewedChapterIds).not.toContain("c3");
   });
 
-  it("recurring proposal-stale stops after one automatic single-call retry", async () => {
+  it("a stale refusal shows a shrunk one-call check for confirmation and never resends it", async () => {
+    const postPath = "/api/knowledge/consistency/{novel_id}";
+    const planPath = "/api/knowledge/consistency/{novel_id}/plan";
     checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
     let posts = 0;
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/consistency/{novel_id}") {
+      if (path === postPath) {
         posts += 1;
         if (posts === 1) {
           checkPlan = planRow({ planned_calls: 1, plan_digest: FRESH_DIGEST });
-          return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+          return reply.post(postPath, 409, {
             detail: { code: "proposal-stale", detail: "scope changed" },
           });
         }
-        return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
-          detail: { code: "proposal-stale", detail: "changed again" },
-        });
+        return reply.post(postPath, 202, { job_id: "j-fresh" });
       }
       return basePost(path);
     });
@@ -3739,29 +3817,31 @@ describe("the plan preview and confirmation flow", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") }),
     );
-    const dialog = await screen.findByRole("alertdialog");
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
+    // The refreshed plan shrank to one call: it is shown again, never sent.
     await waitFor(() => {
-      const calls = api.POST.mock.calls.filter(
-        ([path]) => path === "/api/knowledge/consistency/{novel_id}",
-      );
-      expect(calls).toHaveLength(2);
-      expect(calls[1]?.[1]).toEqual({
-        params: { path: { novel_id: NOVEL_ID } },
-        body: { plan_digest: FRESH_DIGEST },
-      });
+      dialog = screen.getByRole("alertdialog");
+      expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
     });
-    await waitFor(() =>
-      expect(screen.getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy(),
+    const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
+    expect(calls()).toHaveLength(1);
+    expect(availabilityReads()).toBe(2);
+    expect(reads(planPath)).toBe(2);
+    // Only the explicit confirmation sends the refreshed plan — once.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
-    expect(
-      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
-    ).toHaveLength(2);
-    expect(availabilityReads()).toBe(3);
-    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(2);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls()[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { plan_digest: FRESH_DIGEST },
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls()).toHaveLength(2);
   });
 });
 

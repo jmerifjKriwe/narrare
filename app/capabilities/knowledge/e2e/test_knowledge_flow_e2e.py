@@ -23,20 +23,23 @@ entities, edges, consumed suggestions, the acknowledged finding, the audit.
 """
 
 import re
+import time
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Request, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     DATABASE,
+    api_client,
     create_chapter,
     create_novel,
     seed_canon,
     set_theme,
+    update_scene,
     write_scene,
 )
 from app.capabilities.knowledge.prompts import BODY_LIMIT
@@ -338,6 +341,50 @@ def test_a_book_without_chapters_offers_no_extraction(page: Page, installed: Sta
 LONG_PROSE = "über uns " * 2600 + " Mira ist 34. Mira ist 35. Zephir wartet."
 assert LONG_PROSE.index("Zephir") > BODY_LIMIT
 
+# The German face's own one-call dialog sentence (knowledge.dock.planBody, count 1).
+ONE_CALL_BODY = "1 Modellaufruf liest den Text vollständig."
+
+
+def _extraction_plan(novel_id: str, chapter_id: str) -> dict[str, Any]:
+    """The server's current extraction preview — the plan the dock will refresh to."""
+    with api_client() as client:
+        response = client.get(
+            f"/api/knowledge/extraction/{novel_id}/plan", params={"chapter_id": chapter_id}
+        )
+    response.raise_for_status()
+    plan: dict[str, Any] = response.json()
+    return plan
+
+
+def _extraction_plan_runs(novel_id: str) -> list[dict[str, Any]]:
+    """The novel's extraction runs, as the dock's history reads them."""
+    with api_client() as client:
+        listed = client.get(
+            f"/api/knowledge/novels/{novel_id}/runs",
+            params={"analysis": "knowledge.extract-entities"},
+        )
+    listed.raise_for_status()
+    runs: list[dict[str, Any]] = listed.json()
+    return runs
+
+
+def _settled_jobs() -> int:
+    """How many job rows have settled (done or failed) — the lane's own truth."""
+    [count] = rows(DATABASE, "SELECT count(*) FROM jobs WHERE status IN ('done', 'failed')")[0]
+    return count
+
+
+def _wait_for_settled_jobs(count: int) -> None:
+    """Wait until at least ``count`` job rows have settled.
+
+    The worker's idle sleep bounds the wait; the lane's own rows are the truth.
+    """
+    for _ in range(300):
+        if _settled_jobs() >= count:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"fewer than {count} jobs settled")
+
 
 def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stack) -> None:
     """A chapter past the old bound opens the confirmation dialog first.
@@ -350,7 +397,7 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     novel_id = str(novel["id"])
     chapter = create_chapter(novel_id, "Ankunft")
     chapter_id = str(chapter["id"])
-    write_scene(chapter_id, LONG_PROSE)
+    scene = write_scene(chapter_id, LONG_PROSE)
     _open_dock(page, novel_id)
 
     page.get_by_role("button", name=t("knowledge.dock.extract")).click()
@@ -401,6 +448,62 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     marker = LONG_PROSE.index("Zephir")
     assert any(segment["start"] <= marker < segment["end"] for segment in segments)
     assert "truncated" not in outcome and "skipped_chapters" not in outcome
+
+    # The stale-preview path through the real dock: the plan changes behind the
+    # open dialog, the enqueue refuses the old confirmation before any job
+    # exists, the dock refreshes the preview and shows the confirmation again,
+    # and only the explicit click starts the refreshed plan. The request count
+    # is the proof that nothing was resent on its own — at one pass either.
+    enqueues: list[str] = []
+
+    def record(request: Request) -> None:
+        if request.url.endswith(f"/api/knowledge/extraction/{novel_id}"):
+            enqueues.append(request.method)
+
+    page.on("request", record)
+    [jobs_before] = rows(DATABASE, "SELECT count(*) FROM jobs")[0]
+    [runs_before] = rows(DATABASE, "SELECT count(*) FROM analysis_runs")[0]
+    settled_before = _settled_jobs()
+
+    # Another long text behind the dialog: a different multi-call plan.
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
+    scene = update_scene(scene["id"], LONG_PROSE + " Noch ein Satz.", scene["body_version"])
+    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    fresh = _extraction_plan(novel_id, chapter_id)
+    assert fresh["planned_calls"] >= 2
+    last = fresh["segments"][-1]
+    # knowledge.dock.planSegment's German face, built here because the key takes parameters.
+    last_segment = f"Kapitel 1: Ankunft · Zeichen {last['start']}–{last['end']}"  # noqa: RUF001 — the catalog's own dash
+    expect(dialog).to_contain_text(f"{last_segment} · Aufruf {last['call'] + 1}")
+    assert enqueues == ["POST"]
+    assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(jobs_before,)]
+    assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(runs_before,)]
+    assert_accessible(page)
+    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    _wait_for_settled_jobs(settled_before + 1)
+    assert enqueues == ["POST", "POST"]
+
+    # The scope shrank to one pass behind the dialog: the refreshed one-call
+    # plan is shown for confirmation too, never sent on its own.
+    page.get_by_role("button", name=t("knowledge.dock.extract")).click()
+    dialog = page.get_by_role("alertdialog")
+    expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
+    scene = update_scene(scene["id"], FLOW_PROSE, scene["body_version"])
+    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    expect(dialog).to_contain_text(ONE_CALL_BODY)
+    # The third POST is the refused stale click itself: nothing followed it.
+    assert enqueues == ["POST", "POST", "POST"]
+    assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(jobs_before + 1,)]
+    assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(runs_before + 1,)]
+    assert_accessible(page)
+    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    _wait_for_settled_jobs(settled_before + 2)
+    assert enqueues == ["POST", "POST", "POST", "POST"]
+    latest = max(_extraction_plan_runs(novel_id), key=lambda run: run["created_at"])
+    assert latest["status"] == "done"
+    assert latest["outcome"]["calls"] == 1
 
 
 def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:

@@ -35,6 +35,7 @@ from app.kernel.llm.contract import (
     NoEndpointError,
     Usage,
 )
+from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 
 PURPOSE_EXTRACT = "extract-entities"
 PURPOSE_CHECK = "check-consistency"
@@ -645,6 +646,10 @@ class FakeProvider:
     # ending mid-pair (see the module constant above).
     MARKED_CHUNKS = _MARKED_CONTINUATION_PIECES
 
+    reports_wire_events: bool = False
+    """Whether ``stream`` reports observer events. The fake never does, so the
+    audit keeps Gesamtbericht 07's accounting for it."""
+
     def describe(self) -> str:
         """Identify the deterministic fake provider for startup logging."""
         return "fake"
@@ -662,7 +667,9 @@ class FakeProvider:
             return [str(error)]
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Yield deterministic JSON for recognized extraction, check or interview purposes.
 
         Other prompts yield the first source line in pieces, or CHUNKS when

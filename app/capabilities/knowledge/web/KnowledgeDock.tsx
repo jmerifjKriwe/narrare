@@ -607,7 +607,9 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
   const checkPlanQuery = useConsistencyPlanQuery(novelId, false);
   const [checkPlanError, setCheckPlanError] = useState<unknown>(null);
   const [checkDialogPlan, setCheckDialogPlan] = useState<AnalysisPlan | null>(null);
-  const [checkRetrying, setCheckRetrying] = useState(false);
+  // The refresh after a stale refusal: the preview is read again under the
+  // busy face, and the refreshed plan waits for a new confirmation.
+  const [checkRefreshing, setCheckRefreshing] = useState(false);
   const acknowledge = useAcknowledgeFinding(novelId);
   const dismiss = useDismissFinding(novelId);
   // The decisions' per-row faces: the observer's own isPending/variables
@@ -700,7 +702,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
   const checkPollFailed = checkJob.isError;
   const canResumeCheckPoll = checkPollFailed && !jobGone(checkJob.error);
   const checkPlanBusy = checkPlanQuery.isFetching;
-  const checkSubmitting = enqueue.isPending || checkPlanBusy || checkRetrying;
+  const checkSubmitting = enqueue.isPending || checkPlanBusy || checkRefreshing;
   const checkBusy = checkSubmitting || (checkJobId !== null && !checkPollFailed);
   const checkLocked = checkBusy || (!checkReady && !canResumeCheckPoll);
   const checkFailed = checkPlanError !== null || enqueue.isError || checkJobFailed;
@@ -875,10 +877,12 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
     return result.data;
   }
 
-  /** After a stale refusal, check availability before previewing again.
-   *  A fresh multi-call plan needs confirmation; a single-call plan gets
-   *  at most one automatic retry. Other refusals keep their alert face. */
-  async function submitCheck(planDigest: string, autoRetry = true): Promise<void> {
+  /** Send a confirmed plan. After a stale refusal, check availability and
+   *  read the preview again; the refreshed plan is shown for a new confirmation
+   *  — a single-call plan too, never resent on its own. When availability is
+   *  lost or the preview fails meanwhile, the refusal surfaces instead. Other
+   *  refusals keep their alert face. */
+  async function submitCheck(planDigest: string): Promise<void> {
     if (!canStartCheck()) return;
     try {
       const accepted = await enqueue.mutateAsync({ plan_digest: planDigest });
@@ -887,14 +891,8 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
     } catch (error) {
       if (codeOf(error) === "proposal-stale") {
         enqueue.reset();
-        if (!autoRetry) {
-          setCheckDialogPlan(null);
-          setCheckPlanError(error);
-          refreshAfterCheckRefusal(error);
-          return;
-        }
         if (!checkMounted.current) return;
-        setCheckRetrying(true);
+        setCheckRefreshing(true);
         try {
           const current = await availability.refetch();
           const fresh = current.isSuccess && current.data.state === "ready" && canStartCheck()
@@ -902,14 +900,12 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
             : null;
           if (fresh === null || !canStartCheck()) {
             setCheckDialogPlan(null);
-          } else if (fresh.planned_calls >= 2) {
-            setCheckDialogPlan(fresh);
           } else {
-            setCheckDialogPlan(null);
-            await submitCheck(fresh.plan_digest, false);
+            // The refreshed plan awaits a new explicit confirmation, at one call too.
+            setCheckDialogPlan(fresh);
           }
         } finally {
-          setCheckRetrying(false);
+          setCheckRefreshing(false);
         }
         return;
       }
@@ -1115,15 +1111,11 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
 
   /** Confirm and enqueue the extraction for the chapter the dialog
    *  previewed — never a later active-chapter change. A stale refusal
-   *  refetches the preview and reopens the dialog with the fresh scope; a
-   *  fresh single-call plan gets at most one automatic retry, then the
-   *  refusal surfaces instead of looping. Any other refusal closes the dialog
-   *  and keeps the alert face. */
-  async function submitExtract(
-    planDigest: string,
-    targetChapterId: string,
-    autoRetry = true,
-  ): Promise<void> {
+   *  refetches the preview and shows the fresh plan again for a new
+   *  confirmation — a single-call plan too, never resent on its own. When the
+   *  refetch fails, the refusal surfaces instead and the dialog closes. Any
+   *  other refusal closes the dialog and keeps the alert face. */
+  async function submitExtract(planDigest: string, targetChapterId: string): Promise<void> {
     try {
       const accepted = await extractEnqueue.mutateAsync({
         chapterId: targetChapterId,
@@ -1135,19 +1127,12 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
     } catch (error) {
       if (codeOf(error) === "proposal-stale") {
         extractEnqueue.reset();
-        if (!autoRetry) {
-          setExtractDialogPlan(null);
-          setExtractPlanError(error);
-          return;
-        }
         const fresh = await fetchExtractPlan(targetChapterId);
         if (fresh === null) {
           setExtractDialogPlan(null);
-        } else if (fresh.planned_calls >= 2) {
-          setExtractDialogPlan({ plan: fresh, chapterId: targetChapterId });
         } else {
-          setExtractDialogPlan(null);
-          await submitExtract(fresh.plan_digest, targetChapterId, false);
+          // The refreshed plan awaits a new explicit confirmation, at one call too.
+          setExtractDialogPlan({ plan: fresh, chapterId: targetChapterId });
         }
         return;
       }

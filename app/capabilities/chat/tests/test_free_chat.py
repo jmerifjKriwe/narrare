@@ -11,7 +11,7 @@ import asyncio
 import json
 import math
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence  # noqa: TC003
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -51,6 +51,9 @@ from app.kernel.testing.streams import (
     event_names,
     interrupt_response,
 )
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -235,7 +238,9 @@ class _DyingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Record the request and raise before a single event."""
         self.request = request
         raise RuntimeError("the provider died")
@@ -262,7 +267,9 @@ class _BarrierProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Hold until both calls arrived, then answer."""
         self.calls += 1
         if self.calls == 1:
@@ -295,7 +302,9 @@ class _BlockingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Yield a partial answer, park, then finish when released."""
         yield Delta("partial")
         self.started.set()
@@ -697,7 +706,9 @@ async def test_an_incomplete_stream_keeps_its_partial_text_but_stores_no_turn(
         def configuration_problems(self) -> list[str]:
             return []
 
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             yield Delta("Teilantwort")
             raise IncompleteStreamError
 

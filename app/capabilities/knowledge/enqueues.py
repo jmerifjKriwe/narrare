@@ -4,9 +4,12 @@ verbatim moves; the shared session, repositories and owned-novel guard stay
 in base.py.
 
 The preview methods and the enqueue digest guard share the handlers' plan
-builders (one prompt snapshot, one render path): a multi-call plan needs the
-preview's digest in the request, single-call plans keep today's direct
-enqueue. The request only enqueues (D14); the worker does the provider calls.
+builders (one prompt snapshot, one render path): a supplied digest must equal
+the recomputed plan's at any pass count, two or more passes always need one,
+and only a fresh single-pass submission may omit it — its computed digest and
+call count are persisted for the worker's revalidation. A queued job is adopted
+only on an exact match and is never rewritten. The request only enqueues (D14);
+the worker does the provider calls.
 """
 
 from uuid import UUID  # noqa: TC003
@@ -145,8 +148,17 @@ class EnqueueMixin(KnowledgeServiceBase):
             ) from None
 
     def _require_plan_confirmation(self, plan: AnalysisPlan, plan_digest: str | None) -> None:
-        """A multi-call plan requires the exact digest it was previewed with."""
-        if plan.planned_calls >= 2 and plan.plan_digest != plan_digest:
+        """Refuse a plan whose confirmation is missing or names another scope.
+
+        A supplied digest must equal the recomputed plan's — at any pass count,
+        also after a two-pass preview shrank to one pass. Two or more passes
+        always need a digest; only a fresh single-pass submission may omit it.
+        """
+        if plan_digest is None:
+            if plan.planned_calls >= 2:
+                raise PlanStaleError()
+            return
+        if plan_digest != plan.plan_digest:
             raise PlanStaleError()
 
     async def plan_extraction(self, novel_id: UUID, chapter_id: UUID) -> AnalysisPlan:
@@ -184,25 +196,26 @@ class EnqueueMixin(KnowledgeServiceBase):
         The enqueue rides this transaction and becomes durable on commit.
 
         The plan is recomputed from the same snapshot and budget the handler
-        will use. A plan needing two or more calls requires ``plan_digest``
-        to equal the current preview's digest; a missing or stale digest
-        refuses 409 ``proposal-stale`` and enqueues nothing (zero provider
-        calls). A single-call plan keeps today's direct enqueue without a
-        digest. The payload stores ``plan_digest`` and ``planned_calls``
-        so the handler can revalidate before any call.
+        will use. A supplied ``plan_digest`` must equal the current preview's
+        digest at any pass count; a differing one refuses 409
+        ``proposal-stale`` and enqueues nothing (zero provider calls), also
+        after a multi-pass preview shrank to one pass. A plan needing two or
+        more calls always requires the digest; only a fresh single-call plan
+        enqueues without one. The payload stores ``plan_digest`` and
+        ``planned_calls`` so the handler can revalidate before any call.
 
         One extraction runs per novel: a *queued* job for the same chapter is
-        adopted — its id is the answer — instead of stacking a second one, and
-        its payload is refreshed with this request's confirmation digest and
-        planned call count so a scope change between queue and confirmation
-        never leaves a stale confirmation on the adopted row. A *running* job
-        is refused with JobLaneBusyError (HTTP 409, naming that job) whether or
-        not the chapter matches, because it already read its inputs and could
-        not cover edits saved since; the caller retries after it settles. A
-        queued job for another chapter is refused for the same reason:
-        answering its id would pretend the requested chapter was accepted. The
-        novel's lane is looked at and written under the lane lock, so a
-        concurrent request waits and then takes the same branch.
+        adopted — its id is the answer — instead of stacking a second one, but
+        only when its stored digest and call count equal this request's plan;
+        it is never rewritten. A queued job with another binding is refused
+        with JobLaneBusyError (HTTP 409, naming that job), as a *running* job
+        is whether or not the chapter matches: the running one already read its
+        inputs and could not cover edits saved since — the caller retries after
+        it settles — and the queued one holds a confirmation this request
+        cannot replace. A queued job for another chapter is refused for the
+        same reason: answering its id would pretend the requested chapter was
+        accepted. The novel's lane is looked at and written under the lane
+        lock, so a concurrent request waits and then takes the same branch.
 
         An extraction job queued before this guard existed carries no
         ``novel_id`` in its payload and is not adopted; until it settles, a
@@ -233,7 +246,6 @@ class EnqueueMixin(KnowledgeServiceBase):
                 "plan_digest": plan.plan_digest,
                 "planned_calls": plan.planned_calls,
             },
-            adopt_requires={"chapter_id": subject},
         )
 
     async def _enqueue_once(
@@ -241,20 +253,19 @@ class EnqueueMixin(KnowledgeServiceBase):
         kind: str,
         novel_id: UUID,
         payload: dict[str, object],
-        *,
-        adopt_requires: dict[str, object] | None = None,
     ) -> Job:
-        """Adopt the novel's queued job of this kind, or enqueue one.
+        """Answer the novel's queued job of this kind when it is this request's own
+        plan, refuse it otherwise, or enqueue one.
 
         The look and the insert ride one transaction-scoped advisory lock per
         (user, kind, novel), so two concurrent requests are ordered: the
         first inserts and commits, the second's look then sees that row. A
-        queued row had not read anything yet, so it is adopted when it also
-        matches ``adopt_requires``; its payload is refreshed from this
-        request (the current confirmation digest and planned calls), so a
-        queued job's stale confirmation is replaced rather than left for the
-        worker to reject. A running row already captured its inputs and is
-        refused instead, as is a queued row with a mismatched subject (another
+        queued row is adopted only when the stored payload equals this
+        request's — subject, digest and call count — and is then answered
+        unchanged: its binding is the confirmation it was given, never
+        rewritten. A queued row with another binding is refused with
+        ``JobLaneBusyError``, as a running row is (it already captured its
+        inputs), and so is a queued row for another subject (another
         chapter's work). A settled job is not adopted — the lane is free
         again. Nothing outside this novel-and-kind lane waits on it.
 
@@ -262,25 +273,21 @@ class EnqueueMixin(KnowledgeServiceBase):
         the lane and the look use, so the stored subject and the query cannot
         drift.
 
-        Commit either way: the fresh job becomes durable, and the adoption,
-        refreshed payload or the 409 only releases the lock. Return the job
-        the lane now carries.
+        Commit either way: the fresh job becomes durable, and the adoption or
+        the 409 only releases the lock. Return the job the lane now carries.
         """
         subject = str(novel_id)
         stored = {**payload, "novel_id": subject}
         await lock_enqueue_lane(self.session, job_lane(self.user_id, kind, novel_id))
         existing = await active_job(self.session, self.user_id, kind, {"novel_id": subject})
         if existing is not None:
-            if existing.status == RUNNING or any(
-                existing.payload.get(key) != value for key, value in (adopt_requires or {}).items()
-            ):
-                await self.session.commit()
-                raise JobLaneBusyError(existing)
-            # A queued row has not read anything yet: refresh its payload with
-            # this request's confirmation so a changed scope is not left on a
-            # stale digest the worker would reject.
-            existing.payload = {**existing.payload, **stored}
             await self.session.commit()
+            if existing.status == RUNNING or any(
+                existing.payload.get(key) != value for key, value in stored.items()
+            ):
+                raise JobLaneBusyError(existing)
+            # A queued row whose binding equals this request's plan: the same
+            # job, its payload exactly as it was confirmed.
             return existing
         job = await enqueue(self.session, self.user_id, kind, stored)
         await self.session.commit()
@@ -295,22 +302,22 @@ class EnqueueMixin(KnowledgeServiceBase):
         enqueue.
 
         The plan is recomputed from the same snapshot and budget the handler
-        will use. A plan needing two or more calls requires ``plan_digest``
-        to equal the current preview's digest; a missing or stale digest
-        refuses 409 ``proposal-stale`` and enqueues nothing (zero provider
-        calls). A single-call plan keeps today's direct enqueue without a
-        digest. The payload stores ``plan_digest`` and ``planned_calls``
-        so the handler can revalidate before any call.
+        will use. A supplied ``plan_digest`` must equal the current preview's
+        digest at any pass count; a differing one refuses 409
+        ``proposal-stale`` and enqueues nothing (zero provider calls), also
+        after a multi-pass preview shrank to one pass. A plan needing two or
+        more calls always requires the digest; only a fresh single-call plan
+        enqueues without one. The payload stores ``plan_digest`` and
+        ``planned_calls`` so the handler can revalidate before any call.
 
         One check runs per novel: a queued check is adopted — its id is the
         answer — instead of stacking a second one, under the same lane-lock
-        mechanism the extraction uses; its payload is refreshed with this
-        request's confirmation digest and planned call count so a scope change
-        between queue and confirmation never leaves a stale confirmation on
-        the adopted row. A running check is refused with JobLaneBusyError
-        (HTTP 409) because it already read the novel, so it could not cover
-        edits saved since; retry after it settles. A settled job frees the
-        lane.
+        mechanism the extraction uses, but only when its stored digest and
+        call count equal this request's plan; it is never rewritten. A queued
+        check with another binding is refused with JobLaneBusyError (HTTP 409),
+        as a running check is because it already read the novel and could not
+        cover edits saved since; retry after it settles. A settled job frees
+        the lane.
 
         Commit and return the job. Raise SetupRequiredError if the user is
         missing, or NotFoundError if the novel is absent or unowned.

@@ -4,7 +4,7 @@ import json
 import math
 from collections.abc import AsyncIterator, Sequence  # noqa: TC003
 from logging import Formatter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -45,6 +45,9 @@ from app.kernel.testing.streams import (
     event_names,
     interrupt_response,
 )
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -417,7 +420,9 @@ class _DyingProvider:
         """Report that this deterministic provider needs no configuration."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Record the request and raise the scripted failure before a single event."""
         self.request = request
         raise self.failure

@@ -12,6 +12,7 @@ FinalizingStreamingResponse audit. These tests mirror the chapter oracle on scen
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
 from logging import Formatter
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
@@ -60,6 +61,9 @@ from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import FinalizingStreamingResponse
 from app.kernel.prompts.registry import PromptRenderError
 from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -280,7 +284,9 @@ class _DyingProvider:
         """Report that this deterministic provider needs no configuration."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Yield one partial text delta, then raise the scripted failure."""
         yield Delta(text="Halb")
         raise self.failure
@@ -486,7 +492,9 @@ class _RequestProbe:
         """Report that this deterministic provider needs no configuration."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Keep the request, then answer a fixed prose piece with the done event."""
         self.request = request
         yield Delta(text="Antwort.")
