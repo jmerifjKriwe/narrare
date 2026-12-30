@@ -441,7 +441,10 @@ export function invalidateSourceSearch(query: string): void {
  * server changed underneath (another tab's write won the race), and the
  * refetch is what makes the list follow the rows that stand. The passages
  * family is invalidated on the same settle — the upload changes the corpus
- * every cached search answer was drawn from. A refusal carries its status
+ * every cached search answer was drawn from. The embedding-state key rides
+ * that settle too: the archive's banner and re-embed button read the total
+ * (and stale) document count from it, so an upload must not leave them on
+ * the count before the row stood. A refusal carries its status
  * and detail — 413 the size bound, 422 the empty document, 409 the
  * embedding mismatch — so the page names each refusal in its own words.
  */
@@ -461,6 +464,7 @@ export function useUploadDocument(): UseMutationResult<KnowledgeDocument, Error,
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-embedding-state"] });
     },
   });
 }
@@ -477,8 +481,11 @@ export function useUploadDocument(): UseMutationResult<KnowledgeDocument, Error,
  * every dock list naming the document's passages, and a cached list
  * would keep showing chips for rows the delete just took. The sources
  * archive's `useDocumentsQuery` reads that same key, so the
- * invalidation IS the list's refetch. Documents are the library's, never
- * canon (D8), so no novel key may go stale on their account.
+ * invalidation IS the list's refetch. The embedding-state key settles
+ * with them: the archive's stale count and re-embed button read it, and
+ * a deleted stale document must not keep the banner claiming it is
+ * there. Documents are the library's, never canon (D8), so no novel key
+ * may go stale on their account.
  */
 export function useDeleteDocument(): UseMutationResult<void, Error, string> {
   return useMutation({
@@ -493,6 +500,7 @@ export function useDeleteDocument(): UseMutationResult<void, Error, string> {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
       void queryClient.invalidateQueries({ queryKey: ["writing", "scene-passages"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-embedding-state"] });
     },
   });
 }
