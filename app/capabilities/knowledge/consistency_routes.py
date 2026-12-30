@@ -36,7 +36,9 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
             "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody | PlanRefusalBody,
             "description": (
                 "Setup required, no model serves, the prompt cannot render,"
-                " the confirmation is stale, or the lane already holds a job"
+                " a required digest is missing, a supplied digest does not"
+                " match the current plan, or the lane holds a job this request"
+                " cannot reuse"
             ),
         },
         503: {
@@ -53,15 +55,19 @@ async def start_consistency(
     """Enqueue the whole-novel consistency check. The worker does the rest;
     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
-    One check runs per novel: a queued check answers that job's id (202). A
-    running check is HTTP 409 with the coded ``job-lane-busy`` detail naming
-    it — the running check already read the novel, so it could not cover edits
-    saved since; retry after it settles.
+    A current plan of zero or one call does not require a digest. A missing
+    digest for two or more calls, or any supplied digest that does not match
+    the current plan, returns HTTP 409 ``proposal-stale`` before enqueue.
+
+    In this novel's consistency lane, a queued job is returned with its
+    existing ID (202) only if its saved binding is valid and both the digest
+    and call count match the current plan. A running job or a queued job whose
+    binding cannot be reused returns HTTP 409 ``job-lane-busy`` with the
+    existing job's ID. The saved binding is never overwritten.
 
     The provider refusal comes first: without a serving model the answer is
     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
-    HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
-    required, or while the novel's check lane holds a running job.
+    HTTP 404 names an absent or unowned novel. Required setup is HTTP 409.
     """
     job = await service.enqueue_consistency(
         novel_id, payload.plan_digest if payload is not None else None

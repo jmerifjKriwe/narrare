@@ -167,15 +167,19 @@ export interface paths {
          * @description Enqueue the whole-novel consistency check. The worker does the rest;
          *     poll ``GET /api/jobs/{job_id}`` — the row's state is the answer.
          *
-         *     One check runs per novel: a queued check answers that job's id (202). A
-         *     running check is HTTP 409 with the coded ``job-lane-busy`` detail naming
-         *     it — the running check already read the novel, so it could not cover edits
-         *     saved since; retry after it settles.
+         *     A current plan of zero or one call does not require a digest. A missing
+         *     digest for two or more calls, or any supplied digest that does not match
+         *     the current plan, returns HTTP 409 ``proposal-stale`` before enqueue.
+         *
+         *     In this novel's consistency lane, a queued job is returned with its
+         *     existing ID (202) only if its saved binding is valid and both the digest
+         *     and call count match the current plan. A running job or a queued job whose
+         *     binding cannot be reused returns HTTP 409 ``job-lane-busy`` with the
+         *     existing job's ID. The saved binding is never overwritten.
          *
          *     The provider refusal comes first: without a serving model the answer is
          *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
-         *     HTTP 404 names an absent or unowned novel. Raise HTTP 409 if setup is
-         *     required, or while the novel's check lane holds a running job.
+         *     HTTP 404 names an absent or unowned novel. Required setup is HTTP 409.
          */
         post: operations["start_consistency_api_knowledge_consistency__novel_id__post"];
         delete?: never;
@@ -521,17 +525,22 @@ export interface paths {
          * @description Enqueue entity extraction for a chapter. The worker does the rest; poll
          *     ``GET /api/jobs/{job_id}`` — the row's state is the answer.
          *
-         *     One extraction runs per novel at a time. Asking again while its job is
-         *     queued for the same chapter answers that job's id (202). A queued job for
-         *     another chapter, or any running job, is HTTP 409 with the coded
-         *     ``job-lane-busy`` detail naming that job: a running job already read its
-         *     inputs, so it cannot cover the requested chapter's edits.
+         *     A single-call plan does not require a digest. A missing digest for two
+         *     or more calls, or any supplied digest that does not match the current
+         *     plan, returns HTTP 409 ``proposal-stale`` before enqueue.
+         *
+         *     In this novel's extraction lane, a queued job is returned with its
+         *     existing ID (202) only for the same chapter and a valid saved binding
+         *     whose digest and call count both match the current plan. A running job
+         *     or a queued job that cannot be reused returns HTTP 409 ``job-lane-busy``
+         *     with the existing job's ID. The saved binding is never overwritten.
+         *     Legacy extraction jobs without a saved ``novel_id`` are outside the
+         *     lane lookup: they are neither reused nor a reason to block a new job.
          *
          *     The provider refusal comes first: without a serving model the answer is
          *     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
          *     HTTP 404 names an absent or unowned novel or chapter, including a chapter
-         *     from a different novel. Respond with HTTP 409 when setup is required, or
-         *     when the novel's extraction lane holds work this request cannot reuse.
+         *     from a different novel. Required setup is HTTP 409.
          */
         post: operations["start_extraction_api_knowledge_extraction__novel_id__post"];
         delete?: never;
@@ -9140,7 +9149,7 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, the prompt cannot render, the confirmation is stale, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, a required digest is missing, a supplied digest does not match the current plan, or the lane holds a job this request cannot reuse */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10003,7 +10012,7 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Setup required, no model serves, the prompt cannot render, the plan is stale, its budget leaves no room, or the lane already holds a job */
+            /** @description Setup required, no model serves, the prompt cannot render, a required digest is missing, a supplied digest does not match the current plan, the budget leaves no room, or the lane holds a job this request cannot reuse */
             409: {
                 headers: {
                     [name: string]: unknown;

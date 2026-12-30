@@ -6,10 +6,10 @@ in base.py.
 The preview methods and the enqueue digest guard share the handlers' plan
 builders (one prompt snapshot, one render path): a supplied digest must equal
 the recomputed plan's at any pass count, two or more passes always need one,
-and only a fresh single-pass submission may omit it — its computed digest and
-call count are persisted for the worker's revalidation. A queued job is adopted
-only on an exact match and is never rewritten. The request only enqueues (D14);
-the worker does the provider calls.
+and a fresh submission may omit it if the current plan needs zero or one call.
+The computed digest and call count are persisted for the worker's revalidation.
+A queued job is adopted only on an exact match and is never rewritten. The
+request only enqueues (D14); the worker does the provider calls.
 """
 
 from uuid import UUID  # noqa: TC003
