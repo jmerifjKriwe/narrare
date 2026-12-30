@@ -25,7 +25,7 @@ from ..target import checked_target
 from .base import Conditions, UnitOutput
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping
+    from collections.abc import Callable, MutableMapping
     from pathlib import Path
     from types import FrameType, TracebackType
 
@@ -72,17 +72,16 @@ def worker_inherited_environment(environ: MutableMapping[str, str]) -> list[str]
 
 def worker_runtime_environment(
     environ: MutableMapping[str, str],
+    admin_url: Callable[[str], str],
 ) -> tuple[list[str], set[int]]:
     """Validate and prepare the worker env in place; return its report and allowed DB ports."""
     if "NARRE_DATABASE_URL" in environ:
         raise IsolationError("inherited_database_url")
     if set(environ) - WORKER_ENV_ALLOWED:
         raise IsolationError("unexpected_worker_environment")
-    from app.kernel.db import testsupport
-
-    ports = {database_port(testsupport.admin_url("postgres"))}
-    # testsupport resolved the server once at import; the overrides are test
-    # plumbing the product must not see, so strip them before reporting.
+    ports = {database_port(admin_url("postgres"))}
+    # The test-server overrides direct the resolver; they are plumbing the
+    # product must not see, so strip them after resolving and before reporting.
     return worker_inherited_environment(environ), ports
 
 

@@ -922,7 +922,9 @@ async def _serve(
 
 
 async def _worker(out: TextIO) -> None:
-    inherited, ports = worker_runtime_environment(os.environ)
+    from app.kernel.db import testsupport
+
+    inherited, ports = worker_runtime_environment(os.environ, testsupport.admin_url)
     _network_boundary(ports)
     first = _read()
     op = first["op"]
@@ -939,8 +941,6 @@ async def _worker(out: TextIO) -> None:
         raise IsolationError("unsafe_database")
     if op != "prepare":
         raise IsolationError("protocol_error")
-
-    from app.kernel.db import testsupport
 
     prefix = first["prefix"]
     checked_database(f"{prefix}_{'0' * 16}", prefix)

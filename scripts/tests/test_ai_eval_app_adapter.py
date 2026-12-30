@@ -379,19 +379,38 @@ def test_worker_inherited_environment_strips_plumbing_in_place() -> None:
 
 def test_worker_runtime_environment_validates_and_derives_ports() -> None:
     with pytest.raises(runner.IsolationError, match="inherited_database_url"):
-        worker_runtime_environment({"PATH": os.defpath, "NARRE_DATABASE_URL": "postgresql://x/y"})
+        worker_runtime_environment(
+            {"PATH": os.defpath, "NARRE_DATABASE_URL": "postgresql://x/y"}, lambda _: ""
+        )
     with pytest.raises(runner.IsolationError, match="unexpected_worker_environment"):
-        worker_runtime_environment({"PATH": os.defpath, "OPENAI_API_KEY": "synthetic-secret"})
+        worker_runtime_environment(
+            {"PATH": os.defpath, "OPENAI_API_KEY": "synthetic-secret"}, lambda _: ""
+        )
     environ = {
         "PATH": os.defpath,
         "LC_CTYPE": "C.UTF-8",
         "NARRE_TEST_DATABASE_URL": "postgresql+asyncpg://narrare:narrare@localhost:5434",
         "NARRE_TEST_DB_PORT": "5434",
     }
-    inherited, ports = worker_runtime_environment(environ)
+    before = dict(environ)
+    seen: list[dict[str, str]] = []
+
+    def resolve(database: str) -> str:
+        assert database == "postgres"
+        seen.append(dict(environ))
+        return "postgresql+asyncpg://narrare:narrare@localhost:5434/postgres"
+
+    inherited, ports = worker_runtime_environment(environ, resolve)
+    assert seen == [before]
     assert inherited == ["PATH"]
     assert environ == {"PATH": os.defpath}
-    assert ports == {database_port(testsupport.admin_url("postgres"))}
+    assert ports == {5434}
+    inherited, ports = worker_runtime_environment(
+        {"PATH": os.defpath},
+        lambda _: "postgresql+asyncpg://narrare:narrare@localhost/postgres",
+    )
+    assert inherited == ["PATH"]
+    assert ports == {5432}
 
 
 async def test_explicit_environment_provider_uses_only_the_named_dummy_key(
