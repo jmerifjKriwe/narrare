@@ -341,7 +341,11 @@ export function EmbeddingSection() {
                 data-testid="embedding-activation-refusal"
                 className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
               >
-                <p className="text-meta text-danger">{nameRefusal(activationRefusal)}</p>
+                <p className="text-meta text-danger">
+                  {activationRefusal.status === 409 && typeof activationRefusal.detail === "string"
+                    ? t("settings.ai.embedding.profiles.activateConflict")
+                    : nameRefusal(activationRefusal)}
+                </p>
               </div>
             )}
           </div>
@@ -367,7 +371,11 @@ export function EmbeddingSection() {
                   onActivate={(id) => {
                     setDeleteError(null);
                     setTestError(null);
-                    activateProfile.mutate({ id });
+                    setActivationRefusal(null);
+                    activateProfile.mutate(
+                      { id },
+                      { onError: (cause) => setActivationRefusal(cause) },
+                    );
                   }}
                   onDelete={(profile) => {
                     setDeleteError(null);

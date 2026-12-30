@@ -93,6 +93,7 @@
   "settings.ai.embedding.license.apache": "Apache-2.0 — Hinweis ansehen",
   "settings.ai.embedding.license.gemma": "Gemma-Nutzungsbedingungen — Hinweis ansehen",
   "settings.ai.embedding.profiles.activate": "Aktivieren",
+  "settings.ai.embedding.profiles.activateConflict": "Aktivieren abgelehnt — ein anderes Profil wurde gleichzeitig aktiviert. Versuche es erneut.",
   "settings.ai.embedding.profiles.active": "Aktiv",
   "settings.ai.embedding.profiles.delete": "Löschen",
   "settings.ai.embedding.profiles.deleteActive": "Löschen abgelehnt — das Profil ist aktiv. Aktiviere zuerst ein anderes Profil.",

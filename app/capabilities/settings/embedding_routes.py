@@ -233,8 +233,8 @@ async def probe_embedding_endpoint(
     responses={
         404: {"model": SettingsErrorRead, "description": "Profile not found"},
         409: {
-            "model": EmbeddingDeleteGuardBody,
-            "description": "Documents still embed with this profile",
+            "model": SettingsErrorRead | EmbeddingDeleteGuardBody,
+            "description": "Documents still embed with this profile, or an activation race lost",
         },
         422: {
             "model": SettingsValidationBody | EmbeddingProfileSnapshotBody,
@@ -318,8 +318,8 @@ async def test_embedding_profile(
     responses={
         404: {"model": SettingsErrorRead, "description": "The catalog carries no such entry"},
         409: {
-            "model": EmbeddingNotReadyBody,
-            "description": "The entry is not ready — its state and missing files",
+            "model": EmbeddingNotReadyBody | SettingsErrorRead,
+            "description": "The entry is not ready, or an activation race lost",
         },
         422: {
             "model": SettingsValidationBody | EmbeddingProbeRefusalBody | EmbeddingProbeLicenseBody,

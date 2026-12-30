@@ -941,6 +941,30 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     expect(screen.getByTestId("embedding-activation-refusal").textContent).not.toContain("carries no entry");
   });
 
+  it("a profile activation conflict names itself and frees the button", async () => {
+    profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
+    embeddingState = freshState({ source: "none" });
+    const sentence = "another profile was activated at the same moment; reload and retry";
+    api.PATCH.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}") {
+        return reply.patch("/api/settings/embedding-profiles/{profile_id}", 409, { detail: sentence });
+      }
+      throw new Error(`unexpected PATCH: ${path}`);
+    });
+    await renderSection();
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    const door = within(row).getByTestId("embedding-profile-activate-prof-1") as HTMLButtonElement;
+    fireEvent.click(door);
+    const face = await screen.findByTestId("embedding-activation-refusal");
+    expect(face.textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.activateConflict"));
+    expect(face.textContent).not.toContain(sentence);
+    await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+    const idle = within(row).getByTestId("embedding-profile-activate-prof-1") as HTMLButtonElement;
+    expect(idle.disabled).toBe(false);
+    expect(idle.getAttribute("aria-busy")).toBeNull();
+    expect(idle.textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.activate"));
+  });
+
   it("a new activation ask retires the standing refusal", async () => {
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z" })];
     let refuse = true;
