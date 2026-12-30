@@ -8,6 +8,7 @@ from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from uuid import UUID  # noqa: TC003
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.planning.base import PlanningServiceBase
@@ -45,6 +46,22 @@ def _is_scene_link_conflict(orig: object) -> bool:
 
 
 class SceneAggregateMixin(PlanningServiceBase):
+    async def _begin_snapshot(self) -> None:
+        """Give the next paired reads one snapshot when no transaction is open.
+
+        GET opens its transaction at the chapter read and the post-save
+        response after the save's commit; PostgreSQL refuses
+        ``SET TRANSACTION`` once a query has run, so this must execute
+        first. In READ COMMITTED a scene created or deleted and linked between
+        the written and plan reads would leave an orphan; one REPEATABLE READ
+        transaction sees both sources at the same instant. These reads take no
+        row locks and write nothing, so the snapshot adds no serialization
+        failures to the save path. The 409 branch is sealed by the chapter row
+        lock and does not call this.
+        """
+        if not self.session.in_transaction():
+            await self.session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+
     def _read(
         self, chapter: Chapter, scenes: list[ScenePlan], written: Sequence[tuple[Scene, int]]
     ) -> SceneAggregateRead:
@@ -88,10 +105,10 @@ class SceneAggregateMixin(PlanningServiceBase):
         chapter without plans still lists its written scenes in
         `manuscript_scenes`, with an empty `scenes` list. Raise
         NotFoundError for an absent or unowned chapter."""
+        await self._begin_snapshot()
         chapter = await self._require_chapter(novel_id, chapter_id)
-        # Written scenes before plans: under READ COMMITTED a concurrent scene
-        # delete commits its FK SET NULL between the two SELECTs, and plans
-        # first would leave a plan naming a scene the manuscript read missed.
+        # Written scenes before plans stays the delete-safe order on its own;
+        # the snapshot opened above also seals a create-and-link between them.
         written = list(await self.scenes.list_written_scenes(chapter.id))
         scenes = list(await self.scenes.list_for_chapter(chapter.id))
         return self._read(chapter, scenes, written)
@@ -125,7 +142,10 @@ class SceneAggregateMixin(PlanningServiceBase):
         conditional = payload.expected_version is not None
         chapter = await self._require_chapter(novel_id, chapter_id, for_update=True)
         if conditional and payload.expected_version != chapter.updated_at:
-            # Delete-safe order as in get_aggregate: written before plans.
+            # The chapter row lock seals both directions here: every writer
+            # that links a written scene or deletes one takes this lock first,
+            # so neither source can change between the two reads; written
+            # before plans stays the delete-safe order for the unlocked case.
             written = list(await self.scenes.list_written_scenes(chapter.id))
             scenes = list(await self.scenes.list_for_chapter(chapter.id))
             raise SceneConflictError(self._read(chapter, scenes, written))
@@ -192,9 +212,11 @@ class SceneAggregateMixin(PlanningServiceBase):
                 )
             )
             raise SceneRefusedError(detail) from None
-        # Delete-safe order as in get_aggregate: written before plans.
+        # One snapshot covers both response reads after the commit; the fresh
+        # plan query refreshes rows the save left in the identity map.
+        await self._begin_snapshot()
         written = list(await self.scenes.list_written_scenes(chapter.id))
-        scenes = list(await self.scenes.list_for_chapter(chapter.id))
+        scenes = list(await self.scenes.list_for_chapter_fresh(chapter.id))
         return self._read(chapter, scenes, written)
 
     async def _refuse_before_write(

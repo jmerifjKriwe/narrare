@@ -72,6 +72,22 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         )
         return result.all()
 
+    async def list_for_chapter_fresh(self, chapter_id: UUID) -> Sequence[ScenePlan]:
+        """The chapter's scenes in position order, re-read past the identity map.
+
+        The save's response reads after its commit (expire_on_commit=False):
+        a scene delete can commit in that window and clear a plan's FK link,
+        and ``populate_existing`` re-reads the row instead of returning the
+        pre-delete instance the save left in the session.
+        """
+        result = await self.session.scalars(
+            self.query()
+            .where(ScenePlan.chapter_id == chapter_id)
+            .order_by(ScenePlan.position)
+            .execution_options(populate_existing=True)
+        )
+        return result.all()
+
     async def list_for_chapters(self, chapter_ids: Sequence[UUID]) -> Sequence[ScenePlan]:
         """Every scene of the given chapters, scoped to the user.
 

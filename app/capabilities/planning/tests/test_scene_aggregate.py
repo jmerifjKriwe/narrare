@@ -665,6 +665,205 @@ async def test_a_scene_delete_between_the_aggregate_reads_leaves_no_orphan_link(
         assert counts["planned"] <= counts["written"]
 
 
+async def test_a_scene_create_and_link_during_the_get_reads_leaves_no_orphan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The GET reads written scenes then plans. A scene created and linked
+    between those reads must not show its plan without the scene: the read
+    pauses after list_written_scenes returns, creates a written scene through
+    the real route and links the existing plan to it through the real aggregate
+    PUT, then resumes; the snapshot answer keeps every link inside its
+    manuscript and counts agree."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        plan_id = uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_scene(plan_id, "Ankunft")]},
+        )
+        assert seeded.status_code == 200
+
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.list_written_scenes
+
+        async def paused(
+            repository: ScenePlanRepository, chapter: UUID
+        ) -> Sequence[tuple[Scene, int]]:
+            nonlocal first
+            written = await original(repository, chapter)
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return written
+
+        monkeypatch.setattr(ScenePlanRepository, "list_written_scenes", paused)
+
+        read = asyncio.create_task(client.get(_path(novel_id, chapter_id)))
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        created = await _write_scene(client, chapter_id, title="Neu")
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", created["id"])]},
+        )
+        assert linked.status_code == 200
+        release.set()
+        response = await read
+
+        assert response.status_code == 200
+        body = response.json()
+        manuscript_ids = {scene["id"] for scene in body["manuscript_scenes"]}
+        assert all(
+            scene["scene_id"] is None or scene["scene_id"] in manuscript_ids
+            for scene in body["scenes"]
+        )
+        counts = body["counts"]
+        planned = {scene["scene_id"] for scene in body["scenes"] if scene["scene_id"] is not None}
+        assert counts["written"] == len(body["manuscript_scenes"])
+        assert counts["planned"] == len(planned)
+        assert counts["planned_only"] == sum(
+            1 for scene in body["scenes"] if scene["scene_id"] is None
+        )
+        assert counts["unplanned"] == counts["written"] - counts["planned"]
+        assert counts["planned"] <= counts["written"]
+
+
+async def test_a_scene_delete_after_the_save_commit_does_not_leak_a_stale_plan_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save holds plan rows in its identity map across the commit
+    (expire_on_commit=False). A delete committing after the chapter lock is
+    released but before the response's written read must not let the post-save
+    plan read return the pre-delete object: the PUT answer carries no orphan
+    link and its counts agree."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.list_written_scenes
+
+        async def paused(
+            repository: ScenePlanRepository, chapter: UUID
+        ) -> Sequence[tuple[Scene, int]]:
+            nonlocal first
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return await original(repository, chapter)
+
+        monkeypatch.setattr(ScenePlanRepository, "list_written_scenes", paused)
+
+        saved = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={"scenes": [_linked(plan_id, "Ankunft, neu", written["id"])]},
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
+        assert deleted.status_code == 204
+        release.set()
+        response = await saved
+
+        assert response.status_code == 200
+        body = response.json()
+        manuscript_ids = {scene["id"] for scene in body["manuscript_scenes"]}
+        assert all(
+            scene["scene_id"] is None or scene["scene_id"] in manuscript_ids
+            for scene in body["scenes"]
+        )
+        counts = body["counts"]
+        planned = {scene["scene_id"] for scene in body["scenes"] if scene["scene_id"] is not None}
+        assert counts["written"] == len(body["manuscript_scenes"])
+        assert counts["planned"] == len(planned)
+        assert counts["planned_only"] == sum(
+            1 for scene in body["scenes"] if scene["scene_id"] is None
+        )
+        assert counts["unplanned"] == counts["written"] - counts["planned"]
+        assert counts["planned"] <= counts["written"]
+
+
+async def test_a_scene_create_and_link_during_the_save_response_leaves_no_orphan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The post-save response reads written scenes then plans in one snapshot
+    after the commit. A scene created and linked between those reads must not
+    leave the PUT answer showing a plan linked to a scene its manuscript read
+    missed: the read pauses after list_written_scenes returns, creates and
+    links the scene through the real routes, then resumes."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        plan_id = uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_scene(plan_id, "Ankunft")]},
+        )
+        assert seeded.status_code == 200
+
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.list_written_scenes
+
+        async def paused(
+            repository: ScenePlanRepository, chapter: UUID
+        ) -> Sequence[tuple[Scene, int]]:
+            nonlocal first
+            written = await original(repository, chapter)
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return written
+
+        monkeypatch.setattr(ScenePlanRepository, "list_written_scenes", paused)
+
+        saved = asyncio.create_task(
+            client.put(
+                _path(novel_id, chapter_id),
+                json={"scenes": [_scene(plan_id, "Ankunft, neu")]},
+            )
+        )
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        created = await _write_scene(client, chapter_id, title="Neu")
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft, neu", created["id"])]},
+        )
+        assert linked.status_code == 200
+        release.set()
+        response = await saved
+
+        assert response.status_code == 200
+        body = response.json()
+        manuscript_ids = {scene["id"] for scene in body["manuscript_scenes"]}
+        assert all(
+            scene["scene_id"] is None or scene["scene_id"] in manuscript_ids
+            for scene in body["scenes"]
+        )
+        counts = body["counts"]
+        planned = {scene["scene_id"] for scene in body["scenes"] if scene["scene_id"] is not None}
+        assert counts["written"] == len(body["manuscript_scenes"])
+        assert counts["planned"] == len(planned)
+        assert counts["planned_only"] == sum(
+            1 for scene in body["scenes"] if scene["scene_id"] is None
+        )
+        assert counts["unplanned"] == counts["written"] - counts["planned"]
+        assert counts["planned"] <= counts["written"]
+
+
 async def test_an_absent_expected_version_is_the_named_overwrite() -> None:
     """No `expected_version` is the writer naming last-writer-wins: the save
     lands even though the stamp moved since the seed. The explicit overwrite
