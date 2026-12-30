@@ -19,6 +19,7 @@ from app.capabilities.settings.embedding_errors import (
     EmbeddingSnapshotRefusedError,
     is_embedding_activation_conflict,
 )
+from app.capabilities.settings.embedding_repository import EmbeddingProfileRepository
 from app.kernel.contracts.knowledge import Document
 from app.kernel.embeddings.openai_compat import effective_base_url
 
@@ -208,14 +209,8 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
             # the replacement before commit; the row lock serializes
             # concurrent key replacements so the captured predecessor is the
             # committed winner's key, never a stale pre-commit value.
-            locked = await self.session.scalar(
-                select(EmbeddingProfile)
-                .where(
-                    EmbeddingProfile.id == profile_id,
-                    EmbeddingProfile.user_id == self.user_id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
+            locked = await EmbeddingProfileRepository(self.session, self.user_id).lock_for_update(
+                profile_id
             )
             if locked is None:
                 raise EmbeddingProfileNotFoundError(f"no embedding profile {profile_id}")
