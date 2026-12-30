@@ -222,3 +222,25 @@ def test_pull_request_for_path_returns_none_without_history() -> None:
         assert client.pull_request_for_path(f"{PREFIX}/submissions/x.public.json") is None
     finally:
         client.close()
+
+
+def test_file_at_caches_by_repository_path_and_ref() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"{}")
+
+    client = _client(handler)
+    try:
+        path = f"{PREFIX}/submissions/x.public.json"
+        assert client.file_at("acme/narrare", path, "abc") == b"{}"
+        assert client.file_at("acme/narrare", path, "abc") == b"{}"
+        assert len(seen) == 1
+        assert client.file_at("acme/narrare", path, "def") == b"{}"
+        assert len(seen) == 2
+        client.clear_cache()
+        assert client.file_at("acme/narrare", path, "abc") == b"{}"
+        assert len(seen) == 3
+    finally:
+        client.close()

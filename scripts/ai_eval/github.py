@@ -135,6 +135,7 @@ class GitHubClient:
         )
         self._open_prs: dict[str, list[OpenPullRequest]] = {}
         self._path_prs: dict[str, int | None] = {}
+        self._files: dict[tuple[str, str, str], bytes] = {}
 
     def close(self) -> None:
         self._client.close()
@@ -142,6 +143,7 @@ class GitHubClient:
     def clear_cache(self) -> None:
         self._open_prs.clear()
         self._path_prs.clear()
+        self._files.clear()
 
     def _get_json(self, path: str, *, params: dict[str, str] | None = None) -> object:
         try:
@@ -237,6 +239,10 @@ class GitHubClient:
 
     def file_at(self, repository: str, path: str, ref: str) -> bytes:
         """Read a projection from ``ref``; returns at most MAX_EXPORT_BYTES + 1 bytes."""
+        key = (repository, path, ref)
+        cached = self._files.get(key)
+        if cached is not None:
+            return cached
         try:
             with self._client.stream(
                 "GET",
@@ -252,7 +258,9 @@ class GitHubClient:
                         break
         except httpx.HTTPError:
             raise GitHubError("github unreachable") from None
-        return data[: MAX_EXPORT_BYTES + 1]
+        content = data[: MAX_EXPORT_BYTES + 1]
+        self._files[key] = content
+        return content
 
     def pull_request_for_path(self, path: str) -> int | None:
         """Return the pull request that last touched ``path``, if GitHub knows one."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from dataclasses import dataclass, replace
 from datetime import date
@@ -253,17 +254,32 @@ def detail_for(
     selected, because several open PRs can add the same submission path.
     """
     record = next((row for row in state.local_records if row.reference == reference), None)
-    preview = None
-    if record is None:
+    if pull_request is not None:
+        # An explicit PR selection is a preview of that PR's content; it must
+        # not silently fall back to a different local projection.
         preview = next(
             (
                 submission
                 for submission in state.open_submissions
-                if submission.reference == reference
-                and (pull_request is None or submission.pull_request == pull_request)
+                if submission.reference == reference and submission.pull_request == pull_request
             ),
             None,
         )
+        if preview is None:
+            return None
+        return RecordDetail(reference, None, preview, ())
+    preview = (
+        None
+        if record is not None
+        else next(
+            (
+                submission
+                for submission in state.open_submissions
+                if submission.reference == reference
+            ),
+            None,
+        )
+    )
     if record is None and preview is None:
         return None
     candidates: list[LocalRecord] = []
@@ -417,6 +433,9 @@ def _write(root: Path, entries: Sequence[CuratedEntry], datasets_root: Path) -> 
         raise ReviewError(("unsafe_manifest",))
     if results.is_symlink() or (results.exists() and not stat.S_ISREG(results.lstat().st_mode)):
         raise ReviewError(("write_failed",))
+    for destination in (manifest, results):
+        if destination.exists() and not os.access(destination, os.W_OK):
+            raise ReviewError(("write_failed",))
     try:
         markdown = report.build_report(
             root / "published", root / "submissions", entries, datasets_root=datasets_root

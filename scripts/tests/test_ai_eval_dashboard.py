@@ -542,3 +542,75 @@ def test_detail_preview_selection_by_pull_request(
         assert "Seven" not in eight.text
         missing = client.get("/?record=submissions%2Fnew.public.json&pr=999")
         assert missing.status_code == 404
+
+
+def test_an_explicit_pr_detail_shows_the_preview_not_the_local_record(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, server = running
+    fake = cast("FakeGitHub", server.context.client)
+    fake.open_prs = [
+        OpenPullRequest(
+            7,
+            "Seven",
+            "m",
+            "acme/narrare",
+            "sha7",
+            ("submissions/subject.public.json",),
+        )
+    ]
+    fake.files = {
+        (
+            "acme/narrare",
+            f"{REPORT_PREFIX}/submissions/subject.public.json",
+            "sha7",
+        ): (records.reports / "published" / "basis.public.json").read_bytes()
+    }
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        preview = client.get("/?refresh=1")
+        assert preview.status_code == 200
+        explicit = client.get("/?record=submissions%2Fsubject.public.json&pr=7")
+        assert explicit.status_code == 200
+        assert "Seven" in explicit.text
+        assert 'action="/promote"' not in explicit.text
+        local_view = client.get("/?record=submissions%2Fsubject.public.json")
+        assert 'action="/promote"' in local_view.text
+
+
+def test_a_newly_detected_basis_pr_is_labelled_after_a_promotion(
+    records: Records,
+) -> None:
+    records.publish(records.record(), "subject", channel="submissions")
+    records.publish(records.record(), "basis", channel="published")
+    records.publish(records.record(), "other", channel="published")
+    promote(
+        records.reports,
+        datasets_root=records.root,
+        record="submissions/subject.public.json",
+        level="curated",
+        by="Maintainer",
+        on="2026-12-29",
+        basis_record="published/basis.public.json",
+        basis_pull_request=101,
+        record_pull_request=102,
+    )
+    fake = FakeGitHub(
+        path_prs={
+            f"{REPORT_PREFIX}/published/other.public.json": 103,
+            f"{REPORT_PREFIX}/published/basis.public.json": 101,
+        }
+    )
+    state = build_state(records.reports, client=fake, datasets_root=records.root)
+    detail = detail_for(state, "submissions/subject.public.json")
+    assert detail is not None
+    changed = render_detail(
+        state,
+        detail,
+        token="tok",
+        form=initial_form(detail, basis="published/other.public.json"),
+    )
+    assert 'name="basis_pull_request" value="103"' in changed
+    assert ">detected<" in changed
+    saved = render_detail(state, detail, token="tok", form=initial_form(detail))
+    assert 'name="basis_pull_request" value="101"' in saved
+    assert ">detected<" not in saved

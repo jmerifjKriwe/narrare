@@ -220,9 +220,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         origin = self.headers.get("Origin", "")
         host = self.headers.get("Host", "")
-        if (
-            origin != f"http://{host}"
-        ):  # NOSONAR S5332 loopback-only plain-HTTP server; Origin must match its own http origin
+        if origin != f"http://{host}":
             self._respond(403, "Cross-origin request refused")
             return
         media_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()

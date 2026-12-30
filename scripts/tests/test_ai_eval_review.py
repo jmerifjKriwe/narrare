@@ -453,3 +453,48 @@ def test_detail_for_selects_a_preview_by_pull_request(records: Records) -> None:
     assert eight is not None and eight.preview is not None
     assert eight.preview.pull_request == 8
     assert detail_for(state, "submissions/new.public.json", pull_request=999) is None
+
+
+def test_an_explicit_preview_wins_over_the_local_record(records: Records) -> None:
+    subject_path, basis_path = _published(records)
+    fake = FakeGitHub(
+        open_prs=(
+            OpenPullRequest(
+                7, "Seven", "m", "acme/narrare", "sha7", ("submissions/subject.public.json",)
+            ),
+        ),
+        files={
+            (
+                "acme/narrare",
+                f"{REPORT_PREFIX}/submissions/subject.public.json",
+                "sha7",
+            ): basis_path.read_bytes()
+        },
+    )
+    del subject_path
+    state = build_state(records.reports, client=fake, datasets_root=records.root)
+    explicit = detail_for(state, "submissions/subject.public.json", pull_request=7)
+    assert explicit is not None
+    assert explicit.record is None
+    assert explicit.preview is not None and explicit.preview.pull_request == 7
+    default = detail_for(state, "submissions/subject.public.json")
+    assert default is not None and default.record is not None
+    assert detail_for(state, "submissions/subject.public.json", pull_request=999) is None
+
+
+@pytest.mark.parametrize("target", ["manifest", "results"])
+def test_a_read_only_destination_is_refused_before_writing(records: Records, target: str) -> None:
+    _published(records)
+    _promote(records)
+    destination = records.manifest if target == "manifest" else records.reports / "RESULTS.md"
+    before = destination.read_bytes()
+    destination.chmod(0o444)
+    try:
+        with pytest.raises(ReviewError) as caught:
+            _promote(records, by="Second", on="2026-12-30")
+        assert caught.value.problems == ("write_failed",)
+        assert destination.read_bytes() == before
+        manifest_before = (records.reports / "curated.json").read_bytes()
+        assert b"Second" not in manifest_before
+    finally:
+        destination.chmod(0o644)

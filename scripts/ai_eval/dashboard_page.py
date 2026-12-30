@@ -265,11 +265,12 @@ def _promotion_form(
         (row for row in detail.candidates if row.reference == form.get("basis_record", "")),
         None,
     )
+    promoted_basis = record.promoted.basis.record if record.promoted is not None else None
     if (
         candidate is not None
         and candidate.detected_pr is not None
-        and record.promoted is None
         and form.get("basis_pull_request", "") == str(candidate.detected_pr)
+        and form.get("basis_record", "") != promoted_basis
     ):
         detected_basis = '<span class="detected">detected</span>'
     return "\n".join(
