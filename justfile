@@ -57,10 +57,10 @@ dev-setup:
 # CI's lint-types job additionally runs check-generated (on clean generated
 # paths it regenerates the tree, so it stays out of this fast gate) and
 # gitleaks, on a clean checkout.
-# Fast gate: lint, types, the brand invariants, the UI token gates and the
-# portable design tokens.
+# Fast gate: lint, types, the brand invariants, the UI token gates, the
+# portable design tokens and the flake baseline.
 [group("Gates")]
-check: lint typecheck check-brand check-ui-tokens check-design-tokens
+check: lint typecheck check-brand check-ui-tokens check-design-tokens check-flake-baseline
 
 # Regenerate the committed brand assets from assets/logo/glyphs.json.
 [group("Generate/misc")]
@@ -89,6 +89,12 @@ check-ui-tokens:
 [private]
 check-design-tokens:
     uv run python -m scripts.export_design_tokens --check
+
+# Test wall-clock workarounds: the committed baseline is the ceiling; new or
+# increased entries fail, decreases pass.
+[private]
+check-flake-baseline:
+    uv run python -m scripts.flake_baseline
 
 # video-check stays out (see its own comment): required in CI, optional here.
 # check, the integration tests, the web unit suite, the production build and

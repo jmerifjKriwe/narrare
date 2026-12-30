@@ -5,8 +5,10 @@ execution. These tests drive the real routes and prove the refusals leave no
 job row and no LlmAttemptKey row behind for the user.
 """
 
+from asyncio import sleep
+from time import monotonic
 from typing import TYPE_CHECKING, Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -17,16 +19,20 @@ from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.jobs.models import Job
+from app.kernel.jobs.models import QUEUED, Job
 from app.kernel.llm.models import LlmAttemptKey
 from app.kernel.llm.repositories import (
     AssignmentRepository,
     ProfileRepository,
     ProviderRepository,
 )
+from app.kernel.testing.jobs import POLL_INTERVAL_S
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
+    from contextlib import AbstractContextManager
+
+    from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -288,3 +294,88 @@ async def test_a_ready_check_enqueues_one_job_for_the_users_novel(
     payload = response.json()
     assert isinstance(payload.get("job_id"), str) and payload["job_id"]
     assert await _jobs_for_user() == baseline + 1
+
+
+async def _enqueue_ready_check(client: AsyncClient, title: str) -> str:
+    """Create a one-scene novel and enqueue its consistency check."""
+    novel = await _create_novel(client, title)
+    chapter = await client.post(
+        f"/api/writing/novels/{novel['id']}/chapters", json={"title": "Chapter"}
+    )
+    assert chapter.status_code == 201, chapter.text
+    scene = await client.post(
+        f"/api/writing/chapters/{chapter.json()['id']}/scenes",
+        json={"title": "Scene", "body": ALPHA},
+    )
+    assert scene.status_code == 201, scene.text
+    response = await client.post(f"/api/knowledge/consistency/{novel['id']}")
+    assert response.status_code == 202, response.text
+    return str(response.json()["job_id"])
+
+
+def test_clean_worker_tables_is_autouse(request: pytest.FixtureRequest) -> None:
+    """The worker-table cleanup is autouse, not something each test must ask for."""
+    assert "_clean_worker_tables_before_each_api_test" in request.fixturenames
+
+
+SETTLE_TIMEOUT_S = 15.0
+
+
+async def _wait_for_settled(client: TestClient, job_id: str) -> dict[str, Any]:
+    """Poll the job's own state route until it settles, or fail on the deadline."""
+    deadline = monotonic() + SETTLE_TIMEOUT_S
+    last: dict[str, Any] = {}
+    while monotonic() < deadline:
+        response = client.get(f"/api/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        last = response.json()
+        if last["status"] in {"done", "failed"}:
+            return last
+        await sleep(POLL_INTERVAL_S)
+    pytest.fail(f"job {job_id} did not settle within {SETTLE_TIMEOUT_S}s (last: {last})")
+
+
+async def test_cleanup_removes_a_leftover_job_before_a_sentinel_job_runs(
+    client_factory: Callable[[], AbstractContextManager[TestClient]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleanup removes a leftover queued job while the next client runs a sentinel.
+
+    ``_client`` drives the app without a lifespan, so the leftover job L stays
+    queued until a worker starts. ``clean_worker_tables`` removes it; then a
+    real client lifespan claims and finishes a fresh sentinel job S. S's done
+    row and single attempt key prove the worker ran and claimed from the queue,
+    while L's id is gone: had cleanup not run, L would have been claimed first
+    and executed alongside S.
+    """
+    monkeypatch.setenv("NARRE_ALLOW_FAKE", "1")
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    async with _client() as client:
+        leftover_id = await _enqueue_ready_check(client, "Ueberrest")
+    async with Session() as session:
+        row = await session.scalar(select(Job).where(Job.id == UUID(leftover_id)))
+    assert row is not None and row.status == QUEUED
+    assert await _evidence() == (1, 0)
+
+    from app.api import conftest as api_conftest
+
+    await api_conftest.clean_worker_tables()
+    assert await _evidence() == (0, 0)
+
+    async with _client() as client:
+        sentinel_id = await _enqueue_ready_check(client, "Waechter")
+    async with Session() as session:
+        sentinel = await session.scalar(select(Job).where(Job.id == UUID(sentinel_id)))
+    assert sentinel is not None and sentinel.status == QUEUED
+
+    # The client fixture starts with an empty shared pool for the portal loop.
+    await api_conftest._empty_the_shared_pool()  # pyright: ignore[reportPrivateUsage]
+    with client_factory() as started:
+        settled = await _wait_for_settled(started, sentinel_id)
+    assert settled["status"] == "done"
+
+    async with Session() as session:
+        leftover = await session.scalar(select(Job).where(Job.id == UUID(leftover_id)))
+    assert leftover is None
+    assert await _jobs_for_user() == 1
+    assert await _attempts_for_user() == 1

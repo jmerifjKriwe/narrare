@@ -30,7 +30,7 @@ from app.capabilities.settings.schemas import PresetRead
 from app.kernel.errors import CodedError, DomainError, ErrorCode, coded_detail
 from app.kernel.llm.catalog import snapshot_date, vendor_models
 from app.kernel.llm.contract import ModelDiscoveryError, NoEndpointError
-from app.kernel.llm.models import LLMProvider  # noqa: TC001
+from app.kernel.llm.models import LLMProvider
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.provision import (
     ProviderProvisionRefusedError,
@@ -238,6 +238,20 @@ class ProviderService:
         if "base_url" in set_fields:
             # The normalized spelling, never the payload's raw one.
             updates["base_url"] = base_url
+        if payload.api_key:
+            # The keychain compensation reads the predecessor key and writes
+            # the replacement before commit; the row lock serializes
+            # concurrent key replacements so the captured predecessor is the
+            # committed winner's key, never a stale pre-commit value.
+            locked = await self.session.scalar(
+                providers.query()
+                .where(LLMProvider.id == provider_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked is None:
+                raise ProviderNotFoundError(f"no provider {provider_id}")
+            provider = locked
         # Read the prior tier before the store overwrites it.
         prior_column = provider.api_key
         prior_hint = provider.api_key_hint
@@ -290,6 +304,10 @@ class ProviderService:
                 "the provider still has models pointed at it"
                 f" ({', '.join(names)}); point them at another provider or delete them first",
             )
+        # Read the prior tier before the erase overwrites the keychain.
+        prior_column = provider.api_key
+        prior_hint = provider.api_key_hint
+        prior_key = previous_key(provider.id, prior_column, prior_hint)
         # The flush is the refusal point: before the keychain, never after.
         try:
             await providers.delete(provider)
@@ -302,7 +320,18 @@ class ProviderService:
             raise
         except Exception:
             raise NoKeyStoreError("the key store failed while erasing") from None
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            # The erase touched the keychain only when the row was keychain-backed
+            # (empty column); a Fernet-tier row's ciphertext rolled back with the row.
+            # A failed capture (prior_key None) means the erase may have no-opped;
+            # calling rollback with None would delete an intact key, so trust only
+            # a key that was actually captured.
+            if prior_key is not None:
+                rollback_key(provider.id, prior_column, prior_hint, prior_key, prior_column)
+            await self.session.rollback()
+            raise
 
     async def discover(self, provider_id: UUID) -> list[str]:
         """The model ids the provider's endpoint offers, sorted and deduplicated.

@@ -19,6 +19,8 @@ from app.api.origin_guard import OriginGuard
 from app.kernel.configuration import DEFAULT_ALLOWED_ORIGINS
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from starlette.types import Message, Receive, Scope, Send
 
 ALLOWED_ORIGINS = DEFAULT_ALLOWED_ORIGINS | {
@@ -362,3 +364,53 @@ async def test_create_app_reaches_ready_from_the_loopback_probe_host(
         response = await client.get("/api/ready")
     assert response.status_code in {200, 503}
     assert response.json() == {"status": "ready" if response.status_code == 200 else "not ready"}
+
+
+SHELL = "<!doctype html><title>Narrare</title>"
+ASSET = "console.log('narrare')"
+RECOVERY = "reader"
+
+
+def _static_dist(root: Path) -> Path:
+    (root / "assets").mkdir(parents=True)
+    (root / "recovery").mkdir()
+    (root / "index.html").write_text(SHELL, encoding="utf-8")
+    (root / "assets" / "app-abc123.js").write_text(ASSET, encoding="utf-8")
+    (root / "recovery" / "index.html").write_text(RECOVERY, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("path", "served_body"),
+    [
+        ("/", SHELL),
+        ("/assets/app-abc123.js", ASSET),
+        ("/recovery/", RECOVERY),
+    ],
+)
+async def test_create_app_refuses_static_surfaces_on_a_non_configured_host(
+    path: str,
+    served_body: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Host guard covers the built shell, its assets and the recovery page.
+
+    The assembled app serves static files outside /api; a rebinding read must
+    not reach them. The allowed-host control proves the same paths are served
+    when the Host is configured, so the refusal is not vacuous.
+    """
+    from app.api.main import create_app
+
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://narrare.example")
+    app = create_app(dist=_static_dist(tmp_path))
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://evil.example") as client:
+        refused = await client.get(path)
+    async with AsyncClient(transport=transport, base_url="https://narrare.example") as client:
+        allowed = await client.get(path)
+    assert refused.status_code == 403
+    assert refused.json() == REFUSAL
+    assert served_body not in refused.text
+    assert allowed.status_code == 200
+    assert allowed.text == served_body

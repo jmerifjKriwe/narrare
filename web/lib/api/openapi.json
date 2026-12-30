@@ -17955,11 +17955,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmbeddingNotReadyBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingNotReadyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Activate Embedding Entry Api Settings Embedding Catalog  Entry Id  Activate Post"
                 }
               }
             },
-            "description": "The entry is not ready — its state and missing files"
+            "description": "The entry is not ready, or an activation race lost"
           },
           "422": {
             "content": {
@@ -18355,11 +18363,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmbeddingDeleteGuardBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingDeleteGuardBody"
+                    }
+                  ],
+                  "title": "Response 409 Update Embedding Profile Api Settings Embedding Profiles  Profile Id  Patch"
                 }
               }
             },
-            "description": "Documents still embed with this profile"
+            "description": "Documents still embed with this profile, or an activation race lost"
           },
           "422": {
             "content": {

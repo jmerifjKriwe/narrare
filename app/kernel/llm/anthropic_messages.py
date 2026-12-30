@@ -222,13 +222,13 @@ class AnthropicMessagesProvider:
         usage_yielded = False
         marker_seen = False
 
-        def pending_usage() -> tuple[Usage, ...]:
+        def pending_usage() -> Usage | None:
             """The reported input count still owed before DONE or the raise."""
             nonlocal usage_yielded
             if usage_yielded or input_tokens is None:
-                return ()
+                return None
             usage_yielded = True
-            return (Usage(input_tokens=input_tokens, output_tokens=None),)
+            return Usage(input_tokens=input_tokens, output_tokens=None)
 
         budget = (
             self.request_timeout if self.request_timeout is not None else DEFAULT_REQUEST_TIMEOUT
@@ -286,7 +286,8 @@ class AnthropicMessagesProvider:
                         elif kind == "error":
                             raise _stream_error(self.model, event)
                 except Exception, asyncio.CancelledError:
-                    for pending in pending_usage():
+                    pending = pending_usage()
+                    if pending is not None:
                         yield pending
                     raise
             finally:
@@ -303,10 +304,12 @@ class AnthropicMessagesProvider:
             with CancelScope(shield=True):
                 await client.aclose()
         if failure is not None:
-            for pending in pending_usage():
+            pending = pending_usage()
+            if pending is not None:
                 yield pending
             raise failure from None
-        for pending in pending_usage():
+        pending = pending_usage()
+        if pending is not None:
             yield pending
         if not marker_seen:
             raise IncompleteStreamError

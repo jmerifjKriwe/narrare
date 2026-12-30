@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from .. import contract as c
 from ..runner import IsolationError, repository_root
 from ..target import check_socket, checked_target
-from .app import BOUNDS, checked_database
+from .app import BOUNDS, checked_database, worker_runtime_environment
 from .base import UnitOutput
 
 if TYPE_CHECKING:
@@ -922,15 +922,9 @@ async def _serve(
 
 
 async def _worker(out: TextIO) -> None:
-    if "NARRE_DATABASE_URL" in os.environ:
-        raise IsolationError("inherited_database_url")
-    inherited = sorted(os.environ)
-    if set(inherited) - {"PATH", "LC_CTYPE"}:
-        raise IsolationError("unexpected_worker_environment")
-    # CPython may introduce LC_CTYPE itself under a cleared environment.
-    os.environ.pop("LC_CTYPE", None)
-    inherited = sorted(os.environ)
-    ports = {5433}
+    from app.kernel.db import testsupport
+
+    inherited, ports = worker_runtime_environment(os.environ, testsupport.admin_url)
     _network_boundary(ports)
     first = _read()
     op = first["op"]
@@ -947,8 +941,6 @@ async def _worker(out: TextIO) -> None:
         raise IsolationError("unsafe_database")
     if op != "prepare":
         raise IsolationError("protocol_error")
-
-    from app.kernel.db import testsupport
 
     prefix = first["prefix"]
     checked_database(f"{prefix}_{'0' * 16}", prefix)

@@ -9,8 +9,9 @@ could never answer, and the delete guard that names the models still pointed
 at the provider instead of a count.
 """
 
+import asyncio
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import keyring
@@ -1908,6 +1909,21 @@ async def _dead_commit(*args: object, **kwargs: object) -> None:
     raise RuntimeError("the commit failed")
 
 
+async def _wait_contender(pid: int, finished: asyncio.Event, *, wait_seconds: float = 10.0) -> None:
+    """Wait until a contender blocked on the row lock or finished its commit."""
+    deadline = asyncio.get_running_loop().time() + wait_seconds
+    async with Session() as probe:
+        while not finished.is_set():
+            blocked = await probe.scalar(
+                text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": pid}
+            )
+            if blocked:
+                return
+            if asyncio.get_running_loop().time() >= deadline:
+                raise AssertionError("contender neither blocked on the row nor finished")
+            await asyncio.sleep(0.01)
+
+
 async def test_keychain_provider_create_fails_clean(
     client: AsyncClient,
     memory_keyring: _MemoryKeyring,
@@ -1954,6 +1970,87 @@ async def test_keychain_provider_replace_succeeds_rolls_back_and_compensates_upd
     assert all(m not in text for m in (SECRET, "sk-test-ok-1111", NEW_PROVIDER_KEY, SECRET[-4:]))
 
 
+async def test_concurrent_provider_key_replacement_keeps_the_winners_key(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two keychain-tier PATCHes of one provider: the loser's failed commit
+    restores the key that matches the committed row under the row lock, not
+    the stale predecessor captured before the winner committed."""
+    prior_key, winner_key, loser_key = "sk-stale-0000", "sk-winner-1111", "sk-loser-2222"
+    async with Session() as session:
+        created = await ProviderService(session, LOCAL_USER_ID).create(
+            ProviderCreate(name="W", kind="openai-chat", base_url=REMOTE, api_key=prior_key)
+        )
+        provider_id = created.id
+    assert load_key(provider_id, "") == prior_key
+
+    loser_at_gate = asyncio.Event()
+    loser_release = asyncio.Event()
+    winner_committed = asyncio.Event()
+    winner_pid_ready = asyncio.Event()
+    ids: dict[str, int] = {}
+
+    async def loser() -> str:
+        async with Session() as session:
+            real_flush = session.flush
+
+            async def paused_flush(*args: Any, **kwargs: Any) -> None:
+                loser_at_gate.set()
+                await loser_release.wait()
+                await real_flush(*args, **kwargs)
+
+            async def failing_commit(*args: object, **kwargs: object) -> None:
+                raise RuntimeError("the commit failed")
+
+            monkeypatch.setattr(session, "flush", paused_flush)
+            monkeypatch.setattr(session, "commit", failing_commit)
+            try:
+                await ProviderService(session, LOCAL_USER_ID).update(
+                    provider_id, ProviderUpdate(api_key=loser_key)
+                )
+                return "committed"
+            except RuntimeError as error:
+                assert str(error) == "the commit failed"
+                return "loser-failed"
+
+    async def winner() -> str:
+        async with Session() as session:
+            ids["winner"] = int(await session.scalar(text("SELECT pg_backend_pid()")) or 0)
+            winner_pid_ready.set()
+            real_commit = session.commit
+
+            async def committing(*args: object, **kwargs: object) -> None:
+                await real_commit(*args, **kwargs)
+                winner_committed.set()
+
+            monkeypatch.setattr(session, "commit", committing)
+            await ProviderService(session, LOCAL_USER_ID).update(
+                provider_id, ProviderUpdate(api_key=winner_key)
+            )
+            return "winner"
+
+    tasks: list[asyncio.Task[str]] = []
+    try:
+        tasks.append(asyncio.create_task(loser()))
+        await asyncio.wait_for(loser_at_gate.wait(), timeout=5)
+        tasks.append(asyncio.create_task(winner()))
+        await asyncio.wait_for(winner_pid_ready.wait(), timeout=5)
+        await _wait_contender(ids["winner"], winner_committed)
+        loser_release.set()
+        outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=15)
+    finally:
+        loser_release.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert outcomes == ["loser-failed", "winner"]
+    assert await _stored(provider_id, "api_key", "api_key_hint") == ("", winner_key[-4:])
+    assert load_key(provider_id, "") == winner_key
+
+
 async def test_fernet_provider_create_and_replace_failures_leave_state_unchanged(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1974,3 +2071,76 @@ async def test_fernet_provider_create_and_replace_failures_leave_state_unchanged
     assert await _stored(provider_id, "api_key", "api_key_hint") == before
     assert load_key(provider_id, str(before[0])) == SECRET
     assert all(m not in caplog.text + str(raised.value) for m in (SECRET, NEW_PROVIDER_KEY))
+
+
+async def test_keychain_provider_delete_restores_the_key_when_commit_fails(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed commit after the erase puts the keychain key back.
+
+    The delete flushes, then erases the keychain entry, then commits; when
+    the commit fails the row rolls back into existence, so the erase is
+    compensated or the live row would answer 503 on every later load.
+    """
+    async with Session() as session:
+        provider = await ProviderService(session, LOCAL_USER_ID).create(
+            ProviderCreate(name="Wolke", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+        )
+        provider_id = provider.id
+    assert provider.api_key == ""
+    assert load_key(provider_id, "") == SECRET
+
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).delete(provider_id)
+        row = await session.get(LLMProvider, provider_id)
+        assert row is not None
+        assert row.api_key == "" and row.api_key_hint == SECRET[-4:]
+
+    assert load_key(provider_id, "") == SECRET
+    assert SECRET not in caplog.text
+
+
+async def test_keychain_provider_delete_keeps_an_intact_key_when_capture_failed(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed capture plus a no-op erase must not delete the intact key.
+
+    When the keychain is transiently unavailable at capture, previous_key
+    returns None; the erase may no-op for the same reason, leaving the key
+    intact. If the commit then fails and compensation blindly called
+    rollback_key with None, it would delete that intact key. The delete
+    compensation therefore skips rollback when no prior key was captured.
+    """
+    async with Session() as session:
+        provider = await ProviderService(session, LOCAL_USER_ID).create(
+            ProviderCreate(name="Wolke", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+        )
+        provider_id = provider.id
+    assert provider.api_key == ""
+    assert load_key(provider_id, "") == SECRET
+
+    # Simulate the capture-failure + no-op-erase ordering at the service
+    # boundary while the keychain is usable again at compensation time.
+    def no_capture(_profile_id: UUID, _column: str, _hint: str | None) -> str | None:
+        return None
+
+    def no_erase(_profile_id: UUID) -> None:
+        return None
+
+    monkeypatch.setattr(providers_service, "previous_key", no_capture)
+    monkeypatch.setattr(providers_service, "erase_key", no_erase)
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).delete(provider_id)
+        row = await session.get(LLMProvider, provider_id)
+        assert row is not None
+        assert row.api_key == "" and row.api_key_hint == SECRET[-4:]
+
+    assert load_key(provider_id, "") == SECRET

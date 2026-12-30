@@ -15,7 +15,13 @@ from scripts.ai_eval import contract as c
 from scripts.ai_eval import runner
 from scripts.ai_eval.adapters.fake import FakeAdapter
 from scripts.ai_eval.export import export
-from scripts.ai_eval.validate import EXPORT_PATTERNS, validate, validate_file
+from scripts.ai_eval.validate import (
+    EXPORT_PATTERNS,
+    MAX_EXPORT_BYTES,
+    check_bytes,
+    validate,
+    validate_file,
+)
 from scripts.tests.test_ai_eval_runner import dataset
 from scripts.tests.test_ai_eval_runner import tree as tree
 
@@ -1006,3 +1012,35 @@ def test_export_write_errors_are_path_free(record: c.RunRecord, tree: Path, stag
     assert str(err.value) == "export_write_failed"
     assert getattr(err.value, "exit_code", None) == 3
     assert err.value.__suppress_context__
+
+
+def test_check_bytes_matches_read_checked_and_enforces_public_cap(
+    record: c.RunRecord, tree: Path
+) -> None:
+    _quality(record)
+    projection = _project(record, tree)
+    validation, parsed = check_bytes(
+        json.dumps(projection).encode(), datasets_root=tree, channel="submissions"
+    )
+    assert validation.verdict == "consistent"
+    assert parsed == projection
+    oversized, raw = check_bytes(
+        b" " * (MAX_EXPORT_BYTES + 1), datasets_root=tree, channel="submissions"
+    )
+    assert (oversized.verdict, oversized.problems, raw) == (
+        "inconsistent",
+        ("too_large:$",),
+        None,
+    )
+    duplicate, raw = check_bytes(b'{"a":1,"a":2}', datasets_root=tree, channel="submissions")
+    assert (duplicate.problems, raw) == (("invalid_json:$",), None)
+
+
+def test_check_bytes_rejects_local_record_on_a_public_channel(
+    record: c.RunRecord, tree: Path
+) -> None:
+    raw = c.canonical_json(record)
+    validation, parsed = check_bytes(raw, datasets_root=tree, channel="submissions")
+    assert validation.verdict == "inconsistent"
+    assert "wrong_channel:$" in validation.problems
+    assert parsed == json.loads(raw)

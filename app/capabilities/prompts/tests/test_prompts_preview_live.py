@@ -307,6 +307,36 @@ async def test_a_broken_draft_is_refused_by_the_render_s_own_reason() -> None:
         assert "nope" in body["detail"]
 
 
+async def test_a_dynamic_include_is_refused_by_preview_and_stores_nothing() -> None:
+    """Preview refuses a dynamic include like the save gate: a draft stores
+    nothing, and an already-stored legacy override is refused on the draftless
+    read without being rewritten."""
+    dynamic = "{% set target = 'knowledge.extract-entities' %}{% include target %}"
+    async with _client() as client:
+        draft = await client.post(f"/api/prompts/{CONTINUATION}/preview", json={"content": dynamic})
+        assert draft.status_code == 422
+        assert draft.json()["detail"]["reason"] == "dynamic-include"
+    async with Session() as session:
+        stored = (
+            (await session.execute(text("SELECT content FROM prompt_templates"))).scalars().all()
+        )
+    assert stored == []
+
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(CONTINUATION, dynamic, None)
+        await session.commit()
+
+    async with _client() as client:
+        legacy = await client.post(f"/api/prompts/{CONTINUATION}/preview")
+        assert legacy.status_code == 422
+        assert legacy.json()["detail"]["reason"] == "dynamic-include"
+    async with Session() as session:
+        stored = (
+            (await session.execute(text("SELECT content FROM prompt_templates"))).scalars().all()
+        )
+    assert stored == [dynamic]
+
+
 async def test_a_contract_failure_is_a_diagnostic_not_a_refusal() -> None:
     """A draft that renders but drops the chat sources previews, marked unclean."""
     async with _client() as client:

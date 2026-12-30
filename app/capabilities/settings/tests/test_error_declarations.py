@@ -12,6 +12,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
+from app.capabilities.settings import probing
+from app.capabilities.settings import profiles as profiles_module
+from app.capabilities.settings.embedding_errors import EmbeddingActivationConflictError
 from app.capabilities.settings.schemas import (
     DefaultProfileBody,
     EmbeddingDeleteGuardBody,
@@ -328,6 +331,34 @@ async def test_embedding_profile_patch_errors_are_the_declared_shapes(
     assert no_store.status_code == 503, no_store.text
     assert isinstance(no_store.json()["detail"], str)
     _assert_declared(path, "patch", 503, no_store.json(), SettingsErrorRead)
+
+
+async def test_embedding_activation_conflict_409_is_the_declared_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PATCH profile and POST catalog activation 409 races match SettingsErrorRead."""
+    profile = await _create_embedding_profile()
+
+    async def conflicted(*_args: object, **_kwargs: object) -> None:
+        raise EmbeddingActivationConflictError(
+            "another profile was activated at the same moment; reload and retry"
+        )
+
+    monkeypatch.setattr(profiles_module, "activate", conflicted)
+    monkeypatch.setattr(probing, "provision_catalog_profile", conflicted)
+    async with _client() as client:
+        patched = await client.patch(
+            f"/api/settings/embedding-profiles/{profile.id}", json={"is_active": True}
+        )
+        activated = await client.post("/api/settings/embedding-catalog/any-entry/activate", json={})
+
+    for path, method, response in (
+        ("/api/settings/embedding-profiles/{profile_id}", "patch", patched),
+        ("/api/settings/embedding-catalog/{entry_id}/activate", "post", activated),
+    ):
+        assert response.status_code == 409, response.text
+        assert isinstance(response.json()["detail"], str)
+        _assert_declared(path, method, 409, response.json(), SettingsErrorRead)
 
 
 async def test_provider_delete_and_models_404_are_the_declared_shapes() -> None:

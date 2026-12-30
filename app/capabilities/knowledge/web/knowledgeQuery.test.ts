@@ -100,6 +100,13 @@ describe("the document mutations' invalidation family — the archive and the co
     // too. Seeded under its public key — the writing hook stays writing's
     // own test surface; the key is the contract both sides share.
     queryClient.setQueryData(["writing", "scene-passages", "s1"], []);
+    // Likewise the shared embedding state the sources banner reads: the
+    // delete changes the stale count the settle must not leave cached.
+    queryClient.setQueryData(["knowledge-embedding-state"], {
+      total_documents: 1,
+      stale_documents: 1,
+      stale: true,
+    });
 
     const del = renderHook(() => useDeleteDocument(), { wrapper });
     await del.result.current.mutateAsync("d1");
@@ -108,6 +115,7 @@ describe("the document mutations' invalidation family — the archive and the co
     // not replayed from the cache.
     await waitFor(() => expect(asks()).toBeGreaterThan(1));
     expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["knowledge-embedding-state"])?.isInvalidated).toBe(true);
   });
 
   it("a settled upload invalidates the passages family beside the documents list", async () => {
@@ -134,11 +142,19 @@ describe("the document mutations' invalidation family — the archive and the co
     // refetching it away — the prefix-reach pin's shape.
     passages.unmount();
     documents.unmount();
+    // The upload changes the total document count the settings/archive
+    // embedding state carries; seeded under the public key it shares.
+    queryClient.setQueryData(["knowledge-embedding-state"], {
+      total_documents: 0,
+      stale_documents: 0,
+      stale: false,
+    });
 
     const upload = renderHook(() => useUploadDocument(), { wrapper });
     await upload.result.current.mutateAsync(new File(["x"], "Neue Quelle.txt", { type: "text/plain" }));
     expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(["knowledge", "documents"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["knowledge-embedding-state"])?.isInvalidated).toBe(true);
   });
 });
 

@@ -12,6 +12,7 @@ rewrite branch under the suite's ``NARRE_ALLOW_FAKE=1``.
 
 import asyncio
 from collections.abc import AsyncIterator  # noqa: TC003
+from datetime import date  # noqa: TC003
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -22,7 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
 from app.capabilities.writing import proposals as proposals_module
+from app.capabilities.writing.repository import DailyWordsRepository
 from app.capabilities.writing.schemas import CodedErrorRead
+from app.capabilities.writing.service import WritingService
+from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import ErrorCode, NotConfiguredError
@@ -1064,3 +1068,222 @@ async def test_accept_shifting_text_before_a_passage_comment_reresolves_its_anch
     assert row["start_n"] == created["start_n"]
     assert row["checked_start_n"] == new_body.index("Gamma")
     assert row["checked_end_n"] == new_body.index("Gamma") + len("Gamma")
+
+
+async def test_accept_hunk_add_words_failure_rolls_back_scene_anchor_and_daily_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure after the daily-words write rolls back scene, anchors and words.
+
+    ``accept_hunk`` flushes the scene save, re-resolves passage comments and
+    writes the ``daily_words`` delta before its one commit. Wrapping
+    ``DailyWordsRepository.add_words`` to raise after the real call puts the
+    failure at the last seam before the hunk/proposal status mutations; those
+    assignments still share the same single commit. Scene, anchors and daily
+    words must be visible uncommitted inside the failing transaction and leave
+    no trace after rollback; the proposal and hunk stay pending at their stamp.
+    The companion below pins the post-add_words commit boundary so an internal
+    commit before the status mutations turns red.
+    """
+    replacement = "Alpha one, somewhat longer now."
+    expected_body = f"{replacement}\n\nBeta two.\n\nGamma three."
+    _install_stub(monkeypatch, replacement)
+    async with _client() as client:
+        novel_id, _chapter, scene_id, read = await _setup_scene(client)
+        created_response = await client.post(
+            f"/api/writing/scenes/{scene_id}/comments",
+            json={
+                "body": "note",
+                "quote": "Gamma",
+                "context_before": "Beta two.\n\n",
+                "context_after": " three.",
+            },
+        )
+        assert created_response.status_code == 201, created_response.text
+        created = created_response.json()
+        proposal = await _create(
+            client,
+            novel_id,
+            scene_id,
+            read,
+            passage="Alpha one.",
+            instruction=None,
+        )
+        hunk = proposal["hunks"][0]
+        scene_url = f"/api/writing/scenes/{scene_id}"
+        comments_url = f"/api/writing/scenes/{scene_id}/comments"
+        before_scene = (await client.get(scene_url)).json()
+        before_proposals = (
+            await client.get(_proposals_path(novel_id, scene_id), params={"status": "pending"})
+        ).json()
+        before_comments = (await client.get(comments_url)).json()
+        assert before_scene["body"] == BODY
+        assert before_scene["body_version"] == read["body_version"]
+        assert [row["id"] for row in before_proposals] == [proposal["id"]]
+        assert before_comments[0]["id"] == created["id"]
+        assert before_comments[0]["anchor_state"] == "current"
+        assert before_comments[0]["checked_start_n"] == BODY.index("Gamma")
+        assert before_comments[0]["checked_end_n"] == BODY.index("Gamma") + len("Gamma")
+
+    async with Session() as session:
+        before_words = [
+            (row.date, row.words)
+            for row in (
+                await session.execute(
+                    text("SELECT date, words FROM daily_words WHERE novel_id = :id ORDER BY date"),
+                    {"id": UUID(novel_id)},
+                )
+            )
+        ]
+    assert before_words and sum(words for _day, words in before_words) > 0
+    before_total = sum(words for _day, words in before_words)
+
+    async def assert_uncommitted(session: AsyncSession, delta: int) -> None:
+        assert (
+            await session.scalar(
+                text("SELECT body FROM scenes WHERE id = :id"), {"id": UUID(scene_id)}
+            )
+            == expected_body
+        )
+        anchor = (
+            await session.execute(
+                text(
+                    "SELECT anchor_state, checked_start_n, checked_end_n "
+                    "FROM scene_comments WHERE id = :id"
+                ),
+                {"id": UUID(created["id"])},
+            )
+        ).one()
+        assert anchor.anchor_state == "shifted"
+        assert anchor.checked_start_n == expected_body.index("Gamma")
+        assert anchor.checked_end_n == expected_body.index("Gamma") + len("Gamma")
+        assert (
+            await session.scalar(
+                text("SELECT COALESCE(SUM(words), 0) FROM daily_words WHERE novel_id = :id"),
+                {"id": UUID(novel_id)},
+            )
+            == before_total + delta
+        )
+
+    original_add_words = DailyWordsRepository.add_words
+    seen_delta = 0
+
+    async def failing_add_words(
+        repository: DailyWordsRepository, target_novel: UUID, day: date, delta: int
+    ) -> None:
+        nonlocal seen_delta
+        await original_add_words(repository, target_novel, day, delta)
+        assert delta != 0
+        await assert_uncommitted(repository.session, delta)
+        seen_delta = delta
+        raise RuntimeError("daily words write failed")
+
+    monkeypatch.setattr(DailyWordsRepository, "add_words", failing_add_words)
+    async with Session() as session:
+        with pytest.raises(RuntimeError, match="daily words write failed"):
+            await WritingService(session, LOCAL_USER_ID).accept_hunk(
+                UUID(novel_id), UUID(scene_id), UUID(proposal["id"]), UUID(hunk["id"])
+            )
+        assert seen_delta != 0
+        await assert_uncommitted(session, seen_delta)
+        await session.rollback()
+
+    async with _client() as client:
+        after_scene = (await client.get(scene_url)).json()
+        after_proposals = (
+            await client.get(_proposals_path(novel_id, scene_id), params={"status": "pending"})
+        ).json()
+        after_comments = (await client.get(comments_url)).json()
+    assert after_scene == before_scene
+    assert after_scene["body"] == BODY
+    assert after_scene["body_version"] == read["body_version"]
+    assert after_proposals == before_proposals
+    assert after_proposals[0]["status"] == "pending"
+    assert after_proposals[0]["body_version"] == read["body_version"]
+    assert after_proposals[0]["hunks"][0]["status"] == "pending"
+    assert after_proposals[0]["hunks"][0]["decided_at"] is None
+    assert after_comments == before_comments
+    assert after_comments[0]["anchor_state"] == "current"
+    assert after_comments[0]["checked_start_n"] == BODY.index("Gamma")
+    assert after_comments[0]["checked_end_n"] == BODY.index("Gamma") + len("Gamma")
+
+    async with Session() as session:
+        after_words = [
+            (row.date, row.words)
+            for row in (
+                await session.execute(
+                    text("SELECT date, words FROM daily_words WHERE novel_id = :id ORDER BY date"),
+                    {"id": UUID(novel_id)},
+                )
+            )
+        ]
+    assert after_words == before_words
+
+
+async def test_accept_hunk_commits_once_after_advancing_hunk_and_proposal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept's one commit carries the decided hunk and advanced proposal.
+
+    An extra ``session.commit()`` inserted after ``daily_words.add_words``
+    (proposals.py:528) and before the hunk/proposal mutations (529-532) would
+    commit the scene, anchors and words while the hunk was still pending and
+    the proposal was still at its old stamp. Recording the flushed state at
+    every commit call catches that early boundary, and the one-commit
+    assertion turns any extra commit red.
+    """
+    _install_stub(monkeypatch, PROPOSED)
+    async with _client() as client:
+        novel_id, _chapter, scene_id, read = await _setup_scene(client)
+        proposal = await _create(client, novel_id, scene_id, read)
+        first = proposal["hunks"][0]
+
+    commits: list[tuple[str, bool, str, str]] = []
+    async with Session() as session:
+        original_commit = session.commit
+
+        async def recording_commit() -> None:
+            # Querying the same session autoflushes the pending status/stamp
+            # mutations, then reads what this transaction would commit.
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT h.status AS hunk_status, "
+                        "(h.decided_at IS NOT NULL) AS decided, "
+                        "p.status AS proposal_status, p.body_version AS proposal_stamp "
+                        "FROM proposal_hunks h "
+                        "JOIN proposals p ON p.id = h.proposal_id "
+                        "WHERE h.id = :hunk_id AND p.id = :proposal_id"
+                    ),
+                    {
+                        "hunk_id": UUID(first["id"]),
+                        "proposal_id": UUID(proposal["id"]),
+                    },
+                )
+            ).one()
+            commits.append((row.hunk_status, row.decided, row.proposal_status, row.proposal_stamp))
+            await original_commit()
+
+        monkeypatch.setattr(session, "commit", recording_commit)
+        accepted = await WritingService(session, LOCAL_USER_ID).accept_hunk(
+            UUID(novel_id), UUID(scene_id), UUID(proposal["id"]), UUID(first["id"])
+        )
+
+    assert len(commits) == 1
+    hunk_status, decided, proposal_status, proposal_stamp = commits[0]
+    assert accepted.body == "Alpha ONE.\n\nBeta two.\n\nGamma three."
+    assert hunk_status == "accepted"
+    assert decided is True
+    assert proposal_status == "partially_applied"
+    assert proposal_stamp != read["body_version"]
+    assert proposal_stamp == accepted.body_version
+
+    async with _client() as client:
+        stored_scene = (await client.get(f"/api/writing/scenes/{scene_id}")).json()
+        stored_proposals = (
+            await client.get(
+                _proposals_path(novel_id, scene_id), params={"status": "partially_applied"}
+            )
+        ).json()
+    assert stored_scene["body"] == accepted.body
+    assert stored_proposals[0]["body_version"] == accepted.body_version

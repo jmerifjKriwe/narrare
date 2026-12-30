@@ -607,6 +607,7 @@ describe("the save gate's refusal family", () => {
     ["undefined-variable", "Unbekannte Variable"],
     ["include-cycle", "Include-Zyklus"],
     ["contract", "Fehlender Marker"],
+    ["dynamic-include", "Dynamisches Include"],
     ["novel-scope", "Scope-Regel"],
   ])("the %s refusal carries its exact copy family", async (reason, label) => {
     api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason, detail: "die ehrliche Detail-Sentence des Backends" } }));
@@ -1455,6 +1456,10 @@ describe("the honest gates and the shared chrome", () => {
     renderPage();
     const editor = await readyEditor();
     expect(detailReads).toBe(1);
+    // A sibling novel entry stands in the cache under the same prompt key; a
+    // global save must leave it untouched, never stamp it with global detail.
+    const SIBLING = detail({ override: { scope: "novel", content: "# Roman" }, effective_content: "# Roman" });
+    queryClient.setQueryData(["prompts", "detail", "writing.continuation", "novel-1"], SIBLING);
     const textarea = within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(within(editor).getByTestId("save-button"));
@@ -1475,6 +1480,7 @@ describe("the honest gates and the shared chrome", () => {
       override: { scope: "global", content: SAVED },
       effective_content: SAVED,
     });
+    expect(queryClient.getQueryData(["prompts", "detail", "writing.continuation", "novel-1"])).toEqual(SIBLING);
     const state = screen.getByTestId("editor-state");
     expect(state.textContent).toContain(catalogText(de, "prompts.editor.overrideActive.global"));
     expect(state.textContent).not.toContain(catalogText(de, "prompts.sovereign.body"));
@@ -1485,6 +1491,67 @@ describe("the honest gates and the shared chrome", () => {
     fireEvent.click(screen.getByTestId("preview-button"));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/prompts/{key}/preview", expect.objectContaining({
       params: expect.objectContaining({ path: { key: "writing.continuation" }, query: {} }),
+      body: undefined,
+    })));
+  });
+
+  it("a failed post-save detail refetch in a series context writes the active 5-segment entry and keeps the draft pristine", async () => {
+    const SAVED = "# Gespeichert im Serienband\n{{tail}}";
+    const SAVED_DETAIL = detail({ override: { scope: "series", content: SAVED }, effective_content: SAVED });
+    novelList = [novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: true })];
+    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, SAVED_DETAIL));
+
+    // Only the save's invalidated series detail refetch goes down: the mount
+    // read answered the pre-save series detail, every later series read refuses.
+    const reads = api.GET.getMockImplementation() as unknown as GetMock;
+    let seriesDetailReads = 0;
+    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
+      if (path === "/api/prompts/{key}" && init?.params?.path?.key === "writing.continuation" && init?.params?.query?.series_id === "se1") {
+        seriesDetailReads += 1;
+        if (seriesDetailReads > 1) {
+          return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });
+        }
+      }
+      return reads(path, init);
+    });
+
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const editor = await screen.findByTestId("prompts-editor");
+    await waitFor(() => expect(seriesDetailReads).toBe(1));
+    const textarea = within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea.value).toBe("SERIES-DETAIL"));
+    fireEvent.change(textarea, { target: { value: SAVED } });
+    fireEvent.click(within(editor).getByTestId("save-button"));
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(seriesDetailReads).toBe(2));
+    // The observer's notification is scheduled, not rendered inside the
+    // refetch's own promise: give that turn its flush before reading the page.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The active series entry — the 5-segment key the observer reads — kept
+    // the PUT's fresh detail.
+    const activeKey = ["prompts", "detail", "writing.continuation", "novel-3", "se1"] as const;
+    expect(queryClient.getQueryState(activeKey)?.status).toBe("error");
+    expect(queryClient.getQueryData(activeKey)).toMatchObject({
+      override: { scope: "series", content: SAVED },
+      effective_content: SAVED,
+    });
+    expect(screen.queryByTestId("prompts-outage")).toBeNull();
+    const state = screen.getByTestId("editor-state");
+    expect(state.textContent).toContain(catalogText(de, "prompts.editor.overrideActive.series"));
+
+    // The pristine consequence: the saved draft no longer differs from its
+    // baseline, so the preview asks for the saved effective, not the draft.
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, { rendered: "Gespeicherter Text.", variables: [], diagnostics: { chars: 18, lines: 1, contract_ok: true } }));
+    fireEvent.click(screen.getByTestId("preview-button"));
+    await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/prompts/{key}/preview", expect.objectContaining({
+      params: expect.objectContaining({ path: { key: "writing.continuation" }, query: { novel_id: "novel-3", series_id: "se1" } }),
       body: undefined,
     })));
   });
@@ -1758,6 +1825,62 @@ describe("the revision history", () => {
     });
     await waitFor(() => expect(disabled("draft-textarea")).toBe(false));
     expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(TEXTS["rev-1"]);
+  });
+
+  it("a failed post-restore detail refetch in a series context writes the active 5-segment entry and keeps the draft pristine", async () => {
+    const RESTORED = "Alter Serientext: {{tail}}";
+    const RESTORED_DETAIL = detail({ override: { scope: "series", content: RESTORED }, effective_content: RESTORED });
+    novelList = [novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: true })];
+    revisionRows = historyRows().map((row) => ({ ...row, novel_id: "novel-3" }));
+    api.POST.mockResolvedValue(
+      reply.post("/api/prompts/{key}/revisions/{revision_id}/restore", 200, RESTORED_DETAIL),
+    );
+
+    // Only the restore's invalidated series detail refetch goes down.
+    const reads = api.GET.getMockImplementation() as unknown as GetMock;
+    let seriesDetailReads = 0;
+    api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
+      if (path === "/api/prompts/{key}" && init?.params?.path?.key === "writing.continuation" && init?.params?.query?.series_id === "se1") {
+        seriesDetailReads += 1;
+        if (seriesDetailReads > 1) {
+          return reply.get("/api/prompts/{key}", 422, { detail: [{ loc: ["path", "key"], msg: "detail down", type: "value_error" }] });
+        }
+      }
+      return reads(path, init);
+    });
+
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const editor = await screen.findByTestId("prompts-editor");
+    await waitFor(() => expect(seriesDetailReads).toBe(1));
+    await waitFor(() => expect((within(editor).getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe("SERIES-DETAIL"));
+
+    fireEvent.click(within(editor).getByTestId("history-toggle"));
+    const panel = await within(editor).findByTestId("history-panel");
+    await confirmRestore(panel, 1);
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(seriesDetailReads).toBe(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const activeKey = ["prompts", "detail", "writing.continuation", "novel-3", "se1"] as const;
+    expect(queryClient.getQueryState(activeKey)?.status).toBe("error");
+    expect(queryClient.getQueryData(activeKey)).toMatchObject({
+      override: { scope: "series", content: RESTORED },
+      effective_content: RESTORED,
+    });
+
+    // The draft landed on the restored baseline: preview rides its absence.
+    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, { rendered: "Serientext.", variables: [], diagnostics: { chars: 10, lines: 1, contract_ok: true } }));
+    fireEvent.click(screen.getByTestId("preview-button"));
+    await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/prompts/{key}/preview", expect.objectContaining({
+      params: expect.objectContaining({ path: { key: "writing.continuation" }, query: { novel_id: "novel-3", series_id: "se1" } }),
+      body: undefined,
+    })));
   });
 
   it("names unsaved draft edits in the confirmation, and stays quiet without them", async () => {

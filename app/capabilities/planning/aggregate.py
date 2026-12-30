@@ -8,10 +8,11 @@ from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from uuid import UUID  # noqa: TC003
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.planning.base import PlanningServiceBase
-from app.capabilities.planning.errors import SceneConflictError, SceneRefusedError
+from app.capabilities.planning.errors import NotFoundError, SceneConflictError, SceneRefusedError
 from app.capabilities.planning.models import SCENE_STATUSES, ScenePlan
 from app.capabilities.planning.schemas import (
     ManuscriptSceneRead,
@@ -45,6 +46,22 @@ def _is_scene_link_conflict(orig: object) -> bool:
 
 
 class SceneAggregateMixin(PlanningServiceBase):
+    async def _begin_snapshot(self) -> None:
+        """Give the next paired reads one snapshot when no transaction is open.
+
+        GET opens its transaction at the chapter read and the post-save
+        response after the save's commit; PostgreSQL refuses
+        ``SET TRANSACTION`` once a query has run, so this must execute
+        first. In READ COMMITTED a scene created or deleted and linked between
+        the written and plan reads would leave an orphan; one REPEATABLE READ
+        transaction sees both sources at the same instant. These reads take no
+        row locks and write nothing, so the snapshot adds no serialization
+        failures to the save path. The 409 branch is sealed by the chapter row
+        lock and does not call this.
+        """
+        if not self.session.in_transaction():
+            await self.session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+
     def _read(
         self, chapter: Chapter, scenes: list[ScenePlan], written: Sequence[tuple[Scene, int]]
     ) -> SceneAggregateRead:
@@ -88,12 +105,13 @@ class SceneAggregateMixin(PlanningServiceBase):
         chapter without plans still lists its written scenes in
         `manuscript_scenes`, with an empty `scenes` list. Raise
         NotFoundError for an absent or unowned chapter."""
+        await self._begin_snapshot()
         chapter = await self._require_chapter(novel_id, chapter_id)
-        return self._read(
-            chapter,
-            list(await self.scenes.list_for_chapter(chapter.id)),
-            list(await self.scenes.list_written_scenes(chapter.id)),
-        )
+        # Written scenes before plans stays the delete-safe order on its own;
+        # the snapshot opened above also seals a create-and-link between them.
+        written = list(await self.scenes.list_written_scenes(chapter.id))
+        scenes = list(await self.scenes.list_for_chapter(chapter.id))
+        return self._read(chapter, scenes, written)
 
     async def save_aggregate(
         self, novel_id: UUID, chapter_id: UUID, payload: SceneAggregateUpdate
@@ -124,13 +142,13 @@ class SceneAggregateMixin(PlanningServiceBase):
         conditional = payload.expected_version is not None
         chapter = await self._require_chapter(novel_id, chapter_id, for_update=True)
         if conditional and payload.expected_version != chapter.updated_at:
-            raise SceneConflictError(
-                self._read(
-                    chapter,
-                    list(await self.scenes.list_for_chapter(chapter.id)),
-                    list(await self.scenes.list_written_scenes(chapter.id)),
-                )
-            )
+            # The chapter row lock seals both directions here: every writer
+            # that links a written scene or deletes one takes this lock first,
+            # so neither source can change between the two reads; written
+            # before plans stays the delete-safe order for the unlocked case.
+            written = list(await self.scenes.list_written_scenes(chapter.id))
+            scenes = list(await self.scenes.list_for_chapter(chapter.id))
+            raise SceneConflictError(self._read(chapter, scenes, written))
         current = {scene.id: scene for scene in await self.scenes.list_for_chapter(chapter.id)}
         held = await self._refuse_before_write(payload.scenes, set(current), chapter.id)
         created = [upsert.id for upsert in payload.scenes if upsert.id not in current]
@@ -194,11 +212,18 @@ class SceneAggregateMixin(PlanningServiceBase):
                 )
             )
             raise SceneRefusedError(detail) from None
-        return self._read(
-            chapter,
-            list(await self.scenes.list_for_chapter(chapter.id)),
-            list(await self.scenes.list_written_scenes(chapter.id)),
-        )
+        # One snapshot covers both response reads after the commit; the fresh
+        # plan query refreshes rows the save left in the identity map.
+        await self._begin_snapshot()
+        written = list(await self.scenes.list_written_scenes(chapter.id))
+        scenes = list(await self.scenes.list_for_chapter_fresh(chapter.id))
+        # The response's stamp must come from the same snapshot as its rows,
+        # not the chapter object cached across the commit (expire_on_commit
+        # is off), which a concurrent delete would leave stale.
+        reloaded = await self.scenes.require_chapter(novel_id, chapter_id, populate_existing=True)
+        if reloaded is None:
+            raise NotFoundError("chapter not found")
+        return self._read(reloaded, scenes, written)
 
     async def _refuse_before_write(
         self, upserts: list[SceneUpsert], known: set[UUID], chapter_id: UUID

@@ -3,7 +3,41 @@ and domain refusals the router translates. embedding_service.py
 re-exports them, so existing import paths stand.
 """
 
+from sqlalchemy.exc import DBAPIError
+
+from app.kernel.db.sqlstate import UNIQUE_VIOLATION
 from app.kernel.errors import DomainError
+
+DEADLOCK_DETECTED = "40P01"
+"""PostgreSQL's deadlock-detected SQLSTATE."""
+
+
+def _sqlstate(error: BaseException) -> str | None:
+    """The driver's SQLSTATE, read through SQLAlchemy's asyncpg wrapper."""
+    orig = getattr(error, "orig", None)
+    for candidate in (orig, getattr(orig, "__cause__", None), error):
+        if candidate is None:
+            continue
+        for attribute in ("sqlstate", "pgcode"):
+            value = getattr(candidate, attribute, None)
+            if isinstance(value, str):
+                return value
+    return None
+
+
+def is_embedding_activation_conflict(error: BaseException) -> bool:
+    """Whether a failed activation write lost a race, not the database.
+
+    Two concurrent flips deadlock on the old-false bulk update (40P01), or a
+    newly inserted profile racing the flip trips the one-active partial
+    unique index (23505). Every other database failure stays unhandled.
+    """
+    if not isinstance(error, DBAPIError):
+        return False
+    # SQLAlchemy 2.1 wraps asyncpg's DeadlockDetectedError (an unmapped
+    # PostgresError) in its base DBAPIError, while a unique violation is an
+    # IntegrityError; the SQLSTATE is the stable classification either way.
+    return _sqlstate(error) in {UNIQUE_VIOLATION, DEADLOCK_DETECTED}
 
 
 class EmbeddingProfileNotFoundError(DomainError, LookupError):
@@ -63,5 +97,11 @@ class EmbeddingProfileInUseError(DomainError, RuntimeError):
 
 class EmbeddingProfileActiveError(DomainError, RuntimeError):
     """The profile is active: activate another profile before this write."""
+
+    status = 409
+
+
+class EmbeddingActivationConflictError(DomainError, RuntimeError):
+    """Another activation won the race; reload and retry the flip."""
 
     status = 409

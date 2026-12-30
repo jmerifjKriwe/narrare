@@ -10,7 +10,13 @@ from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003  the service's parameter annotations name it
 
+from sqlalchemy.exc import DBAPIError
+
 from app.capabilities.settings.embedding_base import ENDPOINT_KIND, EmbeddingServiceBase
+from app.capabilities.settings.embedding_errors import (
+    EmbeddingActivationConflictError,
+    is_embedding_activation_conflict,
+)
 from app.kernel.embeddings.models import EmbeddingProfile  # noqa: TC001
 from app.kernel.embeddings.onnx import OnnxEmbeddingProvider
 from app.kernel.embeddings.openai_compat import (
@@ -120,9 +126,21 @@ class EmbeddingProbeMixin(EmbeddingServiceBase):
         outcome wrote. The wizard's provisioning calls the kernel function
         directly, so a bypassed client cannot mint a stamped profile
         either. The call never starts a job.
+        A flip that loses a concurrent activation race rolls back and
+        answers the named 409; any other failure propagates unchanged.
         """
-        outcome = await provision_catalog_profile(self.session, self.user_id, entry_id, name=name)
-        await self.session.commit()
+        try:
+            outcome = await provision_catalog_profile(
+                self.session, self.user_id, entry_id, name=name
+            )
+            await self.session.commit()
+        except DBAPIError as error:
+            if not is_embedding_activation_conflict(error):
+                raise
+            await self.session.rollback()
+            raise EmbeddingActivationConflictError(
+                "another profile was activated at the same moment; reload and retry"
+            ) from None
         return outcome
 
     async def _probe_profile(self, profile: EmbeddingProfile) -> TestOutcome:
