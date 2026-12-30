@@ -140,6 +140,7 @@
   "knowledge.dock.planCostUnknown": "Geschätzte Kosten: für dieses Modell nicht bekannt",
   "knowledge.dock.planExtractTitle": "Extraktion starten?",
   "knowledge.dock.planFrame": "Obergrenze {max} Aufrufe bei Wiederholungen ({answerRetries} Antwort-Wiederholung, {jobAttempts} Job-Versuche)",
+  "knowledge.dock.planRefreshed": "Der Plan hat sich seit deiner letzten Bestätigung geändert, deshalb hat die Analyse nicht gestartet. Prüfe den aktuellen Plan und starte sie erneut.",
   "knowledge.dock.planSegment": "Kapitel {position}: {title} · Zeichen {start}–{end} · Aufruf {call}",
   "knowledge.dock.planSegments": "Leseplan",
   "knowledge.dock.pollFailed": "Die Prüfung konnte nicht verfolgt werden. Versuche es erneut.",

@@ -471,7 +471,13 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
  *  estimated cost (or its unknown sentence) and every reading slice, using
  *  the knowledge confirm dialog's own chrome. Cancel closes without an
  *  enqueue; confirm posts the preview's digest. */
-type ExtractDialogPlan = { plan: AnalysisPlan; chapterId: string };
+/** A plan shown for confirmation. `refreshed` marks the plan read again after a
+ *  stale refusal: its dialog says why the earlier confirmation did not start. */
+type ExtractDialogPlan = {
+  plan: AnalysisPlan;
+  chapterId: string;
+  refreshed?: true;
+};
 
 function PlanConfirmDialog({
   plan,
@@ -479,6 +485,7 @@ function PlanConfirmDialog({
   openerId,
   busy,
   confirmDisabled = false,
+  refreshed = false,
   onClose,
   onConfirm,
 }: {
@@ -487,6 +494,8 @@ function PlanConfirmDialog({
   openerId: string;
   busy: boolean;
   confirmDisabled?: boolean;
+  /** The plan answers a stale refusal: the description says so. */
+  refreshed?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -507,7 +516,15 @@ function PlanConfirmDialog({
   return (
     <KnowledgeConfirmDialog
       title={t(isCheck ? "knowledge.dock.planCheckTitle" : "knowledge.dock.planExtractTitle")}
-      body={t("knowledge.dock.planBody", { count: plan.planned_calls })}
+      body={
+        <>
+          {t("knowledge.dock.planBody", { count: plan.planned_calls })}
+          {refreshed && (
+            // Part of the description, like the plan sentence: read with the dialog.
+            <span className="block text-foreground">{t("knowledge.dock.planRefreshed")}</span>
+          )}
+        </>
+      }
       badge={<ConfirmBadge icon={isCheck ? "refresh" : "spark"} />}
       openerId={openerId}
       busy={busy}
@@ -610,6 +627,9 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
   // The refresh after a stale refusal: the preview is read again under the
   // busy face, and the refreshed plan waits for a new confirmation.
   const [checkRefreshing, setCheckRefreshing] = useState(false);
+  // The refreshed plan's dialog names the refusal it answers; an ordinary
+  // open clears the mark.
+  const [checkDialogRefreshed, setCheckDialogRefreshed] = useState(false);
   const acknowledge = useAcknowledgeFinding(novelId);
   const dismiss = useDismissFinding(novelId);
   // The decisions' per-row faces: the observer's own isPending/variables
@@ -903,6 +923,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
           } else {
             // The refreshed plan awaits a new explicit confirmation, at one call too.
             setCheckDialogPlan(fresh);
+            setCheckDialogRefreshed(true);
           }
         } finally {
           setCheckRefreshing(false);
@@ -947,6 +968,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
     if (plan === null || !canStartCheck()) return;
     if (plan.planned_calls >= 2) {
       setCheckDialogPlan(plan);
+      setCheckDialogRefreshed(false);
       return;
     }
     await submitCheck(plan.plan_digest);
@@ -1132,7 +1154,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
           setExtractDialogPlan(null);
         } else {
           // The refreshed plan awaits a new explicit confirmation, at one call too.
-          setExtractDialogPlan({ plan: fresh, chapterId: targetChapterId });
+          setExtractDialogPlan({ plan: fresh, chapterId: targetChapterId, refreshed: true });
         }
         return;
       }
@@ -1544,6 +1566,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
           openerId="knowledge-check-trigger"
           busy={checkSubmitting}
           confirmDisabled={!checkReady}
+          refreshed={checkDialogRefreshed}
           onClose={() => {
             if (!checkSubmitting) setCheckDialogPlan(null);
           }}
@@ -1556,6 +1579,7 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
           kind="extract"
           openerId="knowledge-extract-trigger"
           busy={extractEnqueue.isPending || extractPlanBusy}
+          refreshed={extractDialogPlan.refreshed === true}
           onClose={() => {
             if (!extractEnqueue.isPending && !extractPlanBusy) setExtractDialogPlan(null);
           }}

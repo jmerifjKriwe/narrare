@@ -3726,13 +3726,17 @@ describe("the plan preview and confirmation flow", () => {
     );
     let dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // An ordinary open carries no refusal hint.
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
-    // The refreshed plan shrank to one call: it is shown again, never sent.
+    // The refreshed plan shrank to one call: it is shown again, never sent —
+    // and the dialog says why the first confirmation did not start.
     await waitFor(() => {
       dialog = screen.getByRole("alertdialog");
       expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
+      expect(within(dialog).getByText(t("knowledge.dock.planRefreshed"))).toBeTruthy();
     });
     const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
     expect(calls()).toHaveLength(1);
@@ -3748,6 +3752,33 @@ describe("the plan preview and confirmation flow", () => {
     });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(calls()).toHaveLength(2);
+  });
+
+  it("the extraction refusal hint leaves with the closed dialog and stays away on the next ordinary open", async () => {
+    const postPath = "/api/knowledge/extraction/{novel_id}";
+    const extractButton = catalogText(de, "knowledge.dock.extract");
+    // Both plans read alike: two calls, the same chapter. Only the digest differs.
+    extractPlan = planRow({ analysis: "knowledge.extract-entities", planned_calls: 2, max_calls: 8 });
+    api.POST.mockImplementation(async (path: string) =>
+      Promise.resolve(path === postPath
+        ? reply.post(postPath, 409, { detail: { code: "proposal-stale", detail: "scope changed" } })
+        : basePost(path)),
+    );
+    await renderDock();
+    fireEvent.click(await screen.findByRole("button", { name: extractButton }));
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+    await waitFor(() => expect(within(dialog).getByText(t("knowledge.dock.planRefreshed"))).toBeTruthy());
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // Closing the dialog drops the hint; the next ordinary open shows the plan alone.
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.crud.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: extractButton }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
   });
 
   it("a stale extraction retry fails without switching when the confirmed chapter is gone", async () => {
@@ -3857,13 +3888,17 @@ describe("the plan preview and confirmation flow", () => {
     );
     let dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // An ordinary open carries no refusal hint.
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
-    // The refreshed plan shrank to one call: it is shown again, never sent.
+    // The refreshed plan shrank to one call: it is shown again, never sent —
+    // and the dialog says why the first confirmation did not start.
     await waitFor(() => {
       dialog = screen.getByRole("alertdialog");
       expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
+      expect(within(dialog).getByText(t("knowledge.dock.planRefreshed"))).toBeTruthy();
     });
     const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
     expect(calls()).toHaveLength(1);
@@ -3880,6 +3915,33 @@ describe("the plan preview and confirmation flow", () => {
     });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(calls()).toHaveLength(2);
+  });
+
+  it("the check refusal hint leaves with the closed dialog and stays away on the next ordinary open", async () => {
+    const postPath = "/api/knowledge/consistency/{novel_id}";
+    const checkButton = catalogText(de, "knowledge.check-consistency.title");
+    // Both plans read alike: two calls. Only the digest differs.
+    checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
+    api.POST.mockImplementation(async (path: string) =>
+      Promise.resolve(path === postPath
+        ? reply.post(postPath, 409, { detail: { code: "proposal-stale", detail: "scope changed" } })
+        : basePost(path)),
+    );
+    await renderDock();
+    fireEvent.click(await screen.findByRole("button", { name: checkButton }));
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+    await waitFor(() => expect(within(dialog).getByText(t("knowledge.dock.planRefreshed"))).toBeTruthy());
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // Closing the dialog drops the hint; the next ordinary open shows the plan alone.
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.crud.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: checkButton }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
   });
 });
 

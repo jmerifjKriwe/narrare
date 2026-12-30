@@ -140,6 +140,7 @@
   "knowledge.dock.planCostUnknown": "Estimated cost: not known for this model",
   "knowledge.dock.planExtractTitle": "Start extraction?",
   "knowledge.dock.planFrame": "Up to {max} calls with retries ({answerRetries} answer retry, {jobAttempts} job attempts)",
+  "knowledge.dock.planRefreshed": "The plan changed since your last confirmation, so the analysis did not start. Check the current plan and start again.",
   "knowledge.dock.planSegment": "Chapter {position}: {title} · characters {start}–{end} · call {call}",
   "knowledge.dock.planSegments": "Reading plan",
   "knowledge.dock.pollFailed": "The check could not be followed. Try again.",

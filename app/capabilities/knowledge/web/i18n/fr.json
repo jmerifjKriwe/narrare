@@ -140,6 +140,7 @@
   "knowledge.dock.planCostUnknown": "Coût estimé : inconnu pour ce modèle",
   "knowledge.dock.planExtractTitle": "Lancer l'extraction ?",
   "knowledge.dock.planFrame": "Jusqu'à {max} appels avec reprises ({answerRetries} reprise de réponse, {jobAttempts} tentatives de tâche)",
+  "knowledge.dock.planRefreshed": "Le plan a changé depuis ta dernière confirmation et l'analyse n'a pas démarré. Examine le plan actuel, puis relance-la.",
   "knowledge.dock.planSegment": "Chapitre {position} : {title} · caractères {start}–{end} · appel {call}",
   "knowledge.dock.planSegments": "Plan de lecture",
   "knowledge.dock.pollFailed": "La vérification n'a pas pu être suivie. Réessaie.",
