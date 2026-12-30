@@ -820,7 +820,7 @@ export function useCreateSceneComment(
       return data;
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
+      invalidateSceneVersionReads(sceneId);
     },
   });
 }

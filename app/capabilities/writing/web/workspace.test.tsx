@@ -57,6 +57,7 @@ import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
+import { useCreateSceneComment } from "./structure";
 import type { FlushOutcome } from "./useAutosave";
 import {
   activeSentence,
@@ -678,6 +679,35 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["activity"]);
     expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
     expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
+  });
+
+  it("createSceneComment asks the comments, history and diff families — the anchor version row is visible", async () => {
+    api.POST.mockResolvedValue(
+      reply.post("/api/writing/scenes/{scene_id}/comments", 201, {
+        id: "cm1",
+        scene_id: "s11",
+        novel_id: "n1",
+        scene_version_id: "v1",
+        body: "this rushes",
+        state: "open",
+        quote: null,
+        prefix: null,
+        suffix: null,
+        start_n: null,
+        end_n: null,
+        anchor_state: null,
+        checked_start_n: null,
+        checked_end_n: null,
+        scene_moved: false,
+        created_at: "2026-12-14T10:00:00Z",
+        updated_at: "2026-12-14T10:00:00Z",
+      }),
+    );
+    const { result } = renderHook(() => useCreateSceneComment("s11"), { wrapper });
+    await result.current.mutateAsync({ body: "this rushes" });
+    expect(invalidated).toContainEqual(["writing", "scene-comments", "s11"]);
+    expect(invalidated).toContainEqual(["writing", "scene-versions", "s11"]);
+    expect(invalidated).toContainEqual(["writing", "scene-diff", "s11"]);
   });
 
   it("a refused create throws with its status and asks for nothing", async () => {
