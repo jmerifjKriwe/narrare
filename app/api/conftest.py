@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 os.environ["NARRE_MIGRATION_BACKUP"] = "skip"
 
 from app.api.main import app
-from app.kernel.db.testsupport import test_database, url_for
+from app.kernel.db.testsupport import require_unattached, test_database, url_for
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator
@@ -134,6 +134,7 @@ async def clean_worker_tables() -> None:
     its ``_evidence()`` checks. Truncating only the lane's own tables leaves
     every suite's user, novel and configuration seeding untouched.
     """
+    require_unattached("the API worker-table cleanup")
     from app.kernel.db.session import Session
 
     async with Session() as session:
