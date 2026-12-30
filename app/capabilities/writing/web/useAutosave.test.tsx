@@ -19,12 +19,16 @@ import { queryClient } from "@shell/lib/query";
 import { getSaveStatus, setSaveStatus } from "@shell/lib/saveStatus";
 import { apiMock, reply } from "@shell/lib/test/api";
 
+import { sceneCommentsKey, sceneDiffKeyPrefix, sceneVersionsKey } from "./structure";
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
 
 const api = apiMock();
 const SCENE = "s1";
 const CHAPTER = "c1";
 const NOVEL = "n1";
+const SCENE_2 = "s2";
+const CHAPTER_2 = "c2";
+const NOVEL_2 = "n2";
 
 /** The landed scene row as the PUT answers it; only the stamp varies. */
 function sceneRow(bodyVersion = "v-next") {
@@ -490,6 +494,44 @@ describe("the read family and the chrome seam", () => {
     expect(keys).toContainEqual(["chapters", NOVEL]);
     expect(keys).toContainEqual(["novels"]);
     expect(keys).toContainEqual(["activity"]);
+    expect(keys).toContainEqual(sceneVersionsKey(SCENE));
+    expect(keys).toContainEqual(sceneDiffKeyPrefix(SCENE));
+    expect(keys).toContainEqual(sceneCommentsKey(SCENE));
+    spy.mockRestore();
+  });
+
+  it("a save landing after the scene switch invalidates the retired target's read family, not the current scene's", async () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    const gate = deferred();
+    api.PUT.mockReturnValueOnce(gate.promise);
+    const { result, rerender } = renderHook(
+      ({ sceneId, chapterId, novelId }) => useAutosave(sceneId, chapterId, novelId),
+      { initialProps: { sceneId: SCENE, chapterId: CHAPTER, novelId: NOVEL } },
+    );
+    act(() => result.current.schedule("Der Nachsatz."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(api.PUT).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      rerender({ sceneId: SCENE_2, chapterId: CHAPTER_2, novelId: NOVEL_2 });
+    });
+    gate.resolve(ok());
+    await tick(0);
+    const keys = spy.mock.calls.map((call) => call[0]?.queryKey);
+    expect(keys).toContainEqual(["scenes", CHAPTER]);
+    expect(keys).toContainEqual(["chapters", NOVEL]);
+    expect(keys).toContainEqual(["novels"]);
+    expect(keys).toContainEqual(["activity"]);
+    expect(keys).toContainEqual(sceneVersionsKey(SCENE));
+    expect(keys).toContainEqual(sceneDiffKeyPrefix(SCENE));
+    expect(keys).toContainEqual(sceneCommentsKey(SCENE));
+    // The stale attempt belongs to the abandoned document: the new
+    // document's scene/chapter keys and version families are never
+    // invalidated by it. The novel/activity keys are shared and harmless.
+    expect(keys).not.toContainEqual(["scenes", CHAPTER_2]);
+    expect(keys).not.toContainEqual(["chapters", NOVEL_2]);
+    expect(keys).not.toContainEqual(sceneVersionsKey(SCENE_2));
+    expect(keys).not.toContainEqual(sceneDiffKeyPrefix(SCENE_2));
+    expect(keys).not.toContainEqual(sceneCommentsKey(SCENE_2));
     spy.mockRestore();
   });
 

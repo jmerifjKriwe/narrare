@@ -413,6 +413,11 @@ export function useAutosave(
   const attempt = useCallback(async (): Promise<FlushOutcome> => {
     const body = pending.current;
     const target = id.current;
+    // The attempt's own targets: a landed answer must invalidate the read
+    // family of the scene it wrote, even when this document has since been
+    // retired and the refs now name another scene/chapter/novel.
+    const targetChapter = chapter.current;
+    const targetNovel = novel.current;
     if (body === null || target === null) {
       // A clean flush consumes the pending overwrite too: nothing was
       // written, so the next real save must stay guarded.
@@ -482,6 +487,19 @@ export function useAutosave(
       ) {
         acknowledgeLanded(owners.current, recaptured, owners.current.owner(recaptured.sessionId));
       }
+      // A landed save has committed the body on the server regardless of
+      // whether this attempt is still the document's: the TARGET scene's
+      // read family and version reads must refetch, or the abandoned
+      // cache keeps the old body/body_version and a revisit shows stale
+      // text while the next save collides with a false 409. The current
+      // document's scene/version keys are never touched by a stale attempt.
+      if (targetChapter !== null && targetNovel !== null) {
+        invalidateSceneReads(targetChapter, targetNovel);
+      }
+      // A landed save re-resolves comment anchors server-side (2.4):
+      // the decorations and panels must refetch, not keep the offsets
+      // and is_live flags of the pre-save text (PR #1435 F1).
+      invalidateSceneVersionReads(target);
       if (retired) return "stale";
       conflictRef.current = false;
       setConflict(false);
@@ -496,15 +514,6 @@ export function useAutosave(
         // „Gespeichert" over the newer, unsent ones would be the lie this hook
         // exists to remove. Its flush says so when it lands.
         setStatus("saving");
-      }
-      if (chapter.current !== null && novel.current !== null) {
-        invalidateSceneReads(chapter.current, novel.current);
-      }
-      // A landed save re-resolves comment anchors server-side (2.4):
-      // the decorations and panels must refetch, not keep the offsets
-      // and is_live flags of the pre-save text (PR #1435 F1).
-      if (target !== null) {
-        invalidateSceneVersionReads(target);
       }
       return "saved";
     } catch {
