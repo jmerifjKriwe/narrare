@@ -290,6 +290,10 @@ class ProviderService:
                 "the provider still has models pointed at it"
                 f" ({', '.join(names)}); point them at another provider or delete them first",
             )
+        # Read the prior tier before the erase overwrites the keychain.
+        prior_column = provider.api_key
+        prior_hint = provider.api_key_hint
+        prior_key = previous_key(provider.id, prior_column, prior_hint)
         # The flush is the refusal point: before the keychain, never after.
         try:
             await providers.delete(provider)
@@ -302,7 +306,18 @@ class ProviderService:
             raise
         except Exception:
             raise NoKeyStoreError("the key store failed while erasing") from None
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            # The erase touched the keychain only when the row was keychain-backed
+            # (empty column); a Fernet-tier row's ciphertext rolled back with the row.
+            # A failed capture (prior_key None) means the erase may have no-opped;
+            # calling rollback with None would delete an intact key, so trust only
+            # a key that was actually captured.
+            if prior_key is not None:
+                rollback_key(provider.id, prior_column, prior_hint, prior_key, prior_column)
+            await self.session.rollback()
+            raise
 
     async def discover(self, provider_id: UUID) -> list[str]:
         """The model ids the provider's endpoint offers, sorted and deduplicated.

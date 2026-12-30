@@ -257,6 +257,10 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
                 f"{count} documents still embed with this profile;"
                 " point them at another profile before deleting it",
             )
+        # Read the prior tier before the erase overwrites the keychain.
+        prior_column = profile.api_key
+        prior_hint = profile.api_key_hint
+        prior_key = previous_key(profile.id, prior_column, prior_hint)
         await self.session.delete(profile)
         try:
             await self.session.flush()
@@ -269,4 +273,15 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
             raise
         except Exception:
             raise NoKeyStoreError("the key store failed while erasing") from None
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            # The erase touched the keychain only when the row was keychain-backed
+            # (empty column); a Fernet-tier row's ciphertext rolled back with the row.
+            # A failed capture (prior_key None) means the erase may have no-opped;
+            # calling rollback with None would delete an intact key, so trust only
+            # a key that was actually captured.
+            if prior_key is not None:
+                rollback_key(profile.id, prior_column, prior_hint, prior_key, prior_column)
+            await self.session.rollback()
+            raise
