@@ -1291,7 +1291,11 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
                   <SetupNotice code={checkSetupCode} />
                 ) : (
                   <p role="alert" className="text-meta text-danger">
-                    {t("knowledge.dock.checkFailed")}
+                    {t(
+                      checkJobFailure === "proposal-stale"
+                        ? "knowledge.dock.savedPlanUnverified"
+                        : "knowledge.dock.checkFailed",
+                    )}
                   </p>
                 )
               ) : null)}
@@ -1473,7 +1477,11 @@ function NovelKnowledgeDock({ novelId }: { novelId: string }) {
             <SetupNotice code={extractSetupCode} />
           ) : (
             <p role="alert" className="text-meta text-danger">
-              {t("knowledge.dock.extractFailed")}
+              {t(
+                extractJobFailure === "proposal-stale"
+                  ? "knowledge.dock.savedPlanUnverified"
+                  : "knowledge.dock.extractFailed",
+              )}
             </p>
           ))}
         {extractPollFailed && !extractFailed && (

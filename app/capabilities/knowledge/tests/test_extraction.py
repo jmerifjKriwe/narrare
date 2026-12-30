@@ -8,13 +8,14 @@ job loudly and writes nothing: no half-written review queue.
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable  # noqa: TC003
+from dataclasses import replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, text
+from sqlalchemy import delete, text, update
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
@@ -47,12 +48,7 @@ CHAPTER_BODY = (
     "Mira betrat das alte Haus am See. Der Leuchtturm schwieg, und Nebel zog über das Dorf."
 )
 
-# The worker's stale-plan refusal, worded for every job that can receive it: a
-# confirmed multi-call plan, a one-call plan that never showed a dialog, and a
-# job queued before the binding existed.
-STALE_PLAN_SENTENCE = (
-    "the plan changed after it was confirmed; review the current plan and start it again"
-)
+STALE_PLAN_REASON = "proposal-stale"
 
 
 def rows(statement: str) -> list[tuple[Any, ...]]:
@@ -105,17 +101,6 @@ def _resolving(
         max_output_tokens=max_output_tokens,
         resolved_output_tokens=resolved_output_tokens,
     )
-
-    async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
-        return resolved
-
-    return resolve
-
-
-def _resolving_as(
-    resolved: ResolvedProvider,
-) -> Callable[[AsyncSession, UUID, str], Awaitable[ResolvedProvider]]:
-    """A resolve_provider stand-in that always serves the given resolution."""
 
     async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return resolved
@@ -731,7 +716,7 @@ async def test_a_stale_or_missing_digest_refuses_multi_call_extraction_before_an
         job_response = (await client.get(f"/api/jobs/{job_id}")).json()
 
     assert job_response["status"] == "failed"
-    assert job_response["error"] == STALE_PLAN_SENTENCE
+    assert job_response["error"] == STALE_PLAN_REASON
     assert provider.requests == []
     assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
     assert rows("SELECT count(*) FROM source_versions") == [(0,)]
@@ -1998,22 +1983,17 @@ def test_analysis_plan_digest_is_canonical_json_sha256() -> None:
     assert analysis_plan_digest(changed) != digest
 
 
-# The pre-wave (pre-C) planner's digest payload for fixed inputs, recorded at
-# narrare/main c6ec845b79 before the retry policy landed. The encoding is kept
-# byte-for-byte, so a digest the pre-wave planner saved still matches.
-PRE_C_NOVEL_ID = UUID("22222222-2222-4222-8222-222222222222")
-PRE_C_CHAPTER_ID = UUID("11111111-1111-4111-8111-111111111111")
-PRE_C_PROMPT_VERSION = "pre-c-prompt-version"
-PRE_C_PROSE = "Mira betrat das alte Haus am See. Der Leuchtturm schwieg."
-PRE_C_EXTRACTION_DIGEST_PAYLOAD: dict[str, object] = {
+# Captured from the two-pass planner at c6ec845b79264815ae491c7a7931c470dcd35608,
+# using the bundled prompt fingerprint, the fixed chapters below, and no overrides.
+PRE_C_DIGEST_PAYLOAD: dict[str, object] = {
     "analysis": "knowledge.extract-entities",
     "base_url": None,
-    "calls": 1,
+    "calls": 2,
     "chapters": [
         {
             "id": "11111111-1111-4111-8111-111111111111",
             "position": 0,
-            "prose_sha256": "9a72958df2347bf08c45962d48a80d2718ffeee79769dc1e93df15e55aaf47c3",
+            "prose_sha256": "42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c",
             "title": "Ankunft",
         }
     ],
@@ -2021,166 +2001,225 @@ PRE_C_EXTRACTION_DIGEST_PAYLOAD: dict[str, object] = {
     "kind": "fake",
     "model": "fake",
     "output_tokens": 4096,
-    "prompt_version": PRE_C_PROMPT_VERSION,
+    "prompt_version": "d0759f61278a4aede5f72de981342d67e48744f1645067dc23f932a4afae328b",
     "segments": [
         {
             "call": 0,
             "chapter_id": "11111111-1111-4111-8111-111111111111",
-            "end": 57,
+            "end": 13225,
             "position": 0,
             "start": 0,
             "title": "Ankunft",
-        }
+        },
+        {
+            "call": 1,
+            "chapter_id": "11111111-1111-4111-8111-111111111111",
+            "end": 20000,
+            "position": 0,
+            "start": 13225,
+            "title": "Ankunft",
+        },
     ],
 }
-PRE_C_EXTRACTION_DIGEST = "d9b27a05d744b903669d527c3ba037aa855ee2bc7c5ae87680ff9839a127892e"
-
-
-async def _pre_c_extraction_plan(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[AnalysisPlan, dict[str, object]]:
-    """Plan the pre-C inputs; return the plan and the payload the planner hashed."""
-    from app.capabilities.knowledge import extraction
-    from app.capabilities.knowledge.prompts import EXTRACTION_KEY
-    from app.kernel.prompts import prompt_sources
-
-    hashed: dict[str, object] = {}
-    real = extraction.analysis_plan_digest
-
-    def spy(payload: Mapping[str, object]) -> str:
-        hashed.update(payload)
-        return real(payload)
-
-    monkeypatch.setattr(extraction, "analysis_plan_digest", spy)
-    chapter = Chapter(
-        id=PRE_C_CHAPTER_ID,
-        user_id=LOCAL_USER_ID,
-        novel_id=PRE_C_NOVEL_ID,
-        title="Ankunft",
-        position=0,
-    )
-    async with Session() as session:
-        prompt_map = await prompt_sources(
-            session, LOCAL_USER_ID, EXTRACTION_KEY, PRE_C_NOVEL_ID, series_id=None
-        )
-        plan = await extraction.build_extraction_plan(
-            session,
-            LOCAL_USER_ID,
-            chapter,
-            PRE_C_PROSE,
-            _resolved(_RecordingProvider()),
-            series_id=None,
-            prompt_map=prompt_map,
-            prompt_version=PRE_C_PROMPT_VERSION,
-        )
-    return plan, hashed
+PRE_C_DIGEST = "68fcc51b0674720af6e8a868e9cabbd5445680a9df8bf173ed75697ad4ce80fb"
+PRE_C_NOVEL_ID = UUID("22222222-2222-4222-8222-222222222222")
+PRE_C_CHAPTER_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 
 async def test_pre_c_queued_plan_keeps_its_binding(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pre-wave encoding survives, a queued plan keeps its binding, and a job
-    whose binding no longer matches sends nothing.
+    """Adopt a historical two-pass row, then execute it with its retry already spent."""
+    from app.capabilities.knowledge import extraction
+    from app.capabilities.knowledge.jobs import KIND
+    from app.kernel.jobs import Job
 
-    The planner reproduces the digest the pre-wave planner recorded for the
-    same inputs, so a digest saved before the change still matches. A queued
-    multi-pass plan asked for again is answered with the same job, payload and
-    ceiling, and runs under them. A stored digest or call count that differs
-    from the recomputed plan — a scope that shrank from two passes to one, a
-    payload from before the binding existed, a destination that moved — fails
-    the job before any provider call, and the settled row stays.
-    """
     provider = _RecordingProvider()
     monkeypatch.setattr(
         "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
     )
-    monkeypatch.setattr(
-        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
-    )
-    from app.capabilities.knowledge.extraction import analysis_plan_digest
-    from app.kernel.jobs import Job
+    monkeypatch.setattr(extraction, "require_provider", _resolving(provider))
+    captured: list[dict[str, object]] = []
+    original = extraction.analysis_plan_digest
 
-    plan, hashed = await _pre_c_extraction_plan(monkeypatch)
-    assert hashed == PRE_C_EXTRACTION_DIGEST_PAYLOAD
-    assert plan.plan_digest == analysis_plan_digest(PRE_C_EXTRACTION_DIGEST_PAYLOAD)
-    assert plan.plan_digest == PRE_C_EXTRACTION_DIGEST
-    assert (plan.planned_calls, plan.max_calls, plan.answer_retries, plan.job_attempts) == (
-        1,
-        4,
-        1,
-        2,
-    )
+    def capture(payload: Mapping[str, object]) -> str:
+        captured.append(dict(payload))
+        return original(payload)
 
+    monkeypatch.setattr(extraction, "analysis_plan_digest", capture)
+    job_id = UUID("44444444-4444-4444-8444-444444444444")
+    payload = {
+        "novel_id": str(PRE_C_NOVEL_ID),
+        "chapter_id": str(PRE_C_CHAPTER_ID),
+        "plan_digest": PRE_C_DIGEST,
+        "planned_calls": 2,
+    }
+    async with Session() as session:
+        session.add(Novel(id=PRE_C_NOVEL_ID, user_id=LOCAL_USER_ID, title="Das Signal"))
+        await session.flush()
+        session.add(
+            Chapter(
+                id=PRE_C_CHAPTER_ID,
+                user_id=LOCAL_USER_ID,
+                novel_id=PRE_C_NOVEL_ID,
+                title="Ankunft",
+                position=0,
+            )
+        )
+        await session.flush()
+        session.add(
+            Scene(
+                user_id=LOCAL_USER_ID,
+                chapter_id=PRE_C_CHAPTER_ID,
+                position=0,
+                body="x" * 20_000,
+            )
+        )
+        session.add(
+            Job(
+                id=job_id,
+                user_id=LOCAL_USER_ID,
+                kind=KIND,
+                status="queued",
+                retry_count=1,
+                payload=payload,
+                error="first attempt did not finish",
+            )
+        )
+        await session.commit()
+
+    novel_id = str(PRE_C_NOVEL_ID)
     async with _client() as client:
-        # A matching multi-pass plan keeps the same job id, payload and ceiling,
-        # and runs under them.
-        novel_id, chapter_id = await _chapter(client)
-        await _write_body(client, chapter_id, "x" * 20_000)
+        chapter_id = str(PRE_C_CHAPTER_ID)
         preview = await _extraction_preview(client, novel_id, chapter_id)
-        assert preview["planned_calls"] >= 2
-        job_id = await _enqueue_extraction(
-            client, novel_id, chapter_id, plan_digest=preview["plan_digest"]
+        assert captured == [PRE_C_DIGEST_PAYLOAD]
+        assert preview["plan_digest"] == PRE_C_DIGEST
+        assert (preview["planned_calls"], preview["max_calls"]) == (2, 8)
+        assert (preview["answer_retries"], preview["job_attempts"]) == (1, 2)
+        response = await client.post(
+            f"/api/knowledge/extraction/{novel_id}",
+            json={"chapter_id": chapter_id, "plan_digest": PRE_C_DIGEST},
         )
-        again = await _enqueue_extraction(
-            client, novel_id, chapter_id, plan_digest=preview["plan_digest"]
-        )
-        assert again == job_id
-        [(payload,)] = rows("SELECT payload FROM jobs")
-        assert payload == {
-            "chapter_id": chapter_id,
-            "novel_id": novel_id,
-            "plan_digest": preview["plan_digest"],
-            "planned_calls": preview["planned_calls"],
-        }
-        assert (await _extraction_preview(client, novel_id, chapter_id))["max_calls"] == 8
+        assert response.status_code == 202, response.text
+        assert response.json()["job_id"] == str(job_id)
+        assert rows("SELECT id, payload, retry_count, status FROM jobs") == [
+            (job_id, payload, 1, "queued"),
+        ]
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
-        assert len(provider.requests) == preview["planned_calls"]
+        assert done["error"] is None
+        assert done["result"]["calls"] == 2
+        assert [segment["call"] for segment in done["result"]["segments"]] == [0, 1]
+        assert rows("SELECT id, payload, retry_count, status FROM jobs") == [
+            (job_id, payload, 1, "done"),
+        ]
+        assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+        assert len(provider.requests) == 2
 
-        # From here on no job may reach the provider or start a run.
-        sent = len(provider.requests)
-        runs = rows("SELECT count(*) FROM analysis_runs")
-
-        # Stale 2→1: the scope shrank after the plan was queued.
-        novel_id, chapter_id = await _chapter(client)
-        await _write_body(client, chapter_id, "x" * 20_000)
-        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
-        await _write_body(client, chapter_id, CHAPTER_BODY)
+        # A committed outcome still answers a replay, even if the payload
+        # can no longer be verified. No plan is built or sent again.
+        async with Session() as session:
+            stored = await session.get(Job, job_id)
+            assert stored is not None
+            stored.status = "queued"
+            stored.payload = {}
+            await session.commit()
         assert await _run_lane_once() is True
-        shrunk = (await client.get(f"/api/jobs/{job_id}")).json()
-        assert shrunk["status"] == "failed"
-        assert shrunk["error"] == STALE_PLAN_SENTENCE
+        replayed = (await client.get(f"/api/jobs/{job_id}")).json()
+        assert replayed["status"] == "done"
+        assert replayed["result"] == done["result"]
 
-        # A payload from before the binding existed carries neither digest nor count.
-        novel_id, chapter_id = await _chapter(client)
+    assert captured == [PRE_C_DIGEST_PAYLOAD] * 3
+    assert len(provider.requests) == 2
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "shrunk-scope",
+        "missing-binding",
+        "malformed-digest",
+        "boolean-count",
+        "floating-count",
+        "different-count",
+        "changed-url",
+    ],
+)
+async def test_an_unverifiable_extraction_plan_fails_without_sending(
+    change: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.kernel.errors import ErrorCode, NotConfiguredError
+    from app.kernel.jobs import Job
+
+    provider = _RecordingProvider()
+    resolved = _resolved(provider)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.enqueues.require_provider", _resolving(provider)
+    )
+    worker_resolver = "app.capabilities.knowledge.extraction.require_provider"
+    monkeypatch.setattr(worker_resolver, _resolving_resolved(resolved))
+    lookups = 0
+
+    async def missing_provider(
+        session: AsyncSession,
+        user_id: UUID,
+        task_key: str,
+    ) -> ResolvedProvider:
+        nonlocal lookups
+        lookups += 1
+        raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
+
+    async with _client() as client:
+        if change == "shrunk-scope":
+            novel_id, chapter_id = await _chapter(client)
+            await _write_body(client, chapter_id, "x" * 20_000)
+        else:
+            novel_id, chapter_id = await _chapter(client)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        if change == "shrunk-scope":
+            await _write_body(client, chapter_id, CHAPTER_BODY)
+        if change == "changed-url":
+            moved = replace(resolved, base_url="https://moved.example.invalid/v1")
+            monkeypatch.setattr(worker_resolver, _resolving_resolved(moved))
+
         async with Session() as session:
             job = await session.get(Job, UUID(job_id))
             assert job is not None
-            job.payload = {
-                key: value
-                for key, value in job.payload.items()
-                if key not in ("plan_digest", "planned_calls")
-            }
+            payload = dict(job.payload)
+            if change == "missing-binding":
+                del payload["plan_digest"]
+                del payload["planned_calls"]
+            elif change == "malformed-digest":
+                payload["plan_digest"] = "not-a-digest"
+            elif change == "boolean-count":
+                payload["planned_calls"] = True
+            elif change == "floating-count":
+                payload["planned_calls"] = 1.0
+            elif change == "different-count":
+                payload["planned_calls"] = 2
+            # Assignment can suppress the UPDATE when Python considers
+            # two JSON values equal (1, True, 1.0). Persist the raw shape.
+            await session.execute(update(Job).where(Job.id == job.id).values(payload=payload))
             await session.commit()
-        assert await _run_lane_once() is True
-        legacy = (await client.get(f"/api/jobs/{job_id}")).json()
-        assert legacy["status"] == "failed"
-        assert legacy["error"] == STALE_PLAN_SENTENCE
+        [(stored_payload,)] = rows("SELECT payload FROM jobs")
+        assert stored_payload == payload
+        if "planned_calls" in payload:
+            assert type(stored_payload["planned_calls"]) is type(payload["planned_calls"])
+        if change in {"missing-binding", "malformed-digest", "boolean-count", "floating-count"}:
+            monkeypatch.setattr(worker_resolver, missing_provider)
 
-        # A changed destination: the worker recomputes the plan against another endpoint.
-        novel_id, chapter_id = await _chapter(client)
-        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
-        monkeypatch.setattr(
-            "app.capabilities.knowledge.extraction.require_provider",
-            _resolving_as(_priced_resolved(provider)),
-        )
         assert await _run_lane_once() is True
-        moved = (await client.get(f"/api/jobs/{job_id}")).json()
-        assert moved["status"] == "failed"
-        assert moved["error"] == STALE_PLAN_SENTENCE
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        assert done["status"] == "failed"
+        assert done["error"] == STALE_PLAN_REASON
+        assert done["result"] is None
+        assert await _run_lane_once() is False
 
-    assert len(provider.requests) == sent
-    assert rows("SELECT count(*) FROM analysis_runs") == runs
+    assert lookups == 0
+    assert provider.requests == []
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT id, payload, retry_count FROM jobs") == [(UUID(job_id), payload, 1)]
 
 
 async def test_the_extraction_plan_reads_the_retry_policy(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2191,8 +2230,6 @@ async def test_the_extraction_plan_reads_the_retry_policy(monkeypatch: pytest.Mo
     at most. No policy input enters the digest: the plan's digest is the same
     under both policies. Production keeps the defaults pinned above.
     """
-    from dataclasses import replace
-
     from app.capabilities.knowledge import extraction
 
     async with _client() as client:
@@ -2570,7 +2607,7 @@ async def test_a_changed_scope_cannot_replace_a_queued_extractions_confirmation(
         done = (await client.get(f"/api/jobs/{first_job_id}")).json()
 
     assert done["status"] == "failed"
-    assert done["error"] == STALE_PLAN_SENTENCE
+    assert done["error"] == STALE_PLAN_REASON
     assert done["result"] is None
     assert provider.requests == []
     assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]

@@ -197,15 +197,16 @@ class AnalysisPlan:
     plan_digest: str
 
 
-STALE_PLAN_MESSAGE = (
-    "the plan changed after it was confirmed; review the current plan and start it again"
-)
-"""The worker's refusal of a job whose saved binding no longer matches the plan.
-
-True for every job that can receive it: a confirmed multi-call plan, a one-call
-plan that never showed a dialog, and a job queued before the binding existed.
-No re-run; the author's next action is explicit.
-"""
+def saved_plan_binding(payload: Mapping[str, object]) -> tuple[str, int] | None:
+    """Read the stored digest and count without trusting mutable plan inputs."""
+    digest = payload.get("plan_digest")
+    calls = payload.get("planned_calls")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        return None
+    # JSON booleans and floats can compare equal to integers in Python.
+    if type(calls) is not int or calls < 0:
+        return None
+    return digest, calls
 
 
 def analysis_plan_digest(payload: Mapping[str, object]) -> str:
@@ -379,8 +380,8 @@ async def extract_entities(
     The chapter is read scoped to the job's owner — a job row is user-owned
     and the work must stay inside that owner's rows. The provider call happens
     here, in the worker, never in a request (D14). The plan is recomputed
-    before any provider call; a multi-call plan whose payload digest is
-    missing or different fails deterministically (no retry, zero calls). The
+    before any provider call; a missing, invalid or different saved binding
+    fails deterministically (no retry, zero calls). The
     whole chapter is covered by the plan's spans; entities from all calls are
     collected in order and filed once in the terminal commit.
 
@@ -409,6 +410,10 @@ async def extract_entities(
                 "the previous analysis attempt only partially completed; start the analysis again"
             )
         return stored
+    binding = saved_plan_binding(job.payload)
+    if binding is None:
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
+
     try:
         chapter_id = UUID(str(job.payload["chapter_id"]))
     except KeyError as error:
@@ -479,15 +484,10 @@ async def extract_entities(
         # the worker is deterministic and spends no retry.
         raise JobFailed(f"the chapter does not fit the model's context window: {error}") from None
     # The binding is checked before any provider call, at any pass count: a
-    # stored digest or call count that differs from the recomputed plan — or is
-    # missing, as on a job queued before the binding existed — ends the job
-    # without a re-run. A matching one runs under its original ceiling;
-    # nothing in flight is reclassified.
-    if (
-        job.payload.get("plan_digest") != plan.plan_digest
-        or job.payload.get("planned_calls") != plan.planned_calls
-    ):
-        raise JobFailed(STALE_PLAN_MESSAGE)
+    # different digest or call count ends the job without a re-run. A
+    # matching one runs under its original ceiling.
+    if binding != (plan.plan_digest, plan.planned_calls):
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
 
     versions = await materialise_scenes(session, owner(job), scene_sources)
     run = await start_run(

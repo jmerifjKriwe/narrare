@@ -185,6 +185,7 @@
   "knowledge.dock.runsFailed": "Die Laufhistorie ist nicht verfügbar.",
   "knowledge.dock.runsLoading": "Lade Laufhistorie…",
   "knowledge.dock.runsTruncated": "Es werden höchstens 200 Läufe angezeigt – ältere Läufe fehlen.",
+  "knowledge.dock.savedPlanUnverified": "Der gespeicherte Analyseplan konnte nicht geprüft werden. Prüfe den aktuellen Plan und starte die Analyse erneut.",
   "knowledge.dock.suggestion": "Vorschlag",
   "knowledge.dock.suggestionRelations": "Vorgeschlagene Beziehungen",
   "knowledge.dock.suggestionsEmpty": "Keine offenen Vorschläge",

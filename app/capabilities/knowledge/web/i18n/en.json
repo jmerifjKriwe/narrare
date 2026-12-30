@@ -185,6 +185,7 @@
   "knowledge.dock.runsFailed": "Run history is unavailable.",
   "knowledge.dock.runsLoading": "Loading run history…",
   "knowledge.dock.runsTruncated": "At most 200 runs are shown – older runs are missing.",
+  "knowledge.dock.savedPlanUnverified": "The saved analysis plan could not be verified. Review the current plan and start again.",
   "knowledge.dock.suggestion": "Suggestion",
   "knowledge.dock.suggestionRelations": "Proposed relations",
   "knowledge.dock.suggestionsEmpty": "No open suggestions",

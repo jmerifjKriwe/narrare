@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app.api.main import app
 from app.capabilities.knowledge import enqueues as knowledge_enqueues
@@ -505,10 +505,20 @@ async def test_asking_again_for_the_same_chapter_answers_202_with_that_job() -> 
     assert [job.id for job in await _jobs()] == [queued.id]
 
 
-@pytest.mark.parametrize("field", ["plan_digest", "planned_calls"])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("plan_digest", "another-plan"),
+        ("planned_calls", 2),
+        ("planned_calls", True),
+        ("planned_calls", 1.0),
+    ],
+)
 @pytest.mark.parametrize("kind", [KIND, KIND_CHECK])
 async def test_a_queued_job_with_another_binding_is_refused_and_left_as_is(
-    kind: str, field: str
+    kind: str,
+    field: str,
+    value: object,
 ) -> None:
     """A request whose plan differs from the queued job's binding is refused; the
     row stays.
@@ -522,12 +532,12 @@ async def test_a_queued_job_with_another_binding_is_refused_and_left_as_is(
     queued = await (_extract(novel_id, chapter_id) if kind == KIND else _check(novel_id))
     given: dict[str, object] = {
         **queued.payload,
-        field: "another-plan" if field == "plan_digest" else 2,
+        field: value,
     }
     async with Session() as session:
-        row = await session.get(Job, queued.id)
-        assert row is not None
-        row.payload = given
+        # Write the JSON value explicitly: ORM assignment can treat
+        # booleans and floats as equal to the original integer.
+        await session.execute(update(Job).where(Job.id == queued.id).values(payload=given))
         await session.commit()
 
     async with _client() as client:
@@ -544,6 +554,7 @@ async def test_a_queued_job_with_another_binding_is_refused_and_left_as_is(
     [stored] = await _jobs()
     assert stored.id == queued.id
     assert stored.payload == given
+    assert type(stored.payload[field]) is type(value)
 
 
 async def test_a_concurrent_delete_waits_for_enqueue_and_removes_its_committed_job(

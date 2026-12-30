@@ -185,6 +185,7 @@
   "knowledge.dock.runsFailed": "L'historique des exécutions est indisponible.",
   "knowledge.dock.runsLoading": "Chargement de l'historique…",
   "knowledge.dock.runsTruncated": "Au plus 200 exécutions sont affichées – les plus anciennes manquent.",
+  "knowledge.dock.savedPlanUnverified": "Le plan d’analyse enregistré n’a pas pu être vérifié. Examine le plan actuel, puis relance l’analyse.",
   "knowledge.dock.suggestion": "Proposition",
   "knowledge.dock.suggestionRelations": "Relations proposées",
   "knowledge.dock.suggestionsEmpty": "Aucune proposition ouverte",

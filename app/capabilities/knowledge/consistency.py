@@ -30,11 +30,11 @@ from app.capabilities.knowledge.evidence import (
     start_run,
 )
 from app.capabilities.knowledge.extraction import (
-    STALE_PLAN_MESSAGE,
     AnalysisPlan,
     PlanSegment,
     analysis_plan_digest,
     estimate_plan_cost,
+    saved_plan_binding,
     segment_text,
 )
 from app.capabilities.knowledge.models import (  # noqa: TC001  the NamedTuples' field types evaluate
@@ -485,6 +485,10 @@ async def check_consistency(
                 "the previous analysis attempt only partially completed; start the analysis again"
             )
         return stored
+    binding = saved_plan_binding(job.payload)
+    if binding is None:
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
+
     try:
         novel_id = UUID(str(job.payload["novel_id"]))
     except KeyError as error:
@@ -577,13 +581,8 @@ async def check_consistency(
         )
     except BudgetImpossibleError as error:
         raise JobFailed(f"the novel does not fit the model's context window: {error}") from None
-    # The extraction runner's twin: the binding is checked before any provider
-    # call, at any pass count, and a missing binding counts as a differing one.
-    if (
-        job.payload.get("plan_digest") != plan.plan_digest
-        or job.payload.get("planned_calls") != plan.planned_calls
-    ):
-        raise JobFailed(STALE_PLAN_MESSAGE)
+    if binding != (plan.plan_digest, plan.planned_calls):
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
 
     versions = await materialise_scenes(session, owner(job), scene_sources)
     # The scene a finding's quote resolved in: versions and sources share the

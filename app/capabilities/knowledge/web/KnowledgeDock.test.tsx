@@ -1091,17 +1091,20 @@ describe("the consistency trigger rides the job lane honestly", () => {
 
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobStatus = "failed";
+    jobError = "internal exception details";
     await renderDock();
     const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
+    expect(within(alert).queryByText(jobError)).toBeNull();
     await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
     // enqueue, the retry contract's other half (only a live lane resumes),
     // and the fresh job is a new row the poll asks for and settles.
     jobStatus = "done";
+    jobError = null;
     const findingsReads = () =>
       api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/novels/{novel_id}/findings")
         .length;
@@ -2152,11 +2155,13 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobKind = "extraction";
     jobStatus = "failed";
+    jobError = "internal exception details";
     await renderDock();
     const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
+    expect(within(alert).queryByText(jobError)).toBeNull();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
@@ -2165,6 +2170,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     // settles. The check lane's own pin's twin: the lanes share the
     // code shape, so they share the pin.
     jobStatus = "done";
+    jobError = null;
     const suggestionsReads = () =>
       api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/novels/{novel_id}/suggestions")
         .length;
@@ -3053,6 +3059,38 @@ describe("Task 2: the run history section", () => {
 });
 
 describe("the plan preview and confirmation flow", () => {
+  it.each([
+    [
+      "consistency",
+      "knowledge.check-consistency.title",
+      "knowledge.dock.checkFailed",
+      "/api/knowledge/consistency/{novel_id}",
+    ],
+    [
+      "extraction",
+      "knowledge.dock.extract",
+      "knowledge.dock.extractFailed",
+      "/api/knowledge/extraction/{novel_id}",
+    ],
+  ] as const)("names an unverifiable saved plan from the %s job", async (lane, title, generic, endpoint) => {
+    jobKind = lane;
+    jobStatus = "failed";
+    jobError = "proposal-stale";
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: catalogText(de, title) });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.savedPlanUnverified"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, generic))).toBeNull();
+    expect(within(alert).queryByText("proposal-stale")).toBeNull();
+    await waitFor(() => {
+      expect(checkIsDisabled(trigger)).toBe(false);
+      expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    });
+    expect(api.POST.mock.calls.filter(([path]) => path === endpoint)).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("a single-call check goes straight to enqueue with the digest and no dialog", async () => {
     await renderDock();
     const trigger = await screen.findByRole("button", {

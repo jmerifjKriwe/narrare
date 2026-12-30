@@ -23,14 +23,13 @@ entities, edges, consumed suggestions, the acknowledged finding, the audit.
 """
 
 import re
-import time
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import httpx
 import pytest
-from playwright.sync_api import Page, Request, expect
+from playwright.sync_api import Page, Request, Response, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     DATABASE,
@@ -45,6 +44,7 @@ from app.capabilities.knowledge.e2e.helpers import (
 from app.capabilities.knowledge.prompts import BODY_LIMIT
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
+from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 
@@ -368,22 +368,25 @@ def _extraction_plan_runs(novel_id: str) -> list[dict[str, Any]]:
     return runs
 
 
-def _settled_jobs() -> int:
-    """How many job rows have settled (done or failed) — the lane's own truth."""
-    [count] = rows(DATABASE, "SELECT count(*) FROM jobs WHERE status IN ('done', 'failed')")[0]
-    return count
+def _extraction_usage_calls() -> int:
+    """Every audited extraction attempt counts, even without a finished run."""
+    [(calls,)] = rows(
+        DATABASE,
+        "SELECT COALESCE(SUM(calls), 0) FROM llm_usage_daily"
+        " WHERE task_key = 'knowledge.extract-entities'",
+    )
+    return int(calls)
 
 
-def _wait_for_settled_jobs(count: int) -> None:
-    """Wait until at least ``count`` job rows have settled.
-
-    The worker's idle sleep bounds the wait; the lane's own rows are the truth.
-    """
-    for _ in range(300):
-        if _settled_jobs() >= count:
-            return
-        time.sleep(0.1)
-    raise AssertionError(f"fewer than {count} jobs settled")
+def _assert_extraction_completed(novel_id: str, job_id: str, *, calls: int) -> None:
+    """Wait for this exact job and verify its own committed successful run."""
+    with api_client() as client:
+        job = wait_for_job(client, job_id, timeout=30)
+    assert job["status"] == "done", job
+    assert job["result"]["calls"] == calls
+    [run] = [run for run in _extraction_plan_runs(novel_id) if run["id"] == job["result"]["run_id"]]
+    assert run["status"] == "done"
+    assert run["outcome"]["calls"] == calls
 
 
 def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stack) -> None:
@@ -463,14 +466,23 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     page.on("request", record)
     [jobs_before] = rows(DATABASE, "SELECT count(*) FROM jobs")[0]
     [runs_before] = rows(DATABASE, "SELECT count(*) FROM analysis_runs")[0]
-    settled_before = _settled_jobs()
+
+    def extraction_post(response: Response) -> bool:
+        return response.request.method == "POST" and response.url.endswith(
+            f"/api/knowledge/extraction/{novel_id}"
+        )
 
     # Another long text behind the dialog: a different multi-call plan.
     page.get_by_role("button", name=t("knowledge.dock.extract")).click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
     scene = update_scene(scene["id"], LONG_PROSE + " Noch ein Satz.", scene["body_version"])
-    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    calls_before = _extraction_usage_calls()
+    assert calls_before > 0
+    with page.expect_response(extraction_post) as stale:
+        dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert stale.value.status == 409
+    assert stale.value.json()["detail"]["code"] == "proposal-stale"
     fresh = _extraction_plan(novel_id, chapter_id)
     assert fresh["planned_calls"] >= 2
     last = fresh["segments"][-1]
@@ -480,9 +492,15 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     assert enqueues == ["POST"]
     assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(jobs_before,)]
     assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(runs_before,)]
+    assert _extraction_usage_calls() == calls_before
     assert_accessible(page)
-    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
-    _wait_for_settled_jobs(settled_before + 1)
+    with page.expect_response(extraction_post) as confirmed:
+        dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert confirmed.value.status == 202
+    _assert_extraction_completed(
+        novel_id, confirmed.value.json()["job_id"], calls=fresh["planned_calls"]
+    )
+    assert _extraction_usage_calls() == calls_before + fresh["planned_calls"]
     assert enqueues == ["POST", "POST"]
 
     # The scope shrank to one pass behind the dialog: the refreshed one-call
@@ -491,19 +509,24 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     dialog = page.get_by_role("alertdialog")
     expect(dialog).to_be_visible(timeout=SETTLE_TIMEOUT)
     scene = update_scene(scene["id"], FLOW_PROSE, scene["body_version"])
-    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    calls_before = _extraction_usage_calls()
+    with page.expect_response(extraction_post) as stale:
+        dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert stale.value.status == 409
+    assert stale.value.json()["detail"]["code"] == "proposal-stale"
     expect(dialog).to_contain_text(ONE_CALL_BODY)
     # The third POST is the refused stale click itself: nothing followed it.
     assert enqueues == ["POST", "POST", "POST"]
     assert rows(DATABASE, "SELECT count(*) FROM jobs") == [(jobs_before + 1,)]
     assert rows(DATABASE, "SELECT count(*) FROM analysis_runs") == [(runs_before + 1,)]
+    assert _extraction_usage_calls() == calls_before
     assert_accessible(page)
-    dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
-    _wait_for_settled_jobs(settled_before + 2)
+    with page.expect_response(extraction_post) as confirmed:
+        dialog.get_by_role("button", name=t("knowledge.dock.planConfirm")).click()
+    assert confirmed.value.status == 202
+    _assert_extraction_completed(novel_id, confirmed.value.json()["job_id"], calls=1)
+    assert _extraction_usage_calls() == calls_before + 1
     assert enqueues == ["POST", "POST", "POST", "POST"]
-    latest = max(_extraction_plan_runs(novel_id), key=lambda run: run["created_at"])
-    assert latest["status"] == "done"
-    assert latest["outcome"]["calls"] == 1
 
 
 def test_the_dark_dock_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:

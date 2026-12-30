@@ -22,7 +22,11 @@ from app.capabilities.knowledge.errors import (
     PlanStaleError,
     PromptRefusedError,
 )
-from app.capabilities.knowledge.extraction import AnalysisPlan, build_extraction_plan
+from app.capabilities.knowledge.extraction import (
+    AnalysisPlan,
+    build_extraction_plan,
+    saved_plan_binding,
+)
 from app.capabilities.knowledge.jobs import KIND, KIND_CHECK
 from app.capabilities.knowledge.prompts import (
     CONSISTENCY_KEY,
@@ -151,8 +155,8 @@ class EnqueueMixin(KnowledgeServiceBase):
         """Refuse a plan whose confirmation is missing or names another scope.
 
         A supplied digest must equal the recomputed plan's — at any pass count,
-        also after a two-pass preview shrank to one pass. Two or more passes
-        always need a digest; only a fresh single-pass submission may omit it.
+        including after a preview shrank. A fresh submission may omit the
+        digest if the current plan needs zero or one call; every job is bound.
         """
         if plan_digest is None:
             if plan.planned_calls >= 2:
@@ -282,8 +286,10 @@ class EnqueueMixin(KnowledgeServiceBase):
         existing = await active_job(self.session, self.user_id, kind, {"novel_id": subject})
         if existing is not None:
             await self.session.commit()
-            if existing.status == RUNNING or any(
-                existing.payload.get(key) != value for key, value in stored.items()
+            if (
+                existing.status == RUNNING
+                or saved_plan_binding(existing.payload) is None
+                or any(existing.payload.get(key) != value for key, value in stored.items())
             ):
                 raise JobLaneBusyError(existing)
             # A queued row whose binding equals this request's plan: the same
@@ -306,8 +312,8 @@ class EnqueueMixin(KnowledgeServiceBase):
         digest at any pass count; a differing one refuses 409
         ``proposal-stale`` and enqueues nothing (zero provider calls), also
         after a multi-pass preview shrank to one pass. A plan needing two or
-        more calls always requires the digest; only a fresh single-call plan
-        enqueues without one. The payload stores ``plan_digest`` and
+        more calls always requires the digest; a fresh zero- or one-call
+        submission can omit it. The payload always stores ``plan_digest`` and
         ``planned_calls`` so the handler can revalidate before any call.
 
         One check runs per novel: a queued check is adopted — its id is the
