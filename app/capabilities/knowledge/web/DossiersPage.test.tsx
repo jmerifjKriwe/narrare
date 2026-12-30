@@ -32,7 +32,7 @@ import type { Entity, Novel, Relation } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
@@ -933,19 +933,25 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
     entities = [CANON, MAYA];
     relations = [];
     novelSeriesId = SERIES_ID;
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by other volumes",
-        canon_count: 1,
-        blockers: [
-          {
-            novel_id: "33333333-3333-3333-3333-333333333333",
-            count: 2,
-            overlay_count: 1,
-            relation_count: 1,
-          },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by other volumes",
+          canon_count: 1,
+          blockers: [
+            {
+              novel_id: "33333333-3333-3333-3333-333333333333",
+              count: 2,
+              overlay_count: 1,
+              relation_count: 1,
+            },
+          ],
+        }),
+        {
+          params: { path: { entity_id: CANON.id } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     await renderDossiers();
     await selectCard(0);
@@ -960,14 +966,20 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
     entities = [CANON, MAYA];
     relations = [];
     novelSeriesId = SERIES_ID;
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by the demote target volume",
-        canon_count: 1,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by the demote target volume",
+          canon_count: 1,
+          blockers: [
+            { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+          ],
+        }),
+        {
+          params: { path: { entity_id: CANON.id } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     await renderDossiers();
     await selectCard(0);
