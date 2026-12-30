@@ -1,0 +1,1607 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "app/api/test_main.py",
+      "kind": "asyncio.sleep",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/api/test_operation_availability.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/api/test_operation_execution.py",
+      "kind": "asyncio.sleep",
+      "value": "<expr>",
+      "count": 1
+    },
+    {
+      "file": "app/api/test_operation_execution.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/e2e/test_chat_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/tests/test_chat.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/tests/test_error_declarations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/tests/test_free_chat.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/tests/test_interviews.py",
+      "kind": "asyncio.sleep",
+      "value": "<expr>",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/chat/tests/test_interviews.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_book_ai_data_deletion_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_dossiers_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_dossiers_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "25",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_embedding_generation_api_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_embedding_generation_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_entity_create_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_entity_interview_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_evidence_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_graph_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_knowledge_flow_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_operation_availability_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_operation_availability_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "300",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_runs_history_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_series_canon_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_sources_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/e2e/test_unconfigured_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_ai_disabled_call_sites.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_canon_timestamps.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_consistency.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_document_management.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_entities.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_entity_create.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_entity_crud.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_entity_crud.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_error_declarations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_extraction.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_job_lanes.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_job_lanes.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_knowledge.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_prompts_knowledge.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_relations.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_relations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_review_round.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_runs.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_series_canon.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_series_canon.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_series_consistency.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_voice_profile.py",
+      "kind": "asyncio.sleep",
+      "value": "0",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_voice_profile.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/tests/test_voice_profile.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/DossiersPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/EntityDossier.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/KnowledgeDock.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/LoreGraphPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/SourcesPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/VoiceProfileCard.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/crudDialogs.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/interview/EntityInterview.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/knowledge/web/routes.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/notes/e2e/test_notes_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/notes/tests/test_error_declarations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/notes/tests/test_notes_service.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/notes/web/NotesPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/e2e/test_causality_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/e2e/test_drill_in_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/e2e/test_manuscript_scenes_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/e2e/test_storyboard_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/e2e/test_timeline_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/tests/test_scene_aggregate.py",
+      "kind": "asyncio.sleep",
+      "value": "0.02",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/tests/test_scene_aggregate.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/tests/test_scene_link_backfill.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/tests/test_storyboard.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/tests/test_timeline_events.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/CausalityPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/StoryboardPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/TimelinePage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/routes.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/storyboardDialogs.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/planning/web/timelineDialogs.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/e2e/test_prompts_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/tests/test_prompts_api.py",
+      "kind": "asyncio.sleep",
+      "value": "0.05",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/tests/test_prompts_api.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/tests/test_prompts_preview_live.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/web/PromptsPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "15000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/prompts/web/PromptsPage.test.tsx",
+      "kind": "testTimeout",
+      "value": "25000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/helpers.py",
+      "kind": "time.sleep",
+      "value": "0.1",
+      "count": 3
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_ai_rules_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_author_voice_profile_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_author_voice_profile_e2e.py",
+      "kind": "time.sleep",
+      "value": "0.1",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_author_voice_profile_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_embedding_catalog_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_embedding_profiles_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_provider_models_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_settings_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_settings_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "300",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_unconfigured_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_updates_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/e2e/test_usage_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_author_voice_profile.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_driver.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_embedding_catalog.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_embedding_profiles.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_embedding_profiles.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_error_declarations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_models.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_providers.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_providers.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_settings.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/tests/test_tasks.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/AtelierDefaultsForm.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/AuthorVoiceProfileForm.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "4000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/SettingsPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/UpdatesSection.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/UsagePage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/AiRulesPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "15000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/AiRulesPage.test.tsx",
+      "kind": "testTimeout",
+      "value": "25000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/DeleteConfirmDialog.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/diagnoseSection.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/embeddingSection.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "15000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/ai-rules/embeddingSection.test.tsx",
+      "kind": "testTimeout",
+      "value": "25000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/settings/web/routes.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/e2e/test_connection_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/e2e/test_no_ai_ai_rules_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/e2e/test_no_ai_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/e2e/test_setup_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/tests/test_demo_load.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/tests/test_download.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/tests/test_error_declarations.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/tests/test_setup.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/tests/test_setup_connection.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/WelcomePage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/WizardHeader.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/routes.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/AiRulesStep.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/BasisStep.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/ConnectionStep.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/ConnectionStep.test.tsx",
+      "kind": "testTimeout",
+      "value": "20000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/ProvisioningStep.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/setup/web/steps/StructureStep.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/helpers.py",
+      "kind": "time.sleep",
+      "value": "0.05",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_chat_dock_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "180",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_comments_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_comments_e2e.py",
+      "kind": "time.sleep",
+      "value": "0.25",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_continuation_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_crud_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_displaced_scenes_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "100",
+      "count": 4
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "1050",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "1200",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "200",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "300",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "600",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "700",
+      "count": 9
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "75",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "900",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_mobile_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_mobile_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "1200",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_mobile_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_proposal_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "time.sleep",
+      "value": "0.1",
+      "count": 4
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "time.sleep",
+      "value": "1",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "100",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "1000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "200",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "700",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_series_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_shelf_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_shelf_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_statistics_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_unconfigured_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_versions_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_versions_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 2
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_workspace_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_zen_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/e2e/test_zen_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "1200",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_activity.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_chapter_management.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_chapter_positions.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_chapter_target.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_chapters.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_comments.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_continuation.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_continuation_series.py",
+      "kind": "pytest.mark.timeout",
+      "value": "120",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_interchange_api.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_counts.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_duplicate.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_inheritance.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_management.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_management.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_metadata.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_shelf_fields.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novel_wizard_fields.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_novels.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_proposals.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_review_round.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_scene_passages.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_scenes.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_series.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_series_api.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_versions.py",
+      "kind": "asyncio.sleep",
+      "value": "0.01",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/tests/test_versions.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/BookSettings.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/CommentPanel.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/DisplacedScenesDialog.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/EditorColumn.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/GoalSetter.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/InspectorDock.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/LoreGraphDock.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/ProposalsPanel.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/SceneEditor.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/SceneSplit.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/SeriesCanvasPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/ShelfBanner.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/ShelfPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/StatisticsPage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/TreeDialogs.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/VersionDiff.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/VersionHistory.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/WorkspacePage.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/WorkspacePage.test.tsx",
+      "kind": "testTimeout",
+      "value": "25000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/ZenMode.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/chat/ChatDock.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/chat/useFreeChat.test.ts",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/passageDialogs.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/routes.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/capabilities/writing/web/workspace.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/db/tests/test_migrations.py",
+      "kind": "asyncio.sleep",
+      "value": "0",
+      "count": 6
+    },
+    {
+      "file": "app/kernel/tests/test_e2e_guard.py",
+      "kind": "time.sleep",
+      "value": "0.05",
+      "count": 3
+    },
+    {
+      "file": "app/kernel/tests/test_embedding_provision.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_jobs.py",
+      "kind": "asyncio.sleep",
+      "value": "0.02",
+      "count": 2
+    },
+    {
+      "file": "app/kernel/tests/test_jobs.py",
+      "kind": "asyncio.sleep",
+      "value": "0.05",
+      "count": 6
+    },
+    {
+      "file": "app/kernel/tests/test_jobs.py",
+      "kind": "asyncio.sleep",
+      "value": "0.4",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_jobs.py",
+      "kind": "asyncio.sleep",
+      "value": "3600",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_jobs_installation.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_llm_provision.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_llm_streaming.py",
+      "kind": "asyncio.sleep",
+      "value": "5",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_prompts_render.py",
+      "kind": "asyncio.sleep",
+      "value": "0",
+      "count": 4
+    },
+    {
+      "file": "app/kernel/tests/test_stack_process_cleanup.py",
+      "kind": "time.sleep",
+      "value": "0.02",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/tests/test_stack_process_cleanup.py",
+      "kind": "time.sleep",
+      "value": "0.05",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/updates/tests/test_router.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "app/kernel/updates/tests/test_service.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_a11y_settle_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_dialog_focus_trap_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_help_centre_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_help_centre_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_release_notes_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_shell_faces_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "240",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_shell_faces_e2e.py",
+      "kind": "pytest.mark.timeout",
+      "value": "<expr>",
+      "count": 1
+    },
+    {
+      "file": "e2e/shell/test_shell_faces_e2e.py",
+      "kind": "wait_for_timeout",
+      "value": "50",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_ai_eval_app_adapter.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_ai_eval_app_worker.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_ai_eval_dashboard.py",
+      "kind": "time.sleep",
+      "value": "1.4",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_ai_eval_openai_adapter.py",
+      "kind": "pytest.mark.timeout",
+      "value": "30",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_dev_stack.py",
+      "kind": "time.sleep",
+      "value": "0.02",
+      "count": 2
+    },
+    {
+      "file": "scripts/tests/test_e2e_local.py",
+      "kind": "time.sleep",
+      "value": "0.02",
+      "count": 3
+    },
+    {
+      "file": "scripts/tests/test_e2e_local.py",
+      "kind": "time.sleep",
+      "value": "0.05",
+      "count": 1
+    },
+    {
+      "file": "scripts/tests/test_e2e_local.py",
+      "kind": "time.sleep",
+      "value": "0.1",
+      "count": 4
+    },
+    {
+      "file": "scripts/tests/test_e2e_map.py",
+      "kind": "asyncio.sleep",
+      "value": "0",
+      "count": 1
+    },
+    {
+      "file": "web/components/IconRail.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "web/components/TopBar.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "web/routes/__root.boot.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "web/routes/__root.start.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "web/routes/__root.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    },
+    {
+      "file": "web/ui/aiOffDialog.test.tsx",
+      "kind": "asyncUtilTimeout",
+      "value": "5000",
+      "count": 1
+    }
+  ]
+}
