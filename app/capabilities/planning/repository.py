@@ -72,6 +72,22 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         )
         return result.all()
 
+    async def list_for_chapter_fresh(self, chapter_id: UUID) -> Sequence[ScenePlan]:
+        """The chapter's scenes in position order, re-read past the identity map.
+
+        The save's response reads after its commit (expire_on_commit=False):
+        a scene delete can commit in that window and clear a plan's FK link,
+        and ``populate_existing`` re-reads the row instead of returning the
+        pre-delete instance the save left in the session.
+        """
+        result = await self.session.scalars(
+            self.query()
+            .where(ScenePlan.chapter_id == chapter_id)
+            .order_by(ScenePlan.position)
+            .execution_options(populate_existing=True)
+        )
+        return result.all()
+
     async def list_for_chapters(self, chapter_ids: Sequence[UUID]) -> Sequence[ScenePlan]:
         """Every scene of the given chapters, scoped to the user.
 
@@ -156,7 +172,12 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         return {scene.id for scene in result.all()}
 
     async def require_chapter(
-        self, novel_id: UUID, chapter_id: UUID, *, for_update: bool = False
+        self,
+        novel_id: UUID,
+        chapter_id: UUID,
+        *,
+        for_update: bool = False,
+        populate_existing: bool = False,
     ) -> Chapter | None:
         """The chapter when it is ours and the novel's.
 
@@ -166,6 +187,9 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         before touching a scene row, so the guarded save and the explicit
         overwrite share one lock order; a conditional write compares the
         stamp under it, and two writers holding one stamp cannot both pass.
+        ``populate_existing`` re-reads past the identity map when the
+        response must carry the chapter row from its snapshot, not the
+        pre-commit instance.
         """
         statement = select(Chapter).where(
             Chapter.id == chapter_id,
@@ -174,6 +198,8 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         )
         if for_update:
             statement = statement.with_for_update()
+        if populate_existing:
+            statement = statement.execution_options(populate_existing=True)
         return await self.session.scalar(statement)
 
     async def create(
