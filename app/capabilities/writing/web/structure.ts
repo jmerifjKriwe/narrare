@@ -96,6 +96,20 @@ export function invalidateSceneReads(chapterId: string, novelId: string): void {
 
 
 /**
+ * Replace one scene's row in its chapter's cached scene list with the
+ * landed server row: the target row becomes the committed truth (body,
+ * word count, stamp) and every sibling row stays byte-identical. A chapter
+ * list not in the cache is left absent — there is no stale row to repair,
+ * and the next reader fetches the committed state from the server.
+ */
+export function writeSceneRowInCache(chapterId: string, scene: Scene): void {
+  queryClient.setQueryData<Scene[]>(["scenes", chapterId], (rows) =>
+    rows === undefined ? rows : rows.map((row) => (row.id === scene.id ? scene : row)),
+  );
+}
+
+
+/**
  * The novel's storyboard — planning's read-only HTTP surface (the tension
  * card's stage label). The key carries the planning prefix so a later
  * planning wave's writes invalidate it without reaching into writing's

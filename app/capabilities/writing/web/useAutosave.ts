@@ -43,6 +43,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { client } from "@shell/lib/api/client";
 import { setSaveStatus, unsavedStatus, type SaveStatus } from "@shell/lib/saveStatus";
 
+import { writeSceneRowInCache } from "./structure";
 import { invalidateSceneReads, invalidateSceneVersionReads } from "./workspace";
 
 import { createDraftCapture, type DraftCapture, type DraftStatus } from "./draftCapture";
@@ -488,11 +489,18 @@ export function useAutosave(
         acknowledgeLanded(owners.current, recaptured, owners.current.owner(recaptured.sessionId));
       }
       // A landed save has committed the body on the server regardless of
-      // whether this attempt is still the document's: the TARGET scene's
-      // read family and version reads must refetch, or the abandoned
-      // cache keeps the old body/body_version and a revisit shows stale
-      // text while the next save collides with a false 409. The current
-      // document's scene/version keys are never touched by a stale attempt.
+      // whether this attempt is still the document's. A retired attempt's
+      // target chapter may be inactive: invalidation only marks it stale
+      // and never refetches it, so a reopen would initialize the editor
+      // from the old cached row (and the next save would 409 falsely).
+      // Write the landed row into the target list first; the invalidation
+      // beside it then refetches active queries (after the commit, so the
+      // read is fresh), while an inactive cache already carries the truth.
+      // The current document's scene/version keys are never touched by a
+      // stale attempt.
+      if (retired && targetChapter !== null && data !== undefined) {
+        writeSceneRowInCache(targetChapter, data);
+      }
       if (targetChapter !== null && targetNovel !== null) {
         invalidateSceneReads(targetChapter, targetNovel);
       }

@@ -31,24 +31,30 @@ const CHAPTER_2 = "c2";
 const NOVEL_2 = "n2";
 
 /** The landed scene row as the PUT answers it; only the stamp varies. */
-function sceneRow(bodyVersion = "v-next") {
+function sceneRow(
+  bodyVersion = "v-next",
+  overrides: { id?: string; chapterId?: string; body?: string; wordCount?: number } = {},
+) {
   return {
-    id: SCENE,
-    chapter_id: CHAPTER,
+    id: overrides.id ?? SCENE,
+    chapter_id: overrides.chapterId ?? CHAPTER,
     title: "Szene",
-    body: "Prosa",
+    body: overrides.body ?? "Prosa",
     setting: null,
     story_time: null,
     position: 1,
-    word_count: 1,
+    word_count: overrides.wordCount ?? 1,
     body_version: bodyVersion,
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-10T10:00:00Z",
   };
 }
 
-function ok(bodyVersion = "v-next") {
-  return reply.put("/api/writing/scenes/{scene_id}", 200, sceneRow(bodyVersion));
+function ok(
+  bodyVersion = "v-next",
+  overrides: Parameters<typeof sceneRow>[1] = {},
+) {
+  return reply.put("/api/writing/scenes/{scene_id}", 200, sceneRow(bodyVersion, overrides));
 }
 function refused() {
   // No body on the wire: the status alone must carry the failure (the
@@ -500,7 +506,18 @@ describe("the read family and the chrome seam", () => {
     spy.mockRestore();
   });
 
-  it("a save landing after the scene switch invalidates the retired target's read family, not the current scene's", async () => {
+  it("a save landing after the scene switch updates the retired target's cached row and invalidates its read family, not the current scene's", async () => {
+    const oldRow = sceneRow("v-old", { body: "Alte Fassung.", wordCount: 1 });
+    const landedRow = sceneRow("v-landed", { body: "Neue Fassung.", wordCount: 3 });
+    const sibling = sceneRow("v-sibling", { id: "s3", body: "Nachbar.", wordCount: 2 });
+    const currentRow = sceneRow("v-current", {
+      id: SCENE_2,
+      chapterId: CHAPTER_2,
+      body: "Aktuell.",
+      wordCount: 1,
+    });
+    queryClient.setQueryData(["scenes", CHAPTER], [oldRow, sibling]);
+    queryClient.setQueryData(["scenes", CHAPTER_2], [currentRow]);
     const spy = vi.spyOn(queryClient, "invalidateQueries");
     const gate = deferred();
     api.PUT.mockReturnValueOnce(gate.promise);
@@ -514,8 +531,15 @@ describe("the read family and the chrome seam", () => {
     await act(async () => {
       rerender({ sceneId: SCENE_2, chapterId: CHAPTER_2, novelId: NOVEL_2 });
     });
-    gate.resolve(ok());
+    gate.resolve(ok("v-landed", { body: "Neue Fassung.", wordCount: 3 }));
     await tick(0);
+    const cached = queryClient.getQueryData<ReturnType<typeof sceneRow>[]>(["scenes", CHAPTER]);
+    expect(cached).toBeDefined();
+    expect(cached![0]).toEqual(landedRow);
+    expect(cached![1]).toEqual(sibling);
+    expect(cached![1]).toBe(sibling);
+    // The current document's chapter list is untouched by the stale attempt.
+    expect(queryClient.getQueryData(["scenes", CHAPTER_2])).toEqual([currentRow]);
     const keys = spy.mock.calls.map((call) => call[0]?.queryKey);
     expect(keys).toContainEqual(["scenes", CHAPTER]);
     expect(keys).toContainEqual(["chapters", NOVEL]);
