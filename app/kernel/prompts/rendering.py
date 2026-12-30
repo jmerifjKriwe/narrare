@@ -393,15 +393,14 @@ async def render(
     include to the content under test, refusing the cycle there.
 
     ``sources`` freezes the include chain to one snapshot
-    (:func:`app.kernel.prompts.prompt_sources`) for the names it holds: the
-    constant closure the fingerprint records. A name outside the map — an
-    include whose target the template computes, conditionally or by
-    concatenation, which no static closure can know — resolves through the
-    live chain exactly as without ``sources``, so overrides the save gate
-    accepts keep rendering; a truly unknown key still earns the loader's
-    ``include-missing``. The entry template stays the caller's ``source=``
-    choice; without ``sources`` the chain walks the effective chain as
-    always, byte for byte today's behavior.
+    (:func:`app.kernel.prompts.prompt_sources`): every include whose resolved
+    name is in the map reads its frozen source, and a name outside the map is
+    refused ``include-missing`` — a computed or otherwise dynamic target the
+    static closure cannot know never falls back to the live chain, so the
+    provider text can never move away from the recorded ``prompt_version``
+    (Rule 7). The entry template stays the caller's ``source=`` choice;
+    without ``sources`` the chain walks the effective chain as always, byte
+    for byte today's behavior.
 
     Includes resolve through the same chain in the same scope (same session,
     user, ``novel_id`` and ``series_id``): the repository owns the
@@ -434,10 +433,11 @@ async def render(
     loop = asyncio.get_running_loop()
 
     def include(name: str) -> str:
-        """The include chain: the snapshot's constant closure when frozen,
-        the live walk for everything else."""
-        if sources is not None and name in sources:
-            return sources[name]
+        """The frozen snapshot when given, the live effective chain otherwise."""
+        if sources is not None:
+            if name in sources:
+                return sources[name]
+            raise KeyError(name)
         included_spec = registry.spec(name)  # unknown -> KeyError -> include-missing
         row = asyncio.run_coroutine_threadsafe(
             repository.effective(name, novel_id, series_id=series_id), loop

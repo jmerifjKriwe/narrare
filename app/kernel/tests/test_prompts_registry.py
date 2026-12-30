@@ -31,6 +31,7 @@ from app.kernel.prompts import (
     PromptRegistry,
     PromptRenderError,
     get_registry,
+    has_dynamic_include,
     render_source,
 )
 from app.kernel.prompts import registry as prompts_registry
@@ -390,6 +391,29 @@ def test_missing_capabilities_directory_is_skipped(
     monkeypatch.setattr(prompts_registry, "_registry", None)
     monkeypatch.setattr(prompts_registry, "_capabilities_dir", lambda: tmp_path / "nowhere")
     assert get_registry().keys() == ()
+
+
+def test_static_load_targets_are_not_dynamic() -> None:
+    """Literal include/extends/import targets and literal lists are static."""
+    assert not has_dynamic_include("plain text")
+    assert not has_dynamic_include("{% include 'a' %}")
+    assert not has_dynamic_include("{% include ['a', 'b'] %}")
+    assert not has_dynamic_include("{% extends 'a' %}")
+    assert not has_dynamic_include("{% import 'a' as m %}")
+    assert not has_dynamic_include("{% from 'a' import x %}")
+    # A syntax error is the render's own refusal, not a dynamic include.
+    assert not has_dynamic_include("{% if %}")
+
+
+def test_computed_load_targets_are_dynamic() -> None:
+    """A computed or non-string load target cannot be fingerprinted."""
+    assert has_dynamic_include("{% include target %}")
+    assert has_dynamic_include("{% include ['a', target] %}")
+    assert has_dynamic_include("{% include [target, 'a'] %}")
+    assert has_dynamic_include("{% include [] %}")
+    assert has_dynamic_include("{% extends parent %}")
+    assert has_dynamic_include("{% import module as m %}")
+    assert has_dynamic_include("{% from module import x %}")
 
 
 def test_reason_vocabulary_exact() -> None:

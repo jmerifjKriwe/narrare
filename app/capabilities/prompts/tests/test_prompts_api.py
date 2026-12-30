@@ -409,6 +409,50 @@ async def test_an_include_cycle_is_refused_by_name() -> None:
         assert await _rows() == []
 
 
+async def test_a_dynamic_include_is_refused_by_name_and_stores_nothing() -> None:
+    """A computed include target is refused ``dynamic-include``; the existing
+    override and the stored rows stay untouched."""
+    dynamic = "{% set target = 'knowledge.extract-entities' %}{% include target %}"
+    async with _client() as client:
+        refused = await client.put(f"/api/prompts/{CONTINUATION}", json={"content": dynamic})
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["reason"] == "dynamic-include"
+        assert await _rows() == []
+
+        current = "Current: {{ tail }}"
+        await _put(client, current)
+        refused_again = await client.put(f"/api/prompts/{CONTINUATION}", json={"content": dynamic})
+        assert refused_again.status_code == 422
+        assert refused_again.json()["detail"]["reason"] == "dynamic-include"
+        detail = await client.get(f"/api/prompts/{CONTINUATION}")
+        assert detail.json()["effective_content"] == current
+    assert await _rows() == [(CONTINUATION, None, current)]
+
+
+async def test_a_constant_include_still_saves_and_renders() -> None:
+    """Literal single and list include targets pass the gate and render."""
+    setup = (
+        "{% set purpose_line = 'PURPOSE: extract-entities' %}"
+        "{% set types = 'character|location' %}"
+        "{% set sources = 'SOURCE: The fog came from the lake.' %}"
+    )
+    targets = (
+        "{% include 'knowledge.extract-entities' %}",
+        "{% include ['knowledge.extract-entities', 'writing.continuation'] %}",
+    )
+    async with _client() as client:
+        for target in targets:
+            content = setup + target
+            saved = await client.put(f"/api/prompts/{CONTINUATION}", json={"content": content})
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["override"] == {"scope": "global", "content": content}
+            preview = await client.post(f"/api/prompts/{CONTINUATION}/preview")
+            assert preview.status_code == 200, preview.text
+            assert "Extract the entities" in preview.json()["rendered"]
+    rows = await _rows()
+    assert [row[2] for row in rows] == [setup + targets[-1]]
+
+
 async def test_an_unknown_key_is_a_404_on_every_route() -> None:
     """The key set is closed: users override keys, they never invent them."""
     async with _client() as client:
@@ -868,6 +912,28 @@ async def test_restore_of_now_invalid_text_is_refused_and_changes_nothing() -> N
         refused = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{invalid_id}/restore")
         assert refused.status_code == 422
         assert refused.json()["detail"]["reason"] == "undefined-variable"
+        detail = await client.get(f"/api/prompts/{CONTINUATION}")
+        assert detail.json()["effective_content"] == "Current: {{ tail }}"
+        assert await _list_revisions(client) == before
+
+
+async def test_restore_of_now_dynamic_include_is_refused_and_changes_nothing() -> None:
+    """A revision seeding a dynamic include restores through the gate — and is
+    refused: the restore path traverses the same validate gate as PUT."""
+    dynamic = "{% set target = 'knowledge.extract-entities' %}{% include target %}"
+    async with Session() as session:
+        seeded = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
+            CONTINUATION, dynamic, "save"
+        )
+        seeded_id = seeded.id
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Current: {{ tail }}")
+        before = await _list_revisions(client)
+        refused = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{seeded_id}/restore")
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["reason"] == "dynamic-include"
         detail = await client.get(f"/api/prompts/{CONTINUATION}")
         assert detail.json()["effective_content"] == "Current: {{ tail }}"
         assert await _list_revisions(client) == before

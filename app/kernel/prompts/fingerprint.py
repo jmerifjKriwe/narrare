@@ -20,7 +20,7 @@ in the usage accounting (design §9.3).
 
 import json
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from jinja2 import TemplateSyntaxError, nodes
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the parameter
@@ -46,6 +46,52 @@ is the loader's contract (`_IncludeLoader.get_source` answers every
 `get_template`/`select_template` those nodes reach) — no more, no less."""
 
 
+class _LoadSite(NamedTuple):
+    """One load node's static names and whether its target is computed."""
+
+    names: tuple[str, ...]
+    dynamic: bool
+
+
+def _const_load_name(node: nodes.Node | None) -> str | None:
+    """The name a constant string node carries, else ``None``."""
+    if isinstance(node, nodes.Const) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _load_sites(source: str) -> list[_LoadSite]:
+    """Every load node's static names, and whether its target is computed.
+
+    One AST read shared by the fingerprint's closure and the save gate's
+    dynamic-include refusal, so the two cannot disagree about what a load
+    names. A source that cannot parse names nothing: the render's ``syntax``
+    refusal lands first.
+    """
+    try:
+        tree = parse_source(source)
+    except TemplateSyntaxError:
+        return []
+    sites: list[_LoadSite] = []
+    for node in tree.find_all(_LOAD_NODES):
+        # Every node in the set carries ``template``; jinja2's own annotations
+        # do not say so, hence the getattr and the declared type.
+        template: nodes.Node | None = getattr(node, "template", None)
+        single = _const_load_name(template)
+        if single is not None:
+            sites.append(_LoadSite((single,), False))
+        elif isinstance(template, nodes.List | nodes.Tuple):
+            members = [_const_load_name(item) for item in template.items]
+            static = [member for member in members if member is not None]
+            dynamic = not members or any(member is None for member in members)
+            # The loader's only candidate is the first member; the closure
+            # carries the first static name, the gate refuses a dynamic one.
+            sites.append(_LoadSite(tuple(static[:1]), dynamic))
+        else:
+            sites.append(_LoadSite((), True))
+    return sites
+
+
 def _include_targets(source: str) -> list[str]:
     """Every name a load of the source can put on the chain, per site, in order.
 
@@ -62,25 +108,23 @@ def _include_targets(source: str) -> list[str]:
     a source the render's syntax refusal lands first, so the fingerprint
     never becomes the thing that has to judge it. A dynamic load
     (``{% include name %}``, an extends of a variable) names no constant the
-    chain could resolve and contributes nothing.
+    chain could resolve and contributes nothing; :func:`has_dynamic_include`
+    is the save gate's refusal of that same source.
     """
-    try:
-        tree = parse_source(source)
-    except TemplateSyntaxError:
-        return []
-    names: list[str] = []
-    for node in tree.find_all(_LOAD_NODES):
-        # Every node in the set carries ``template``; jinja2's own annotations
-        # do not say so, hence the getattr and the declared type.
-        template: nodes.Node | None = getattr(node, "template", None)
-        if isinstance(template, nodes.Const) and isinstance(template.value, str):
-            names.append(template.value)
-        elif isinstance(template, nodes.List | nodes.Tuple):
-            for item in template.items:
-                if isinstance(item, nodes.Const) and isinstance(item.value, str):
-                    names.append(item.value)
-                    break  # the loader's only candidate: the first name
-    return names
+    return [name for site in _load_sites(source) for name in site.names]
+
+
+def has_dynamic_include(source: str) -> bool:
+    """Whether any load site names a target that is not a static constant.
+
+    The save gate refuses such a source: :func:`_include_targets` captures
+    only constant targets, so a computed target would be absent from the
+    snapshot and fingerprint while the render still resolved it through the
+    live chain. The load-node set and AST parse are the fingerprint's own
+    (:func:`_load_sites`); a source that cannot parse answers ``False``
+    because the render's ``syntax`` refusal lands first.
+    """
+    return any(site.dynamic for site in _load_sites(source))
 
 
 async def _closure_pairs(

@@ -67,6 +67,7 @@ from app.kernel.prompts import (
     PromptRenderError,
     PromptSpec,
     get_registry,
+    has_dynamic_include,
     referenced_names,
     render_source,
 )
@@ -85,6 +86,7 @@ REFUSAL_REASONS: Final[tuple[str, ...]] = (
     "unknown-novel",
     "contract",
     "revision-scope",
+    "dynamic-include",
 )
 """The gate's own refusals, beside the render's vocabulary (``REASONS``)."""
 
@@ -186,6 +188,16 @@ class PromptRefusedError(DomainError, ValueError):
         if self.name is not None:
             body["name"] = self.name
         return body
+
+
+def _refuse_dynamic_includes(content: str) -> None:
+    """Refuse a computed load target by name: the fingerprint cannot cover it."""
+    if has_dynamic_include(content):
+        raise PromptRefusedError(
+            "dynamic-include",
+            "every include target must be a literal prompt key or a list of literal "
+            "keys; a computed target cannot be fingerprinted",
+        )
 
 
 def _bundled_include(name: str) -> str:
@@ -387,11 +399,15 @@ class PromptService:
         is the contract the gate checks.
 
         The unknown key is the 404; ``novel_id`` is checked for scope and
-        ownership; the content renders through the sandbox at sample scope —
-        includes resolving to the saved content for this key, to the bundled
-        templates for the others — and the key's contract runs over the
-        render. Every refusal is a :class:`PromptRefusedError` the router
-        answers with a 422 naming the reason.
+        ownership; every load target must be a static constant string (or a
+        list of constant strings) — a computed target would be absent from
+        the snapshot/fingerprint while rendering live (Rule 7), so it is
+        refused ``dynamic-include``. The content then renders through the
+        sandbox at sample scope — includes resolving to the saved content for
+        this key, to the bundled templates for the others — and the key's
+        contract runs over the render. Every refusal is a
+        :class:`PromptRefusedError` the router answers with a 422 naming the
+        reason.
         """
         spec = self._spec(key)
         self._refuse_scope(spec, novel_id, series_id)
@@ -399,6 +415,7 @@ class PromptService:
             await self._require_novel(novel_id)
         if series_id is not None:
             await self._require_series(series_id)
+        _refuse_dynamic_includes(content)
 
         def include(name: str) -> str:
             # The chain at sample scope: this key's chain resolves to the
@@ -693,6 +710,7 @@ class PromptService:
             source = row.content if row is not None else spec.template
         else:
             source = content
+        _refuse_dynamic_includes(source)
 
         def include(name: str) -> str:
             # The gate's chain at sample scope: the source under preview for

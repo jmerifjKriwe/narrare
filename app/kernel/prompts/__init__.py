@@ -9,7 +9,11 @@ following. Later work docks the five bundled prompts and the user-facing
 overrides onto this; nothing else enters here.
 """
 
-from app.kernel.prompts.fingerprint import prompt_fingerprint, prompt_sources
+from app.kernel.prompts.fingerprint import (
+    has_dynamic_include,
+    prompt_fingerprint,
+    prompt_sources,
+)
 from app.kernel.prompts.registry import (
     REASONS,
     AssembledContext,
@@ -44,6 +48,7 @@ __all__ = [
     "PromptRenderError",
     "PromptSpec",
     "get_registry",
+    "has_dynamic_include",
     "parse_source",
     "prompt_fingerprint",
     "prompt_sources",
