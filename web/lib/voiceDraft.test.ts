@@ -10,7 +10,7 @@ import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { createElement, useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { listOf, useVoiceDraft, type VoiceDraftSource } from "./voiceDraft";
+import { listOf, normalizeStamp, useVoiceDraft, type VoiceDraftSource } from "./voiceDraft";
 
 type Row = { diction: string | null; catchphrases: string[]; tense: string | null };
 type F = { diction: string; catchphrases: string; tense: string };
@@ -445,5 +445,29 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.fields).toEqual(toFields(V1));
     expect(hook.result.current.baseline).toEqual(toFields(V1));
     expect(hook.result.current.dirty).toBe(false);
+  });
+});
+
+describe("normalizeStamp", () => {
+  it("pads a whole-second stamp to microseconds and keeps the zone", () => {
+    expect(normalizeStamp("2026-01-01T12:00:00Z")).toBe("2026-01-01T12:00:00.000000Z");
+    expect(normalizeStamp("2026-01-01T12:00:00+02:00")).toBe(
+      "2026-01-01T12:00:00.000000+02:00",
+    );
+  });
+
+  it("pads a short fraction and truncates beyond six digits", () => {
+    expect(normalizeStamp("2026-01-01T12:00:00.1Z")).toBe("2026-01-01T12:00:00.100000Z");
+    expect(normalizeStamp("2026-01-01T12:00:00.1+02:00")).toBe(
+      "2026-01-01T12:00:00.100000+02:00",
+    );
+    expect(normalizeStamp("2026-01-01T12:00:00.123456789Z")).toBe(
+      "2026-01-01T12:00:00.123456Z",
+    );
+  });
+
+  it("passes the empty and non-ISO stamps through unchanged", () => {
+    expect(normalizeStamp("")).toBe("");
+    expect(normalizeStamp("not-a-stamp")).toBe("not-a-stamp");
   });
 });
