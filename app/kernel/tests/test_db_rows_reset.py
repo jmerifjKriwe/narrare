@@ -48,3 +48,31 @@ async def test_guarded_reset_fails_closed_on_its_own_db_and_ignores_other_databa
     finally:
         await holder.dispose()
         await other.dispose()
+
+
+async def test_lock_bounded_reset_fails_fast_on_a_conflicting_transaction() -> None:
+    if stack_support.ATTACH:
+        pytest.skip("the reset proof requires disposable databases")
+    database = testsupport.test_database("narrare_test_reset_bounded")
+    testsupport.ensure_database(database)
+    engine = create_async_engine(testsupport.url_for(database))
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("CREATE TABLE reset_probe (id integer)"))
+            await connection.execute(text("INSERT INTO reset_probe VALUES (42)"))
+    finally:
+        await engine.dispose()
+
+    holder = create_async_engine(testsupport.url_for(database))
+    try:
+        async with holder.connect() as busy:
+            # A real AccessShareLock, kept until the transaction ends.
+            assert await busy.scalar(text("SELECT id FROM reset_probe")) == 42
+            with pytest.raises(Exception) as excinfo:
+                await asyncio.to_thread(db_rows.reset, database, lock_timeout="100ms")
+            assert stack_support._is_lock_conflict(excinfo.value)  # pyright: ignore[reportPrivateUsage]
+            assert await busy.scalar(text("SELECT id FROM reset_probe")) == 42
+        await asyncio.to_thread(db_rows.reset, database, lock_timeout="100ms")
+        assert db_rows.rows(database, "SELECT id FROM reset_probe") == []
+    finally:
+        await holder.dispose()

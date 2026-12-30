@@ -3,6 +3,7 @@
 import socket
 from collections.abc import Callable  # noqa: TC003
 from subprocess import Popen
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
@@ -15,11 +16,20 @@ from app.kernel.testing import stack as stack_support
 from app.kernel.testing.stack import Stack
 
 
+class _LockConflictError(Exception):
+    """A reset failure shaped like a Postgres lock conflict."""
+
+    def __init__(self, sqlstate: str = "55P03") -> None:
+        super().__init__("lock conflict")
+        self.orig = SimpleNamespace(sqlstate=sqlstate)
+
+
 @pytest.fixture
 def writing_reset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[Callable[[str], Stack], Stack, list[str]]:
     old_api = Mock(spec=Popen, pid=111)
+    old_api.poll.return_value = None
     new_api = Mock(spec=Popen, pid=222)
     owned = Stack(
         environment={"NARRE_DATABASE_URL": testsupport.url_for(conftest.DATABASE)},
@@ -48,9 +58,16 @@ def writing_reset(
         assert process is new_api
         events.append("ready")
 
-    def reset(database: str, *, wait_for_clients: bool = False) -> None:
+    def reset(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
         assert database == conftest.DATABASE
-        events.append("drained reset" if wait_for_clients else "legacy reset")
+        if wait_for_clients:
+            events.append("drained reset")
+        elif lock_timeout is not None:
+            events.append("guarded reset")
+        else:
+            events.append("legacy reset")
 
     def setup() -> dict[str, str]:
         events.append("setup")
@@ -69,7 +86,6 @@ def writing_reset(
     monkeypatch.setattr(stack_support, "_spawn_api", restart)
     monkeypatch.setattr(stack_support, "_wait_for", ready)
     monkeypatch.setattr(db_rows, "reset", reset)
-    monkeypatch.setattr(conftest, "reset", reset)
     monkeypatch.setattr(conftest, "ATTACH", False)
     monkeypatch.setattr(conftest, "complete_setup", setup)
     monkeypatch.setattr(conftest, "delete_novel", delete)
@@ -89,14 +105,85 @@ def writing_reset(
         ("uninstalled", []),
     ],
 )
-def test_writing_resets_only_between_owned_api_processes(
+def test_writing_resets_on_the_live_stack_fast_path(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     fixture: str,
     after_ready: list[str],
 ) -> None:
     run, owned, events = writing_reset
     assert run(fixture) is owned
-    assert events == ["stop:111", "drained reset", "spawn", "ready", *after_ready]
+    assert events == ["guarded reset", *after_ready]
+
+
+def test_writing_restarts_a_dead_api_instead_of_the_fast_path(
+    writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, owned, events = writing_reset
+    assert owned.api is not None
+    cast("Mock", owned.api).poll.return_value = 1
+
+    def reset(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == conftest.DATABASE
+        assert lock_timeout is None, "fast path must not run with a dead API"
+        assert wait_for_clients
+        events.append("drained reset")
+
+    monkeypatch.setattr(db_rows, "reset", reset)
+    assert run("installed") is owned
+    assert events == ["stop:111", "drained reset", "spawn", "ready", "setup", "delete"]
+
+
+@pytest.mark.parametrize("sqlstate", ["55P03", "40P01"])
+def test_writing_falls_back_to_the_guarded_restart_on_a_lock_conflict(
+    writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    sqlstate: str,
+) -> None:
+    run, owned, events = writing_reset
+
+    def reset(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == conftest.DATABASE
+        if lock_timeout is not None:
+            events.append("guarded reset")
+            raise _LockConflictError(sqlstate)
+        assert wait_for_clients
+        events.append("drained reset")
+
+    monkeypatch.setattr(db_rows, "reset", reset)
+    assert run("installed") is owned
+    assert events == [
+        "guarded reset",
+        "stop:111",
+        "drained reset",
+        "spawn",
+        "ready",
+        "setup",
+        "delete",
+    ]
+
+
+def test_writing_propagates_a_non_lock_reset_error_without_stopping_the_api(
+    writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _, events = writing_reset
+
+    def broken(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == conftest.DATABASE
+        assert lock_timeout is not None
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(db_rows, "reset", broken)
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        run("installed")
+    assert events == []
 
 
 def test_writing_keeps_the_attached_fixture_path(
@@ -121,6 +208,15 @@ def test_writing_does_not_reset_if_the_api_group_survives(
         events.append(f"stop:{process.pid}")
         raise RuntimeError("API process group still running")
 
+    def conflict(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == conftest.DATABASE
+        if lock_timeout is None:
+            raise AssertionError("fallback reset must not run after a failed stop")
+        raise _LockConflictError()
+
+    monkeypatch.setattr(db_rows, "reset", conflict)
     monkeypatch.setattr(stack_support, "_stop", still_running)
     with pytest.raises(RuntimeError, match="still running"):
         run("installed")
@@ -143,13 +239,16 @@ def test_writing_does_not_start_or_install_when_reset_fails(
 ) -> None:
     run, _, events = writing_reset
 
-    def blocked(database: str, *, wait_for_clients: bool = False) -> None:
+    def blocked(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
         assert database == conftest.DATABASE
+        if lock_timeout is not None:
+            raise _LockConflictError()
         assert wait_for_clients
         raise RuntimeError("clients did not drain")
 
     monkeypatch.setattr(db_rows, "reset", blocked)
-    monkeypatch.setattr(conftest, "reset", blocked)
     with pytest.raises(RuntimeError, match="clients did not drain"):
         run("installed")
     assert events == ["stop:111"]
@@ -161,9 +260,19 @@ def test_writing_stops_the_replacement_if_readiness_fails(
 ) -> None:
     run, _, events = writing_reset
 
+    def conflict_then_drain(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == conftest.DATABASE
+        if lock_timeout is not None:
+            raise _LockConflictError()
+        assert wait_for_clients
+        events.append("drained reset")
+
     def unavailable(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("replacement never ready")
 
+    monkeypatch.setattr(db_rows, "reset", conflict_then_drain)
     monkeypatch.setattr(stack_support, "_wait_for", unavailable)
     with pytest.raises(RuntimeError, match="replacement never ready"):
         run("installed")
@@ -181,8 +290,13 @@ def test_writing_cannot_take_a_foreign_listener_for_its_replacement(
         port = foreign.getsockname()[1]
         monkeypatch.setattr(stack_support, "API_PORT", port)
 
-        def finish_reset(database: str, *, wait_for_clients: bool = False) -> None:
-            assert database and wait_for_clients
+        def finish_reset(
+            database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+        ) -> None:
+            assert database
+            if lock_timeout is not None:
+                raise _LockConflictError()
+            assert wait_for_clients
             foreign.listen()
             events.append("foreign listening")
 
@@ -204,8 +318,13 @@ def test_refused_reset_cannot_rebuild_the_owned_db_even_after_a_cache_handover(
     key = stack_support._cache_key("writing", None, False)  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(stack_support, "_CAPABILITY_STACKS", {key: owned})
 
-    def refuse(database: str, *, wait_for_clients: bool = False) -> None:
-        assert database == owned.database and wait_for_clients
+    def refuse(
+        database: str, *, wait_for_clients: bool = False, lock_timeout: str | None = None
+    ) -> None:
+        assert database == owned.database
+        if lock_timeout is not None:
+            raise _LockConflictError()
+        assert wait_for_clients
         raise RuntimeError("clients did not drain")
 
     rebuild = Mock()

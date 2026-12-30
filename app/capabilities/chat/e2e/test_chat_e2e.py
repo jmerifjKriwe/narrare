@@ -360,7 +360,7 @@ def test_a_markerless_local_stream_keeps_its_partial_and_fails_coded(
     stack: Stack,
 ) -> None:
     """A stand-in closing without [DONE] streams its deltas, then provider-error; no done."""
-    install_instance()
+    install_instance(stack)
     token = uuid4().hex[:8]
     passage = f"Der Leuchtturmwaerter zaehlte {token} Boote im Hafen."
     question = f"Wo zaehlte der Leuchtturmwaerter die {token} Boote?"
@@ -396,7 +396,7 @@ def test_an_endless_standin_stream_times_out_coded_without_done(
     stack: Stack,
 ) -> None:
     """An endless stand-in is bounded by request_timeout: coded error, no done, booked once."""
-    install_instance()
+    install_instance(stack)
     token = uuid4().hex[:8]
     passage = f"Der Leuchtturmwaerter zaehlte {token} Boote im Hafen."
     question = f"Wo zaehlte der Leuchtturmwaerter die {token} Boote?"

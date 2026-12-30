@@ -32,7 +32,6 @@ import pytest
 
 from app.capabilities.knowledge.e2e.helpers import DATABASE, complete_setup, delete_novel
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
 from app.kernel.testing.vendor import FilesVendor, files_vendor
 
@@ -80,7 +79,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists) and the population is the
     test's own to seed.
     """
-    reset(DATABASE)
+    stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
@@ -149,7 +148,7 @@ def catalog_stack(catalog_vendor: FilesVendor, catalog_model_dir: Path) -> Itera
 def installed_catalog(catalog_stack: Stack) -> Stack:
     """Every generation-leg test starts on a freshly installed, empty
     instance of the catalog stack — the ``installed`` walk on its own stack."""
-    reset(DATABASE)
+    catalog_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return catalog_stack

@@ -25,7 +25,6 @@ import pytest
 
 from app.capabilities.writing.e2e.helpers import DATABASE, complete_setup, delete_novel
 from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
 
 
@@ -69,14 +68,6 @@ def bare_stack() -> Iterator[Stack]:
     yield running
 
 
-def _reset_database(stack: Stack) -> None:
-    if ATTACH:
-        reset(DATABASE)
-    else:
-        # Leftover requests from the previous page can deadlock with TRUNCATE.
-        stack.reset_database()
-
-
 @pytest.fixture
 def installed(stack: Stack) -> Stack:
     """Every shelf test starts on a freshly installed, empty shelf.
@@ -85,7 +76,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists, carrying the atelier's four
     answers setup wrote) and the shelf's population is the test's own to seed.
     """
-    _reset_database(stack)
+    stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
@@ -98,7 +89,7 @@ def installed_with_atelier(stack: Stack) -> Stack:
     face of the new-book dialog (spec 7) reads its answers from the user row
     setup wrote in the same transaction. The population is exactly the setup
     book; the test seeds nothing else."""
-    _reset_database(stack)
+    stack.reset_database()
     complete_setup()
     return stack
 
@@ -106,5 +97,5 @@ def installed_with_atelier(stack: Stack) -> Stack:
 @pytest.fixture
 def uninstalled(stack: Stack) -> Stack:
     """The suite instance's second face: emptied, nobody has set up yet."""
-    _reset_database(stack)
+    stack.reset_database()
     return stack
