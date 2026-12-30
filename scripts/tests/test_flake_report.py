@@ -408,6 +408,128 @@ def test_evaluate_run_fetches_final_attempt_jobs_for_a_rerun() -> None:
     ]
 
 
+def test_evaluate_run_walks_intermediates_for_partial_rerun_recoveries() -> None:
+    calls: list[str] = []
+
+    def fake_api(endpoint: str) -> object:
+        calls.append(endpoint)
+        if endpoint == "repos/owner/repo/actions/runs/20":
+            return _response_run_detail(3)
+        if endpoint.endswith("/runs/20/attempts/1/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("job-a", "failure"),
+                    _response_job("job-b", "failure"),
+                ]
+            }
+        if endpoint.endswith("/runs/20/attempts/2/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("job-a", "success"),
+                    _response_job("job-b", "failure"),
+                ]
+            }
+        if endpoint.endswith("/runs/20/attempts/3/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-b", "success")]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    evaluation = evaluate_run("owner/repo", 20, fake_api)
+
+    assert [(result.name, result.outcome) for result in evaluation.results] == [
+        ("job-a", "recovered"),
+        ("job-b", "recovered"),
+    ]
+    assert all(result.outcome != "fail_final" for result in evaluation.results)
+    assert calls == [
+        "repos/owner/repo/actions/runs/20",
+        "repos/owner/repo/actions/runs/20/attempts/1/jobs?per_page=100&page=1",
+        "repos/owner/repo/actions/runs/20/attempts/3/jobs?per_page=100&page=1",
+        "repos/owner/repo/actions/runs/20/attempts/2/jobs?per_page=100&page=1",
+    ]
+
+
+def test_evaluate_run_latest_full_rerun_failure_supersedes_intermediate_success() -> None:
+    calls: list[str] = []
+
+    def fake_api(endpoint: str) -> object:
+        calls.append(endpoint)
+        if endpoint == "repos/owner/repo/actions/runs/21":
+            return _response_run_detail(3)
+        if endpoint.endswith("/attempts/1/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "failure")]}
+        if endpoint.endswith("/attempts/3/jobs?per_page=100&page=1"):
+            # Full rerun includes job-a again and it fails; attempt 2's
+            # success is superseded, and no intermediate fetch is needed.
+            return {"jobs": [_response_job("job-a", "failure")]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    evaluation = evaluate_run("owner/repo", 21, fake_api)
+
+    assert evaluation.results == (JobResult("job-a", "fail_final", None),)
+    assert calls == [
+        "repos/owner/repo/actions/runs/21",
+        "repos/owner/repo/actions/runs/21/attempts/1/jobs?per_page=100&page=1",
+        "repos/owner/repo/actions/runs/21/attempts/3/jobs?per_page=100&page=1",
+    ]
+
+
+def test_evaluate_run_job_never_reappearing_is_fail_final() -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint == "repos/owner/repo/actions/runs/22":
+            return _response_run_detail(3)
+        if endpoint.endswith("/attempts/1/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("job-a", "failure"),
+                    _response_job("job-c", "failure"),
+                ]
+            }
+        if endpoint.endswith("/attempts/3/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "success")]}
+        if endpoint.endswith("/attempts/2/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "success")]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    evaluation = evaluate_run("owner/repo", 22, fake_api)
+
+    assert [(result.name, result.outcome) for result in evaluation.results] == [
+        ("job-a", "recovered"),
+        ("job-c", "fail_final"),
+    ]
+
+
+def test_evaluate_run_intermediate_non_success_latest_is_fail_final() -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint == "repos/owner/repo/actions/runs/23":
+            return _response_run_detail(3)
+        if endpoint.endswith("/attempts/1/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "failure")]}
+        if endpoint.endswith("/attempts/3/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-b", "success")]}
+        if endpoint.endswith("/attempts/2/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "skipped")]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    evaluation = evaluate_run("owner/repo", 23, fake_api)
+
+    assert evaluation.results == (JobResult("job-a", "fail_final", None),)
+
+
+def test_classify_attempt_uses_latest_intermediate_conclusion_in_order() -> None:
+    first = [JobAttempt("job-a", "failure")]
+    attempt2 = [JobAttempt("job-a", "success")]
+    attempt3 = [JobAttempt("job-a", "failure")]
+    final = [JobAttempt("job-b", "success")]
+
+    results = classify_attempt(
+        first,
+        final,
+        intermediate_attempts=[attempt2, attempt3],
+    )
+
+    assert results == (JobResult("job-a", "fail_final", None),)
+
+
 def test_evaluate_run_rejects_empty_attempt_one_jobs() -> None:
     def fake_api(endpoint: str) -> object:
         if endpoint.endswith("/runs/12"):
@@ -596,6 +718,38 @@ def test_collect_report_rechecks_run_exclusions_in_detail_response(
     else:
         assert report.runs_in_progress == 1
         assert report.runs_cancelled == 0
+
+
+def test_collect_report_records_duplicate_job_name_in_intermediate_as_run_error() -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint.endswith("/workflows/ci.yml/runs?per_page=100&page=1"):
+            return {
+                "workflow_runs": [
+                    {"id": 1, "status": "completed", "conclusion": "success"},
+                ]
+            }
+        if endpoint == "repos/owner/repo/actions/runs/1":
+            return _response_run_detail(3)
+        if endpoint.endswith("/runs/1/attempts/1/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-a", "failure")]}
+        if endpoint.endswith("/runs/1/attempts/3/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("job-b", "success")]}
+        if endpoint.endswith("/runs/1/attempts/2/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("job-a", "success"),
+                    _response_job("job-a", "failure"),
+                ]
+            }
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    report = collect_report("owner/repo", limit=1, api=fake_api)
+
+    assert report.runs_analyzed == 0
+    assert report.runs_errored == 1
+    assert report.errors == (RunError(run_id=1, message="duplicate job name 'job-a' in attempt 2"),)
+    assert report.jobs == ()
+    assert report_totals(report).attempts == 0
 
 
 def test_collect_report_records_duplicate_job_name_as_run_error_and_excludes_totals() -> None:

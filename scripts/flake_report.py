@@ -3,17 +3,26 @@
 The flake baseline (scripts/flake_baseline.py) freezes workarounds already in
 the tree. This report answers the second question: is the first-attempt flake
 rate actually sinking? A rerun hides a flake behind a green final check, so
-each sampled run is inspected at attempt 1 and at its final attempt. Jobs are
-classified by name (the check name GitHub reports, e.g. `tests / tests (1)` or
+each sampled run is inspected at attempt 1 and, for first-attempt failures,
+across later attempts as needed. Jobs are classified by name (the check name
+GitHub reports, e.g. `tests / tests (1)` or
 `e2e-suites (writing, 1, 4) / e2e`):
 
 - first-attempt-pass — attempt 1 succeeded;
-- first-attempt-fail-recovered — attempt 1 failed and the same job succeeded on
-  a later attempt (a rerun hid the failure, so it is NOT counted as a pass);
-- first-attempt-fail-final — attempt 1 failed and the job did not succeed on
-  the final attempt (or is absent from it);
+- first-attempt-fail-recovered — attempt 1 failed and the job's LATEST
+  available result across later attempts (2..final) is `success` (a rerun hid
+  the failure, so it is NOT counted as a pass);
+- first-attempt-fail-final — attempt 1 failed and its latest available later
+  result is not `success` (including an intermediate `cancelled`/`skipped`
+  conclusion) or the job never reappears in any later attempt;
 - excluded — attempt 1 was cancelled or skipped (these never enter the
   denominator; counts are shown separately).
+
+Latest-available semantics: for each job, the result at the highest-numbered
+later attempt in which that job appears wins. A partial (failed-jobs-only)
+rerun can omit a job that already succeeded, so an attempt-2 success absent
+from attempt 3 stays `recovered`; a full rerun that includes the job again
+and fails it supersedes that success and yields `fail-final`.
 
 Per job the denominator is `attempts = pass + recovered + fail-final` and the
 first-attempt flake rate is `(recovered + fail-final) / attempts`. v1 is
@@ -30,8 +39,9 @@ Edge cases:
 - runs still in progress (or queued) are skipped and counted;
 - runs whose final conclusion is `cancelled` (superseded PR runs stopped by
   `concurrency`) are excluded from denominators and counted;
-- duplicate job names within one attempt are rejected as a per-run error
-  rather than matched in an order-dependent way;
+- duplicate job names within one attempt (including intermediate attempts)
+  are rejected as a per-run error rather than matched in an order-dependent
+  way;
 - duplicate run ids across pagination pages are skipped so a shifted page
   boundary cannot select or analyze the same run twice;
 - the run detail response is rechecked before classifying: a run that is no
@@ -46,6 +56,11 @@ Edge cases:
   skipped cancelled/in-progress entries do not shrink the sample.
 - when a run has `run_attempt == 1`, the attempt-1 jobs are also its final
   jobs, so they are reused rather than fetched twice.
+- intermediate attempts (2..final-1) are fetched only when at least one
+  attempt-1 failure job is absent from the final attempt; in that case every
+  intermediate is walked in order because a later full rerun can supersede an
+  earlier intermediate success. Runs whose final attempt already contains every
+  attempt-1 failure job skip intermediate fetches.
 - a zero-attempt job or total has no measurable rate: the table shows `n/a`
   and JSON carries `null`.
 - `--repo` falls back to `GH_REPO`, else resolves once via
@@ -281,15 +296,20 @@ def parse_job_attempt(raw: object) -> JobAttempt:
     )
 
 
-def classify_job(name: str, first_conclusion: str, final_conclusion: str | None) -> JobResult:
-    """Classify one attempt-1 job given its first and final conclusions."""
+def _is_first_attempt_failure(conclusion: str) -> bool:
+    normalized = conclusion.strip().lower()
+    return normalized != "success" and normalized not in EXCLUDED_CONCLUSIONS
+
+
+def classify_job(name: str, first_conclusion: str, latest_conclusion: str | None) -> JobResult:
+    """Classify one attempt-1 job given its first and latest later conclusion."""
     first = first_conclusion.strip().lower()
-    final = final_conclusion.strip().lower() if final_conclusion is not None else None
+    latest = latest_conclusion.strip().lower() if latest_conclusion is not None else None
     if first == "success":
         return JobResult(name=name, outcome=OUTCOME_PASS)
     if first in EXCLUDED_CONCLUSIONS:
         return JobResult(name=name, outcome=OUTCOME_EXCLUDED, excluded_reason=first)
-    if final == "success":
+    if latest == "success":
         return JobResult(name=name, outcome=OUTCOME_RECOVERED)
     return JobResult(name=name, outcome=OUTCOME_FAIL_FINAL)
 
@@ -307,19 +327,26 @@ def _unique_job_names(jobs: Sequence[JobAttempt], label: str) -> dict[str, str]:
 def classify_attempt(
     first_jobs: Sequence[JobAttempt],
     final_jobs: Sequence[JobAttempt],
+    *,
+    intermediate_attempts: Sequence[Sequence[JobAttempt]] = (),
 ) -> tuple[JobResult, ...]:
-    """Classify every attempt-1 job against the final attempt's jobs by name.
+    """Classify every attempt-1 job against the latest available later result.
 
-    Duplicate job names within either attempt are rejected: matching by name
-    would otherwise be order-dependent. Jobs that exist only in the final
-    attempt (for example a job added on a rerun) have no first attempt to
-    measure and are ignored. An attempt-1 failure absent from the final
-    attempt did not recover and is fail-final.
+    `intermediate_attempts` are attempts 2..final-1 in order; `final_jobs` is
+    the final attempt. Each job's latest available later conclusion is the one
+    at the highest-numbered attempt in which it appears (attempt-1 failures
+    absent from all later attempts stay without a later result and are
+    fail-final). Duplicate job names within any attempt are rejected: matching
+    by name would otherwise be order-dependent. Jobs that exist only in later
+    attempts have no first attempt to measure and are ignored.
     """
     first_by_name = _unique_job_names(first_jobs, "attempt 1")
-    final_by_name = _unique_job_names(final_jobs, "final attempt")
+    latest_by_name: dict[str, str] = {}
+    for attempt_number, jobs in enumerate(intermediate_attempts, start=2):
+        latest_by_name.update(_unique_job_names(jobs, f"attempt {attempt_number}"))
+    latest_by_name.update(_unique_job_names(final_jobs, "final attempt"))
     return tuple(
-        classify_job(name, conclusion, final_by_name.get(name))
+        classify_job(name, conclusion, latest_by_name.get(name))
         for name, conclusion in first_by_name.items()
     )
 
@@ -519,7 +546,7 @@ def evaluate_run(
     run_id: int,
     api: Callable[[str], object] | None = None,
 ) -> RunEvaluation:
-    """Fetch attempt 1 and the final attempt's jobs and classify the run."""
+    """Fetch attempt 1, the final attempt and needed intermediates; classify."""
     call = api if api is not None else _gh_api
     detail = fetch_run_detail(repo, run_id, call)
     if detail.status != "completed":
@@ -532,9 +559,27 @@ def evaluate_run(
         raise ReportError(f"attempt 1 of run {run_id} has no jobs")
     if final_attempt == 1:
         final_jobs = first_jobs
+        intermediate_attempts: list[list[JobAttempt]] = []
     else:
         final_jobs = fetch_attempt_jobs(repo, run_id, final_attempt, call)
-    return RunEvaluation(run_id=run_id, results=classify_attempt(first_jobs, final_jobs))
+        first_by_name = _unique_job_names(first_jobs, "attempt 1")
+        final_by_name = _unique_job_names(final_jobs, "final attempt")
+        needs_intermediates = any(
+            _is_first_attempt_failure(conclusion) and name not in final_by_name
+            for name, conclusion in first_by_name.items()
+        )
+        intermediate_attempts = []
+        if needs_intermediates:
+            for attempt in range(2, final_attempt):
+                intermediate_attempts.append(fetch_attempt_jobs(repo, run_id, attempt, call))
+    return RunEvaluation(
+        run_id=run_id,
+        results=classify_attempt(
+            first_jobs,
+            final_jobs,
+            intermediate_attempts=intermediate_attempts,
+        ),
+    )
 
 
 def _gh_repo_slug() -> str:
