@@ -19,12 +19,12 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _BOM = "\ufeff"
 # GitHub Actions job logs prefix each line with an RFC3339 UTC timestamp.
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+")
-# The node id tail is captured greedily to the line end: the old lazy
-# ".+?" plus trailing "\s*" gave the regex engine overlapping whitespace
-# quantifiers (SonarCloud python:S8786). Only the spec file before the first
-# "::" is read, so the tail's exact shape is irrelevant to the caller.
+# Only the spec file before the first "::" is consumed. The negated class
+# stops at that colon, so the pattern carries no overlapping tail
+# quantifier for SonarCloud python:S8786; the test id (which may contain
+# spaces and further "::" for class nodes) is intentionally not matched.
 _DURATION_LINE = re.compile(
-    r"^\s*(?P<seconds>\d+(?:\.\d+)?)s\s+(?:setup|call|teardown)\s+(?P<nodeid>\S+::\S.*)$"
+    r"^\s*(?P<seconds>\d+(?:\.\d+)?)s\s+(?:setup|call|teardown)\s+(?P<path>[^\s:]+)::"
 )
 
 
@@ -42,7 +42,7 @@ def parse_durations(log: str) -> dict[str, float]:
         match = _DURATION_LINE.match(line)
         if match is None:
             continue
-        path = match.group("nodeid").split("::", 1)[0]
+        path = match.group("path")
         totals[path] = totals.get(path, 0.0) + float(match.group("seconds"))
     return dict(sorted(totals.items()))
 
