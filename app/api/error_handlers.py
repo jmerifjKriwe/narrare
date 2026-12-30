@@ -14,6 +14,8 @@ cleartext. The validation handler keeps the default wire shape and every
 (``_SECRET_FIELDS``).
 """
 
+import json
+import re
 from typing import TYPE_CHECKING, cast
 
 from fastapi.encoders import jsonable_encoder
@@ -33,6 +35,53 @@ _SECRET_FIELDS = frozenset({"api_key"})
 is the only secret-bearing field across the capability schemas (setup's
 connection halves and the settings provider/embedding payloads); display
 masks (``api_key_hint``, ``api_key_mask``) are not secrets."""
+
+_QUOTED_API_KEY = re.compile(
+    r'(?P<prefix>(?P<keyquote>["\'])api_key(?P=keyquote)\s*:\s*(?P<valquote>["\']))'
+    r"(?:\\.|(?!(?P=valquote)).)*(?P=valquote)"
+)
+"""A quoted JSON-ish ``"api_key" : "value"`` assignment inside plain text."""
+
+_ASSIGNED_API_KEY = re.compile(
+    r"(?P<prefix>\bapi_key\s*=\s*)"
+    r"(?:(?P<quote>[\"'])(?:\\.|(?!(?P=quote)).)*(?P=quote)|[^\s&,;}\]]+)"
+)
+"""An unquoted ``api_key=value`` assignment inside plain text."""
+
+
+def _redact_string(value: str) -> str:
+    """Redact api_key values embedded in a string input.
+
+    A valid JSON object/array is structurally redacted and re-serialized only
+    when something changed, so an ordinary non-secret string passes through
+    byte-identical. Unparseable strings fall back to narrow assignment regexes.
+    """
+    stripped = value.strip()
+    if stripped.startswith(("{", "[")):
+        try:
+            parsed: object = json.loads(value)
+        except json.JSONDecodeError:
+            pass
+        else:
+            if isinstance(parsed, (dict, list)):
+                container = cast("dict[object, object] | list[object]", parsed)
+                redacted = _redact_secrets(container)
+                if redacted != container:
+                    return json.dumps(redacted, ensure_ascii=False)
+                return value
+    value = _QUOTED_API_KEY.sub(
+        lambda match: match.group("prefix") + _REDACTED + match.group("valquote"),
+        value,
+    )
+    return _ASSIGNED_API_KEY.sub(
+        lambda match: (
+            match.group("prefix")
+            + (match.group("quote") or "")
+            + _REDACTED
+            + (match.group("quote") or "")
+        ),
+        value,
+    )
 
 
 def _redact_secrets(value: object) -> object:
@@ -55,6 +104,15 @@ def _redact_secrets(value: object) -> object:
     if isinstance(value, tuple):
         tupled = cast("tuple[object, ...]", value)
         return tuple(_redact_secrets(item) for item in tupled)
+    if isinstance(value, str):
+        return _redact_string(value)
+    if isinstance(value, bytes):
+        try:
+            decoded = value.decode("utf-8")
+        except UnicodeDecodeError:
+            return value
+        redacted = _redact_string(decoded)
+        return redacted if redacted != decoded else value
     return value
 
 

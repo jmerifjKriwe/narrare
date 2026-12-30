@@ -361,6 +361,61 @@ def test_a_missing_required_api_key_body_keeps_its_body_input() -> None:
     assert item["input"] == {"connection": {"api_key": "[redacted]"}}
 
 
+def test_a_raw_text_string_input_redacts_embedded_api_keys() -> None:
+    """A text/plain body reaches validation as a raw string and is redacted."""
+    response = TestClient(_app()).post(
+        "/validate",
+        content='{"api_key":"sk-text-secret"}',
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 422
+    assert "sk-text-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert item["loc"] == ["body"]
+    assert "input" in item
+    assert item["input"] == '{"api_key": "[redacted]"}'
+
+
+def test_a_json_string_body_redacts_embedded_api_keys() -> None:
+    """A JSON-string body carrying a JSON object redacts its api_key."""
+    response = TestClient(_app()).post("/validate", json='{"api_key":"sk-string-secret"}')
+    assert response.status_code == 422
+    assert "sk-string-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert item["loc"] == ["body"]
+    assert "input" in item
+    assert item["input"] == '{"api_key": "[redacted]"}'
+
+
+def test_an_unparseable_string_input_redacts_api_key_assignments() -> None:
+    """The narrow regex fallback covers api_key=value forms."""
+    response = TestClient(_app()).post(
+        "/validate",
+        content="api_key=sk-assignment-secret&title=x",
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 422
+    assert "sk-assignment-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert "input" in item
+    assert item["input"] == "api_key=[redacted]&title=x"
+
+
+def test_a_non_secret_string_input_passes_through_byte_identical() -> None:
+    """Text and JSON-like strings without secrets keep their exact bytes."""
+    client = TestClient(_app())
+    for raw in ("Der Nebel", '{ "title" : "Der Nebel" }'):
+        response = client.post(
+            "/validate",
+            content=raw,
+            headers={"content-type": "text/plain"},
+        )
+        assert response.status_code == 422
+        item = response.json()["detail"][0]
+        assert "input" in item
+        assert item["input"] == raw
+
+
 def test_an_ordinary_field_error_keeps_its_input_verbatim() -> None:
     """Non-secret validation input is not over-redacted."""
     response = TestClient(_app()).post(
