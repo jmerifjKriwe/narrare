@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from keyring.backend import KeyringBackend
 from keyring.compat import properties
 from keyring.errors import KeyringError, PasswordDeleteError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
 from app.api.main import app
@@ -1245,6 +1245,21 @@ async def _dead_commit(*args: object, **kwargs: object) -> None:
     raise RuntimeError("the commit failed")
 
 
+async def _wait_contender(pid: int, finished: asyncio.Event, *, wait_seconds: float = 10.0) -> None:
+    """Wait until a contender blocked on the row lock or finished its commit."""
+    deadline = asyncio.get_running_loop().time() + wait_seconds
+    async with Session() as probe:
+        while not finished.is_set():
+            blocked = await probe.scalar(
+                text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": pid}
+            )
+            if blocked:
+                return
+            if asyncio.get_running_loop().time() >= deadline:
+                raise AssertionError("contender neither blocked on the row nor finished")
+            await asyncio.sleep(0.01)
+
+
 def _profile(key: str) -> EmbeddingProfileCreate:
     return EmbeddingProfileCreate(name="W", base_url=REMOTE, api_key=key, model="m")
 
@@ -1298,6 +1313,90 @@ async def test_fernet_embedding_create_and_replace_failures_leave_state_unchange
         assert row is not None and row.api_key == original_column
         assert row.api_key_hint == PRIOR_KEY[-4:] and load_key(row.id, row.api_key) == PRIOR_KEY
     assert all(m not in caplog.text + str(raised.value) for m in (PRIOR_KEY, NEW_KEY))
+
+
+async def test_concurrent_profile_key_replacement_keeps_the_winners_key(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two keychain-tier PATCHes of one profile: the loser's failed commit
+    restores the key that matches the committed row under the row lock, not
+    the stale predecessor captured before the winner committed."""
+    monkeypatch.setenv("NARRE_KEYRING", "on")
+    prior_key = "sk-stale-0000"
+    winner_key, loser_key = "sk-winner-1111", "sk-loser-2222"
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(_profile(prior_key))
+        profile_id = created.id
+    assert load_key(profile_id, "") == prior_key
+
+    loser_at_gate = asyncio.Event()
+    loser_release = asyncio.Event()
+    winner_committed = asyncio.Event()
+    winner_pid_ready = asyncio.Event()
+    ids: dict[str, int] = {}
+
+    async def loser() -> str:
+        async with Session() as session:
+            real_flush = session.flush
+
+            async def paused_flush(*args: Any, **kwargs: Any) -> None:
+                loser_at_gate.set()
+                await loser_release.wait()
+                await real_flush(*args, **kwargs)
+
+            async def failing_commit(*args: object, **kwargs: object) -> None:
+                raise RuntimeError("the commit failed")
+
+            monkeypatch.setattr(session, "flush", paused_flush)
+            monkeypatch.setattr(session, "commit", failing_commit)
+            try:
+                await EmbeddingService(session, LOCAL_USER_ID).update(
+                    profile_id, EmbeddingProfileUpdate(api_key=loser_key)
+                )
+                return "committed"
+            except RuntimeError as error:
+                assert str(error) == "the commit failed"
+                return "loser-failed"
+
+    async def winner() -> str:
+        async with Session() as session:
+            ids["winner"] = int(await session.scalar(text("SELECT pg_backend_pid()")) or 0)
+            winner_pid_ready.set()
+            real_commit = session.commit
+
+            async def committing(*args: object, **kwargs: object) -> None:
+                await real_commit(*args, **kwargs)
+                winner_committed.set()
+
+            monkeypatch.setattr(session, "commit", committing)
+            await EmbeddingService(session, LOCAL_USER_ID).update(
+                profile_id, EmbeddingProfileUpdate(api_key=winner_key)
+            )
+            return "winner"
+
+    tasks: list[asyncio.Task[str]] = []
+    try:
+        tasks.append(asyncio.create_task(loser()))
+        await asyncio.wait_for(loser_at_gate.wait(), timeout=5)
+        tasks.append(asyncio.create_task(winner()))
+        await asyncio.wait_for(winner_pid_ready.wait(), timeout=5)
+        await _wait_contender(ids["winner"], winner_committed)
+        loser_release.set()
+        outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=15)
+    finally:
+        loser_release.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert outcomes == ["loser-failed", "winner"]
+    async with Session() as session:
+        row = await session.get(EmbeddingProfile, profile_id)
+    assert row is not None
+    assert (row.api_key, row.api_key_hint) == ("", winner_key[-4:])
+    assert load_key(profile_id, "") == winner_key
 
 
 async def test_a_failed_commit_restores_a_keychain_backed_profiles_key_on_delete(

@@ -15,6 +15,7 @@ from app.capabilities.settings.embedding_errors import (
     EmbeddingActivationConflictError,
     EmbeddingProfileActiveError,
     EmbeddingProfileInUseError,
+    EmbeddingProfileNotFoundError,
     EmbeddingSnapshotRefusedError,
     is_embedding_activation_conflict,
 )
@@ -202,6 +203,23 @@ class EmbeddingProfileMixin(EmbeddingServiceBase):
                     "changing the embedding endpoint's origin requires a new api_key;"
                     " the stored key stays bound to its previous origin",
                 )
+        if payload.api_key:
+            # The keychain compensation reads the predecessor key and writes
+            # the replacement before commit; the row lock serializes
+            # concurrent key replacements so the captured predecessor is the
+            # committed winner's key, never a stale pre-commit value.
+            locked = await self.session.scalar(
+                select(EmbeddingProfile)
+                .where(
+                    EmbeddingProfile.id == profile_id,
+                    EmbeddingProfile.user_id == self.user_id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked is None:
+                raise EmbeddingProfileNotFoundError(f"no embedding profile {profile_id}")
+            profile = locked
         prior_column = profile.api_key
         prior_hint = profile.api_key_hint
         prior_key = previous_key(profile_id, prior_column, prior_hint)
