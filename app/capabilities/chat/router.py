@@ -14,6 +14,7 @@ from app.capabilities.chat.interviews import InterviewService
 from app.capabilities.chat.schemas import (
     ChatRequest,
     EmbeddingMismatchRead,
+    FreeChatRefusalBody,
     FreeTurnCreate,
     InterviewNotConfiguredBody,
     InterviewOpenRefusalBody,
@@ -313,7 +314,7 @@ async def take_turn(
             "description": "Incompatible source embeddings, or the session ended",
         },
         422: {
-            "model": InterviewValidationBody,
+            "model": InterviewValidationBody | FreeChatRefusalBody,
             "description": "A framework field list, or a coded mode/context refusal",
         },
     },
