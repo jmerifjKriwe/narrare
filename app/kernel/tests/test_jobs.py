@@ -598,6 +598,57 @@ async def test_the_runtime_lane_drains_jobs_and_stops_cleanly(a_user: None) -> N
     assert task.done()  # graceful: the lane finished and exited
 
 
+async def test_a_handlers_own_cancelled_error_fails_it_and_the_lane_continues(
+    a_user: None,
+) -> None:
+    """A handler's own CancelledError is a handler failure, not lane shutdown.
+
+    The lane task is not being cancelled (cancelling() == 0), so the raise
+    pays the ordinary failure path — one re-run, then FAILED with the error
+    recorded — and a job queued behind it still runs to done in the same
+    lane and process.
+    """
+    bad = await _enqueue("bad")  # oldest first: the lane is FIFO
+    good = await _enqueue("good")
+    attempts: list[str] = []
+
+    async def bad_handler(
+        _: AsyncSession, claimed: Job, report: ProgressReport
+    ) -> dict[str, object]:
+        attempts.append(claimed.kind)
+        raise asyncio.CancelledError
+
+    async def good_handler(
+        _: AsyncSession, claimed: Job, report: ProgressReport
+    ) -> dict[str, object]:
+        attempts.append(claimed.kind)
+        return {"ran": True}
+
+    app = FastAPI()
+    await start_worker(app, {"bad": bad_handler, "good": good_handler})
+    task: asyncio.Task[None] | None = getattr(app.state, "jobs_task", None)
+    assert task is not None
+    try:
+        for _ in range(200):  # 10 s ceiling on a lane that wakes twice a second
+            if (await _job(bad.id)).status == FAILED and (await _job(good.id)).status == DONE:
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the lane did not finish both jobs within 10 s")
+    finally:
+        await stop_worker(app)
+
+    assert attempts == ["bad", "bad", "good"]  # FIFO, one re-run, then the next
+    assert task.done() and not task.cancelled()  # graceful: the lane finished and exited
+    failed = await _job(bad.id)
+    assert failed.status == FAILED
+    assert failed.retry_count == 2  # the same attempt count a normal Exception gets
+    assert failed.error == "CancelledError"
+    done = await _job(good.id)
+    assert done.status == DONE
+    assert done.result == {"ran": True}
+
+
 async def test_stop_worker_bounds_a_handler_that_outlives_the_grace(
     a_user: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

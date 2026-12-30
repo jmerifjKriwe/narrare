@@ -88,7 +88,8 @@ class Worker:
         queued row was available. Handler exceptions become job state; errors
         in recovery, claiming, or outcome writes propagate. An outcome write
         failure leaves the claim remembered for requeueing on the next call.
-        Cancellation propagates.
+        External cancellation propagates; a handler's own CancelledError is
+        a handler failure like any other.
         """
         await self._return_stranded()
         async with self._session_factory() as session:
@@ -177,7 +178,16 @@ class Worker:
                     error=safe_error_text(failure),
                     retry_count=job.retry_count + 1,
                 )
-            except Exception as failure:
+            except (Exception, asyncio.CancelledError) as failure:
+                if isinstance(failure, asyncio.CancelledError):
+                    # A handler that raises CancelledError on its own — the
+                    # lane task is not being cancelled — is a handler failure
+                    # like any other: the row pays, not the lane. A real
+                    # cancellation of the task propagates untouched, so
+                    # shutdown still abandons the row in running as before.
+                    task = asyncio.current_task()
+                    if task is None or task.cancelling():
+                        raise
                 # The lane never dies with a job: the failure becomes the row's
                 # state. Both attempts spent → failed; otherwise back in line for
                 # the one re-run, with the error kept for the record.
