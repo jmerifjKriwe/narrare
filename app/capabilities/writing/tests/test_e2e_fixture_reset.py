@@ -1,4 +1,5 @@
-"""Writing's per-test reset must run between its owned API processes."""
+"""Writing's reset prefers the live-API fast path and falls back to
+stop/drain/restart on lock conflict; attached mode resets raw."""
 
 import socket
 from collections.abc import Callable  # noqa: TC003
