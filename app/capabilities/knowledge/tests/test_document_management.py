@@ -308,6 +308,24 @@ async def test_delete_document_answers_404_for_a_foreign_document() -> None:
     assert chunks == 1
 
 
+async def test_document_list_and_embedding_state_hide_a_foreign_document() -> None:
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        await KnowledgeService(session, OTHER_USER, FakeEmbeddingProvider()).ingest(
+            "Fremd", "Leuchtturm am Horizont, ganz allein."
+        )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        listed = await client.get("/api/knowledge/documents")
+        state = await client.get("/api/knowledge/embedding")
+
+    assert listed.status_code == 200
+    assert listed.json() == []
+    assert state.status_code == 200
+    assert state.json()["total_documents"] == 0
+    assert state.json()["stale_documents"] == 0
+
+
 async def test_upload_answer_carries_the_real_chunk_count() -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
