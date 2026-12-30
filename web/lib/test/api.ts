@@ -6,7 +6,16 @@ import type { paths } from "../api/schema";
 /** The typed API mock's plumbing (topic 15): `apiMock` is the one cast —
  *  five bare mocks, call shapes untyped — and `reply` holds the typing:
  *  every answer is built against `schema.d.ts`, so a status a path never
- *  answers with, or a body its response never has, is a compile error. */
+ *  answers with, or a body its response never has, is a compile error.
+ *
+ *  A plain `reply` answers every call alike, so wiring it through
+ *  `mockResolvedValue` never checks what the client actually sent. The
+ *  opt-in `strictReply` pairs a built answer with the call it answers: as
+ *  a mock implementation it checks the called path template equals the
+ *  reply's path, and that `params.path`, `params.query` and `body` carry
+ *  every expected field as a deep subset (extra fields the client carries
+ *  do not fail; a wrong or missing one does). Plain `reply.*` and
+ *  `mockResolvedValue` keep working unchanged. */
 
 export function apiMock(): Record<"GET" | "POST" | "PATCH" | "PUT" | "DELETE", Mock> {
   return client as unknown as Record<"GET" | "POST" | "PATCH" | "PUT" | "DELETE", Mock>;
@@ -56,17 +65,21 @@ type ReplyFn<M extends Method> = <P extends PathsFor<M>, S extends StatusFor<P, 
   path: P, status: S, body: BodyFor<P, M, S>,
 ) => ReplyFor<P, M, S>;
 
-function build(status: number, body: unknown): { data: unknown; response: Response } | { error: unknown; response: Response } {
+const replyPaths = new WeakMap<object, string>();
+
+function build(path: string, status: number, body: unknown): { data: unknown; response: Response } | { error: unknown; response: Response } {
   const response = new Response(null, { status });
-  return status >= 200 && status < 300 ? { data: body, response } : { error: body, response };
+  const answer = status >= 200 && status < 300 ? { data: body, response } : { error: body, response };
+  replyPaths.set(answer, path);
+  return answer;
 }
 
 export const reply = {
-  get: (_path: unknown, status: number, body: unknown) => build(status, body),
-  post: (_path: unknown, status: number, body: unknown) => build(status, body),
-  put: (_path: unknown, status: number, body: unknown) => build(status, body),
-  patch: (_path: unknown, status: number, body: unknown) => build(status, body),
-  delete: (_path: unknown, status: number, body: unknown) => build(status, body),
+  get: (path: unknown, status: number, body: unknown) => build(path as string, status, body),
+  post: (path: unknown, status: number, body: unknown) => build(path as string, status, body),
+  put: (path: unknown, status: number, body: unknown) => build(path as string, status, body),
+  patch: (path: unknown, status: number, body: unknown) => build(path as string, status, body),
+  delete: (path: unknown, status: number, body: unknown) => build(path as string, status, body),
 } as unknown as {
   get: ReplyFn<"get">;
   post: ReplyFn<"post">;
@@ -74,3 +87,86 @@ export const reply = {
   patch: ReplyFn<"patch">;
   delete: ReplyFn<"delete">;
 };
+
+/** What a `strictReply` call must carry beside its path: each field named
+ *  here is matched as a deep subset of the call's own — plain objects need
+ *  every expected key (extra keys allowed), arrays need the same length,
+ *  scalars and non-plain objects need `Object.is`. */
+export type ExpectedCall = {
+  params?: {
+    path?: Record<string, unknown>;
+    query?: Record<string, unknown>;
+  };
+  body?: unknown;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function shown(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function expectSubset(actual: unknown, expected: unknown, at: string): void {
+  if (isRecord(expected)) {
+    if (!isRecord(actual)) {
+      throw new Error(`strictReply: expected ${at} to be an object, got ${shown(actual)}`);
+    }
+    for (const [key, value] of Object.entries(expected)) {
+      if (!Object.hasOwn(actual, key)) {
+        throw new Error(`strictReply: expected ${at}.${key} to be present`);
+      }
+      expectSubset(actual[key], value, `${at}.${key}`);
+    }
+    return;
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) {
+      throw new Error(`strictReply: expected ${at} to be ${shown(expected)}, got ${shown(actual)}`);
+    }
+    for (const [index, value] of expected.entries()) {
+      expectSubset(actual[index], value, `${at}[${index}]`);
+    }
+    return;
+  }
+  if (!Object.is(actual, expected)) {
+    throw new Error(`strictReply: expected ${at} to be ${shown(expected)}, got ${shown(actual)}`);
+  }
+}
+
+/** Turn a built answer into a mock implementation that fails the call unless
+ *  the client called the reply's path template with the expected params and
+ *  body. Wire it with `api.POST.mockImplementation(strictReply(answer, …))`. */
+export function strictReply<T extends object>(
+  answer: T,
+  expected: ExpectedCall,
+): (path: string, init?: unknown) => T {
+  const expectedPath = replyPaths.get(answer);
+  if (expectedPath === undefined) {
+    throw new Error("strictReply: expected an answer built by reply.*");
+  }
+  return (path, init) => {
+    if (path !== expectedPath) {
+      throw new Error(`strictReply: expected path ${expectedPath}, got ${path}`);
+    }
+    const call = isRecord(init) ? init : {};
+    const params = isRecord(call.params) ? call.params : {};
+    if (expected.params?.path !== undefined) {
+      expectSubset(params.path, expected.params.path, "params.path");
+    }
+    if (expected.params?.query !== undefined) {
+      expectSubset(params.query, expected.params.query, "params.query");
+    }
+    if (Object.hasOwn(expected, "body")) {
+      expectSubset(call.body, expected.body, "body");
+    }
+    return answer;
+  };
+}
