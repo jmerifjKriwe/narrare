@@ -16,21 +16,15 @@ import httpx
 from playwright.sync_api import Page, expect
 
 from app.kernel.db import testsupport
+from app.kernel.testing.seed import SETUP_ANSWERS
+from app.kernel.testing.seed import complete_setup as _complete_setup
+from app.kernel.testing.seed import create_chapter as _create_chapter
+from app.kernel.testing.seed import create_novel as _create_novel
+from app.kernel.testing.seed import delete_novel as _delete_novel
+from app.kernel.testing.seed import write_scene as _write_scene
 from app.kernel.testing.stack import API_URL, WEB_URL
 
 DATABASE = testsupport.test_database("narrare_v2_prompts_e2e")
-
-# The blank path's known answers — the wizard's step-1 defaults and one of
-# each settings vocabulary, so the installed instance is a real, complete one.
-SETUP_ANSWERS: dict[str, Any] = {
-    "novel_title": "Das Atelier-Buch",
-    "genre": "Literarische Belletristik",
-    "target_words": 65000,
-    "author_typology": "plantser",
-    "dramatic_form": "three-act",
-    "ai_role": "lektor",
-    "canon_strictness": 3,
-}
 
 
 def _client() -> httpx.Client:
@@ -41,54 +35,31 @@ def _client() -> httpx.Client:
 def complete_setup() -> dict[str, Any]:
     """The one POST that installs the instance; return the provisioning facts."""
     with _client() as client:
-        # Task 7's exactly-one contract: the seeding states the no-AI way
-        # forward, then switches it off — restoring the pre-3b state (flag
-        # false, no provider) every suite family assumes. A suite wanting
-        # the disabled state PATCHes true itself.
-        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
-        response.raise_for_status()
-        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
-        switched.raise_for_status()
-    result: dict[str, Any] = response.json()
-    assert result["novel_title"] == SETUP_ANSWERS["novel_title"]
-    return result
+        return _complete_setup(client, SETUP_ANSWERS)
 
 
 def delete_novel(novel_id: str) -> None:
     with _client() as client:
-        response = client.delete(f"/api/writing/novels/{novel_id}")
-    response.raise_for_status()
+        _delete_novel(client, novel_id)
 
 
 def create_novel(title: str = "Dead Signal") -> str:
     """One book through the writing API; return its id."""
     with _client() as client:
-        response = client.post("/api/writing/novels", json={"title": title})
-    assert response.status_code == 201, response.text
-    novel: dict[str, Any] = response.json()
-    return str(novel["id"])
+        return _create_novel(client, title, shape="id")
 
 
 def create_chapter(novel_id: str, title: str = "") -> str:
     """One chapter under the book; return its id."""
     with _client() as client:
-        response = client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": title})
-    assert response.status_code == 201, response.text
-    chapter: dict[str, Any] = response.json()
-    return str(chapter["id"])
+        return _create_chapter(client, novel_id, title, shape="id")
 
 
 def write_scene(chapter_id: str, body: str, title: str | None = None) -> str:
     """One prose scene under the chapter — the writer's latest-touched scene
     the live test's assembly rides; return its id."""
-    payload: dict[str, Any] = {"body": body}
-    if title is not None:
-        payload["title"] = title
     with _client() as client:
-        response = client.post(f"/api/writing/chapters/{chapter_id}/scenes", json=payload)
-    assert response.status_code == 201, response.text
-    scene: dict[str, Any] = response.json()
-    return str(scene["id"])
+        return _write_scene(client, chapter_id, body, title=title, shape="id")
 
 
 def create_fake_provider(name: str = "Lokal-E2E") -> str:
