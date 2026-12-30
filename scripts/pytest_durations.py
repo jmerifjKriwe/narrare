@@ -19,8 +19,12 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _BOM = "\ufeff"
 # GitHub Actions job logs prefix each line with an RFC3339 UTC timestamp.
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+")
+# The node id tail is captured greedily to the line end: the old lazy
+# ".+?" plus trailing "\s*" gave the regex engine overlapping whitespace
+# quantifiers (SonarCloud python:S8786). Only the spec file before the first
+# "::" is read, so the tail's exact shape is irrelevant to the caller.
 _DURATION_LINE = re.compile(
-    r"^\s*(?P<seconds>\d+(?:\.\d+)?)s\s+(?:setup|call|teardown)\s+(?P<nodeid>\S+::.+?)\s*$"
+    r"^\s*(?P<seconds>\d+(?:\.\d+)?)s\s+(?:setup|call|teardown)\s+(?P<nodeid>\S+::\S.*)$"
 )
 
 
