@@ -267,7 +267,16 @@ export function useRestorePrompt(): UseMutationResult<
       return data;
     },
     onSuccess: (detail, { key, novelId }) => {
-      queryClient.setQueryData(promptDetailQueryKey(key, novelId), detail);
+      if (novelId === null) {
+        // A global restore touches only the global entry; the 3-segment
+        // scope prefix would overwrite every cached novel/series detail.
+        queryClient.setQueryData(promptDetailQueryKey(key, null), detail);
+      } else {
+        // Prefix, never exact: a novel's active detail may carry the
+        // extra series segment, so an exact four-segment write would miss it
+        // and leave a failed invalidation refetch on the pre-restore detail.
+        queryClient.setQueriesData({ queryKey: promptDetailScopeQueryKey(key, novelId) }, () => detail);
+      }
       invalidate();
     },
   });
@@ -292,7 +301,16 @@ export function useSavePrompt(): UseMutationResult<
       return data;
     },
     onSuccess: (detail, { key, novelId }) => {
-      queryClient.setQueryData(promptDetailQueryKey(key, novelId), detail);
+      if (novelId === null) {
+        // A global save touches only the global entry; the 3-segment scope
+        // prefix would overwrite every cached novel/series detail.
+        queryClient.setQueryData(promptDetailQueryKey(key, null), detail);
+      } else {
+        // Prefix, never exact: a novel's active detail may carry the
+        // extra series segment, so an exact four-segment write would miss it
+        // and leave a failed invalidation refetch on the pre-save detail.
+        queryClient.setQueriesData({ queryKey: promptDetailScopeQueryKey(key, novelId) }, () => detail);
+      }
       invalidate();
     },
   });
