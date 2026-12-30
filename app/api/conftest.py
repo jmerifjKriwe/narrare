@@ -124,6 +124,37 @@ def _head_before_each_api_test() -> None:
     run(ensure_database_head())
 
 
+async def clean_worker_tables() -> None:
+    """Empty the tables the background lane writes.
+
+    Many API tests drive the app through ``ASGITransport``, without a lifespan,
+    so a test that enqueues work leaves the job queued. The next test's client
+    fixture starts the real lifespan and worker, which claims any queued row
+    with no user filter: a leftover would run under the wrong test and pollute
+    its ``_evidence()`` checks. Truncating only the lane's own tables leaves
+    every suite's user, novel and configuration seeding untouched.
+    """
+    from app.kernel.db.session import Session
+
+    async with Session() as session:
+        await session.execute(text("TRUNCATE jobs, llm_attempt_keys, llm_usage_daily"))
+        await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _clean_worker_tables_before_each_api_test(
+    _head_before_each_api_test: None,
+) -> None:
+    """Start every API test with no jobs or LLM audit rows from the last one.
+
+    Setup-only, deliberately: the previous test's client fixture has already
+    exited and stopped its worker before this test's setup runs, so no lane can
+    race the truncate, and the next client fixture drains the shared pool
+    before its own lifespan starts.
+    """
+    await clean_worker_tables()
+
+
 async def _empty_the_shared_pool() -> None:
     """Dispose the shared engine's pool on the session loop.
 
