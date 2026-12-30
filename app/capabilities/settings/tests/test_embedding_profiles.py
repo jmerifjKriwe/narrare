@@ -1294,3 +1294,31 @@ async def test_fernet_embedding_create_and_replace_failures_leave_state_unchange
         assert row is not None and row.api_key == original_column
         assert row.api_key_hint == PRIOR_KEY[-4:] and load_key(row.id, row.api_key) == PRIOR_KEY
     assert all(m not in caplog.text + str(raised.value) for m in (PRIOR_KEY, NEW_KEY))
+
+
+async def test_a_failed_commit_restores_a_keychain_backed_profiles_key_on_delete(
+    memory_keyring: _MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A keychain-backed profile (empty column) whose delete fails at the
+    commit: the erase already removed the keyring entry, and the prior
+    credential — captured before the erase — is put back, so the row that
+    the rollback restores is not left keyless."""
+    monkeypatch.setenv("NARRE_KEYRING", "on")  # the tier the autouse fixture turned off
+    async with Session() as session:
+        created = await EmbeddingService(session, LOCAL_USER_ID).create(_profile(PRIOR_KEY))
+        await session.commit()
+        profile_id = created.id
+    # The keychain tier: the column is empty, the entry holds the plaintext.
+    assert created.api_key == ""
+    assert load_key(profile_id, "") == PRIOR_KEY
+
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with pytest.raises(RuntimeError, match="the commit failed"):
+            await EmbeddingService(session, LOCAL_USER_ID).delete(profile_id)
+        row = await session.get(EmbeddingProfile, profile_id)
+        assert row is not None
+        assert row.api_key == ""  # still keychain-backed
+        assert row.api_key_hint == PRIOR_KEY[-4:]
+
+    assert load_key(profile_id, "") == PRIOR_KEY

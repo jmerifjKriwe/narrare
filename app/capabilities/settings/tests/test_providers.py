@@ -1974,3 +1974,34 @@ async def test_fernet_provider_create_and_replace_failures_leave_state_unchanged
     assert await _stored(provider_id, "api_key", "api_key_hint") == before
     assert load_key(provider_id, str(before[0])) == SECRET
     assert all(m not in caplog.text + str(raised.value) for m in (SECRET, NEW_PROVIDER_KEY))
+
+
+async def test_keychain_provider_delete_restores_the_key_when_commit_fails(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed commit after the erase puts the keychain key back.
+
+    The delete flushes, then erases the keychain entry, then commits; when
+    the commit fails the row rolls back into existence, so the erase is
+    compensated or the live row would answer 503 on every later load.
+    """
+    async with Session() as session:
+        provider = await ProviderService(session, LOCAL_USER_ID).create(
+            ProviderCreate(name="Wolke", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+        )
+        provider_id = provider.id
+    assert provider.api_key == ""
+    assert load_key(provider_id, "") == SECRET
+
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).delete(provider_id)
+        row = await session.get(LLMProvider, provider_id)
+        assert row is not None
+        assert row.api_key == "" and row.api_key_hint == SECRET[-4:]
+
+    assert load_key(provider_id, "") == SECRET
+    assert SECRET not in caplog.text
