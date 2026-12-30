@@ -173,8 +173,9 @@ async def test_unknown_key_is_a_key_error() -> None:
 @pytest.mark.usefixtures("two_users", "toy_registry")
 async def test_a_snapshot_serves_the_saved_chain_and_refuses_the_unknown() -> None:
     """With ``sources`` the map serves the constant closure it holds, and a
-    name outside it resolves through the live chain as always — so an
-    unregistered key still earns the loader's named ``include-missing``."""
+    name outside it is refused ``include-missing`` instead of falling back
+    to the live chain (live resolution happens only without ``sources``) —
+    the draft's unknown include proves the snapshot's refusal."""
     async with Session() as session:
         repo = PromptTemplateRepository(session, OWNER)
         await repo.save("toy.ask", "A[{% include 'toy.frame' %}]", None)
@@ -226,12 +227,13 @@ async def test_a_dependency_saved_after_the_snapshot_does_not_change_the_render(
 
 
 @pytest.mark.usefixtures("two_users", "toy_registry")
-async def test_a_computed_include_resolves_through_the_live_chain() -> None:
-    """The snapshot freezes the constant closure, not every name a template
-    can compute: an override the save gate accepts — one that sets the
-    include target in a statement — renders under ``sources=`` through the
-    live chain, byte-identically to the un-frozen render. A frozen map that
-    refused such a name would break a previously-working override."""
+async def test_a_computed_include_is_refused_under_a_snapshot_but_live_without_one() -> None:
+    """A frozen snapshot refuses a computed target instead of falling back live.
+
+    An already-stored dynamic override (the save gate refuses new ones) has
+    its computed target missing from the closure map, so ``sources=`` refuses
+    it include-missing — the recorded prompt_version cannot drift from the
+    text sent. Without ``sources`` the live chain renders it unchanged."""
     async with Session() as session:
         repo = PromptTemplateRepository(session, OWNER)
         await repo.save(
@@ -242,13 +244,15 @@ async def test_a_computed_include_resolves_through_the_live_chain() -> None:
         await repo.save("toy.frame", "FRAME-OVERRIDE", None)
         await session.commit()
         snapshot = await prompt_sources(session, OWNER, "toy.ask", None)
-        frozen = await render(
-            session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
-        )
+        with pytest.raises(PromptRenderError) as refused:
+            await render(
+                session, OWNER, "toy.ask", {}, source=snapshot["toy.ask"], sources=snapshot
+            )
         plain = await render(session, OWNER, "toy.ask", {})
     assert snapshot.keys() == {"toy.ask"}  # the computed name is not in the closure
-    assert frozen == "A[FRAME-OVERRIDE]"  # the live chain serves the computed name
-    assert plain == frozen  # byte-identical to the un-frozen render
+    assert refused.value.reason == "include-missing"
+    assert refused.value.name == "toy.frame"
+    assert plain == "A[FRAME-OVERRIDE]"  # without sources the live chain still serves it
 
 
 @pytest.mark.usefixtures("two_users", "toy_registry")

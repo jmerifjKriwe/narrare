@@ -19,6 +19,7 @@ import type { WireError } from "./promptsQuery";
 const REASONS: ReadonlySet<string> = new Set([
   "budget",
   "contract",
+  "dynamic-include",
   "forbidden",
   "include-cycle",
   "include-depth",

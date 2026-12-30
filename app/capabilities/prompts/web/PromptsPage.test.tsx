@@ -607,6 +607,7 @@ describe("the save gate's refusal family", () => {
     ["undefined-variable", "Unbekannte Variable"],
     ["include-cycle", "Include-Zyklus"],
     ["contract", "Fehlender Marker"],
+    ["dynamic-include", "Dynamisches Include"],
     ["novel-scope", "Scope-Regel"],
   ])("the %s refusal carries its exact copy family", async (reason, label) => {
     api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason, detail: "die ehrliche Detail-Sentence des Backends" } }));

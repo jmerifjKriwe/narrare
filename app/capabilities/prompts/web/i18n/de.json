@@ -133,6 +133,7 @@
   "prompts.refusal.place.undefined-variable": "Die unbekannte Variable ist „{name}“.",
   "prompts.refusal.reason.budget": "Budget",
   "prompts.refusal.reason.contract": "Fehlender Marker",
+  "prompts.refusal.reason.dynamic-include": "Dynamisches Include",
   "prompts.refusal.reason.forbidden": "Verbotener Ausdruck",
   "prompts.refusal.reason.include-cycle": "Include-Zyklus",
   "prompts.refusal.reason.include-depth": "Include-Tiefe überschritten",
