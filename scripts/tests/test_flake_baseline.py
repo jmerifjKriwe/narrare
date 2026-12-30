@@ -48,9 +48,16 @@ def test_rooted_set_follows_pytest_and_vitest_conventions(tmp_path: Path) -> Non
         "e2e/shell/helpers.py",
         "scripts/tests/test_other.py",
         "app/capabilities/setup/web/Wizard.test.tsx",
+        "app/capabilities/setup/web/Wizard.test.mts",
+        "app/capabilities/setup/web/Wizard.test.mjs",
+        "app/capabilities/setup/web/Wizard.test.cts",
+        "app/capabilities/setup/web/Wizard.test.cjs",
+        "app/capabilities/setup/web/Wizard.spec.mtsx",
         "web/components/Widget.test.tsx",
+        "web/components/Widget.spec.cjsx",
         "web/ui/helper.spec.ts",
         "video/src/camera.test.ts",
+        "video/src/camera.test.mjs",
     ]
     excluded = [
         "app/kernel/testing/stack.py",
@@ -162,6 +169,8 @@ def test_import_aliases_and_getattr_forms_are_resolved(tmp_path: Path) -> None:
 import asyncio as aio
 import time as t
 
+import pytest
+
 from asyncio import sleep
 from asyncio import sleep as nap
 from time import sleep as pause
@@ -193,6 +202,73 @@ async def test_a(page, other):
         _key(rel, "asyncio.sleep", "0.6"): 1,
         _key(rel, "pytest.mark.timeout", EXPR): 1,
         _key(star_rel, "time.sleep", "0.5"): 1,
+    }
+
+
+def test_pytest_marker_aliases_are_resolved(tmp_path: Path) -> None:
+    rel = "app/x/tests/test_pytest_aliases.py"
+    _write(
+        tmp_path,
+        rel,
+        """
+import pytest as pt
+from pytest import mark
+from pytest import mark as m
+
+pytestmark = mark.timeout(30)
+
+
+@pt.mark.timeout(90)
+def test_a():
+    pass
+
+
+@m.timeout(15)
+def test_b():
+    pass
+
+
+def test_c():
+    assert mark.timeout(45) is not None
+""",
+    )
+    star_rel = "app/x/tests/test_pytest_star.py"
+    _write(tmp_path, star_rel, "from pytest import *\n\npytestmark = mark.timeout(20)\n")
+
+    assert scan_tree(tmp_path) == {
+        _key(rel, "pytest.mark.timeout", "30"): 1,
+        _key(rel, "pytest.mark.timeout", "90"): 1,
+        _key(rel, "pytest.mark.timeout", "15"): 1,
+        _key(rel, "pytest.mark.timeout", "45"): 1,
+        _key(star_rel, "pytest.mark.timeout", "20"): 1,
+    }
+
+
+def test_keyword_waits_record_the_actual_value(tmp_path: Path) -> None:
+    rel = "app/x/tests/test_keywords.py"
+    _write(
+        tmp_path,
+        rel,
+        """
+import asyncio
+import time
+
+
+async def test_a(page, DELAY):
+    await asyncio.sleep(delay=99)
+    time.sleep(secs=0.5)
+    page.wait_for_timeout(timeout=9000)
+    getattr(page, "wait_for_timeout")(timeout=8000)
+    await asyncio.sleep(delay=DELAY)
+""",
+    )
+
+    assert scan_tree(tmp_path) == {
+        _key(rel, "asyncio.sleep", "99"): 1,
+        _key(rel, "time.sleep", "0.5"): 1,
+        _key(rel, "wait_for_timeout", "9000"): 1,
+        _key(rel, "wait_for_timeout", "8000"): 1,
+        _key(rel, "asyncio.sleep", EXPR): 1,
     }
 
 
@@ -228,6 +304,47 @@ configure({ asyncUtilTimeout: 4000 });
         _key(rel, "asyncUtilTimeout", "15000"): 1,
         _key(rel, "testTimeout", "25000"): 1,
         _key(web_rel, "asyncUtilTimeout", "4000"): 1,
+    }
+
+
+def test_frontend_nested_objects_and_quoted_properties(tmp_path: Path) -> None:
+    rel = "app/capabilities/setup/web/Nested.test.tsx"
+    _write(
+        tmp_path,
+        rel,
+        """
+configure({ asyncUtilTimeout: 10000, other: { asyncUtilTimeout: 9999 } });
+configure({ "asyncUtilTimeout": 7000, label: "}", nested: { testTimeout: 123 } });
+vi.setConfig({ testTimeout: 25000, hookTimeout: 20000, other: { testTimeout: 111 } });
+vi.setConfig({ 'testTimeout': 30000 });
+""",
+    )
+
+    assert scan_tree(tmp_path) == {
+        _key(rel, "asyncUtilTimeout", "10000"): 1,
+        _key(rel, "asyncUtilTimeout", "7000"): 1,
+        _key(rel, "testTimeout", "25000"): 1,
+        _key(rel, "testTimeout", "30000"): 1,
+    }
+
+
+def test_frontend_string_contents_are_not_counted(tmp_path: Path) -> None:
+    rel = "app/capabilities/setup/web/Strings.test.tsx"
+    _write(
+        tmp_path,
+        rel,
+        """
+const example = "configure({ asyncUtilTimeout: 5000 })";
+const other = 'vi.setConfig({ testTimeout: 25000 })';
+const template = `configure({ asyncUtilTimeout: 7000 })`;
+const real = configure({ label: "configure({ asyncUtilTimeout: 9999 })", asyncUtilTimeout: 12000 });
+// configure({ asyncUtilTimeout: 8888 });
+/* vi.setConfig({ testTimeout: 33333 }); */
+""",
+    )
+
+    assert scan_tree(tmp_path) == {
+        _key(rel, "asyncUtilTimeout", "12000"): 1,
     }
 
 

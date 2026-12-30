@@ -14,24 +14,31 @@ Python test sources (rooted set, matching pytest's collection convention):
 
 Kinds scanned in those files:
 - wait_for_timeout — Playwright *.wait_for_timeout(...) and
-  getattr(<anything>, "wait_for_timeout")(...);
+  getattr(<anything>, "wait_for_timeout")(...); a timeout= keyword supplies
+  the value when there is no positional argument;
 - time.sleep, asyncio.sleep — direct module forms plus per-file import
   resolution: import time|asyncio [as x] binds module aliases, and
   from time|asyncio import sleep [as y] (including star imports) binds
   bare sleep names; getattr(x, "sleep")(...) resolves when x is a bound
-  time/asyncio module alias;
-- pytest.mark.timeout — explicit markers, in pytestmark or decorators.
+  time/asyncio module alias; a delay= (or secs=) keyword supplies the value
+  when there is no positional argument;
+- pytest.mark.timeout — explicit markers, in pytestmark or decorators,
+  resolved through per-file imports too: import pytest [as x] and
+  from pytest import mark [as y] (including star imports).
 Residual: dynamic getattr names, getattr(x, "sleep") where x is not a bound
 time/asyncio module alias, and dynamic __import__/importlib imports are not
 resolved.
 
 Frontend test sources (rooted set):
-- tracked *.test.ts, *.test.tsx, *.test.js, *.test.jsx, *.spec.ts,
-  *.spec.tsx, *.spec.js, *.spec.jsx under app/, web/ or video/.
+- tracked files matching Vitest's include pattern
+  *.{test,spec}.?(c|m)[jt]s?(x) under app/, web/ or video/.
 
 Kinds scanned in those files:
 - asyncUtilTimeout — suite-level configure({ asyncUtilTimeout: N });
 - testTimeout — suite-level vi.setConfig({ testTimeout: N }).
+Frontend call sites are found in code only (comments and string/template
+literals are skipped), then the configure/vi.setConfig object argument is
+parsed with balanced braces, nested values and quoted property names.
 Per-call assertion options such as waitFor(..., { timeout: N }) are
 deliberately out of scope in v1: today there are 86 waitFor/findBy/expect
 timeout sites across 5 files, and zero per-test it/test { timeout } sites.
@@ -76,22 +83,12 @@ EXPR = "<expr>"
 EntryKey = tuple[str, str, str]
 Counts = dict[EntryKey, int]
 
-_FRONTEND_TEST_SUFFIXES: tuple[str, ...] = (
-    ".test.ts",
-    ".test.tsx",
-    ".test.js",
-    ".test.jsx",
-    ".spec.ts",
-    ".spec.tsx",
-    ".spec.js",
-    ".spec.jsx",
-)
+_FRONTEND_TEST_NAME_RE = re.compile(r"\.(?:test|spec)\.(?:[cm]?[jt]sx?)$")
 
-_CONFIGURE_RE = re.compile(r"\bconfigure\s*\(\s*\{([^{}]*)\}", re.S)
-_ASYNC_UTIL_TIMEOUT_RE = re.compile(r"\basyncUtilTimeout\s*:\s*([^,}]+)")
-_VI_SETCONFIG_RE = re.compile(r"\bvi\.setConfig\s*\(\s*\{([^{}]*)\}", re.S)
-_TEST_TIMEOUT_RE = re.compile(r"\btestTimeout\s*:\s*([^,}]+)")
+_CONFIGURE_CALL_RE = re.compile(r"\bconfigure\s*\(")
+_VI_SETCONFIG_CALL_RE = re.compile(r"\bvi\.setConfig\s*\(")
 _FRONTEND_NUMBER_RE = re.compile(r"\d[\d_]*(?:\.\d[\d_]*)?")
+_JS_IDENTIFIER_RE = re.compile(r"[A-Za-z_$][\w$]*")
 
 
 class BaselineError(ValueError):
@@ -132,7 +129,7 @@ def is_frontend_test_source(rel: str) -> bool:
     path = PurePosixPath(rel)
     if path.parts[0] not in {"app", "web", "video"}:
         return False
-    return path.name.endswith(_FRONTEND_TEST_SUFFIXES)
+    return _FRONTEND_TEST_NAME_RE.search(path.name) is not None
 
 
 def _git_tracked_files(root: Path) -> list[str] | None:
@@ -198,14 +195,62 @@ def _numeric_value(node: ast.expr | None) -> str:
     return EXPR
 
 
-def _is_pytest_timeout(func: ast.expr) -> bool:
+@dataclass(frozen=True)
+class PythonImports:
+    """Per-file bindings that resolve sleep/wait and pytest-marker calls."""
+
+    modules: Mapping[str, str]
+    sleeps: Mapping[str, str]
+    marks: frozenset[str]
+
+
+def _resolve_python_imports(tree: ast.Module) -> PythonImports:
+    """Collect time/asyncio/pytest aliases and sleep/mark bindings in source order.
+
+    Handles import x [as y], from x import name [as y], and star imports.
+    Bindings are file-wide (scope-insensitive): a nested import shadows the
+    module binding for the whole file, the same heuristic the gate documents.
+    """
+    modules: dict[str, str] = {}
+    sleeps: dict[str, str] = {}
+    marks: set[str] = set()
+    imports: list[ast.Import | ast.ImportFrom] = [
+        node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    imports.sort(key=lambda node: (node.lineno, node.col_offset))
+    for node in imports:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in {"time", "asyncio", "pytest"}:
+                    modules[alias.asname or alias.name] = alias.name
+            continue
+        if node.level != 0 or node.module not in {"time", "asyncio", "pytest"}:
+            continue
+        module = node.module
+        for alias in node.names:
+            if module == "pytest":
+                if alias.name == "mark":
+                    marks.add(alias.asname or "mark")
+                elif alias.name == "*":
+                    marks.add("mark")
+            elif alias.name == "sleep":
+                sleeps[alias.asname or "sleep"] = f"{module}.sleep"
+            elif alias.name == "*":
+                sleeps["sleep"] = f"{module}.sleep"
+    return PythonImports(modules, sleeps, frozenset(marks))
+
+
+def _is_pytest_timeout(func: ast.expr, imports: PythonImports) -> bool:
+    if not (isinstance(func, ast.Attribute) and func.attr == "timeout"):
+        return False
+    target = func.value
+    if isinstance(target, ast.Name):
+        return target.id in imports.marks
     return (
-        isinstance(func, ast.Attribute)
-        and func.attr == "timeout"
-        and isinstance(func.value, ast.Attribute)
-        and func.value.attr == "mark"
-        and isinstance(func.value.value, ast.Name)
-        and func.value.value.id == "pytest"
+        isinstance(target, ast.Attribute)
+        and target.attr == "mark"
+        and isinstance(target.value, ast.Name)
+        and imports.modules.get(target.value.id) == "pytest"
     )
 
 
@@ -216,44 +261,6 @@ def _pytest_timeout_value(node: ast.Call) -> str:
         if keyword.arg == "timeout":
             return _numeric_value(keyword.value)
     return EXPR
-
-
-@dataclass(frozen=True)
-class PythonImports:
-    """Per-file bindings that resolve sleep/wait calls to their modules."""
-
-    modules: Mapping[str, str]
-    sleeps: Mapping[str, str]
-
-
-def _resolve_python_imports(tree: ast.Module) -> PythonImports:
-    """Collect time/asyncio module and sleep-function aliases in source order.
-
-    Handles import x [as y], from x import sleep [as y], and star imports.
-    Bindings are file-wide (scope-insensitive): a nested import shadows the
-    module binding for the whole file, the same heuristic the gate documents.
-    """
-    modules: dict[str, str] = {}
-    sleeps: dict[str, str] = {}
-    imports: list[ast.Import | ast.ImportFrom] = [
-        node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
-    ]
-    imports.sort(key=lambda node: (node.lineno, node.col_offset))
-    for node in imports:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in {"time", "asyncio"}:
-                    modules[alias.asname or alias.name] = alias.name
-            continue
-        if node.level != 0 or node.module not in {"time", "asyncio"}:
-            continue
-        module = node.module
-        for alias in node.names:
-            if alias.name == "sleep":
-                sleeps[alias.asname or "sleep"] = f"{module}.sleep"
-            elif alias.name == "*":
-                sleeps["sleep"] = f"{module}.sleep"
-    return PythonImports(modules, sleeps)
 
 
 def _getattr_literal_name(node: ast.Call) -> str | None:
@@ -277,7 +284,7 @@ def _call_kind(func: ast.expr, imports: PythonImports) -> str | None:
             return "wait_for_timeout"
         if func.attr == "sleep" and isinstance(func.value, ast.Name):
             module = imports.modules.get(func.value.id)
-            if module is not None:
+            if module == "time" or module == "asyncio":
                 return f"{module}.sleep"
         return None
     if isinstance(func, ast.Call):
@@ -288,9 +295,20 @@ def _call_kind(func: ast.expr, imports: PythonImports) -> str | None:
             target = func.args[0]
             if isinstance(target, ast.Name):
                 module = imports.modules.get(target.id)
-                if module is not None:
+                if module == "time" or module == "asyncio":
                     return f"{module}.sleep"
     return None
+
+
+def _call_value(node: ast.Call, kind: str) -> str:
+    """The scanned call's wait/timeout value, positional or relevant keyword."""
+    if node.args:
+        return _numeric_value(node.args[0])
+    keywords = ("timeout",) if kind == "wait_for_timeout" else ("delay", "secs")
+    for keyword in node.keywords:
+        if keyword.arg in keywords:
+            return _numeric_value(keyword.value)
+    return EXPR
 
 
 def scan_python_source(text: str) -> list[tuple[str, str]]:
@@ -301,14 +319,13 @@ def scan_python_source(text: str) -> list[tuple[str, str]]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        if _is_pytest_timeout(node.func):
+        if _is_pytest_timeout(node.func, imports):
             found.append(("pytest.mark.timeout", _pytest_timeout_value(node)))
             continue
         kind = _call_kind(node.func, imports)
         if kind is None:
             continue
-        argument = node.args[0] if node.args else None
-        found.append((kind, _numeric_value(argument)))
+        found.append((kind, _call_value(node, kind)))
     return found
 
 
@@ -355,6 +372,219 @@ def _strip_js_comments(text: str) -> str:
     return "".join(out)
 
 
+def _code_mask(text: str) -> str:
+    """Blank comments and string/template literal contents, preserving offsets.
+
+    The mask has the same length as text so call-site regex matches can only
+    hit real code; the original text is then parsed string-aware for the
+    object argument (quoted property names stay visible there).
+    """
+    out = list(text)
+    index = 0
+    length = len(text)
+    quote: str | None = None
+    while index < length:
+        char = text[index]
+        nxt = text[index + 1] if index + 1 < length else ""
+        if quote is not None:
+            if char == "\\" and index + 1 < length:
+                if out[index] != "\n":
+                    out[index] = " "
+                if out[index + 1] != "\n":
+                    out[index + 1] = " "
+                index += 2
+                continue
+            if char == quote:
+                out[index] = " "
+                quote = None
+            elif char != "\n":
+                out[index] = " "
+            index += 1
+            continue
+        if char in {"'", '"', "`"}:
+            quote = char
+            out[index] = " "
+            index += 1
+            continue
+        if char == "/" and nxt == "/":
+            out[index] = " "
+            out[index + 1] = " "
+            index += 2
+            while index < length and text[index] != "\n":
+                out[index] = " "
+                index += 1
+            continue
+        if char == "/" and nxt == "*":
+            out[index] = " "
+            out[index + 1] = " "
+            index += 2
+            while index < length and not (
+                text[index] == "*" and index + 1 < length and text[index + 1] == "/"
+            ):
+                if text[index] != "\n":
+                    out[index] = " "
+                index += 1
+            if index < length:
+                out[index] = " "
+                index += 1
+            if index < length:
+                out[index] = " "
+                index += 1
+            continue
+        index += 1
+    return "".join(out)
+
+
+def _balanced_object_body(text: str, start: int) -> str | None:
+    """Return the text inside the brace-balanced object starting at start."""
+    if start >= len(text) or text[start] != "{":
+        return None
+    depth = 0
+    index = start
+    length = len(text)
+    while index < length:
+        char = text[index]
+        nxt = text[index + 1] if index + 1 < length else ""
+        if char in {"'", '"', "`"}:
+            quote = char
+            index += 1
+            while index < length:
+                if text[index] == "\\" and index + 1 < length:
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if char == "/" and nxt == "/":
+            index += 2
+            while index < length and text[index] != "\n":
+                index += 1
+            continue
+        if char == "/" and nxt == "*":
+            index += 2
+            while index < length and not (
+                text[index] == "*" and index + 1 < length and text[index + 1] == "/"
+            ):
+                index += 1
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : index]
+        index += 1
+    return None
+
+
+def _find_call_objects(text: str, mask: str, pattern: re.Pattern[str]) -> list[str]:
+    """Object-argument bodies of code-only calls matching pattern."""
+    bodies: list[str] = []
+    for match in pattern.finditer(mask):
+        index = match.end()
+        while index < len(mask) and mask[index].isspace():
+            index += 1
+        if index >= len(mask) or mask[index] != "{":
+            continue
+        body = _balanced_object_body(text, index)
+        if body is not None:
+            bodies.append(body)
+    return bodies
+
+
+def _find_top_level_colon(chunk: str) -> int | None:
+    depth = 0
+    index = 0
+    length = len(chunk)
+    while index < length:
+        char = chunk[index]
+        if char in {"'", '"', "`"}:
+            quote = char
+            index += 1
+            while index < length:
+                if chunk[index] == "\\" and index + 1 < length:
+                    index += 2
+                    continue
+                if chunk[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if char in "{[(":
+            depth += 1
+        elif char in "}])":
+            depth = max(0, depth - 1)
+        elif char == ":" and depth == 0:
+            return index
+        index += 1
+    return None
+
+
+def _property_name(raw: str) -> str | None:
+    name = raw.strip()
+    if not name:
+        return None
+    if len(name) >= 2 and name[0] in {"'", '"', "`"} and name[-1] == name[0]:
+        inner = name[1:-1]
+        decoded: list[str] = []
+        index = 0
+        while index < len(inner):
+            if inner[index] == "\\" and index + 1 < len(inner):
+                decoded.append(inner[index + 1])
+                index += 2
+            else:
+                decoded.append(inner[index])
+                index += 1
+        return "".join(decoded)
+    if _JS_IDENTIFIER_RE.fullmatch(name):
+        return name
+    return None
+
+
+def _iter_object_properties(body: str) -> list[tuple[str, str]]:
+    """Top-level (name, raw value) properties of an object body."""
+    chunks: list[str] = []
+    depth = 0
+    index = 0
+    start = 0
+    length = len(body)
+    while index < length:
+        char = body[index]
+        if char in {"'", '"', "`"}:
+            quote = char
+            index += 1
+            while index < length:
+                if body[index] == "\\" and index + 1 < length:
+                    index += 2
+                    continue
+                if body[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if char in "{[(":
+            depth += 1
+        elif char in "}])":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            chunks.append(body[start:index])
+            start = index + 1
+        index += 1
+    chunks.append(body[start:])
+    properties: list[tuple[str, str]] = []
+    for chunk in chunks:
+        colon = _find_top_level_colon(chunk)
+        if colon is None:
+            continue
+        name = _property_name(chunk[:colon])
+        if name is not None:
+            properties.append((name, chunk[colon + 1 :].strip()))
+    return properties
+
+
 def _frontend_value(raw: str) -> str:
     value = raw.strip()
     if _FRONTEND_NUMBER_RE.fullmatch(value):
@@ -367,14 +597,16 @@ def _frontend_value(raw: str) -> str:
 
 def scan_frontend_source(text: str) -> list[tuple[str, str]]:
     """Return (kind, value) for every suite-level timeout config in one file."""
-    stripped = _strip_js_comments(text)
+    mask = _code_mask(text)
     found: list[tuple[str, str]] = []
-    for configure in _CONFIGURE_RE.finditer(stripped):
-        for match in _ASYNC_UTIL_TIMEOUT_RE.finditer(configure.group(1)):
-            found.append(("asyncUtilTimeout", _frontend_value(match.group(1))))
-    for configure in _VI_SETCONFIG_RE.finditer(stripped):
-        for match in _TEST_TIMEOUT_RE.finditer(configure.group(1)):
-            found.append(("testTimeout", _frontend_value(match.group(1))))
+    for body in _find_call_objects(text, mask, _CONFIGURE_CALL_RE):
+        for name, value in _iter_object_properties(_strip_js_comments(body)):
+            if name == "asyncUtilTimeout":
+                found.append(("asyncUtilTimeout", _frontend_value(value)))
+    for body in _find_call_objects(text, mask, _VI_SETCONFIG_CALL_RE):
+        for name, value in _iter_object_properties(_strip_js_comments(body)):
+            if name == "testTimeout":
+                found.append(("testTimeout", _frontend_value(value)))
     return found
 
 
