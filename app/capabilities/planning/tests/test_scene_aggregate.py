@@ -774,6 +774,12 @@ async def test_a_scene_delete_after_the_save_commit_does_not_leak_a_stale_plan_l
         await asyncio.wait_for(reached.wait(), timeout=5.0)
         deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
         assert deleted.status_code == 204
+        # The delete advanced the chapter stamp; a fresh read now names the
+        # server's current version while the paused PUT still holds its
+        # pre-commit chapter object.
+        expected_stamp = (await client.get(_path(novel_id, chapter_id))).json()[
+            "version_updated_at"
+        ]
         release.set()
         response = await saved
 
@@ -793,6 +799,7 @@ async def test_a_scene_delete_after_the_save_commit_does_not_leak_a_stale_plan_l
         )
         assert counts["unplanned"] == counts["written"] - counts["planned"]
         assert counts["planned"] <= counts["written"]
+        assert body["version_updated_at"] == expected_stamp
 
 
 async def test_a_scene_create_and_link_during_the_save_response_leaves_no_orphan(

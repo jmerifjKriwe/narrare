@@ -172,7 +172,12 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         return {scene.id for scene in result.all()}
 
     async def require_chapter(
-        self, novel_id: UUID, chapter_id: UUID, *, for_update: bool = False
+        self,
+        novel_id: UUID,
+        chapter_id: UUID,
+        *,
+        for_update: bool = False,
+        populate_existing: bool = False,
     ) -> Chapter | None:
         """The chapter when it is ours and the novel's.
 
@@ -182,6 +187,9 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         before touching a scene row, so the guarded save and the explicit
         overwrite share one lock order; a conditional write compares the
         stamp under it, and two writers holding one stamp cannot both pass.
+        ``populate_existing`` re-reads past the identity map when the
+        response must carry the chapter row from its snapshot, not the
+        pre-commit instance.
         """
         statement = select(Chapter).where(
             Chapter.id == chapter_id,
@@ -190,6 +198,8 @@ class ScenePlanRepository(ScopedRepository[ScenePlan]):
         )
         if for_update:
             statement = statement.with_for_update()
+        if populate_existing:
+            statement = statement.execution_options(populate_existing=True)
         return await self.session.scalar(statement)
 
     async def create(

@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.planning.base import PlanningServiceBase
-from app.capabilities.planning.errors import SceneConflictError, SceneRefusedError
+from app.capabilities.planning.errors import NotFoundError, SceneConflictError, SceneRefusedError
 from app.capabilities.planning.models import SCENE_STATUSES, ScenePlan
 from app.capabilities.planning.schemas import (
     ManuscriptSceneRead,
@@ -217,7 +217,13 @@ class SceneAggregateMixin(PlanningServiceBase):
         await self._begin_snapshot()
         written = list(await self.scenes.list_written_scenes(chapter.id))
         scenes = list(await self.scenes.list_for_chapter_fresh(chapter.id))
-        return self._read(chapter, scenes, written)
+        # The response's stamp must come from the same snapshot as its rows,
+        # not the chapter object cached across the commit (expire_on_commit
+        # is off), which a concurrent delete would leave stale.
+        reloaded = await self.scenes.require_chapter(novel_id, chapter_id, populate_existing=True)
+        if reloaded is None:
+            raise NotFoundError("chapter not found")
+        return self._read(reloaded, scenes, written)
 
     async def _refuse_before_write(
         self, upserts: list[SceneUpsert], known: set[UUID], chapter_id: UUID
