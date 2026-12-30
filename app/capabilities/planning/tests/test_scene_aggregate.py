@@ -604,6 +604,67 @@ async def test_a_planning_write_racing_a_scene_delete_does_not_deadlock() -> Non
         assert body["counts"]["planned_only"] == 1
 
 
+async def test_a_scene_delete_between_the_aggregate_reads_leaves_no_orphan_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The aggregate reads written scenes and plans in two SELECTs under READ
+    COMMITTED. A delete committing between them must not leave a plan naming a
+    scene the manuscript read missed: the read pauses inside
+    list_written_scenes, the written scene is deleted through the real route
+    while paused, and the answer keeps every plan link inside the manuscript
+    with counts that agree."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        first = True
+        original = ScenePlanRepository.list_written_scenes
+
+        async def paused(
+            repository: ScenePlanRepository, chapter: UUID
+        ) -> Sequence[tuple[Scene, int]]:
+            nonlocal first
+            if first:
+                first = False
+                reached.set()
+                await release.wait()
+            return await original(repository, chapter)
+
+        monkeypatch.setattr(ScenePlanRepository, "list_written_scenes", paused)
+
+        read = asyncio.create_task(client.get(_path(novel_id, chapter_id)))
+        await asyncio.wait_for(reached.wait(), timeout=5.0)
+        deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
+        assert deleted.status_code == 204
+        release.set()
+        response = await read
+
+        assert response.status_code == 200
+        body = response.json()
+        manuscript_ids = {scene["id"] for scene in body["manuscript_scenes"]}
+        assert all(
+            scene["scene_id"] is None or scene["scene_id"] in manuscript_ids
+            for scene in body["scenes"]
+        )
+        counts = body["counts"]
+        planned = {scene["scene_id"] for scene in body["scenes"] if scene["scene_id"] is not None}
+        assert counts["written"] == len(body["manuscript_scenes"])
+        assert counts["planned"] == len(planned)
+        assert counts["planned_only"] == sum(
+            1 for scene in body["scenes"] if scene["scene_id"] is None
+        )
+        assert counts["unplanned"] == counts["written"] - counts["planned"]
+        assert counts["planned"] <= counts["written"]
+
+
 async def test_an_absent_expected_version_is_the_named_overwrite() -> None:
     """No `expected_version` is the writer naming last-writer-wins: the save
     lands even though the stamp moved since the seed. The explicit overwrite

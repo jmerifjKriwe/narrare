@@ -89,11 +89,12 @@ class SceneAggregateMixin(PlanningServiceBase):
         `manuscript_scenes`, with an empty `scenes` list. Raise
         NotFoundError for an absent or unowned chapter."""
         chapter = await self._require_chapter(novel_id, chapter_id)
-        return self._read(
-            chapter,
-            list(await self.scenes.list_for_chapter(chapter.id)),
-            list(await self.scenes.list_written_scenes(chapter.id)),
-        )
+        # Written scenes before plans: under READ COMMITTED a concurrent scene
+        # delete commits its FK SET NULL between the two SELECTs, and plans
+        # first would leave a plan naming a scene the manuscript read missed.
+        written = list(await self.scenes.list_written_scenes(chapter.id))
+        scenes = list(await self.scenes.list_for_chapter(chapter.id))
+        return self._read(chapter, scenes, written)
 
     async def save_aggregate(
         self, novel_id: UUID, chapter_id: UUID, payload: SceneAggregateUpdate
@@ -124,13 +125,10 @@ class SceneAggregateMixin(PlanningServiceBase):
         conditional = payload.expected_version is not None
         chapter = await self._require_chapter(novel_id, chapter_id, for_update=True)
         if conditional and payload.expected_version != chapter.updated_at:
-            raise SceneConflictError(
-                self._read(
-                    chapter,
-                    list(await self.scenes.list_for_chapter(chapter.id)),
-                    list(await self.scenes.list_written_scenes(chapter.id)),
-                )
-            )
+            # Delete-safe order as in get_aggregate: written before plans.
+            written = list(await self.scenes.list_written_scenes(chapter.id))
+            scenes = list(await self.scenes.list_for_chapter(chapter.id))
+            raise SceneConflictError(self._read(chapter, scenes, written))
         current = {scene.id: scene for scene in await self.scenes.list_for_chapter(chapter.id)}
         held = await self._refuse_before_write(payload.scenes, set(current), chapter.id)
         created = [upsert.id for upsert in payload.scenes if upsert.id not in current]
@@ -194,11 +192,10 @@ class SceneAggregateMixin(PlanningServiceBase):
                 )
             )
             raise SceneRefusedError(detail) from None
-        return self._read(
-            chapter,
-            list(await self.scenes.list_for_chapter(chapter.id)),
-            list(await self.scenes.list_written_scenes(chapter.id)),
-        )
+        # Delete-safe order as in get_aggregate: written before plans.
+        written = list(await self.scenes.list_written_scenes(chapter.id))
+        scenes = list(await self.scenes.list_for_chapter(chapter.id))
+        return self._read(chapter, scenes, written)
 
     async def _refuse_before_write(
         self, upserts: list[SceneUpsert], known: set[UUID], chapter_id: UUID
