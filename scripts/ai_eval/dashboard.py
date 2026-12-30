@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import secrets
+import sys
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .dashboard_page import render_detail, render_index
@@ -35,7 +36,7 @@ CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-
 _RESPONSE_HEADERS = (
     ("Cache-Control", "no-store"),
     ("X-Content-Type-Options", "nosniff"),
-    ("Referrer-Policy", "no-referrer"),
+    ("Referrer-Policy", "same-origin"),
     ("Content-Security-Policy", CSP),
 )
 _FORM_FIELDS = (
@@ -68,6 +69,14 @@ class DashboardContext:
 
 class DashboardServer(HTTPServer):
     context: DashboardContext
+    handler_timeout_s: float = 10.0
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # An idle or vanished browser connection must not spam a traceback;
+        # the single-threaded server simply accepts the next connection.
+        if isinstance(sys.exc_info()[1], (TimeoutError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def create_server(
@@ -125,6 +134,12 @@ def run_dashboard(
 
 
 class _Handler(BaseHTTPRequestHandler):
+    def setup(self) -> None:
+        # Bound every socket read (request line and POST body alike) so an
+        # idle preconnection cannot block the single-threaded server forever.
+        type(self).timeout = cast("DashboardServer", self.server).handler_timeout_s
+        super().setup()
+
     def _port(self) -> int:
         return cast("DashboardServer", self.server).server_address[1]
 
@@ -177,7 +192,11 @@ class _Handler(BaseHTTPRequestHandler):
         if record is None:
             self._respond(200, render_index(state))
             return
-        detail = detail_for(state, record)
+        raw_pr = query.get("pr", [None])[0]
+        pull_request = (
+            None if raw_pr is None else int(raw_pr) if raw_pr.isascii() and raw_pr.isdigit() else -1
+        )
+        detail = detail_for(state, record, pull_request=pull_request)
         if detail is None:
             document = render_detail(state, None, token=context.token, form={"record": record})
             self._respond(404, document)
@@ -201,7 +220,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         origin = self.headers.get("Origin", "")
         host = self.headers.get("Host", "")
-        if origin != f"http://{host}":
+        if (
+            origin != f"http://{host}"
+        ):  # NOSONAR S5332 loopback-only plain-HTTP server; Origin must match its own http origin
             self._respond(403, "Cross-origin request refused")
             return
         media_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()

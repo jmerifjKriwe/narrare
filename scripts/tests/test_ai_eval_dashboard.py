@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
 import threading
+import time
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlencode
@@ -350,7 +352,7 @@ def test_get_detail_prefills_and_unknown_record_is_404(
     assert headers["Content-Security-Policy"] == CSP
     assert headers["Cache-Control"] == "no-store"
     assert headers["X-Content-Type-Options"] == "nosniff"
-    assert headers["Referrer-Policy"] == "no-referrer"
+    assert headers["Referrer-Policy"] == "same-origin"
     assert "Access-Control" not in str(headers)
 
 
@@ -492,3 +494,51 @@ def test_a_superscript_pr_number_is_refused(
     assert response.status_code == 422
     assert "invalid_curated" in response.text
     assert not records.manifest.exists()
+
+
+def test_an_idle_connection_does_not_block_the_server(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, server = running
+    server.handler_timeout_s = 1.0
+    host, port_text = base.removeprefix("http://").split(":")
+    idle = socket.create_connection((host, int(port_text)), timeout=5)
+    try:
+        time.sleep(1.4)
+        with httpx.Client(base_url=base, trust_env=False, timeout=5) as client:
+            assert client.get("/").status_code == 200
+    finally:
+        idle.close()
+
+
+def test_detail_preview_selection_by_pull_request(
+    running: tuple[str, str, DashboardServer], records: Records
+) -> None:
+    base, _token, server = running
+    fake = cast("FakeGitHub", server.context.client)
+    fake.open_prs = [
+        OpenPullRequest(7, "Seven", "m", "acme/narrare", "sha7", ("submissions/new.public.json",)),
+        OpenPullRequest(8, "Eight", "m", "acme/narrare", "sha8", ("submissions/new.public.json",)),
+    ]
+    fake.files = {
+        (
+            "acme/narrare",
+            f"{REPORT_PREFIX}/submissions/new.public.json",
+            "sha7",
+        ): (records.reports / "published" / "basis.public.json").read_bytes(),
+        (
+            "acme/narrare",
+            f"{REPORT_PREFIX}/submissions/new.public.json",
+            "sha8",
+        ): (records.reports / "published" / "basis.public.json").read_bytes(),
+    }
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        index = client.get("/?refresh=1")
+        assert "/?record=submissions%2Fnew.public.json&amp;pr=7" in index.text
+        assert "/?record=submissions%2Fnew.public.json&amp;pr=8" in index.text
+        eight = client.get("/?record=submissions%2Fnew.public.json&pr=8")
+        assert eight.status_code == 200
+        assert "Eight" in eight.text
+        assert "Seven" not in eight.text
+        missing = client.get("/?record=submissions%2Fnew.public.json&pr=999")
+        assert missing.status_code == 404

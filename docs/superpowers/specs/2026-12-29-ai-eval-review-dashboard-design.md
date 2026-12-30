@@ -158,7 +158,9 @@ interrupted. No browser auto-open.
   per-process random session token (constant-time compare), content type
   `application/x-www-form-urlencoded`, and a body no larger than 16 KiB; else 403/413.
   Responses carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer` and a CSP with `default-src 'none'`,
+  `Referrer-Policy: same-origin` (browsers send `Origin: null` for form POSTs
+  under `no-referrer`, which the strict Origin check would reject) and a CSP
+  with `default-src 'none'`,
   `style-src 'unsafe-inline'`, `form-action 'self'`, `frame-ancestors 'none'`. No CORS
   headers.
 - Only GET routes exist to GitHub; POST handlers never call GitHub.

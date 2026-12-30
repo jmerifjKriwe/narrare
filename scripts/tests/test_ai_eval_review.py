@@ -26,13 +26,26 @@ from scripts.tests.test_ai_eval_report import records as records
 from scripts.tests.test_ai_eval_runner import tree as tree
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from scripts.tests.test_ai_eval_report import Records
 
 
-def _raise_os_error(markdown: str, path: object) -> None:
-    raise OSError("disk full")
+def _fail_only_the_report_write(
+    records: Records, observed: list[bytes | None]
+) -> Callable[[str, object], None]:
+    """Fail only the RESULTS.md write, recording the manifest seen at that moment."""
+    original = report_module.write_report
+
+    def write_report(markdown: str, path: object) -> None:
+        if str(path).endswith("RESULTS.md"):
+            manifest = records.manifest
+            observed.append(manifest.read_bytes() if manifest.exists() else None)
+            raise OSError("disk full")
+        original(markdown, cast("Path", path))
+
+    return write_report
 
 
 KWARGS: dict[str, object] = {
@@ -385,10 +398,14 @@ def test_a_failed_report_write_rolls_back_the_manifest(
     _published(records)
     _promote(records)
     before = records.manifest.read_bytes()
-    monkeypatch.setattr(report_module, "write_report", _raise_os_error)
+    observed: list[bytes | None] = []
+    monkeypatch.setattr(
+        report_module, "write_report", _fail_only_the_report_write(records, observed)
+    )
     with pytest.raises(ReviewError) as caught:
         _promote(records, by="Second", on="2026-12-30")
     assert caught.value.problems == ("write_failed",)
+    assert observed and observed[0] is not None and observed[0] != before
     assert records.manifest.read_bytes() == before
 
 
@@ -396,8 +413,43 @@ def test_a_failed_report_write_leaves_no_manifest(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _published(records)
-    monkeypatch.setattr(report_module, "write_report", _raise_os_error)
+    observed: list[bytes | None] = []
+    monkeypatch.setattr(
+        report_module, "write_report", _fail_only_the_report_write(records, observed)
+    )
     with pytest.raises(ReviewError) as caught:
         _promote(records)
     assert caught.value.problems == ("write_failed",)
+    assert observed and observed[0] is not None
     assert not records.manifest.exists()
+
+
+def test_detail_for_selects_a_preview_by_pull_request(records: Records) -> None:
+    _published(records)
+    fake = FakeGitHub(
+        open_prs=(
+            OpenPullRequest(
+                7, "Seven", "m", "acme/narrare", "sha7", ("submissions/new.public.json",)
+            ),
+            OpenPullRequest(
+                8, "Eight", "m", "acme/narrare", "sha8", ("submissions/new.public.json",)
+            ),
+        ),
+        files={
+            (
+                "acme/narrare",
+                f"{REPORT_PREFIX}/submissions/new.public.json",
+                "sha7",
+            ): (records.reports / "published" / "basis.public.json").read_bytes(),
+            (
+                "acme/narrare",
+                f"{REPORT_PREFIX}/submissions/new.public.json",
+                "sha8",
+            ): (records.reports / "published" / "basis.public.json").read_bytes(),
+        },
+    )
+    state = build_state(records.reports, client=fake, datasets_root=records.root)
+    eight = detail_for(state, "submissions/new.public.json", pull_request=8)
+    assert eight is not None and eight.preview is not None
+    assert eight.preview.pull_request == 8
+    assert detail_for(state, "submissions/new.public.json", pull_request=999) is None

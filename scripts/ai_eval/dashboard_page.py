@@ -124,7 +124,9 @@ def render_index(state: DashboardState) -> str:
             parts.append(
                 "<li>"
                 f"PR #{submission.pull_request} by {_escape(submission.author)}: "
-                f"{_escape(submission.title)} — {_reference_link(submission.reference)} "
+                f"{_escape(submission.title)} — "
+                f'<a href="/?record={quote(submission.reference, safe="")}'
+                f'&amp;pr={submission.pull_request} ">{_escape(submission.reference)}</a> '
                 f"[{verdict}{' · ' + problems if problems else ''}]"
                 "</li>"
             )

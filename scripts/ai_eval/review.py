@@ -244,21 +244,26 @@ def build_state(
     )
 
 
-def detail_for(state: DashboardState, reference: str) -> RecordDetail | None:
-    """Describe one reference; the local record wins over an open PR preview."""
+def detail_for(
+    state: DashboardState, reference: str, *, pull_request: int | None = None
+) -> RecordDetail | None:
+    """Describe one reference; the local record wins over an open PR preview.
+
+    With ``pull_request`` given, only that PR's preview of the reference is
+    selected, because several open PRs can add the same submission path.
+    """
     record = next((row for row in state.local_records if row.reference == reference), None)
-    preview = (
-        None
-        if record is not None
-        else next(
+    preview = None
+    if record is None:
+        preview = next(
             (
                 submission
                 for submission in state.open_submissions
                 if submission.reference == reference
+                and (pull_request is None or submission.pull_request == pull_request)
             ),
             None,
         )
-    )
     if record is None and preview is None:
         return None
     candidates: list[LocalRecord] = []
@@ -406,7 +411,10 @@ def _load_manifest(manifest: Path, datasets_root: Path) -> list[CuratedEntry]:
 
 
 def _write(root: Path, entries: Sequence[CuratedEntry], datasets_root: Path) -> None:
+    manifest = root / "curated.json"
     results = root / "RESULTS.md"
+    if manifest.is_symlink() or (manifest.exists() and not stat.S_ISREG(manifest.lstat().st_mode)):
+        raise ReviewError(("unsafe_manifest",))
     if results.is_symlink() or (results.exists() and not stat.S_ISREG(results.lstat().st_mode)):
         raise ReviewError(("write_failed",))
     try:
@@ -415,8 +423,21 @@ def _write(root: Path, entries: Sequence[CuratedEntry], datasets_root: Path) -> 
         )
     except ValueError:
         raise ReviewError(("invalid_report",)) from None
+    previous = manifest.read_bytes() if manifest.exists() else None
     try:
-        report.write_curated(entries, root / "curated.json")
+        report.write_curated(entries, manifest)
         report.write_report(markdown, results)
     except OSError:
+        _restore(manifest, previous)
         raise ReviewError(("write_failed",)) from None
+
+
+def _restore(manifest: Path, previous: bytes | None) -> None:
+    """Roll the manifest back so a failed report write leaves it unchanged."""
+    try:
+        if previous is None:
+            manifest.unlink(missing_ok=True)
+        else:
+            manifest.write_bytes(previous)
+    except OSError:
+        pass
