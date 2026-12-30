@@ -3,6 +3,7 @@
 import httpx
 
 from app.kernel.db import testsupport
+from app.kernel.testing.seed import complete_setup as _complete_setup
 from app.kernel.testing.stack import API_URL, Stack
 
 DATABASE = testsupport.test_database()
@@ -18,7 +19,4 @@ def install_instance(stack: Stack) -> None:
         # forward, then switches it off — restoring the pre-3b state (flag
         # false, no provider) the chat modes assume. A suite wanting the
         # disabled state PATCHes true itself.
-        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
-        assert response.status_code == 201, response.text
-        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
-        assert switched.status_code == 200, switched.text
+        _complete_setup(client, SETUP_ANSWERS, status_check="exact")

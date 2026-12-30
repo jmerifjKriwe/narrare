@@ -11,6 +11,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from app.kernel.db import testsupport
+from app.kernel.testing.seed import SETUP_ANSWERS
+from app.kernel.testing.seed import complete_setup as _complete_setup
+from app.kernel.testing.seed import create_chapter as _create_chapter
+from app.kernel.testing.seed import create_novel as _create_novel
+from app.kernel.testing.seed import delete_novel as _delete_novel
+from app.kernel.testing.seed import write_scene as _write_scene
 from app.kernel.testing.stack import API_URL, WEB_URL
 
 if TYPE_CHECKING:
@@ -56,19 +62,6 @@ def await_stored_body_containing(scene_id: str, needle: str, *, timeout: float =
         )
 
 
-# The blank path's known answers — the wizard's step-1 defaults and one of
-# each settings vocabulary, so the installed instance is a real, complete one.
-SETUP_ANSWERS: dict[str, Any] = {
-    "novel_title": "Das Atelier-Buch",
-    "genre": "Literarische Belletristik",
-    "target_words": 65000,
-    "author_typology": "plantser",
-    "dramatic_form": "three-act",
-    "ai_role": "lektor",
-    "canon_strictness": 3,
-}
-
-
 def _client() -> httpx.Client:
     """One client per call against this worker's stack — nothing to leak."""
     return httpx.Client(base_url=API_URL, timeout=30.0)
@@ -77,23 +70,12 @@ def _client() -> httpx.Client:
 def complete_setup() -> dict[str, Any]:
     """The one POST that installs the instance; return the provisioning facts."""
     with _client() as client:
-        # Task 7's exactly-one contract: the seeding states the no-AI way
-        # forward, then switches it off — restoring the pre-3b state (flag
-        # false, no provider) every suite family assumes. A suite wanting
-        # the disabled state PATCHes true itself.
-        response = client.post("/api/setup", json={**SETUP_ANSWERS, "ai_disabled": True})
-        response.raise_for_status()
-        switched = client.patch("/api/settings", json={"locale": None, "ai_disabled": False})
-        switched.raise_for_status()
-    result: dict[str, Any] = response.json()
-    assert result["novel_title"] == SETUP_ANSWERS["novel_title"]
-    return result
+        return _complete_setup(client, SETUP_ANSWERS)
 
 
 def delete_novel(novel_id: str) -> None:
     with _client() as client:
-        response = client.delete(f"/api/writing/novels/{novel_id}")
-    response.raise_for_status()
+        _delete_novel(client, novel_id)
 
 
 def create_novel(
@@ -104,18 +86,14 @@ def create_novel(
     target_words: int | None = None,
 ) -> dict[str, Any]:
     """Seed one book through the writing API — the shelf's own create door."""
-    body: dict[str, Any] = {"title": title}
-    if genre is not None:
-        body["genre"] = genre
-    if blurb is not None:
-        body["blurb"] = blurb
-    if target_words is not None:
-        body["target_words"] = target_words
     with _client() as client:
-        response = client.post("/api/writing/novels", json=body)
-    response.raise_for_status()
-    novel: dict[str, Any] = response.json()
-    return novel
+        return _create_novel(
+            client,
+            title,
+            genre=genre,
+            blurb=blurb,
+            target_words=target_words,
+        )
 
 
 def patch_novel(novel_id: str, **fields: Any) -> dict[str, Any]:
@@ -129,10 +107,7 @@ def patch_novel(novel_id: str, **fields: Any) -> dict[str, Any]:
 
 def create_chapter(novel_id: str, title: str = "") -> dict[str, Any]:
     with _client() as client:
-        response = client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": title})
-    response.raise_for_status()
-    chapter: dict[str, Any] = response.json()
-    return chapter
+        return _create_chapter(client, novel_id, title)
 
 
 def write_scene(
@@ -148,18 +123,15 @@ def write_scene(
     lands a scene under it, and the scene create feeds today's ledger. The
     workspace read legs (Task 11) seed the scene's own metadata through the
     same door — only carried fields join the body."""
-    payload: dict[str, Any] = {"body": body}
-    if title is not None:
-        payload["title"] = title
-    if setting is not None:
-        payload["setting"] = setting
-    if story_time is not None:
-        payload["story_time"] = story_time
     with _client() as client:
-        response = client.post(f"/api/writing/chapters/{chapter_id}/scenes", json=payload)
-    response.raise_for_status()
-    scene: dict[str, Any] = response.json()
-    return scene
+        return _write_scene(
+            client,
+            chapter_id,
+            body,
+            title=title,
+            setting=setting,
+            story_time=story_time,
+        )
 
 
 def patch_scene(scene_id: str, **fields: Any) -> dict[str, Any]:
