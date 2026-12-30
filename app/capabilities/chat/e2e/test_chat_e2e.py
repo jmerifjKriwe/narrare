@@ -25,6 +25,11 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
     page: Page, installed: Stack, stack: Stack
 ) -> None:
     """The image shell, API, database, retrieval, stream and audit row agree."""
+    if not ATTACH:
+        # The `installed` fixture is module-scoped: the stand-in tests book
+        # chat.ask error rows in the shared database, so a spawned run resets
+        # here like those tests do. An attached image is never reset.
+        install_instance()
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
