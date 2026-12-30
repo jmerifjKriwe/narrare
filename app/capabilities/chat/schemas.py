@@ -149,6 +149,21 @@ class InterviewOpenRefusalBody(BaseModel):
     detail: InterviewOpenRefusalDetail
 
 
+class FreeChatRefusalDetail(BaseModel):
+    """The free-chat lane's refusal facts: the code naming the refused state
+    and its sentence."""
+
+    code: Literal["mode-unknown", "no-context"]
+    detail: str
+
+
+class FreeChatRefusalBody(BaseModel):
+    """The free-chat refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: FreeChatRefusalDetail
+
+
 class SessionCreate(BaseModel):
     """The door's request: one novel, one mode, and the type the panel fixed."""
 
