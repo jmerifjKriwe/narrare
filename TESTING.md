@@ -150,13 +150,16 @@ submission; the PR checks are required before merge.
 
 ### Commands and CI runs
 
-- `just check` — lint, types, the brand invariants, the UI token gates and the
-  portable design tokens (ruff and Biome for lint, pyright and tsc for types;
-  the private legs are `check-brand`, `check-ui-tokens` and
-  `check-design-tokens`). `check-ui-tokens` runs `web/lib/tokens.test.ts`
-  over the token definitions, contrast, cover aliases and corpus call-site bans;
-  `check-design-tokens` compares the portable `docs/design/system/tokens.css`
-  with `web/globals.css`.
+- `just check` — lint, types, the brand invariants, the UI token gates, the
+  portable design tokens and the flake baseline (ruff and Biome for lint,
+  pyright and tsc for types; the private legs are `check-brand`,
+  `check-ui-tokens`, `check-design-tokens` and `check-flake-baseline`).
+  `check-ui-tokens` runs `web/lib/tokens.test.ts` over the token definitions,
+  contrast, cover aliases and corpus call-site bans; `check-design-tokens`
+  compares the portable `docs/design/system/tokens.css` with
+  `web/globals.css`; `check-flake-baseline` ratchets test wall-clock
+  workarounds against `scripts/flake_baseline.json`, blocking new or increased
+  entries and allowing decreases.
 - `just check-generated` — guards the generated paths (`app/generated`,
   `web/lib/generated`, `web/lib/api/openapi.json`, `web/lib/api/schema.d.ts`,
   `docs/user/INDEX.md`, `docs/user/help-coverage.md`). If any of them is
