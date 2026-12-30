@@ -1071,6 +1071,8 @@ async def test_accept_hunk_add_words_failure_rolls_back_scene_anchor_and_daily_w
     assignments still share the same single commit. Scene, anchors and daily
     words must be visible uncommitted inside the failing transaction and leave
     no trace after rollback; the proposal and hunk stay pending at their stamp.
+    The companion below pins the post-add_words commit boundary so an internal
+    commit before the status mutations turns red.
     """
     replacement = "Alpha one, somewhat longer now."
     expected_body = f"{replacement}\n\nBeta two.\n\nGamma three."
@@ -1205,3 +1207,72 @@ async def test_accept_hunk_add_words_failure_rolls_back_scene_anchor_and_daily_w
             )
         ]
     assert after_words == before_words
+
+
+async def test_accept_hunk_commits_once_after_advancing_hunk_and_proposal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept's one commit carries the decided hunk and advanced proposal.
+
+    An extra ``session.commit()`` inserted after ``daily_words.add_words``
+    (proposals.py:528) and before the hunk/proposal mutations (529-532) would
+    commit the scene, anchors and words while the hunk was still pending and
+    the proposal was still at its old stamp. Recording the flushed state at
+    every commit call catches that early boundary, and the one-commit
+    assertion turns any extra commit red.
+    """
+    _install_stub(monkeypatch, PROPOSED)
+    async with _client() as client:
+        novel_id, _chapter, scene_id, read = await _setup_scene(client)
+        proposal = await _create(client, novel_id, scene_id, read)
+        first = proposal["hunks"][0]
+
+    commits: list[tuple[str, bool, str, str]] = []
+    async with Session() as session:
+        original_commit = session.commit
+
+        async def recording_commit() -> None:
+            # Querying the same session autoflushes the pending status/stamp
+            # mutations, then reads what this transaction would commit.
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT h.status AS hunk_status, "
+                        "(h.decided_at IS NOT NULL) AS decided, "
+                        "p.status AS proposal_status, p.body_version AS proposal_stamp "
+                        "FROM proposal_hunks h "
+                        "JOIN proposals p ON p.id = h.proposal_id "
+                        "WHERE h.id = :hunk_id AND p.id = :proposal_id"
+                    ),
+                    {
+                        "hunk_id": UUID(first["id"]),
+                        "proposal_id": UUID(proposal["id"]),
+                    },
+                )
+            ).one()
+            commits.append((row.hunk_status, row.decided, row.proposal_status, row.proposal_stamp))
+            await original_commit()
+
+        monkeypatch.setattr(session, "commit", recording_commit)
+        accepted = await WritingService(session, LOCAL_USER_ID).accept_hunk(
+            UUID(novel_id), UUID(scene_id), UUID(proposal["id"]), UUID(first["id"])
+        )
+
+    assert len(commits) == 1
+    hunk_status, decided, proposal_status, proposal_stamp = commits[0]
+    assert accepted.body == "Alpha ONE.\n\nBeta two.\n\nGamma three."
+    assert hunk_status == "accepted"
+    assert decided is True
+    assert proposal_status == "partially_applied"
+    assert proposal_stamp != read["body_version"]
+    assert proposal_stamp == accepted.body_version
+
+    async with _client() as client:
+        stored_scene = (await client.get(f"/api/writing/scenes/{scene_id}")).json()
+        stored_proposals = (
+            await client.get(
+                _proposals_path(novel_id, scene_id), params={"status": "partially_applied"}
+            )
+        ).json()
+    assert stored_scene["body"] == accepted.body
+    assert stored_proposals[0]["body_version"] == accepted.body_version
