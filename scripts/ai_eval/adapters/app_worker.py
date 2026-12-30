@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from .. import contract as c
 from ..runner import IsolationError, repository_root
 from ..target import check_socket, checked_target
-from .app import BOUNDS, checked_database
+from .app import BOUNDS, TEST_DATABASE_ENV, WORKER_ENV_ALLOWED, checked_database
 from .base import UnitOutput
 
 if TYPE_CHECKING:
@@ -925,12 +926,19 @@ async def _worker(out: TextIO) -> None:
     if "NARRE_DATABASE_URL" in os.environ:
         raise IsolationError("inherited_database_url")
     inherited = sorted(os.environ)
-    if set(inherited) - {"PATH", "LC_CTYPE"}:
+    if set(inherited) - WORKER_ENV_ALLOWED:
         raise IsolationError("unexpected_worker_environment")
     # CPython may introduce LC_CTYPE itself under a cleared environment.
     os.environ.pop("LC_CTYPE", None)
+    from app.kernel.db import testsupport
+
+    ports = {make_url(testsupport.admin_url("postgres")).port or 5432}
+    # testsupport resolved the server once at import; the overrides are test
+    # plumbing the product must not see, so pop them before recording what
+    # this process inherited.
+    for name in TEST_DATABASE_ENV:
+        os.environ.pop(name, None)
     inherited = sorted(os.environ)
-    ports = {5433}
     _network_boundary(ports)
     first = _read()
     op = first["op"]
@@ -947,8 +955,6 @@ async def _worker(out: TextIO) -> None:
         raise IsolationError("unsafe_database")
     if op != "prepare":
         raise IsolationError("protocol_error")
-
-    from app.kernel.db import testsupport
 
     prefix = first["prefix"]
     checked_database(f"{prefix}_{'0' * 16}", prefix)

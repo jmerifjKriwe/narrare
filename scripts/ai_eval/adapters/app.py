@@ -31,6 +31,27 @@ if TYPE_CHECKING:
 BOUNDS = {c.EXTRACTION: 4, c.CONSISTENCY: 4, c.INTERVIEW: 2, c.REWRITE: 1}
 DB_PREFIX = "narrare_ai_eval"
 
+# The worker imports app.kernel.db.testsupport, which resolves the test server
+# from NARRE_TEST_DATABASE_URL / NARRE_TEST_DB_PORT. Both must cross the spawn
+# boundary, or the adapter creates its database on the compose default while
+# the rest of the suite uses the override. Everything else in the parent
+# environment stays out: the worker sets its own product and database
+# variables, and parent secrets or a parent NARRE_DATABASE_URL must never reach
+# it. LC_CTYPE is tolerated by the worker because CPython may inject it, but is
+# never forwarded by this builder.
+TEST_DATABASE_ENV = frozenset({"NARRE_TEST_DATABASE_URL", "NARRE_TEST_DB_PORT"})
+WORKER_ENV_ALLOWED = TEST_DATABASE_ENV | {"PATH", "LC_CTYPE"}
+
+
+def worker_environment() -> dict[str, str]:
+    """The environment a worker process inherits: PATH and test-server overrides only."""
+    environment = {"PATH": os.environ.get("PATH", os.defpath)}
+    for name in sorted(TEST_DATABASE_ENV):
+        value = os.environ.get(name)
+        if value is not None:
+            environment[name] = value
+    return environment
+
 
 def checked_database(database: str, prefix: str) -> str:
     if (
@@ -54,7 +75,7 @@ class _Pipe:
         process = subprocess.Popen(
             [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
             cwd=repository_root(),
-            env={"PATH": os.defpath},
+            env=worker_environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

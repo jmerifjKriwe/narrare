@@ -19,9 +19,15 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.kernel.db import testsupport
 from scripts.ai_eval import contract as c
 from scripts.ai_eval import runner
-from scripts.ai_eval.adapters.app import AppAdapter, checked_database
+from scripts.ai_eval.adapters.app import (
+    TEST_DATABASE_ENV,
+    AppAdapter,
+    checked_database,
+    worker_environment,
+)
 from scripts.ai_eval.dataset import load_dataset
 from scripts.ai_eval.validate import validate_file
 
@@ -52,6 +58,15 @@ AsyncConnection.execute = protect
 import runpy
 runpy.run_module("scripts.ai_eval.adapters.app_worker", run_name="__main__")
 """
+
+
+def _worker_env(**extra: str) -> dict[str, str]:
+    env = {"PATH": os.defpath}
+    for name in TEST_DATABASE_ENV:
+        if (value := os.environ.get(name)) is not None:
+            env[name] = value
+    env.update(extra)
+    return env
 
 
 def dataset(task: str) -> Dataset:
@@ -302,7 +317,6 @@ async def test_real_looking_environment_values_are_neither_used_nor_forwarded(
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-parent-secret")
     monkeypatch.setenv("NARRE_LLM_MODEL", "synthetic-parent-model")
     monkeypatch.setenv("NARRE_DATABASE_URL", "postgresql://forbidden.invalid/operational")
-    monkeypatch.setenv("NARRE_TEST_DATABASE_URL", "postgresql://forbidden.invalid/test")
     monkeypatch.setenv("HTTPS_PROXY", "http://outside.invalid:81")
     with AppAdapter(c.EXTRACTION, provider=provider, stand_in_answers=(EMPTY,)) as adapter:
         record = await run_record(adapter)
@@ -313,6 +327,35 @@ async def test_real_looking_environment_values_are_neither_used_nor_forwarded(
     assert all(
         value not in report for value in ("outside.invalid", "synthetic-parent-", "operational")
     )
+
+
+def test_worker_environment_carries_only_test_database_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NARRE_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("NARRE_TEST_DB_PORT", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-parent-secret")
+    base = {"PATH": os.environ.get("PATH", os.defpath)}
+    assert worker_environment() == base
+    database_url = "postgresql+asyncpg://narrare:narrare@localhost:5434"
+    monkeypatch.setenv("NARRE_TEST_DATABASE_URL", database_url)
+    assert worker_environment() == {**base, "NARRE_TEST_DATABASE_URL": database_url}
+    monkeypatch.delenv("NARRE_TEST_DATABASE_URL")
+    monkeypatch.setenv("NARRE_TEST_DB_PORT", "5434")
+    assert worker_environment() == {**base, "NARRE_TEST_DB_PORT": "5434"}
+    monkeypatch.setenv("NARRE_TEST_DATABASE_URL", database_url)
+    assert worker_environment() == {
+        **base,
+        "NARRE_TEST_DATABASE_URL": database_url,
+        "NARRE_TEST_DB_PORT": "5434",
+    }
+    monkeypatch.setenv("NARRE_TEST_DATABASE_URL", "")
+    monkeypatch.setenv("NARRE_TEST_DB_PORT", "")
+    assert worker_environment() == {
+        **base,
+        "NARRE_TEST_DATABASE_URL": "",
+        "NARRE_TEST_DB_PORT": "",
+    }
 
 
 async def test_explicit_environment_provider_uses_only_the_named_dummy_key(
@@ -378,7 +421,7 @@ def test_the_worker_refuses_an_inherited_database_url() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
         input="",
-        env={"PATH": os.defpath, "NARRE_DATABASE_URL": "postgresql://forbidden.invalid/x"},
+        env=_worker_env(NARRE_DATABASE_URL="postgresql://forbidden.invalid/x"),
         text=True,
         capture_output=True,
         timeout=5,
@@ -394,7 +437,7 @@ def test_the_database_name_is_checked_before_seed_and_drop(operation: str) -> No
     result = subprocess.run(
         [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
         input=json.dumps({"op": operation, "database": "narrare_v2_dev", "owner_pid": 1}) + "\n",
-        env={"PATH": os.defpath},
+        env=_worker_env(),
         text=True,
         capture_output=True,
         timeout=5,
@@ -407,7 +450,7 @@ def test_the_database_name_is_checked_before_seed_and_drop(operation: str) -> No
 @asynccontextmanager
 async def _test_catalog() -> AsyncGenerator[AsyncConnection]:
     engine = create_async_engine(
-        "postgresql+asyncpg://narrare:narrare@127.0.0.1:5433/postgres",
+        testsupport.admin_url("postgres"),
         isolation_level="AUTOCOMMIT",
     )
     try:
@@ -469,7 +512,7 @@ async def test_rescue_refuses_an_unproven_database_without_writing_to_it() -> No
                 }
             )
             + "\n",
-            env={"PATH": os.defpath},
+            env=_worker_env(),
             text=True,
             capture_output=True,
             timeout=5,
@@ -485,7 +528,7 @@ async def test_database_creation_never_adopts_a_racing_database() -> None:
         sys.executable,
         "-c",
         PROTECTED_WORKER,
-        env={"PATH": os.defpath},
+        env=_worker_env(),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
@@ -547,7 +590,7 @@ def test_rescue_requires_both_the_recorded_oid_and_the_run_lease() -> None:
                     }
                 )
                 + "\n",
-                env={"PATH": os.defpath},
+                env=_worker_env(),
                 text=True,
                 capture_output=True,
                 timeout=5,
@@ -583,7 +626,7 @@ import runpy
         sys.executable,
         "-c",
         code,
-        env={"PATH": os.defpath},
+        env=_worker_env(),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -614,7 +657,7 @@ import runpy
         cleanup = await asyncio.to_thread(
             subprocess.run,
             [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
-            env={"PATH": os.defpath},
+            env=_worker_env(),
             text=True,
             capture_output=True,
             timeout=5,
@@ -662,7 +705,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 async def check():
-    engine = create_async_engine('postgresql+asyncpg://narrare:narrare@127.0.0.1:5433/postgres')
+    engine = create_async_engine(sys.argv[2])
     try:
         async with engine.connect() as connection:
             assert not await connection.scalar(text(
@@ -675,7 +718,10 @@ async def check():
 asyncio.run(check())
 """
     subprocess.run(  # noqa: S603 - fixed query with a bound parameter
-        [sys.executable, "-c", code, database], env={"PATH": os.defpath}, timeout=5, check=True
+        [sys.executable, "-c", code, database, testsupport.admin_url("postgres")],
+        env=_worker_env(),
+        timeout=5,
+        check=True,
     )
 
 
@@ -689,7 +735,7 @@ with AppAdapter("knowledge.extract-entities", provider="fake") as adapter:
 """
     with subprocess.Popen(  # noqa: S603 - fixed interpreter and synthetic program
         [sys.executable, "-c", code],
-        env={"PATH": os.defpath},
+        env=_worker_env(),
         stdout=subprocess.PIPE,
         text=True,
     ) as process:
@@ -726,7 +772,7 @@ with AppAdapter("knowledge.extract-entities", provider="fake") as adapter:
 """
     with subprocess.Popen(  # noqa: S603 - fixed synthetic program, signals its own worker
         [sys.executable, "-c", code],
-        env={"PATH": os.defpath},
+        env=_worker_env(),
         stdout=subprocess.PIPE,
         text=True,
     ) as process:
@@ -741,7 +787,7 @@ with AppAdapter("knowledge.extract-entities", provider="fake") as adapter:
         # proven resources, so running the regression in RED is safe.
         cleanup = subprocess.run(
             [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
-            env={"PATH": os.defpath},
+            env=_worker_env(),
             input=json.dumps(rescue) + "\n",
             text=True,
             capture_output=True,
