@@ -8,9 +8,12 @@ custom header, a flat body — while a non-domain exception propagates as a
 
 import ast
 from pathlib import Path
+from typing import Any, cast
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.api import error_handlers
 from app.kernel.errors import CodedError, DomainError, ErrorCode, coded
@@ -84,6 +87,36 @@ class _NotDomainError(ValueError):
     """A plain ValueError: the handler must not intercept it."""
 
 
+class _ValidatedBody(BaseModel):
+    """A body that can fail at model level, with an api_key field, or at a
+    nested ordinary field."""
+
+    title: str = Field(min_length=1)
+    connection: dict[str, Any] | None = None
+    api_key: str = Field(default="", max_length=5)
+
+    @model_validator(mode="after")
+    def _connection_refused(self) -> _ValidatedBody:
+        if self.connection is not None:
+            raise ValueError("connection is not allowed")
+        return self
+
+
+class _RequiredApiKeyBody(BaseModel):
+    """A body whose required api_key can be missing."""
+
+    api_key: str
+    connection: dict[str, Any] | None = None
+
+
+class _CtxBody(BaseModel):
+    """A validator that puts values into the error's ctx."""
+
+    @model_validator(mode="after")
+    def _refuse(self) -> _CtxBody:
+        raise PydanticCustomError("secret_ctx", "refused", {"api_key": "sk-ctx-secret"})
+
+
 def _app() -> FastAPI:
     app = FastAPI()
     error_handlers.register(app)
@@ -127,6 +160,22 @@ def _app() -> FastAPI:
     @app.get("/boom")
     def boom() -> None:
         raise _NotDomainError("boom")
+
+    @app.post("/validate")
+    def validate_body(body: _ValidatedBody) -> None:
+        return None
+
+    @app.post("/validate-ctx")
+    def validate_ctx(body: _CtxBody) -> None:
+        return None
+
+    @app.get("/validate-query")
+    def validate_query(api_key: str = Query()) -> None:
+        return None
+
+    @app.post("/validate-required")
+    def validate_required(body: _RequiredApiKeyBody) -> None:
+        return None
 
     return app
 
@@ -200,6 +249,196 @@ def test_a_non_domain_error_propagates_as_a_500() -> None:
     client = TestClient(_app(), raise_server_exceptions=False)
     response = client.get("/boom")
     assert response.status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# Validation errors: the default wire shape loses only secret values.
+# ---------------------------------------------------------------------------
+
+
+def test_a_model_level_item_with_an_empty_loc_redacts_nested_secrets() -> None:
+    """A hand-built model-level item (loc == ()) follows the same rule."""
+    item = error_handlers._sanitize_validation_item(  # pyright: ignore[reportPrivateUsage]
+        {
+            "type": "value_error",
+            "loc": (),
+            "msg": "bad",
+            "input": {
+                "connection": {"llm": {"api_key": "sk-secret", "model": "m"}},
+                "ai_disabled": True,
+            },
+        }
+    )
+    sanitized = cast("dict[str, Any]", item)
+    assert sanitized["loc"] == ()
+    assert sanitized["input"] == {
+        "connection": {"llm": {"api_key": "[redacted]", "model": "m"}},
+        "ai_disabled": True,
+    }
+
+
+def test_a_model_level_validation_error_redacts_nested_api_keys() -> None:
+    """loc () echoes the whole body; every api_key at any depth is redacted
+    while the input key and every non-secret sibling survive."""
+    body = {
+        "title": "Der Nebel",
+        "connection": {
+            "llm": {"api_key": "sk-llm-secret", "model": "vendor-max"},
+            "embedding": {"api_key": "sk-embedding-secret", "model": "embed"},
+            "providers": [
+                {"name": "first", "api_key": "sk-list-secret"},
+                {"name": "second"},
+            ],
+        },
+    }
+    response = TestClient(_app()).post("/validate", json=body)
+    assert response.status_code == 422
+    assert "sk-llm-secret" not in response.text
+    assert "sk-embedding-secret" not in response.text
+    assert "sk-list-secret" not in response.text
+    items = response.json()["detail"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["loc"] == ["body"]
+    assert "input" in item
+    assert item["input"] == {
+        "title": "Der Nebel",
+        "connection": {
+            "llm": {"api_key": "[redacted]", "model": "vendor-max"},
+            "embedding": {"api_key": "[redacted]", "model": "embed"},
+            "providers": [
+                {"name": "first", "api_key": "[redacted]"},
+                {"name": "second"},
+            ],
+        },
+    }
+    assert item["type"] == "value_error"
+    assert item["msg"] == "Value error, connection is not allowed"
+
+
+def test_a_field_level_api_key_error_redacts_its_input() -> None:
+    """A constraint error on api_key carries the secret itself as input."""
+    response = TestClient(_app()).post(
+        "/validate", json={"title": "Der Nebel", "api_key": "sk-field-secret"}
+    )
+    assert response.status_code == 422
+    assert "sk-field-secret" not in response.text
+    items = response.json()["detail"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["loc"] == ["body", "api_key"]
+    assert "input" in item
+    assert item["input"] == "[redacted]"
+
+
+def test_a_missing_required_api_key_query_keeps_its_none_input() -> None:
+    """A missing query api_key has no submitted value: input stays None."""
+    response = TestClient(_app()).get("/validate-query")
+    assert response.status_code == 422
+    items = response.json()["detail"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["loc"] == ["query", "api_key"]
+    assert item["type"] == "missing"
+    assert "input" in item
+    assert item["input"] is None
+
+
+def test_a_missing_required_api_key_body_keeps_its_body_input() -> None:
+    """A missing body api_key keeps the body dict as input, nested secrets
+    still redacted."""
+    response = TestClient(_app()).post(
+        "/validate-required", json={"connection": {"api_key": "sk-nested-secret"}}
+    )
+    assert response.status_code == 422
+    assert "sk-nested-secret" not in response.text
+    items = response.json()["detail"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["loc"] == ["body", "api_key"]
+    assert item["type"] == "missing"
+    assert "input" in item
+    assert item["input"] == {"connection": {"api_key": "[redacted]"}}
+
+
+def test_a_raw_text_string_input_redacts_embedded_api_keys() -> None:
+    """A text/plain body reaches validation as a raw string and is redacted."""
+    response = TestClient(_app()).post(
+        "/validate",
+        content='{"api_key":"sk-text-secret"}',
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 422
+    assert "sk-text-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert item["loc"] == ["body"]
+    assert "input" in item
+    assert item["input"] == '{"api_key": "[redacted]"}'
+
+
+def test_a_json_string_body_redacts_embedded_api_keys() -> None:
+    """A JSON-string body carrying a JSON object redacts its api_key."""
+    response = TestClient(_app()).post("/validate", json='{"api_key":"sk-string-secret"}')
+    assert response.status_code == 422
+    assert "sk-string-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert item["loc"] == ["body"]
+    assert "input" in item
+    assert item["input"] == '{"api_key": "[redacted]"}'
+
+
+def test_an_unparseable_string_input_redacts_api_key_assignments() -> None:
+    """The narrow regex fallback covers api_key=value forms."""
+    response = TestClient(_app()).post(
+        "/validate",
+        content="api_key=sk-assignment-secret&title=x",
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 422
+    assert "sk-assignment-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert "input" in item
+    assert item["input"] == "api_key=[redacted]&title=x"
+
+
+def test_a_non_secret_string_input_passes_through_byte_identical() -> None:
+    """Text and JSON-like strings without secrets keep their exact bytes."""
+    client = TestClient(_app())
+    for raw in ("Der Nebel", '{ "title" : "Der Nebel" }'):
+        response = client.post(
+            "/validate",
+            content=raw,
+            headers={"content-type": "text/plain"},
+        )
+        assert response.status_code == 422
+        item = response.json()["detail"][0]
+        assert "input" in item
+        assert item["input"] == raw
+
+
+def test_an_ordinary_field_error_keeps_its_input_verbatim() -> None:
+    """Non-secret validation input is not over-redacted."""
+    response = TestClient(_app()).post(
+        "/validate",
+        json={"title": "", "connection": None, "api_key": "short"},
+    )
+    assert response.status_code == 422
+    items = response.json()["detail"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["loc"] == ["body", "title"]
+    assert "input" in item
+    assert item["input"] == ""
+    assert item["type"] == "string_too_short"
+
+
+def test_validation_ctx_redacts_secret_keys() -> None:
+    """ctx can carry values and is sanitized by the same secret-field rule."""
+    response = TestClient(_app()).post("/validate-ctx", json={})
+    assert response.status_code == 422
+    assert "sk-ctx-secret" not in response.text
+    item = response.json()["detail"][0]
+    assert item["ctx"] == {"api_key": "[redacted]"}
 
 
 # ---------------------------------------------------------------------------

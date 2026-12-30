@@ -371,6 +371,7 @@ async def test_connection_and_ai_disabled_together_are_a_422(
         )
     assert response.status_code == 422
     assert "connection" in response.text and "ai_disabled" in response.text
+    assert SECRET not in response.text
     assert (await _rows_of(User)) == 0
 
 
