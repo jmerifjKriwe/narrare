@@ -1454,6 +1454,12 @@
       "count": 1
     },
     {
+      "file": "app/kernel/tests/test_testing_seed.py",
+      "kind": "pytest.mark.timeout",
+      "value": "60",
+      "count": 1
+    },
+    {
       "file": "app/kernel/updates/tests/test_router.py",
       "kind": "pytest.mark.timeout",
       "value": "30",
