@@ -26,7 +26,10 @@ from scripts.ai_eval.adapters.app import (
     TEST_DATABASE_ENV,
     AppAdapter,
     checked_database,
+    database_port,
     worker_environment,
+    worker_inherited_environment,
+    worker_runtime_environment,
 )
 from scripts.ai_eval.dataset import load_dataset
 from scripts.ai_eval.validate import validate_file
@@ -356,6 +359,39 @@ def test_worker_environment_carries_only_test_database_overrides(
         "NARRE_TEST_DATABASE_URL": "",
         "NARRE_TEST_DB_PORT": "",
     }
+
+
+def test_database_port_falls_back_to_the_postgres_default() -> None:
+    assert database_port("postgresql+asyncpg://narrare:narrare@localhost:5434/postgres") == 5434
+    assert database_port("postgresql+asyncpg://narrare:narrare@localhost/postgres") == 5432
+
+
+def test_worker_inherited_environment_strips_plumbing_in_place() -> None:
+    environ = {
+        "PATH": "/synthetic/bin",
+        "LC_CTYPE": "C.UTF-8",
+        "NARRE_TEST_DATABASE_URL": "postgresql+asyncpg://narrare:narrare@localhost:5434",
+        "NARRE_TEST_DB_PORT": "",
+    }
+    assert worker_inherited_environment(environ) == ["PATH"]
+    assert environ == {"PATH": "/synthetic/bin"}
+
+
+def test_worker_runtime_environment_validates_and_derives_ports() -> None:
+    with pytest.raises(runner.IsolationError, match="inherited_database_url"):
+        worker_runtime_environment({"PATH": os.defpath, "NARRE_DATABASE_URL": "postgresql://x/y"})
+    with pytest.raises(runner.IsolationError, match="unexpected_worker_environment"):
+        worker_runtime_environment({"PATH": os.defpath, "OPENAI_API_KEY": "synthetic-secret"})
+    environ = {
+        "PATH": os.defpath,
+        "LC_CTYPE": "C.UTF-8",
+        "NARRE_TEST_DATABASE_URL": "postgresql+asyncpg://narrare:narrare@localhost:5434",
+        "NARRE_TEST_DB_PORT": "5434",
+    }
+    inherited, ports = worker_runtime_environment(environ)
+    assert inherited == ["PATH"]
+    assert environ == {"PATH": os.defpath}
+    assert ports == {database_port(testsupport.admin_url("postgres"))}
 
 
 async def test_explicit_environment_provider_uses_only_the_named_dummy_key(
@@ -704,8 +740,10 @@ import sys
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.kernel.db.testsupport import admin_url
+
 async def check():
-    engine = create_async_engine(sys.argv[2])
+    engine = create_async_engine(admin_url("postgres"))
     try:
         async with engine.connect() as connection:
             assert not await connection.scalar(text(
@@ -718,7 +756,7 @@ async def check():
 asyncio.run(check())
 """
     subprocess.run(  # noqa: S603 - fixed query with a bound parameter
-        [sys.executable, "-c", code, database, testsupport.admin_url("postgres")],
+        [sys.executable, "-c", code, database],
         env=_worker_env(),
         timeout=5,
         check=True,

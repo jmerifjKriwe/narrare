@@ -17,12 +17,15 @@ from secrets import token_hex
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 
+from sqlalchemy.engine import make_url
+
 from .. import contract as c
 from ..runner import IsolationError, planned_calls, repository_root, run
 from ..target import checked_target
 from .base import Conditions, UnitOutput
 
 if TYPE_CHECKING:
+    from collections.abc import MutableMapping
     from pathlib import Path
     from types import FrameType, TracebackType
 
@@ -51,6 +54,36 @@ def worker_environment() -> dict[str, str]:
         if value is not None:
             environment[name] = value
     return environment
+
+
+def database_port(admin_url: str) -> int:
+    """The port in a resolved test-server URL, or PostgreSQL's 5432 when omitted."""
+    return make_url(admin_url).port or 5432
+
+
+def worker_inherited_environment(environ: MutableMapping[str, str]) -> list[str]:
+    """Strip worker plumbing from `environ` and return the sorted names the product sees."""
+    # CPython may introduce LC_CTYPE itself under a cleared environment.
+    environ.pop("LC_CTYPE", None)
+    for name in TEST_DATABASE_ENV:
+        environ.pop(name, None)
+    return sorted(environ)
+
+
+def worker_runtime_environment(
+    environ: MutableMapping[str, str],
+) -> tuple[list[str], set[int]]:
+    """Validate and prepare the worker env in place; return its report and allowed DB ports."""
+    if "NARRE_DATABASE_URL" in environ:
+        raise IsolationError("inherited_database_url")
+    if set(environ) - WORKER_ENV_ALLOWED:
+        raise IsolationError("unexpected_worker_environment")
+    from app.kernel.db import testsupport
+
+    ports = {database_port(testsupport.admin_url("postgres"))}
+    # testsupport resolved the server once at import; the overrides are test
+    # plumbing the product must not see, so strip them before reporting.
+    return worker_inherited_environment(environ), ports
 
 
 def checked_database(database: str, prefix: str) -> str:
