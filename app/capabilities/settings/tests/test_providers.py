@@ -2005,3 +2005,45 @@ async def test_keychain_provider_delete_restores_the_key_when_commit_fails(
 
     assert load_key(provider_id, "") == SECRET
     assert SECRET not in caplog.text
+
+
+async def test_keychain_provider_delete_keeps_an_intact_key_when_capture_failed(
+    memory_keyring: _MemoryKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed capture plus a no-op erase must not delete the intact key.
+
+    When the keychain is transiently unavailable at capture, previous_key
+    returns None; the erase may no-op for the same reason, leaving the key
+    intact. If the commit then fails and compensation blindly called
+    rollback_key with None, it would delete that intact key. The delete
+    compensation therefore skips rollback when no prior key was captured.
+    """
+    async with Session() as session:
+        provider = await ProviderService(session, LOCAL_USER_ID).create(
+            ProviderCreate(name="Wolke", kind="openai-chat", base_url=REMOTE, api_key=SECRET)
+        )
+        provider_id = provider.id
+    assert provider.api_key == ""
+    assert load_key(provider_id, "") == SECRET
+
+    # Simulate the capture-failure + no-op-erase ordering at the service
+    # boundary while the keychain is usable again at compensation time.
+    def no_capture(_profile_id: UUID, _column: str, _hint: str | None) -> str | None:
+        return None
+
+    def no_erase(_profile_id: UUID) -> None:
+        return None
+
+    monkeypatch.setattr(providers_service, "previous_key", no_capture)
+    monkeypatch.setattr(providers_service, "erase_key", no_erase)
+    async with Session() as session:
+        monkeypatch.setattr(session, "commit", _dead_commit)
+        with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+            await ProviderService(session, LOCAL_USER_ID).delete(provider_id)
+        row = await session.get(LLMProvider, provider_id)
+        assert row is not None
+        assert row.api_key == "" and row.api_key_hint == SECRET[-4:]
+
+    assert load_key(provider_id, "") == SECRET

@@ -311,7 +311,11 @@ class ProviderService:
         except Exception:
             # The erase touched the keychain only when the row was keychain-backed
             # (empty column); a Fernet-tier row's ciphertext rolled back with the row.
-            rollback_key(provider.id, prior_column, prior_hint, prior_key, prior_column)
+            # A failed capture (prior_key None) means the erase may have no-opped;
+            # calling rollback with None would delete an intact key, so trust only
+            # a key that was actually captured.
+            if prior_key is not None:
+                rollback_key(provider.id, prior_column, prior_hint, prior_key, prior_column)
             await self.session.rollback()
             raise
 
