@@ -28,6 +28,7 @@ from playwright.sync_api import (
     FloatRect,
     Locator,
     Page,
+    Request,
     Route,
     expect,
 )
@@ -1508,6 +1509,23 @@ def _recovery_ready(page: Page) -> None:
     raise AssertionError("the recovery generation never activated")
 
 
+def _await_offline(page: Page, scene: str) -> None:
+    """Prove offline emulation really refuses this page's wire before typing:
+    a save is only known to be refused when a real request fails."""
+    page.wait_for_function(
+        """async (url) => {
+            if (navigator.onLine) return false;
+            try {
+                await fetch(url, { cache: "no-store" });
+                return false;
+            } catch {
+                return true;
+            }
+        }""",
+        arg=f"/api/writing/scenes/{scene}",
+    )
+
+
 @pytest.mark.parametrize("duration", [0, 10.1, 10.37])
 def test_recovery_restart(
     browser_type: BrowserType, installed: Stack, tmp_path: Path, duration: float
@@ -1731,6 +1749,10 @@ def test_recovery_two_tabs_and_a_delayed_save(
     identities; a save that lands after the capture acknowledges exactly the
     covered generation, so the reader never offers what the server holds."""
     novel, scene = _seed_scene()
+
+    def saved_scene(request: Request) -> bool:
+        return request.method == "PUT" and request.url.endswith(f"/api/writing/scenes/{scene}")
+
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
     first = context.pages[0]
@@ -1741,9 +1763,18 @@ def test_recovery_two_tabs_and_a_delayed_save(
     first.get_by_role("textbox", name=PROSE).click()
     second.get_by_role("textbox", name=PROSE).click()
     context.set_offline(True)
-    first.keyboard.insert_text("Der Entwurf des ersten Tabs.")
-    second.keyboard.insert_text("Der Entwurf des zweiten Tabs.")
-    first.wait_for_timeout(700)
+    _await_offline(first, scene)
+    _await_offline(second, scene)
+    # Both debounced saves must settle as offline failures before the tabs
+    # die: closing while one is in flight let the wire race the teardown.
+    with (
+        first.expect_event("requestfailed", predicate=saved_scene) as first_save,
+        second.expect_event("requestfailed", predicate=saved_scene) as second_save,
+    ):
+        first.keyboard.insert_text("Der Entwurf des ersten Tabs.")
+        second.keyboard.insert_text("Der Entwurf des zweiten Tabs.")
+    assert first_save.value.failure == "net::ERR_INTERNET_DISCONNECTED"
+    assert second_save.value.failure == "net::ERR_INTERNET_DISCONNECTED"
     _kill(first)
     _kill(second)
     context.close()
@@ -1801,9 +1832,11 @@ def test_recovery_two_tabs_and_a_delayed_save(
             page.wait_for_timeout(200)
         assert remaining == [], remaining
         context.set_offline(True)
-        page.keyboard.insert_text(" Und der Nachsatz bleibt lokal.")
-        # The capture bound keeps the suffix local; its save fails offline.
-        page.wait_for_timeout(700)
+        _await_offline(page, scene)
+        with page.expect_event("requestfailed", predicate=saved_scene) as suffix_save:
+            page.keyboard.insert_text(" Und der Nachsatz bleibt lokal.")
+        assert suffix_save.value.failure == "net::ERR_INTERNET_DISCONNECTED"
+        # The capture bound keeps the suffix local; its save failed offline.
         _kill(page)
     finally:
         context.close()
