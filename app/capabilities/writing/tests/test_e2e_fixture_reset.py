@@ -14,6 +14,7 @@ import pytest
 from app.capabilities.writing.e2e import conftest
 from app.kernel.db import testsupport
 from app.kernel.testing import db_rows
+from app.kernel.testing import fixtures as fixtures_support
 from app.kernel.testing import stack as stack_support
 from app.kernel.testing.stack import Stack
 
@@ -89,8 +90,11 @@ def writing_reset(
     monkeypatch.setattr(stack_support, "_wait_for", ready)
     monkeypatch.setattr(db_rows, "reset", reset)
     monkeypatch.setattr(conftest, "ATTACH", False)
+    # ``installed`` goes through the shared seam; ``installed_with_atelier`` stays
+    # local and calls conftest's own binding.
+    monkeypatch.setattr(fixtures_support, "complete_setup", setup)
+    monkeypatch.setattr(fixtures_support, "delete_novel", delete)
     monkeypatch.setattr(conftest, "complete_setup", setup)
-    monkeypatch.setattr(conftest, "delete_novel", delete)
 
     def run(fixture: str) -> Stack:
         fixture_body = cast("Callable[[Stack], Stack]", getattr(conftest, fixture).__wrapped__)

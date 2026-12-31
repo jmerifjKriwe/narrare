@@ -17,7 +17,8 @@ from collections.abc import Iterator  # noqa: TC003
 
 import pytest
 
-from app.capabilities.planning.e2e.helpers import DATABASE, complete_setup, delete_novel
+from app.capabilities.planning.e2e.helpers import DATABASE
+from app.kernel.testing.fixtures import install_empty
 from app.kernel.testing.stack import Stack, acquire_stack
 
 
@@ -35,7 +36,4 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists) and the population is the
     test's own to seed.
     """
-    stack.reset_database()
-    result = complete_setup()
-    delete_novel(str(result["novel_id"]))
-    return stack
+    return install_empty(stack)
