@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Final, Protocol
 
 from app.kernel.errors import DomainError, ErrorCode, SafeError, SafeRuntimeError, safe_error_text
+from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 
 SOURCE_PREFIX = "SOURCE: "
 """A prompt that wants its answer to quote a supplied passage marks it with this
@@ -314,8 +315,15 @@ class TextProvider(Protocol):
         """What this entry needs but does not have; empty when it is ready."""
         ...
 
-    def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
-        """Yield the completion's events: Delta pieces in order, one Usage, then DONE."""
+    def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
+        """Yield the completion's events: Delta pieces in order, one Usage, then DONE.
+
+        ``observer`` receives the attempt's wire events when the provider
+        reports them (its ``reports_wire_events`` says whether it does); a
+        provider that does not, takes it and ignores it.
+        """
         ...
 
     async def list_models(self) -> list[str]:

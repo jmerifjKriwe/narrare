@@ -257,10 +257,9 @@ class RelationTargetInvalidError(CodedError, ValueError):
 class PlanStaleError(CodedError):
     """The enqueue's confirmation does not match the plan recomputed now.
 
-    A multi-call plan's scope changed (or its confirmation was missing)
-    between preview and enqueue; the existing ``proposal-stale`` code
-    refuses with 409 and enqueues nothing. Single-call plans need no
-    confirmation and never raise this.
+    A supplied digest does not match the current plan, or a plan needing
+    two or more calls had no digest. The existing ``proposal-stale`` code
+    refuses with 409 and enqueues nothing.
     """
 
     status = 409
