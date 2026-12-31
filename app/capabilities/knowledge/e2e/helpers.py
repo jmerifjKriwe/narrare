@@ -10,8 +10,12 @@ from typing import Any
 from app.kernel.db import testsupport
 from app.kernel.testing.fixtures import api_client as _client
 from app.kernel.testing.fixtures import api_client as api_client
+from app.kernel.testing.fixtures import (
+    assign_continuation_to_standin as assign_continuation_to_standin,
+)
 from app.kernel.testing.fixtures import complete_setup as complete_setup
 from app.kernel.testing.fixtures import delete_novel as delete_novel
+from app.kernel.testing.fixtures import set_theme as set_theme
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.seed import create_chapter as _create_chapter
 from app.kernel.testing.seed import create_novel as _create_novel
@@ -61,13 +65,6 @@ def delete_scene(scene_id: str) -> None:
     """The scene's delete door — the writer's own way a reading vanishes."""
     with _client() as client:
         response = client.delete(f"/api/writing/scenes/{scene_id}")
-    response.raise_for_status()
-
-
-def set_theme(theme: str) -> None:
-    """The settings row's theme — the shell adopts it at boot (dark face)."""
-    with _client() as client:
-        response = client.patch("/api/settings/theme", json={"theme": theme})
     response.raise_for_status()
 
 
@@ -190,51 +187,3 @@ def seed_canon(
     for suggestion in suggestions:
         accept_suggestion(str(suggestion["id"]))
     return list_entities(novel_id)
-
-
-def assign_continuation_to_standin(base_url: str) -> None:
-    """Point ``writing.continuation`` at the test-owned HTTP stand-in.
-
-    A stored kind-fake default model answers every other task (the E2E fake
-    floor unchanged); the exact ``writing.continuation`` assignment selects
-    the real OpenAI-shape adapter against the stand-in, whose in-memory
-    record is the provider-boundary capture. No prompt is stored in the app.
-    """
-    with _client() as client:
-        fake_provider = client.post(
-            "/api/settings/providers", json={"name": "E2E Fake", "kind": "fake"}
-        )
-        assert fake_provider.status_code == 201, fake_provider.text
-        fake_model = client.post(
-            "/api/settings/models",
-            json={
-                "name": "E2E Fake Default",
-                "provider_id": fake_provider.json()["id"],
-                "model": "fake",
-            },
-        )
-        assert fake_model.status_code == 201, fake_model.text
-        standin = client.post(
-            "/api/settings/providers",
-            json={
-                "name": "E2E Stand-in",
-                "kind": "openai-chat",
-                "base_url": base_url,
-                "api_key": "sk-e2e-standin",
-            },
-        )
-        assert standin.status_code == 201, standin.text
-        model = client.post(
-            "/api/settings/models",
-            json={
-                "name": "E2E Stand-in Model",
-                "provider_id": standin.json()["id"],
-                "model": "vendor-max",
-            },
-        )
-        assert model.status_code == 201, model.text
-        assigned = client.put(
-            "/api/settings/assignments/writing.continuation",
-            json={"profile_id": model.json()["id"]},
-        )
-        assert assigned.status_code == 200, assigned.text

@@ -34,6 +34,11 @@ async def test_an_oversized_upload_is_rejected() -> None:
 
 
 async def test_a_document_cannot_be_ingested_before_setup() -> None:
+    from app.capabilities.knowledge.e2e import helpers
+    from app.kernel.testing import fixtures
+
+    assert helpers.set_theme is fixtures.set_theme
+    assert helpers.assign_continuation_to_standin is fixtures.assign_continuation_to_standin
     await _remove_users()
     async with _client() as client:
         response = await client.post(

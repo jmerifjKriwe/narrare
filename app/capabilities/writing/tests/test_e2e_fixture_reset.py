@@ -315,6 +315,10 @@ def test_refused_reset_cannot_rebuild_the_owned_db_even_after_a_cache_handover(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.capabilities.writing.e2e import helpers
+
+    assert helpers.set_theme is fixtures_support.set_theme
+    assert helpers.assign_continuation_to_standin is fixtures_support.assign_continuation_to_standin
     run, owned, _ = writing_reset
     assert owned.api is not None
     api = cast("Mock", owned.api)

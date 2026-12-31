@@ -18,6 +18,7 @@ from app.kernel.db import testsupport
 from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.fixtures import complete_setup as complete_setup
 from app.kernel.testing.fixtures import delete_novel as delete_novel
+from app.kernel.testing.fixtures import set_theme as set_theme
 from app.kernel.testing.seed import SETUP_ANSWERS as SETUP_ANSWERS
 from app.kernel.testing.seed import create_novel as _create_novel
 from app.kernel.testing.stack import WEB_URL
@@ -55,13 +56,6 @@ def seed_settings(**fields: Any) -> dict[str, Any]:
     response.raise_for_status()
     row: dict[str, Any] = response.json()
     return row
-
-
-def set_theme(theme: str | None) -> None:
-    """The settings row's theme — the shell adopts it at boot (dark face)."""
-    with api_client() as client:
-        response = client.patch("/api/settings/theme", json={"theme": theme})
-    response.raise_for_status()
 
 
 def dismiss_update(version: str) -> None:
