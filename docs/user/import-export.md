@@ -145,7 +145,8 @@ The refusals an operator meets, on import:
   the server path is outside the root or crosses a symlink, or when it is
   not a readable directory; or the offending archive file with the reason
   when the archive is unreadable or malformed — including one whose files
-  expand past 100,000,000 bytes.
+  expand past 100,000,000 bytes, or one where two chapter files (or two
+  knowledge-base files) carry the same frontmatter `id`.
 
 On a path export the matching refusals are `404` for a book that does not
 exist, `409` with the code `target_not_empty` when the target directory

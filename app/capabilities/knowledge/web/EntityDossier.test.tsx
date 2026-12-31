@@ -20,7 +20,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Entity, Relation } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { EntityDossier } from "./EntityDossier";
@@ -166,7 +166,11 @@ describe("the footer's edit and delete doors are live", () => {
   });
 
   it("an entity delete lands focus on the dossier container, not the body (review fix)", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     // onClose is a spy here, so the dossier survives the fold — its container
     // is the focus survivor (the graph passes its own page when it folds).
     mountDossier();
@@ -182,7 +186,12 @@ describe("the footer's edit and delete doors are live", () => {
 
 describe("the quick-add relation door is live", () => {
   it("opens the create dialog with the entity as the fixed from", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1), {
+        params: { path: { entity_id: "e1" } },
+        body: { to_entity_id: "e2", relation_type: "ally_of" },
+      }),
+    );
     mountDossier();
     fireEvent.click(document.getElementById("dossier-add-relation") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
@@ -192,7 +201,8 @@ describe("the quick-add relation door is live", () => {
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
-    await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST).toHaveBeenCalled();
     expect(api.POST.mock.calls[0]![1].params.path.entity_id).toBe("e1");
   });
 });
@@ -205,7 +215,12 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("edit opens the relation edit dialog prefilled; save fires the real PATCH", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1), {
+        params: { path: { relation_id: "r1" } },
+        body: { relation_type: "enemy_of", note: "Symbiotische Co-Pilotin." },
+      }),
+    );
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-edit-r1") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
@@ -214,7 +229,8 @@ describe("each relation card carries edit and delete beside the select door", ()
     );
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "enemy_of" } });
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).toHaveBeenCalled();
     expect(api.PATCH.mock.calls[0]![0]).toBe("/api/knowledge/relations/{relation_id}");
     expect(api.PATCH.mock.calls[0]![1].params.path.relation_id).toBe("r1");
   });
@@ -340,14 +356,20 @@ describe("the demote refusal names its target when only this volume blocks (roun
       series_id: "se1",
       scope: "series",
     });
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by the demote target volume",
-        canon_count: 1,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by the demote target volume",
+          canon_count: 1,
+          blockers: [
+            { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+          ],
+        }),
+        {
+          params: { path: { entity_id: "c1" } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     render(
       <QueryClientProvider client={queryClient}>

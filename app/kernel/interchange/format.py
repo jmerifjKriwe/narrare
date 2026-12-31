@@ -40,6 +40,13 @@ of appearance (the metadata index wins over appearance, frontmatter over the
 index), the entity type `generic`, empty alias and tag lists. Everything
 malformed raises `ArchiveError` with the offending file named.
 
+Every non-null frontmatter `id` is unique within its kind: two chapters or
+two entities claiming one id refuse as `ArchiveError` naming the later file,
+so an archive can never fold two files onto a single standing row (last
+write wins, or a revision counted twice). Chapters and entities keep separate
+id spaces — each matches only its own table — and id-less files (the
+hand-written gesture) never collide.
+
 
 The archive dataclasses live in archive.py, the parser in parsing.py and
 the serializer in serializing.py; this facade re-exports them, so existing
