@@ -834,13 +834,13 @@ describe("the two review decisions are real mutations", () => {
     // trap — the first card must stay busy on the dock's own per-row
     // truth, never on the observer's single slot.
     const answers = new Map<string, (value: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 200>> | ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 409>>) => void>();
+    const ackTemplate = reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" }));
     api.POST.mockImplementation((path: string, init: { params: { path: { finding_id: string } } }) => {
       if (path !== "/api/knowledge/findings/{finding_id}/acknowledge") throw new Error(`unexpected POST: ${path}`);
       const findingId = init.params.path.finding_id;
+      strictReply(ackTemplate, { params: { path: { finding_id: findingId } }, body: undefined })(path, init);
       return new Promise((resolve) => {
-        answers.set(findingId, (answer) =>
-          resolve(strictReply(answer, { params: { path: { finding_id: findingId } }, body: undefined })(path, init)),
-        );
+        answers.set(findingId, (answer) => resolve(answer));
       });
     });
     await renderDock();
@@ -2593,13 +2593,13 @@ describe("the suggestion review is real mutations", () => {
     // refusal of one must never paint the other.
     suggestions = [suggestionRow(), S2];
     const answers = new Map<string, (value: ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/accept", 200>> | ReturnType<typeof reply.post<"/api/knowledge/suggestions/{suggestion_id}/accept", 409>>) => void>();
+    const acceptTemplate = reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, { entity: entityRow({ id: "e-new" }), skipped_relations: [] });
     api.POST.mockImplementation((path: string, init: { params: { path: { suggestion_id: string } } }) => {
       if (path !== "/api/knowledge/suggestions/{suggestion_id}/accept") throw new Error(`unexpected POST: ${path}`);
       const suggestionId = init.params.path.suggestion_id;
+      strictReply(acceptTemplate, { params: { path: { suggestion_id: suggestionId } }, body: undefined })(path, init);
       return new Promise((resolve) => {
-        answers.set(suggestionId, (answer) =>
-          resolve(strictReply(answer, { params: { path: { suggestion_id: suggestionId } }, body: undefined })(path, init)),
-        );
+        answers.set(suggestionId, (answer) => resolve(answer));
       });
     });
     await renderDock();

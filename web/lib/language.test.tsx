@@ -1994,12 +1994,6 @@ describe("round 3 — the layers of two quick choices", () => {
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
   }
 
-  function refusal() {
-    return reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    });
-  }
-
   const strictLocale = () =>
     queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale;
   const tolerantLocale = () =>
@@ -2014,9 +2008,10 @@ describe("round 3 — the layers of two quick choices", () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       const wanted = init?.body?.locale ?? null;
+      const answer = refusedLocale(wanted === "fr" ? "fr" : "de")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        if (wanted === "fr") releaseFr = () => resolve(refusal());
-        else releaseDe = () => resolve(refusal());
+        if (wanted === "fr") releaseFr = () => resolve(answer);
+        else releaseDe = () => resolve(answer);
       });
     });
     await renderLayers();
@@ -2050,10 +2045,11 @@ describe("round 3 — the layers of two quick choices", () => {
     resetCatalogs();
     applyLocale("en");
     let releaseA: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string, _init?: { body?: { locale?: string | null } }) => {
+    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const answer = refusedLocale("fr")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        releaseA = () => resolve(refusal());
+        releaseA = () => resolve(answer);
       });
     });
     let releaseDe: () => void = () => {};
@@ -2094,10 +2090,11 @@ describe("round 3 — the layers of two quick choices", () => {
     resetCatalogs();
     applyLocale("en");
     let releaseA: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string, _init?: { body?: { locale?: string | null } }) => {
+    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const answer = refusedLocale("fr")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        releaseA = () => resolve(refusal());
+        releaseA = () => resolve(answer);
       });
     });
     let releaseDe: () => void = () => {};
@@ -2146,9 +2143,10 @@ describe("round 3 — the layers of two quick choices", () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       const wanted = init?.body?.locale ?? null;
+      const answer = refusedLocale(wanted === null ? null : "fr")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        if (wanted === null) releaseFollow = () => resolve(refusal());
-        else releaseFr = () => resolve(refusal());
+        if (wanted === null) releaseFollow = () => resolve(answer);
+        else releaseFr = () => resolve(answer);
       });
     });
     await renderLayers(
@@ -2191,11 +2189,14 @@ describe("round 3 — the layers of two quick choices", () => {
     let releaseA: () => void = () => {};
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const answer = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme: null })), {
+        body: { locale: "fr" },
+      })(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
         (resolve) => {
           releaseA = () => {
-            storedLocale = init?.body?.locale ?? null;
-            resolve(reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme: null })));
+            storedLocale = "fr";
+            resolve(answer);
           };
         },
       );
@@ -2245,14 +2246,19 @@ describe("round 3 — the layers of two quick choices", () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       const wanted = init?.body?.locale ?? null;
+      const answer = wanted === "de"
+        ? refusedLocale("de")(path, init)
+        : strictReply(reply.patch("/api/settings", 200, settings({ locale: "en", theme: null })), {
+            body: { locale: "en" },
+          })(path, init);
       return new Promise<
         ReturnType<typeof reply.patch<"/api/settings", 200>> | ReturnType<typeof reply.patch<"/api/settings", 422>>
       >((resolve) => {
-        if (wanted === "de") releaseA = () => resolve(refusal());
+        if (wanted === "de") releaseA = () => resolve(answer);
         else
           releaseB = () => {
-            storedLocale = wanted;
-            resolve(reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme: null })));
+            storedLocale = "en";
+            resolve(answer);
           };
       });
     });
@@ -2321,12 +2327,6 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
   }
 
-  function refusal() {
-    return reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    });
-  }
-
   it("H1: a dead floor survives a third click — two failed loads return the pre-click state", async () => {
     setUp = true;
     storedLocale = "en";
@@ -2336,10 +2336,11 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     setCatalog("fr", frCatalog);
     applyLocale("en");
     let releaseV: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string) => {
+    api.PATCH.mockImplementation(async (path: string, init?: unknown) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const answer = refusedLocale("fr")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        releaseV = () => resolve(refusal());
+        releaseV = () => resolve(answer);
       });
     });
     let releaseDe: () => void = () => {};
@@ -2389,9 +2390,10 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       const wanted = init?.body?.locale ?? null;
+      const answer = refusedLocale(wanted === "fr" ? "fr" : "en")(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-        if (wanted === "fr") releaseV = () => resolve(refusal());
-        else releaseX = () => resolve(refusal());
+        if (wanted === "fr") releaseV = () => resolve(answer);
+        else releaseX = () => resolve(answer);
       });
     });
     let releaseDe: () => void = () => {};
@@ -2440,13 +2442,16 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     applyLocale("en");
     storePreSetupLocale("fr");
     let releaseA: () => void = () => {};
-    api.PATCH.mockImplementation(async (path: string) => {
+    api.PATCH.mockImplementation(async (path: string, init?: unknown) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      const answer = strictReply(reply.patch("/api/settings", 200, settings({ locale: "de", theme: null })), {
+        body: { locale: "de" },
+      })(path, init);
       return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
         (resolve) => {
           releaseA = () => {
             storedLocale = "de";
-            resolve(reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme: null })));
+            resolve(answer);
           };
         },
       );
