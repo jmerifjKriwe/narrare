@@ -20,15 +20,17 @@ check name GitHub reports, e.g. `tests / tests (1)` or
 - excluded — attempt 1 was cancelled or skipped (these never enter the
   denominator; counts are shown separately).
 
-Aggregate/mirror jobs are not test jobs and are excluded from classification
-entirely: `AGGREGATE_JOBS` names the ruleset aggregators
-(`ci-required`, `release-gates-required`) and the nightly result collector
-(`nightly-result`), whose conclusions only repeat the jobs in their `needs`.
-A failed test job makes the aggregator fail in the same attempt and pass
-again after a rerun, which would double-count one failure and invent a rate
-for a job that runs no checks. They are filtered out of every attempt source
-before duplicate-name validation and bucket counting, and are never counted
-as `excluded`. Domain jobs such as `tests / merge-coverage`, `sonar` or
+Aggregate and notification jobs are excluded from classification as a
+reporting policy: `AGGREGATE_JOBS` names the plumbing/collection jobs
+`ci-required`, `release-gates-required` and `nightly-result`, whose own
+independent results (for example the current-head approval check in
+`release-gates-required`, or the failure-issue notification in
+`nightly-result`) do not belong to the measured test-job population. Some of
+results also partly repeat upstream test jobs, which would double-count one
+failure and invent a rate for a job that runs no tests, but they are not pure
+mirrors of `needs`. They are filtered out of every attempt source before
+duplicate-name validation and bucket counting, and are never counted as
+`excluded`. Domain jobs such as `tests / merge-coverage`, `sonar` or
 `lint-types` run real checks and stay in.
 
 Latest-available semantics: for each job, the result at the highest-numbered
@@ -122,13 +124,14 @@ OUTCOME_EXCLUDED = "excluded"
 
 EXCLUDED_CONCLUSIONS = frozenset({"cancelled", "skipped"})
 
-# Jobs that only mirror the conclusions of other jobs through `needs` rather
-# than running a check of their own. Excluded from the report altogether: a
-# failed job makes its aggregator fail in the same attempt and pass again
-# after a rerun, so counting them would double-count one failure and invent a
-# flake rate for a job that never runs tests. `ci-required` and
-# `release-gates-required` are the ruleset's two required checks;
-# `nightly-result` collects the nightly gate results.
+# Reporting policy: plumbing/collection jobs whose own independent results
+# (for example approval checks in `release-gates-required`, or the
+# failure-issue notification in `nightly-result`) are not part of the
+# measured test-job population. They are not pure mirrors of `needs`, but
+# counting them would also repeat upstream test failures, double-counting one
+# failure and inventing a rate for a job that runs no tests. `ci-required`
+# and `release-gates-required` are the ruleset's two required checks;
+# `nightly-result` collects and reports the nightly gate results.
 AGGREGATE_JOBS = frozenset({"ci-required", "release-gates-required", "nightly-result"})
 
 
@@ -331,7 +334,7 @@ def parse_job_attempt(raw: object) -> JobAttempt:
 
 
 def is_aggregate_job(name: str) -> bool:
-    """Whether a job only mirrors other jobs' results and is not measured."""
+    """Whether a job is excluded plumbing outside the measured test-job population."""
     return name.strip() in AGGREGATE_JOBS
 
 
