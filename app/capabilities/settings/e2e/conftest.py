@@ -30,8 +30,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from app.capabilities.settings.e2e.helpers import DATABASE, complete_setup, delete_novel
+from app.capabilities.settings.e2e.helpers import DATABASE
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
+from app.kernel.testing.fixtures import install_empty
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
 from app.kernel.testing.vendor import FilesVendor, files_vendor
@@ -102,10 +103,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists) and the population is the
     test's own to seed.
     """
-    stack.reset_database()
-    result = complete_setup()
-    delete_novel(str(result["novel_id"]))
-    return stack
+    return install_empty(stack)
 
 
 # The catalog leg's material — the pinned entries' catalog and the committed

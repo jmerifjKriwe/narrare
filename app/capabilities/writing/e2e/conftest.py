@@ -23,8 +23,9 @@ from collections.abc import Iterator  # noqa: TC003
 
 import pytest
 
-from app.capabilities.writing.e2e.helpers import DATABASE, complete_setup, delete_novel
+from app.capabilities.writing.e2e.helpers import DATABASE
 from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
+from app.kernel.testing.fixtures import complete_setup, install_empty
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
 
 
@@ -76,10 +77,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists, carrying the atelier's four
     answers setup wrote) and the shelf's population is the test's own to seed.
     """
-    stack.reset_database()
-    result = complete_setup()
-    delete_novel(str(result["novel_id"]))
-    return stack
+    return install_empty(stack)
 
 
 @pytest.fixture
