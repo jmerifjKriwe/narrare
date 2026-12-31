@@ -1044,7 +1044,17 @@ describe("the create flow — D16's canonical new chapter", () => {
   });
 
   it("a refused create names the loss-free notice under the tree — the retry re-runs it", async () => {
-    postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "setup required" });
+    const basePost = api.POST.getMockImplementation();
+    const refusedAnswer = reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "setup required" });
+    const acceptedAnswer = reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
+    const strictRefused = strictReply(refusedAnswer, { params: { path: { novel_id: NOVEL_ID } }, body: { title: "" } });
+    const strictAccepted = strictReply(acceptedAnswer, { params: { path: { novel_id: NOVEL_ID } }, body: { title: "" } });
+    let attempts = 0;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/chapters") return basePost!(path, init);
+      attempts += 1;
+      return Promise.resolve(attempts === 1 ? strictRefused(path, init) : strictAccepted(path, init));
+    });
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyBook.editorTitle"));
@@ -1052,7 +1062,6 @@ describe("the create flow — D16's canonical new chapter", () => {
     const notice = await screen.findByTestId("explorer-notice");
     expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.createChapterError"))).toBeTruthy();
     // The retry re-runs the very create; the landed chapter opens its face.
-    postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [NEW_CHAPTER]);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
@@ -1062,6 +1071,16 @@ describe("the create flow — D16's canonical new chapter", () => {
       await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
     expect(screen.queryByTestId("explorer-notice")).toBeNull();
+    expect(attempts).toBe(2);
+    expect(api.POST.mock.calls.map((call) => call[1].body)).toEqual([{ title: "" }, { title: "" }]);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const refused = await (api.POST.mock.results[0]?.value as Promise<typeof refusedAnswer>);
+    expect(refused).toBe(refusedAnswer);
+    expect(refused.response.status).toBe(409);
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    const accepted = await (api.POST.mock.results[1]?.value as Promise<typeof acceptedAnswer>);
+    expect(accepted).toBe(acceptedAnswer);
+    expect(accepted.response.status).toBe(201);
   });
 });
 
@@ -1278,13 +1297,20 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   }
 
   it("a keyboard step PUTs the whole rail — the tree flips before the answer", async () => {
+    const basePut = api.PUT.getMockImplementation();
+    const answer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
+    const strictOrder = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_ids: ["c2", "c1"] },
+    });
     let release: (() => void) | undefined;
-    chapterOrderAnswer = async () => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
+    api.PUT.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/chapter-order") return basePut!(path, init);
+      const delivered = strictOrder(path, init);
+      return new Promise((resolve) => {
+        release = () => resolve(delivered);
       });
-      return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
-    };
+    });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
@@ -1299,6 +1325,10 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     expect(api.PUT.mock.calls[0]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     release?.();
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.PUT.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(204);
   });
 
   it("a scene step PUTs the whole chapter under its own door", async () => {
@@ -1314,10 +1344,13 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   });
 
   it("a 409 whose stored ids the cache holds reverts to them — no refetch, the notice stands", async () => {
-    chapterOrderAnswer = async () =>
-      reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
-        detail: { code: "order_mismatch", chapter_ids: ["c1", "c2"] },
-      });
+    const answer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
+      detail: { code: "order_mismatch", chapter_ids: ["c1", "c2"] },
+    });
+    api.PUT.mockImplementation(strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_ids: ["c2", "c1"] },
+    }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     const getsBefore = api.GET.mock.calls.filter(
@@ -1332,13 +1365,21 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       (call) => call[0] === "/api/writing/novels/{novel_id}/chapters",
     ).length;
     expect(getsAfter).toBe(getsBefore);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapter-order", { params: { path: { novel_id: NOVEL_ID } }, body: { chapter_ids: ["c2", "c1"] } });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PUT.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(409);
   });
 
   it("a 409 naming a row the cache lacks refetches the truth — the second tab's chapter appears", async () => {
-    chapterOrderAnswer = async () =>
-      reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
-        detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
-      });
+    const answer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
+      detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
+    });
+    api.PUT.mockImplementation(strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_ids: ["c2", "c1"] },
+    }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2, CH3]);
@@ -1361,17 +1402,33 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     );
     expect(api.PUT.mock.calls.length).toBe(putsBefore);
     expect(screen.queryByTestId("explorer-notice")).toBeNull();
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapter-order", { params: { path: { novel_id: NOVEL_ID } }, body: { chapter_ids: ["c2", "c1"] } });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("a refused reorder restores the order and the retry re-sends the very arrangement", async () => {
+    const basePut = api.PUT.getMockImplementation();
+    const refusedAnswer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
+    const acceptedAnswer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
+    const strictRefused = strictReply(refusedAnswer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_ids: ["c2", "c1"] },
+    });
+    const strictAccepted = strictReply(acceptedAnswer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_ids: ["c2", "c1"] },
+    });
     let failures = 1;
-    chapterOrderAnswer = async () => {
+    api.PUT.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/chapter-order") return basePut!(path, init);
       if (failures > 0) {
         failures -= 1;
-        return reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
+        return strictRefused(path, init);
       }
-      return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
-    };
+      return strictAccepted(path, init);
+    });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
@@ -1384,6 +1441,16 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     expect(api.PUT.mock.calls[1]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
     expect(chapterOrderOnScreen()).toEqual(["Nevada Echoes", "Ghost in the Machine"]);
+    expect(api.PUT.mock.calls.map((call) => call[1].body)).toEqual([
+      { chapter_ids: ["c2", "c1"] },
+      { chapter_ids: ["c2", "c1"] },
+    ]);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(refusedAnswer);
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
+    expect(api.PUT.mock.results[1]?.type).toBe("return");
+    expect(api.PUT.mock.results[1]?.value).toBe(acceptedAnswer);
+    expect((api.PUT.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("the notice dismisses — the tree stands as it is", async () => {
@@ -2421,10 +2488,13 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
     // The stale split is refused: the server's stored version is not the
     // one the document carries.
-    splitSceneAnswer = async () =>
-      reply.post("/api/writing/scenes/{scene_id}/split", 409, {
-        detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
-      });
+    const answer = reply.post("/api/writing/scenes/{scene_id}/split", 409, {
+      detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
+    });
+    api.POST.mockImplementation(strictReply(answer, {
+      params: { path: { scene_id: "s12" } },
+      body: { title: "", before: ORIGINAL, after: "", expected_version: "v-s12" },
+    }));
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
@@ -2439,12 +2509,19 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     );
     const error = await screen.findByTestId("scene-split-error");
     expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.conflict"));
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/split", { params: { path: { scene_id: "s12" } }, body: { title: "", before: ORIGINAL, after: "", expected_version: "v-s12" } });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   }, 20000);
 
   it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
     splitWorld();
-    splitSceneAnswer = async () =>
-      reply.post("/api/writing/scenes/{scene_id}/split", 404, { detail: "scene not found" });
+    const answer = reply.post("/api/writing/scenes/{scene_id}/split", 404, { detail: "scene not found" });
+    api.POST.mockImplementation(strictReply(answer, {
+      params: { path: { scene_id: "s12" } },
+      body: { title: "", before: ORIGINAL, after: "", expected_version: "v-s12" },
+    }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2462,6 +2539,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // The source was flushed BEFORE the request, so there is no draft to
     // re-schedule and no second PUT on the failure path.
     expect(api.PUT).not.toHaveBeenCalled();
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/split", { params: { path: { scene_id: "s12" } }, body: { title: "", before: ORIGINAL, after: "", expected_version: "v-s12" } });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
   }, 15000);
 
   it("the confirm flushes the pending draft first and splits with the flushed stamp", async () => {
@@ -2494,8 +2575,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a failed flush keeps the panel open and cuts nothing", async () => {
     splitWorld();
-    putSceneAnswer = async () =>
-      reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+    api.PUT.mockImplementation(strictReply(answer, {
+      params: { path: { scene_id: "s12" } },
+      body: { expected_version: "v-s12" },
+    }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2514,14 +2598,22 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
     ).toContain("Mehr.");
     expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
+    expect(api.PUT.mock.calls[0]![1].body.expected_version).toBe("v-s12");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Mehr.");
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
   }, 20000);
 
   it("a conflict on the pre-split flush names the split's conflict copy", async () => {
     splitWorld();
-    putSceneAnswer = async () =>
-      reply.put("/api/writing/scenes/{scene_id}", 409, {
-        detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } },
-      });
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 409, {
+      detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } },
+    });
+    api.PUT.mockImplementation(strictReply(answer, {
+      params: { path: { scene_id: "s12" } },
+      body: { expected_version: "v-s12" },
+    }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2534,6 +2626,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     const error = await screen.findByTestId("scene-split-error");
     expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.conflict"));
     expect(api.POST).not.toHaveBeenCalled();
+    expect(api.PUT.mock.calls[0]![1].body.expected_version).toBe("v-s12");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Mehr.");
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   }, 20000);
 
   it("a late pre-split refetch cannot overwrite the split pair", async () => {
@@ -2797,6 +2894,23 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a failed undo shows the alert and clears the offer", async () => {
     splitWorld();
+    const basePost = api.POST.getMockImplementation();
+    const answer = reply.post("/api/writing/scenes/{scene_id}/split/undo", 409, {
+      detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
+    });
+    const strictUndo = strictReply(answer, {
+      params: { path: { scene_id: "s12" } },
+      body: {
+        body: ORIGINAL,
+        next_scene_id: "s12-split",
+        expected_version: "v-split-old",
+        next_expected_version: "v-split-new",
+      },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/scenes/{scene_id}/split/undo") return basePost!(path, init);
+      return Promise.resolve(strictUndo(path, init));
+    });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2805,14 +2919,15 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
     await screen.findByTestId("split-undo");
 
-    undoSplitAnswer = async () =>
-      reply.post("/api/writing/scenes/{scene_id}/split/undo", 409, {
-        detail: { code: "scene_conflict", scene: { ...S12, body: ORIGINAL, body_version: "v-other" } },
-      });
     fireEvent.click(screen.getByRole("button", { name: UNDO }));
     const alert = await screen.findByTestId("split-undo-error");
     expect(alert.textContent).toContain(catalogText(de, "writing.workspace.split.undoFailed"));
     expect(screen.queryByTestId("split-undo")).toBeNull();
+    expect(api.POST).toHaveBeenLastCalledWith("/api/writing/scenes/{scene_id}/split/undo", { params: { path: { scene_id: "s12" } }, body: { body: ORIGINAL, next_scene_id: "s12-split", expected_version: "v-split-old", next_expected_version: "v-split-new" } });
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[1]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(409);
   }, 20000);
 
   it("the undo bar stands over zen too", async () => {
@@ -2994,22 +3109,24 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
 
   it("an accept for scene A resolving while B is active updates A's cache and leaves B's draft and editor untouched", async () => {
     servePendingForS12();
+    const acceptPath = "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept";
+    const answer = reply.post(acceptPath, 200, ACCEPTED_S12);
+    const strictAccept = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID, scene_id: "s12", proposal_id: "p1", hunk_id: "h1" } },
+      body: undefined,
+    });
     let releaseAccept: (() => void) | null = null;
     let acceptRequested = false;
-    acceptHunkAnswer = () =>
-      new Promise((resolve) => {
-        acceptRequested = true;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const delivered = strictAccept(path, init);
+      acceptRequested = true;
+      return new Promise((resolve) => {
         releaseAccept = () => {
           liveScenes = liveScenes.map((row) => (row.id === "s12" ? ACCEPTED_S12 : row));
-          resolve(
-            reply.post(
-              "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
-              200,
-              ACCEPTED_S12,
-            ),
-          );
+          resolve(delivered);
         };
       });
+    });
 
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -3050,6 +3167,11 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
       expect(hit).toBeDefined();
       expect(hit![1].body.expected_version).toBe("v-s11");
     });
+    expect(api.POST).toHaveBeenCalledWith(acceptPath, { params: { path: { novel_id: NOVEL_ID, scene_id: "s12", proposal_id: "p1", hunk_id: "h1" } } });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(200);
   });
 
   it("an accept for the active scene remounts it as before (counter-probe)", async () => {
@@ -3424,13 +3546,13 @@ describe("scene version restores", () => {
   it("keeps the 409's stored scene with its scene across scene switches", async () => {
     answerVersionHistory();
     const stored = { ...S12, id: "s-other", body: "The other tab's text.", body_version: "v-other" };
-    const basePost = api.POST.getMockImplementation();
-    api.POST.mockImplementation(async (path, init) => {
-      if (path !== restorePath) return basePost!(path, init);
-      // The 409's scene conflict: the stored scene's body is the truth
-      // the refused restore raced.
-      return reply.post(restorePath, 409, { detail: { code: "scene_conflict", scene: stored } });
-    });
+    // The 409's scene conflict: the stored scene's body is the truth
+    // the refused restore raced.
+    const answer = reply.post(restorePath, 409, { detail: { code: "scene_conflict", scene: stored } });
+    api.POST.mockImplementation(strictReply(answer, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    }));
 
     await renderWorkspace();
     await findColdWorkspaceHeading(S12.title ?? "");
@@ -3453,6 +3575,10 @@ describe("scene version restores", () => {
       "version-restore-conflict",
     );
     expect(reopened.textContent).toContain("The other tab's text.");
+    expect(api.POST).toHaveBeenCalledWith(restorePath, { params: { path: { scene_id: S12.id, version_id: "old-s12" } }, body: { expected_version: S12.body_version } });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("clears a refused restore's notice when the retry lands", async () => {
