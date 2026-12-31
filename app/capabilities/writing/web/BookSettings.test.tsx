@@ -38,7 +38,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Novel, Series } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
@@ -177,37 +177,11 @@ function mockReads(series: Series[] = SERIES) {
   });
 }
 
-function mockWrites() {
-  // No /api/settings write: the settings PATCH left with the atelier — a
-  // call here is the retired save path's corpse, and it fails loudly.
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
-    if (path === "/api/writing/novels/{novel_id}") {
-      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...novelRow(), ...(init?.body ?? {}) });
-    }
-    throw new Error(`unexpected PATCH: ${path}`);
-  });
-  api.POST.mockImplementation(async (path: string, init?: { body?: { title?: string } }) => {
-    if (path === "/api/writing/series") {
-      return reply.post("/api/writing/series", 201, {
-        id: "se3",
-        title: init?.body?.title ?? "",
-        description: null,
-        created_at: "2026-11-18T10:00:00Z",
-        updated_at: "2026-11-18T10:00:00Z",
-        volume_count: 0,
-        canon_count: 0,
-      });
-    }
-    throw new Error(`unexpected POST: ${path}`);
-  });
-}
-
 /** The live harness (#1360): the page's novel read is a stateful prop on
  *  the mounted dialog, so a refetch landing after a save is exactly the
  *  workspace's re-render — a new `novel` object, the same form state. */
 function renderLive(novel: Novel) {
   mockReads();
-  mockWrites();
   const live = { setNovel: (_row: Novel) => {} };
   function Harness() {
     const [row, setRow] = useState(novel);
@@ -234,7 +208,6 @@ function renderLive(novel: Novel) {
 
 async function openDialog(novel: Novel = novelRow()) {
   mockReads();
-  mockWrites();
   const router = renderWithOpener((openerId, onClose) => <BookSettings novel={novel} openerId={openerId} onClose={onClose} />);
   await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
   return router;
@@ -451,6 +424,9 @@ describe("the fields read the real rows", () => {
 describe("the save round-trip", () => {
   it("carries the novel diff alone — untouched fields never ride the wire", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow()), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "Dead Signal II", target_words: 70000, status: "revision" } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Dead Signal II" } });
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")), { target: { value: "70.000" } });
     fireEvent.click(screen.getByRole("radio", { name: "Überarbeitung" }));
@@ -468,6 +444,9 @@ describe("the save round-trip", () => {
 
   it("the save carries the novel diff alone — no settings write rides this surface", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow()), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "Dead Signal II" } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Dead Signal II" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
@@ -482,6 +461,9 @@ describe("the save round-trip", () => {
 
   it("a cleared target carries null — the honest unset, not a zero", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ target_words: null })), { params: { path: { novel_id: NOVEL_ID } }, body: { target_words: null } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
@@ -493,6 +475,9 @@ describe("the save round-trip", () => {
 
   it("an empty author clears to null on the book's level", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ author: null })), { params: { path: { novel_id: NOVEL_ID } }, body: { author: null } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")), { target: { value: "  " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
@@ -508,6 +493,9 @@ describe("the save round-trip", () => {
 
   it("the wizard answers ride the patch when changed", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ author_typology: "plotter", ai_role: "lektor", canon_strictness: 5, dramatic_form: "five-act" })), { params: { path: { novel_id: NOVEL_ID } }, body: { author_typology: "plotter", ai_role: "lektor", canon_strictness: 5, dramatic_form: "five-act" } }),
+    );
     fireEvent.click(screen.getByRole("radio", { name: "Plotter" }));
     fireEvent.click(screen.getByRole("radio", { name: catalogText(de, "writing.settings.roleLektorLabel") }));
     fireEvent.change(screen.getByRole("slider", { name: catalogText(de, "writing.settings.canonLabel") }), { target: { value: "5" } });
@@ -533,6 +521,9 @@ describe("the save round-trip", () => {
       }),
     ).toBeTruthy();
 
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ dramatic_form: null })), { params: { path: { novel_id: NOVEL_ID } }, body: { dramatic_form: null } }),
+    );
     fireEvent.change(select, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
@@ -553,6 +544,9 @@ describe("the save round-trip", () => {
     });
     expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("true");
 
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ author: "Eigene Feder" })), { params: { path: { novel_id: NOVEL_ID } }, body: { author: "Eigene Feder" } }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}");
@@ -565,6 +559,12 @@ describe("the save round-trip", () => {
 describe("the series section", () => {
   it("creates a series inline and selects it — the link rides the save", async () => {
     await openDialog();
+    api.POST.mockImplementationOnce(
+      strictReply(reply.post("/api/writing/series", 201, { id: "se3", title: "Neue Chroniken", description: null, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z", volume_count: 0, canon_count: 0 }), { body: { title: "Neue Chroniken" } }),
+    );
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: "se3" })), { params: { path: { novel_id: NOVEL_ID } }, body: { series_id: "se3" } }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
     const nameInput = screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel"));
     fireEvent.change(nameInput, { target: { value: "Neue Chroniken" } });
@@ -582,6 +582,9 @@ describe("the series section", () => {
 
   it("linking another series carries the id and the volume together", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: "se1", series_volume: 3 })), { params: { path: { novel_id: NOVEL_ID } }, body: { series_id: "se1", series_volume: 3 } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "se1" } });
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
@@ -591,6 +594,9 @@ describe("the series section", () => {
 
   it("unlinking takes the volume with it — the number belongs to the link", async () => {
     await openDialog();
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: null, series_volume: null })), { params: { path: { novel_id: NOVEL_ID } }, body: { series_id: null, series_volume: null } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
@@ -599,14 +605,8 @@ describe("the series section", () => {
 
   it("names the blockers when the unlink refuses with a canon 409", async () => {
     await openDialog();
-    api.PATCH.mockImplementationOnce(async () =>
-      reply.patch("/api/writing/novels/{novel_id}", 409, {
-        detail: "novel still references series canon",
-        canon_count: 2,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 2, overlay_count: 1, relation_count: 1 },
-        ],
-      }),
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 409, { detail: "novel still references series canon", canon_count: 2, blockers: [{ novel_id: NOVEL_ID, count: 2, overlay_count: 1, relation_count: 1 }] }), { params: { path: { novel_id: NOVEL_ID } }, body: { series_id: null, series_volume: null } }),
     );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
@@ -619,10 +619,18 @@ describe("the series section", () => {
     // dialog stays open with every answer kept.
     expect(screen.queryByText(catalogText(de, "writing.settings.error"))).toBeNull();
     expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: null, series_volume: null });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 
   it("the series-voice switch rides the save only when it moves", async () => {
     await openDialog(novelRow({ inherit_series_voice: false }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ inherit_series_voice: true })), { params: { path: { novel_id: NOVEL_ID } }, body: { inherit_series_voice: true } }),
+    );
     const toggle = screen.getByRole("switch", {
       name: catalogText(de, "writing.settings.inheritSeriesVoice"),
     });
@@ -647,7 +655,9 @@ describe("the series section", () => {
 
   it("a duplicate name answers with its own note — the link stands unchanged", async () => {
     await openDialog();
-    api.POST.mockResolvedValueOnce(reply.post("/api/writing/series", 409, { detail: "duplicate series title" }));
+    api.POST.mockImplementationOnce(
+      strictReply(reply.post("/api/writing/series", 409, { detail: "duplicate series title" }), { body: { title: "Tiefsee-Chroniken" } }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel")), {
       target: { value: "Tiefsee-Chroniken" },
@@ -655,6 +665,11 @@ describe("the series section", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
     expect(await screen.findByText(catalogText(de, "writing.settings.seriesDuplicate"))).toBeTruthy();
     expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "Tiefsee-Chroniken" });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 
   it("Speichern waits for the inline create — one write family at a time", async () => {
@@ -662,31 +677,35 @@ describe("the series section", () => {
     // The node reference stays valid while its label flips to the busy
     // face — the guard is the disabled state, not the name.
     const save = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement;
-    let settleCreate: (answer: ReturnType<typeof reply.post<"/api/writing/series", 201>>) => void = () => {};
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          settleCreate = resolve;
-        }),
-    );
+    const created = reply.post("/api/writing/series", 201, {
+      id: "se3",
+      title: "Neue Chroniken",
+      description: null,
+      created_at: "2026-11-18T10:00:00Z",
+      updated_at: "2026-11-18T10:00:00Z",
+      volume_count: 0,
+      canon_count: 0,
+    });
+    const strictCreate = strictReply(created, { body: { title: "Neue Chroniken" } });
+    let settleCreate: () => void = () => {};
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      const answer = strictCreate(path, init);
+      return new Promise((resolve) => {
+        settleCreate = () => resolve(answer);
+      });
+    });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel")), {
       target: { value: "Neue Chroniken" },
     });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
     await waitFor(() => expect(save.disabled).toBe(true));
-    settleCreate(
-        reply.post("/api/writing/series", 201, {
-          id: "se3",
-          title: "Neue Chroniken",
-          description: null,
-          created_at: "2026-11-18T10:00:00Z",
-          updated_at: "2026-11-18T10:00:00Z",
-          volume_count: 0,
-          canon_count: 0,
-        }),
-      );
+    settleCreate();
     await waitFor(() => expect(save.disabled).toBe(false));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(delivered).toBe(created);
+    expect(delivered.response.status).toBe(201);
   });
 });
 
@@ -757,7 +776,11 @@ describe("the refusals stay client-side before the wire", () => {
 describe("a refused save keeps the answers", () => {
   it("the error line stands, the retry re-runs the very ask", async () => {
     await openDialog();
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" }), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "Neu" } }),
+    ).mockImplementationOnce(
+      strictReply(reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ title: "Neu" })), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "Neu" } }),
+    );
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
@@ -765,10 +788,20 @@ describe("a refused save keeps the answers", () => {
     expect(screen.getByText(catalogText(de, "writing.settings.error"))).toBeTruthy();
     expect(inputValue(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Neu");
     expect(screen.queryByRole("dialog")).not.toBeNull();
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ title: "Neu" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
+    expect(api.PATCH.mock.calls[1]![1].body).toEqual({ title: "Neu" });
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[1]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 });
 

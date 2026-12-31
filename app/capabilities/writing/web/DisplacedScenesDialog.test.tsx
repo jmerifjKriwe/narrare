@@ -19,7 +19,7 @@ import type { Chapter, Scene } from "@shell/lib/api/client";
 import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { DisplacedScenesDialog } from "./DisplacedScenesDialog";
@@ -128,10 +128,6 @@ function scriptApi() {
       throw new Error(`unexpected GET: ${path}`);
     },
   );
-  api.POST.mockImplementation(async (path: string) => {
-    if (path === RESTORE_PATH) return reply.post(RESTORE_PATH, 201, RESTORED);
-    throw new Error(`unexpected POST: ${path}`);
-  });
 }
 
 function renderDialog(
@@ -234,11 +230,13 @@ describe("the replaced-scenes dialog", () => {
 
   it("requires an entry and a valid chapter, shows pending, then reports success", async () => {
     const onRestored = vi.fn();
-    let resolveRestore!: (value: unknown) => void;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path !== RESTORE_PATH) throw new Error(`unexpected POST: ${path}`);
-      return await new Promise((resolve) => {
-        resolveRestore = resolve;
+    const restoredAnswer = reply.post(RESTORE_PATH, 201, RESTORED);
+    const strictRestore = strictReply(restoredAnswer, { params: { path: { novel_id: NOVEL, version_id: ENTRY_ONE.id } }, body: { chapter_id: CH2.id } });
+    let resolveRestore!: () => void;
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      const answer = strictRestore(path, init);
+      return new Promise((resolve) => {
+        resolveRestore = () => resolve(answer);
       });
     });
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -272,8 +270,12 @@ describe("the replaced-scenes dialog", () => {
     expect(restore.disabled).toBe(true);
     expect(restore.textContent).toContain(catalogText(de, "writing.displaced.restoring"));
 
-    resolveRestore(reply.post(RESTORE_PATH, 201, RESTORED));
+    resolveRestore();
     await waitFor(() => expect(onRestored).toHaveBeenCalledWith(RESTORED));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(delivered).toBe(restoredAnswer);
+    expect(delivered.response.status).toBe(201);
     await waitFor(() => {
       const keys = invalidate.mock.calls.map(
         ([filters]) => (filters as { queryKey?: unknown[] } | undefined)?.queryKey,
@@ -289,7 +291,6 @@ describe("the replaced-scenes dialog", () => {
   it("shows list, preview and restore failures as visible alerts", async () => {
     let listFails = true;
     let detailFails = true;
-    const restoreFails = true;
     api.GET.mockImplementation(
       async (
         path: string,
@@ -310,10 +311,7 @@ describe("the replaced-scenes dialog", () => {
         throw new Error(`unexpected GET: ${path}`);
       },
     );
-    api.POST.mockImplementation(async (_path: string) => {
-      if (restoreFails) return reply.post(RESTORE_PATH, 404, { detail: "scene not found" });
-      return reply.post(RESTORE_PATH, 201, RESTORED);
-    });
+    api.POST.mockImplementation(strictReply(reply.post(RESTORE_PATH, 404, { detail: "scene not found" }), { params: { path: { novel_id: NOVEL, version_id: ENTRY_ONE.id } }, body: { chapter_id: CH2.id } }));
     renderDialog();
     const dialog = await screen.findByRole("dialog");
     const listError = await within(dialog).findByTestId("displaced-list-error");
@@ -344,6 +342,14 @@ describe("the replaced-scenes dialog", () => {
     const restoreError = await within(dialog).findByTestId("displaced-restore-error");
     expect(within(restoreError).getByRole("alert")).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(api.POST).toHaveBeenCalledWith(RESTORE_PATH, {
+      params: { path: { novel_id: NOVEL, version_id: ENTRY_ONE.id } },
+      body: { chapter_id: CH2.id },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(404);
   });
 
   it("lands on the first entry, traps Tab and Shift+Tab, and Escape returns focus", async () => {
