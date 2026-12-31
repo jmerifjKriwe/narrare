@@ -387,6 +387,10 @@ describe("the Atelier-Standard section", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.retry") }));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.atelier.refused"))).toBeNull());
     expect(patches().length).toBe(2);
+    expect(patches().map(([, init]) => init.body)).toEqual([
+      { locale: "de", author_typology: "plotter" },
+      { locale: "de", author_typology: "plotter" },
+    ]);
     expect(api.PATCH.mock.results[1]?.type).toBe("return");
     expect((api.PATCH.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);

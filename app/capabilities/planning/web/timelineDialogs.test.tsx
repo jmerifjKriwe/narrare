@@ -73,6 +73,7 @@ function eventRow(overrides: Partial<TimelineEvent> & { id: string }): TimelineE
 }
 
 const EVENT = eventRow({ id: "44444444-4444-4444-4444-444444444444" });
+const createBody = (title: string) => ({ title, description: "", date_label: "", character_names: [], chapter_id: null, position: null });
 
 /** An opener button plus the dialog it opens; closing unmounts the dialog so
  *  the focus-return contract can be read off the opener. */
@@ -338,6 +339,7 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busy = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(
       (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
@@ -352,6 +354,7 @@ describe("CreateEventDialog", () => {
     expect(api.POST.mock.results[0]?.type).toBe("return");
     const settled = await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>);
     expect(settled.response.status).toBe(201);
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
   });
 
   it("a refusal keeps the answers, names the error, and the retry re-fires the ask", async () => {
@@ -379,6 +382,7 @@ describe("CreateEventDialog", () => {
     expect(within(alert).getByText(catalogText(de, "planning.crud.error"))).toBeTruthy();
     expect(api.POST.mock.results[0]?.type).toBe("return");
     expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     // The answers stay on the fields.
     expect((field(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value).toBe("Neues Ereignis");
 
@@ -387,6 +391,7 @@ describe("CreateEventDialog", () => {
     expect(api.POST.mock.results[1]?.type).toBe("return");
     expect((api.POST.mock.results[1]!.value as { response: Response }).response.status).toBe(201);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.calls[1]![1].body).toEqual(createBody("Neues Ereignis"));
   });
 
   it("pristine closes on Escape; a typed change holds the silent paths", () => {
@@ -867,6 +872,7 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect((busySave as HTMLButtonElement).disabled).toBe(true);
     expect(
       (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
@@ -971,6 +977,7 @@ describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at th
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect(busySave.className.trim()).toBe(PRIMARY_SM_PIN);
     expect(busySave.getAttribute("aria-busy")).toBe("true");
     expect(busySave.querySelector(".animate-spin")).not.toBeNull();
