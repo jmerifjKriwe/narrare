@@ -26,7 +26,7 @@ import type {
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { EntityInterview } from "./EntityInterview";
@@ -217,7 +217,12 @@ afterEach(() => {
 describe("the door's type chooser", () => {
   it("starts a session on the chosen type and hands its id back", async () => {
     const onSelect = vi.fn();
-    api.POST.mockResolvedValue(reply.post("/api/chat/sessions", 201, sessionDetail()));
+    const answer = reply.post("/api/chat/sessions", 201, sessionDetail());
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(answer, {
+        body: { novel_id: NOVEL_ID, mode: "knowledge.entity", entity_type: "object" },
+      })(path, init),
+    );
     render(
       <QueryClientProvider client={queryClient}>
         <EntityInterview
@@ -249,6 +254,10 @@ describe("the door's type chooser", () => {
       }),
     );
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith(SESSION_ID));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(201);
   });
 
   it("offers the quiet manual path beside the interview", async () => {
@@ -259,8 +268,11 @@ describe("the door's type chooser", () => {
   });
 
   it("a start the wire refuses names its failure under the type grid", async () => {
-    api.POST.mockResolvedValueOnce(
-      reply.post("/api/chat/sessions", 404, { detail: { code: "not-found", detail: "novel not found" } }),
+    const answer = reply.post("/api/chat/sessions", 404, { detail: { code: "not-found", detail: "novel not found" } });
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(answer, {
+        body: { novel_id: NOVEL_ID, mode: "knowledge.entity", entity_type: "object" },
+      })(path, init),
     );
     renderPanel(null);
     fireEvent.click(screen.getByTestId("entity-interview-type-object"));
@@ -271,6 +283,10 @@ describe("the door's type chooser", () => {
     // The chosen type still stands and the start can be tried again.
     expect(screen.getByTestId("entity-interview-type-object").getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByTestId("entity-interview-start") as HTMLButtonElement).disabled).toBe(false);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(404);
   });
 });
 
@@ -1193,9 +1209,15 @@ describe("showing the panel asks its session read again", () => {
 
 describe("the wire's refusals find their own face", () => {
   it("a session closed elsewhere answers 409 and becomes the ended face", async () => {
-    api.POST.mockImplementation(() => {
-      detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "session-closed", detail: "the interview ended" } }));
+    const closed = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
+    const answer = reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "session-closed", detail: "the interview ended" } });
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const delivered = strictReply(answer, {
+        params: { path: { session_id: SESSION_ID } },
+        body: { text: "Noch eine Antwort." },
+      })(path, init);
+      detail = closed;
+      return delivered;
     });
     renderPanel();
     await readySession();
@@ -1204,6 +1226,10 @@ describe("the wire's refusals find their own face", () => {
 
     await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
     expect(screen.queryByPlaceholderText(catalogText(de, "knowledge.interview.placeholder"))).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(409);
   });
 
   it("a stale suggestion wears its own face, offers no retry and refetches the session", async () => {
@@ -1337,12 +1363,14 @@ describe("the wire's refusals find their own face", () => {
 describe("ending makes it read-only", () => {
   it("removes the composer, keeps the proposal and closes the session", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    api.POST.mockImplementation((path: string) => {
-      if (path === "/api/chat/sessions/{session_id}/close") {
-        detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
-      }
-      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
+    const closed = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
+    const closeAnswer = reply.post("/api/chat/sessions/{session_id}/close", 200, closed);
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const delivered = strictReply(closeAnswer, {
+        params: { path: { session_id: SESSION_ID } },
+      })(path, init);
+      detail = closed;
+      return delivered;
     });
     renderPanel();
     await readySession();
@@ -1355,11 +1383,18 @@ describe("ending makes it read-only", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/close", {
       params: { path: { session_id: SESSION_ID } },
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof closeAnswer>);
+    expect(delivered).toBe(closeAnswer);
+    expect(delivered.response.status).toBe(200);
   });
 
   it("a failed close reports beside the footer and leaves the action standing", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined));
+    const refusedClose = reply.post("/api/chat/sessions/{session_id}/close", 500, undefined);
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(refusedClose, { params: { path: { session_id: SESSION_ID } } })(path, init),
+    );
     renderPanel();
     await readySession();
     const end = screen.getByTestId("entity-interview-end") as HTMLButtonElement;
@@ -1367,14 +1402,27 @@ describe("ending makes it read-only", () => {
 
     await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
     expect(end.disabled).toBe(false);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const refusedDelivered = await (api.POST.mock.results[0]?.value as Promise<typeof refusedClose>);
+    expect(refusedDelivered).toBe(refusedClose);
+    expect(refusedDelivered.response.status).toBe(500);
 
-    api.POST.mockImplementation(() => {
-      detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
+    const closed = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
+    const closeAnswer = reply.post("/api/chat/sessions/{session_id}/close", 200, closed);
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const delivered = strictReply(closeAnswer, {
+        params: { path: { session_id: SESSION_ID } },
+      })(path, init);
+      detail = closed;
+      return delivered;
     });
     fireEvent.click(end);
     await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
     expect(screen.queryByText(catalogText(de, "knowledge.interview.endFailed"))).toBeNull();
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    const closeDelivered = await (api.POST.mock.results[1]?.value as Promise<typeof closeAnswer>);
+    expect(closeDelivered).toBe(closeAnswer);
+    expect(closeDelivered.response.status).toBe(200);
   });
 });
 
