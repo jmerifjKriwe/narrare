@@ -161,18 +161,17 @@ function baseGet(path: string) {
 
 function basePost(path: string, init?: { body?: unknown }) {
   if (path === "/api/knowledge/search") {
-    if (searchFailure?.status === 409) {
-      return Promise.resolve(reply.post("/api/knowledge/search", 409, { detail: searchFailure.detail }));
-    }
-    if (searchFailure) {
-      return Promise.resolve(reply.post("/api/knowledge/search", 500, undefined));
-    }
-    return Promise.resolve(reply.post("/api/knowledge/search", 200, hits));
+    const answer = searchFailure?.status === 409
+      ? reply.post("/api/knowledge/search", 409, { detail: searchFailure.detail })
+      : searchFailure
+        ? reply.post("/api/knowledge/search", 500, undefined)
+        : reply.post("/api/knowledge/search", 200, hits);
+    return Promise.resolve(strictReply(answer, { body: { query: "Echo", limit: 5 } })(path, init));
   }
   if (path === "/api/knowledge/documents") {
     const born = docRow({ id: "d4", title: "Neue Quelle.txt", byte_size: 1200, chunk_count: 2 });
     documents = [...documents, born];
-    return Promise.resolve(reply.post("/api/knowledge/documents", 201, born));
+    return Promise.resolve(strictReply(reply.post("/api/knowledge/documents", 201, born), {})(path, init));
   }
   throw new Error(`unexpected POST: ${path} ${JSON.stringify(init?.body ?? null)}`);
 }
@@ -656,6 +655,11 @@ describe("the semantic search round-trips the real query", () => {
 
   it("no hits answer the no-results face naming the query", async () => {
     hits = [];
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/search", 200, hits), {
+        body: { query: "Quantenresonanz", limit: 5 },
+      }),
+    );
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Quantenresonanz" } });
