@@ -18,7 +18,6 @@ the book settings skips the series tier.
 import re
 from typing import TYPE_CHECKING, cast
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -34,7 +33,8 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
@@ -76,7 +76,7 @@ def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple
 
 
 def _create_series(title: str) -> dict[str, object]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post("/api/writing/series", json={"title": title})
     response.raise_for_status()
     series: dict[str, object] = response.json()
@@ -232,7 +232,7 @@ def test_series_voice_and_prompt_inheritance_with_volume_opt_out(
         assert "BANDSTIMME" not in inherited
 
         # Volume 1's own override outranks the series tier for Volume 1.
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        with api_client() as client:
             saved = client.put(
                 "/api/prompts/writing.continuation",
                 json={"content": VOLUME_TEMPLATE, "novel_id": str(first["id"])},

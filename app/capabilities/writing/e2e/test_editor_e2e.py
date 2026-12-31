@@ -20,7 +20,6 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from playwright.sync_api import (
     BrowserContext,
@@ -42,7 +41,8 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, attached_interchange_roots
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH, WEB_URL, attached_interchange_roots
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ def _api_path(host_path: Path, host_root: Path, api_root: Path) -> Path:
 
 def _stored_body(scene_id: str) -> str:
     """The scene's row as the server holds it — the race's truth, not the page."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return response.json()["body"]
@@ -126,7 +126,7 @@ def _stored_body(scene_id: str) -> str:
 def _stored_scene_count(novel_id: str) -> int:
     """The scenes the server holds for the book — the ledger the page's
     cached tree cannot stand in for, read through the real chapter doors."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
         chapters.raise_for_status()
         total = 0
@@ -139,7 +139,7 @@ def _stored_scene_count(novel_id: str) -> int:
 
 def _scene_by_title(novel_id: str, title: str) -> dict[str, Any]:
     """The novel's scene row with the given title — the server's own fields."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
         chapters.raise_for_status()
         for chapter in chapters.json():
@@ -154,7 +154,7 @@ def _scene_by_title(novel_id: str, title: str) -> dict[str, Any]:
 def _scene_ids(novel_id: str) -> list[str]:
     """The novel's scene ids in book reading order."""
     ids: list[str] = []
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         chapters = client.get(f"/api/writing/novels/{novel_id}/chapters")
         chapters.raise_for_status()
         for chapter in chapters.json():
@@ -355,7 +355,7 @@ def test_a_second_tabs_save_refuses_the_stale_body_and_the_overwrite_lands(
     novel_id, scene_id = _seed_scene()
     _open(page, novel_id)
     # The other tab saves behind this page's back: the stamp moves.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         other = client.put(f"/api/writing/scenes/{scene_id}", json={"body": "Aus dem anderen Tab."})
     assert other.status_code == 200
 
@@ -608,7 +608,7 @@ def test_the_dead_signal_chapter_seven_imports_as_two_scenes(page: Page, install
     and no raw authoring syntax in the editor."""
     novel = create_novel("Der Archivroman")
     novel_id = str(novel["id"])
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             "/api/writing/novels/import",
             files={
@@ -680,7 +680,7 @@ def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
     and the export's scene body is byte-identical to the stored one."""
     novel = create_novel("Das Formen-Buch")
     novel_id = str(novel["id"])
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             "/api/writing/novels/import",
             files={
@@ -739,7 +739,7 @@ def test_an_archive_with_every_form_imports_reloads_and_exports_byte_identical(
             staging.chmod(0o777)
         target = staging / "export"
         api_target = _api_path(target, host_root, api_root)
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        with api_client() as client:
             receipt = client.post(
                 f"/api/writing/novels/{novel_id}/export",
                 json={"mode": "path", "path": str(api_target)},
@@ -767,7 +767,7 @@ def test_path_mode_is_confined_to_the_stack_root(installed: Stack) -> None:
         link.symlink_to(external, target_is_directory=True)
         api_link = _api_path(link, host_root, api_root)
         try:
-            with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            with api_client() as client:
                 for target in (external / "export", api_link / "export"):
                     response = client.post(
                         f"/api/writing/novels/{novel_id}/export",
@@ -813,7 +813,7 @@ def test_keyboard_toggles_save_marks_and_survive_a_reload(page: Page, installed:
     # `__*…*__` renders strong-outer: the span is a strong carrying the em.
     expect(box.locator("strong:has(em)")).to_have_text("Wort zwei")
     expect(page.get_by_text("2 Wörter im Gesamtabschnitt")).to_be_visible()
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     assert response.json()["word_count"] == 2
@@ -1606,7 +1606,7 @@ def test_recovery_compare_equal_and_deleted_states(
     context.close()
     # While this profile is dead the server changes both scenes: one gains
     # the text the draft holds, the other loses the scene entirely.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+    with api_client() as api:
         landed = api.put(
             f"/api/writing/scenes/{equal_scene}",
             json={"body": "Identischer Text auf beiden Seiten."},
@@ -1630,7 +1630,7 @@ def test_recovery_compare_equal_and_deleted_states(
             "Szene wurde auf dem Server gelöscht"
         )
         expect(cards).to_have_count(2)
-        with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+        with api_client() as api:
             assert api.get(f"/api/writing/scenes/{gone_scene}").status_code == 404
     finally:
         context.close()
@@ -2463,7 +2463,7 @@ def test_recovery_apply_meets_a_real_server_conflict(
             route.continue_()
 
         reader.route("**/api/writing/scenes/**", spy)
-        with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+        with api_client() as api:
             moved = api.put(
                 f"/api/writing/scenes/{scene}", json={"body": "Der Server wurde inzwischen bewegt."}
             )
@@ -2762,12 +2762,12 @@ def test_recovery_apply_names_a_failed_cleanup(
     # The landed apply preserved the replaced server text: the history,
     # read through the real API, holds exactly one manual row and its
     # stored text is the text the apply replaced.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         history = client.get(f"/api/writing/scenes/{scene}/versions")
         history.raise_for_status()
         rows = history.json()
     assert [row["kind"] for row in rows] == ["manual"]
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         preserved = client.get(f"/api/writing/scenes/{scene}/versions/{rows[0]['id']}")
         preserved.raise_for_status()
     assert preserved.json()["text"] == "Die gespeicherte Fassung."

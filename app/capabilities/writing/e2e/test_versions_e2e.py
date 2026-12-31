@@ -12,7 +12,6 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -27,7 +26,7 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -67,14 +66,14 @@ def _type_at_end(page: Page, text: str) -> None:
 
 
 def _version_detail(scene_id: str, version_id: str) -> dict[str, Any]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}/versions/{version_id}")
     response.raise_for_status()
     return response.json()
 
 
 def _version_rows(scene_id: str) -> list[dict[str, Any]]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}/versions")
     response.raise_for_status()
     return response.json()
@@ -118,7 +117,7 @@ def test_snapshot_edit_snapshot_restore_roundtrip(installed: Stack, page: Page) 
     # A reload holds the restored text, and a stale stamp still refuses.
     _open(page, novel_id)
     expect(page.get_by_role("textbox", name=PROSE)).to_contain_text(ALPHA)
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         scene = client.get(f"/api/writing/scenes/{scene_id}").json()
         refused = client.post(
             f"/api/writing/scenes/{scene_id}/versions/{first['id']}/restore",
@@ -397,7 +396,7 @@ def test_conflict_body_survives_switching_scenes(installed: Stack, page: Page) -
         while not held and time.monotonic() < deadline:
             page.wait_for_timeout(50)
         assert held, "the restore POST never reached the route handler"
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        with api_client() as client:
             scene = client.get(f"/api/writing/scenes/{scene_id}").json()
         patch_scene(scene_id, body=competing, expected_version=scene["body_version"])
 
