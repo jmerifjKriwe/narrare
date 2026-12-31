@@ -27,7 +27,7 @@ import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import pytest
 
@@ -44,6 +44,7 @@ from scripts.e2e_map import FileChange
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+    from contextlib import AbstractContextManager
 NODE = (
     "app/capabilities/notes/e2e/test_notes_e2e.py"
     "::test_capture_edit_delete_round_trip_through_the_rail_door[chromium]"
@@ -108,6 +109,56 @@ class HangingSupervisor:
 
     def poll(self) -> int | None:
         return None
+
+
+class _PureRunKwargs(TypedDict):
+    """Injected seams that keep a logic test off guard, /proc and signals."""
+
+    guard: Callable[..., AbstractContextManager[tuple[dict[str, str], int | None]]]
+    monotonic: Callable[[], float]
+    sleep: Callable[[float], None]
+    signal_group: Callable[[int, signal.Signals], None]
+    group_alive: Callable[[int], bool]
+    read_members: Callable[[int], Sequence[tuple[str, str]]]
+    forget: Callable[[str, int], None]
+    scan_run_groups: Callable[[str], Sequence[int] | None]
+
+
+def _pure_run_kwargs(clock: FakeClock) -> _PureRunKwargs:
+    """Fake guard and process boundary for tests of pure supervision logic.
+
+    The fake guard yields a child environment and no lock fd, so no host
+    lock, port allocation or orphaned-stack reap runs; the group probes
+    report every fake child already gone and the scan sees no owners, so
+    cleanup verifies without touching /proc, killpg or the bounded wait.
+    The caller still injects its own spawn and planner.
+    """
+
+    @contextmanager
+    def guard(
+        workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int | None]]:
+        _ = (workers, environ)
+        yield (
+            {
+                RUN_ID_ENV: "run-pure",
+                RUN_OWNER_ENV: "1",
+                "NARRE_E2E_API_PORT": "8000",
+                "NARRE_E2E_WEB_PORT": "3100",
+            },
+            None,
+        )
+
+    return {
+        "guard": guard,
+        "monotonic": clock.monotonic,
+        "sleep": clock.sleep,
+        "signal_group": lambda _pgid, _sig: None,
+        "group_alive": lambda _pgid: False,
+        "read_members": lambda _pgid: [],
+        "forget": lambda _run_id, _pid: None,
+        "scan_run_groups": lambda _run_id: [],
+    }
 
 
 def _recording_factory(
@@ -2317,6 +2368,14 @@ def test_zombie_runner_group_answers_4_and_frees_after_reap(
 # --- task 2: the optional measured-map pilot (planner and integration) --------
 
 CANDIDATE_NODE = ".superpowers/sdd/probes/test_local_probe_mapcand.py::test_probe"
+
+
+def _candidate_on_node_file(name: str) -> str:
+    """A synthetic candidate node on a real in-tree test file."""
+    path, _sep, _rest = NODE.partition("::")
+    return f"{path}::{name}"
+
+
 SERVICE_FILE = "app/capabilities/notes/service.py"
 SERVICE_DELETE_LINE = 168
 MAP_COMMIT = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
@@ -2625,8 +2684,8 @@ def _integration_planner(candidate: str) -> e2e_local._Planner:  # pyright: igno
 def test_opt_in_session_runs_candidates_after_the_named_proofs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    node = _write_probe("assert True", name="mapnamed")
-    candidate = _write_probe("assert True", name="mapcand")
+    node = NODE
+    candidate = _candidate_on_node_file("test_optional_candidate")
     map_path = _write_trusted_map(
         tmp_path / "map.json",
         nodes=[node, candidate],
@@ -2640,29 +2699,26 @@ def test_opt_in_session_runs_candidates_after_the_named_proofs(
         candidate_collected=[candidate],
         run_report=_passed_reports([node, candidate]),
     )
-    try:
-        code = e2e_local.run_local(
-            [node],
-            budget_s=300.0,
-            in_process=True,
-            spawn=factory,
-            planner=_integration_planner(candidate),
-        )
-        assert code == 0
-        out = capsys.readouterr()
-        assert f"PASS {node}" in out.out
-        assert f"OPTIONAL PASS {candidate}" in out.out
-        (cmd, env) = factory.run_calls[0]  # type: ignore[attr-defined]
-        assert cmd.index(node) < cmd.index(candidate)  # named first in argv order
-        assert json.loads(env[e2e_local.NAMED_ORDER_ENV]) == [node]
-    finally:
-        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
-        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
+    code = e2e_local.run_local(
+        [node],
+        budget_s=300.0,
+        in_process=True,
+        spawn=factory,
+        planner=_integration_planner(candidate),
+        **_pure_run_kwargs(FakeClock()),
+    )
+    assert code == 0
+    out = capsys.readouterr()
+    assert f"PASS {node}" in out.out
+    assert f"OPTIONAL PASS {candidate}" in out.out
+    (cmd, env) = factory.run_calls[0]  # type: ignore[attr-defined]
+    assert cmd.index(node) < cmd.index(candidate)  # named first in argv order
+    assert json.loads(env[e2e_local.NAMED_ORDER_ENV]) == [node]
 
 
 def test_optional_candidate_failure_is_red(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    node = _write_probe("assert True", name="mapfail")
-    candidate = _write_probe("assert False", name="mapfailc")
+    node = NODE
+    candidate = _candidate_on_node_file("test_optional_failure")
     map_path = _write_trusted_map(
         tmp_path / "map.json",
         nodes=[node, candidate],
@@ -2683,27 +2739,25 @@ def test_optional_candidate_failure_is_red(tmp_path: Path, monkeypatch: pytest.M
             {"event": "report", "nodeid": candidate, "when": "call", "outcome": "failed"},
         ],
     )
-    try:
-        code = e2e_local.run_local(
-            [node],
-            budget_s=300.0,
-            in_process=True,
-            spawn=factory,
-            planner=_integration_planner(candidate),
-        )
-        assert code == 1  # a candidate failure stays red ...
-    finally:
-        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
-        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
+    code = e2e_local.run_local(
+        [node],
+        budget_s=300.0,
+        in_process=True,
+        spawn=factory,
+        planner=_integration_planner(candidate),
+        **_pure_run_kwargs(FakeClock()),
+    )
+    assert code == 1  # a candidate failure stays red ...
 
 
 def test_candidate_omission_is_reported_but_not_red(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A candidate the map cannot supply never erases the passing proof."""
-    node = _write_probe("assert True", name="mapomitted")
+    node = NODE
+    candidate = _candidate_on_node_file("test_optional_omitted")
     map_path = _write_trusted_map(
-        tmp_path / "map.json", nodes=[CANDIDATE_NODE], durations={CANDIDATE_NODE: 4.0}
+        tmp_path / "map.json", nodes=[candidate], durations={candidate: 4.0}
     )
     _map_env(monkeypatch, map_path)
     run_child = FakeChild(pid=4711, exit_code=0)
@@ -2722,15 +2776,17 @@ def test_candidate_omission_is_reported_but_not_red(
         owed_suites=lambda _deadline: {"notes", None},
         collect=lambda _files, _deadline: set(),
     )
-    try:
-        code = e2e_local.run_local(
-            [node], budget_s=300.0, in_process=True, spawn=factory, planner=planner
-        )
-        assert code == 0  # ... but its omission is not
-        err = capsys.readouterr().err
-        assert "map candidates unavailable" in err and "eligible" in err
-    finally:
-        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+    code = e2e_local.run_local(
+        [node],
+        budget_s=300.0,
+        in_process=True,
+        spawn=factory,
+        planner=planner,
+        **_pure_run_kwargs(FakeClock()),
+    )
+    assert code == 0  # ... but its omission is not
+    err = capsys.readouterr().err
+    assert "map candidates unavailable" in err and "eligible" in err
 
 
 def test_the_unanswered_supervisor_reports_accumulated_optional_evidence(
@@ -3383,8 +3439,8 @@ def test_a_spent_reserve_drops_the_plan_but_not_the_proofs(
     proofs themselves because a candidate was once planned would let the
     optional map starve the required run. Only the actual deadline refuses.
     """
-    node = _write_probe("assert True", name="delaynode")
-    candidate = _write_probe("assert True", name="delaycand")
+    node = NODE
+    candidate = _candidate_on_node_file("test_optional_delayed")
     map_path = _write_trusted_map(
         tmp_path / "map.json",
         nodes=[node, candidate],
@@ -3415,25 +3471,19 @@ def test_a_spent_reserve_drops_the_plan_but_not_the_proofs(
         return {candidate} if candidate.partition("::")[0] in files else set()
 
     planner = _fake_planner(collect_fn=delayed_collect)
-    try:
-        code = e2e_local.run_local(
-            [node],
-            budget_s=300.0,
-            in_process=True,
-            spawn=factory,
-            planner=planner,
-            monotonic=clock.monotonic,
-            sleep=clock.sleep,
-            signal_group=lambda _pgid, _sig: None,
-        )
-        assert code == 0  # the named proof ran and passed
-        assert launches
-        captured = capsys.readouterr()
-        assert "no budget left after the named proofs" in captured.err
-        assert "OPTIONAL PASS" not in captured.out  # no candidate ran
-    finally:
-        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
-        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
+    code = e2e_local.run_local(
+        [node],
+        budget_s=300.0,
+        in_process=True,
+        spawn=factory,
+        planner=planner,
+        **_pure_run_kwargs(clock),
+    )
+    assert code == 0  # the named proof ran and passed
+    assert launches
+    captured = capsys.readouterr()
+    assert "no budget left after the named proofs" in captured.err
+    assert "OPTIONAL PASS" not in captured.out  # no candidate ran
 
 
 def test_the_launch_plan_drops_candidates_but_never_the_proofs() -> None:
