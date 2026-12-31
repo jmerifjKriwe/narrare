@@ -37,7 +37,7 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { PageTitleProvider, usePageTitle } from "@shell/lib/pageTitle";
@@ -114,13 +114,20 @@ function scriptApi() {
     if (path === "/api/writing/novels") return novelsAnswer();
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
-    if (path === "/api/settings") {
-      settingsRow = { ...settingsRow, locale: init?.body?.locale ?? null };
-      return reply.patch("/api/settings", 200, settings({ ...settingsRow }));
-    }
-    throw new Error(`unexpected request: ${path}`);
+  api.PATCH.mockImplementation((path: string) => {
+    throw new Error(`unexpected PATCH: ${path}`);
   });
+}
+
+/** A strict 200 settings write that records the server's stored locale. */
+function localeWrite(locale: string) {
+  const answer = reply.patch("/api/settings", 200, settings({ ...settingsRow, locale }));
+  const check = strictReply(answer, { body: { locale } });
+  return (path: string, init?: unknown) => {
+    const delivered = check(path, init);
+    settingsRow = { ...settingsRow, locale };
+    return delivered;
+  };
 }
 
 const testRoot = createRootRoute({ component: () => <Outlet /> });
@@ -465,6 +472,7 @@ describe("the topbar — save, search, language", () => {
     expect(chip.textContent).toContain("DE (Deutsch)");
     fireEvent.click(chip);
     const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
+    api.PATCH.mockImplementationOnce(localeWrite("en"));
     fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
     await waitFor(() =>
       expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
@@ -472,6 +480,10 @@ describe("the topbar — save, search, language", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Language/ }).textContent).toContain("EN (English)"),
     );
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 });
 

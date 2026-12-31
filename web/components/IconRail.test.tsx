@@ -41,7 +41,7 @@ import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { applyTheme } from "@shell/lib/theme";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { FOCUS, SERIF } from "@shell/ui/card";
@@ -118,13 +118,20 @@ function scriptApi() {
     if (path === "/api/writing/novels") return novelsAnswer();
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { theme?: string | null } }) => {
-    if (path === "/api/settings/theme") {
-      storedTheme = init?.body?.theme ?? null;
-      return reply.patch("/api/settings/theme", 200, { theme: storedTheme });
-    }
-    throw new Error(`unexpected request: ${path}`);
+  api.PATCH.mockImplementation((path: string) => {
+    throw new Error(`unexpected PATCH: ${path}`);
   });
+}
+
+/** A strict 200 theme write that records the server's stored choice. */
+function themeWrite(theme: string | null) {
+  const answer = reply.patch("/api/settings/theme", 200, { theme });
+  const check = strictReply(answer, { body: { theme } });
+  return (path: string, init?: unknown) => {
+    const delivered = check(path, init);
+    storedTheme = theme;
+    return delivered;
+  };
 }
 
 /** A bare router: the rail under test, a home route for its links, and no
@@ -681,6 +688,7 @@ describe("the rail — foot: sync, theme, user", () => {
       t("shell.rail.theme", { current: catalogText(de, "shell.theme.system"), next: catalogText(de, "shell.theme.light") }),
     );
 
+    api.PATCH.mockImplementationOnce(themeWrite("light"));
     fireEvent.click(toggle);
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "light" } });
@@ -690,6 +698,7 @@ describe("the rail — foot: sync, theme, user", () => {
       ),
     );
 
+    api.PATCH.mockImplementationOnce(themeWrite("dark"));
     fireEvent.click(screen.getByRole("button", { name: /Erscheinungsbild/ }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
@@ -701,19 +710,32 @@ describe("the rail — foot: sync, theme, user", () => {
     );
 
     // The third step hands the choice back to the system.
+    api.PATCH.mockImplementationOnce(themeWrite(null));
     fireEvent.click(screen.getByRole("button", { name: /Erscheinungsbild/ }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBeUndefined());
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: null } });
+    expect(api.PATCH.mock.results.map((result) => result.type)).toEqual(["return", "return", "return"]);
+    for (const result of api.PATCH.mock.results) {
+      expect((result.value as { response?: Response }).response?.status).toBe(200);
+    }
   });
 
   it("a refused theme write restores the prior appearance", async () => {
     renderRail();
     const toggle = await screen.findByRole("button", { name: /Erscheinungsbild/ });
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings/theme", 409, { detail: "refused" }), {
+        body: { theme: "light" },
+      }),
+    );
     fireEvent.click(toggle);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     // The optimistic light gave way back to the system's own.
     await waitFor(() => expect(document.documentElement.dataset.theme).toBeUndefined());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 
   it("the user block names author_name with its initials — no tier", async () => {
