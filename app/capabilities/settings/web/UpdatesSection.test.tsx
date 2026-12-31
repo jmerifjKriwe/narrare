@@ -18,7 +18,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
@@ -59,7 +59,11 @@ function saveButton(): HTMLButtonElement {
 
 beforeEach(() => {
   api.PATCH.mockReset();
-  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings()));
+  api.PATCH.mockImplementation(
+    strictReply(reply.patch("/api/settings", 200, settings()), {
+      body: { locale: "de", update_check_interval_days: 3 },
+    }),
+  );
   applyLocale("de");
 });
 
@@ -142,9 +146,13 @@ describe("the Updates section", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.PATCH.mockImplementationOnce(async () => {
+    const strict = strictReply(reply.patch("/api/settings", 200, settings()), {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
+    api.PATCH.mockImplementationOnce(async (path: string, init?: unknown) => {
+      const answer = strict(path, init);
       await gate;
-      return reply.patch("/api/settings", 200, settings());
+      return answer;
     });
     renderSection(7);
     expect(saveButton().className).toContain("h-8 px-3 text-meta");
@@ -164,10 +172,15 @@ describe("the Updates section", () => {
 
   it("a refused save keeps the answer and the retry re-runs the ask", async () => {
     let refuse = true;
-    api.PATCH.mockImplementation(async () => {
-      if (refuse) return reply.patch("/api/settings", 409, { detail: "refused" });
-      return reply.patch("/api/settings", 200, settings());
+    const strictRefused = strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), {
+      body: { locale: "de", update_check_interval_days: 3 },
     });
+    const strictAccepted = strictReply(reply.patch("/api/settings", 200, settings()), {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
+    api.PATCH.mockImplementation((path: string, init?: unknown) =>
+      refuse ? strictRefused(path, init) : strictAccepted(path, init),
+    );
     renderSection(7);
 
     fireEvent.change(intervalInput(), { target: { value: "3" } });
@@ -183,7 +196,11 @@ describe("the Updates section", () => {
   });
 
   it("a language switch re-renders the refusal in the reader's language", async () => {
-    api.PATCH.mockImplementation(async () => reply.patch("/api/settings", 409, { detail: "refused" }));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), {
+        body: { locale: "de", update_check_interval_days: 3 },
+      }),
+    );
     renderSection(7);
 
     fireEvent.change(intervalInput(), { target: { value: "3" } });
@@ -308,6 +325,11 @@ describe("the Updates section", () => {
   });
 
   it("keeps the saved confirmation when a local locale patch arrives before refetch", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", update_check_interval_days: 7 },
+      }),
+    );
     const view = render(
       <QueryClientProvider client={queryClient}>
         <UpdatesSection
@@ -359,6 +381,11 @@ describe("the Updates section", () => {
   });
 
   it("reconciles when a server refetch reverts the interval with a locale change", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", update_check_interval_days: 7 },
+      }),
+    );
     const view = render(
       <QueryClientProvider client={queryClient}>
         <UpdatesSection
