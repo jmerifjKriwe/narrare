@@ -158,9 +158,9 @@ submission; the PR checks are required before merge.
   contrast, cover aliases and corpus call-site bans; `check-design-tokens`
   compares the portable `docs/design/system/tokens.css` with
   `web/globals.css`; `check-flake-baseline` ratchets test wall-clock
-  workarounds against `scripts/flake_baseline.json` and the trusted target-branch
-  baseline, blocking new or increased entries and baseline growth over the target
-  branch while allowing decreases.
+  workarounds against `scripts/flake_baseline.json` and the trusted
+  target-branch baseline; see
+  [Test hardening and shared helpers](#test-hardening-and-shared-helpers).
 - `just check-generated` — guards the generated paths (`app/generated`,
   `web/lib/generated`, `web/lib/api/openapi.json`, `web/lib/api/schema.d.ts`,
   `docs/user/INDEX.md`, `docs/user/help-coverage.md`). If any of them is
@@ -234,6 +234,9 @@ submission; the PR checks are required before merge.
   shell argument arrives intact).
 - `just fuzz [seconds]` — a bounded Atheris run over the interchange parser
   (advisory; weekly in CI via `fuzz.yml`, not part of `verify`).
+- `just flake-report` — advisory first-attempt CI job failure report over
+  recent `ci.yml` runs (`--json` for machine output); not a gate. See
+  [Test hardening and shared helpers](#test-hardening-and-shared-helpers).
 - `just verify affected` — full check, Python suite, web suite and production build. Only
   the E2E leg is narrowed by the affected scope. `just verify all` runs every
   E2E suite too. Both omit the CI-only `check-generated`.
@@ -304,6 +307,65 @@ tool is introduced here: it states expectations, not mechanisms. Adding a gate
 is governed by
 [docs/_shared/CONSTRAINTS.md#changing-a-rule](docs/_shared/CONSTRAINTS.md#changing-a-rule).
 
+## Test hardening and shared helpers
+
+The code docstrings hold the mechanics; this section states the rules a test
+change is reviewed against.
+
+- **Wall-clock workarounds are frozen.** `check-flake-baseline` scans tracked
+  test and harness sources for explicit waits and timeouts (`pytest.mark.timeout`,
+  `time.sleep`/`asyncio.sleep`, Playwright `wait_for_timeout`, suite-level
+  `asyncUtilTimeout`/`testTimeout`) against `scripts/flake_baseline.json` and
+  the trusted target-branch baseline. Only existing entries are allowed: new or
+  increased waits/timeouts fail, and the worktree baseline may only shrink
+  relative to the target branch (no self-raise or pre-seeding an entry for a
+  later change). CI fails closed when the base ref cannot be resolved; locally,
+  only when no base-ref candidate resolves and no explicit `--base-ref` was
+  given does the check warn and still compare against the worktree baseline. An
+  explicit `--base-ref` that is invalid or unresolvable, or a resolved ref whose
+  baseline is missing or invalid, fails with exit 1 locally too.
+  A flake is fixed, never delayed by a blanket timeout increase — see
+  [CONSTRAINTS.md#Flakes](docs/_shared/CONSTRAINTS.md#flakes).
+- **First-attempt CI failures are measured, not gated.** `just flake-report`
+  (advisory) reads recent `ci.yml` runs and classifies each job's attempt 1:
+  pass, recovered (attempt 1 failed, latest later result success), fail_final
+  (attempt 1 failed and the latest later result is not success, or the job
+  never reappeared) or excluded (cancelled/skipped, not in the denominator).
+  Aggregate/collection jobs (`ci-required`, `release-gates-required`,
+  `nightly-result`) are excluded; real check jobs (`merge-coverage`, `sonar`,
+  `lint-types`) stay. Per job, `attempts = pass + recovered + fail_final`;
+  `first_attempt_failure_rate = (recovered + fail_final) / attempts` includes
+  persistent failures, while `first_attempt_recovered_rate = recovered /
+  attempts` isolates rerun-resolved ones. `fail_final` is not a proven flake:
+  job-level data cannot distinguish a flake from a real failure.
+- **Write-path frontend tests must use `strictReply`.** For a write request
+  with domain effect, use `strictReply` from `web/lib/test/api.ts`
+  (`mockImplementation(strictReply(answer, …))`) so the call must match the
+  reply's path template and every expected `params.path`/`params.query`/`body`
+  field (deep subset; extra client fields pass, missing or wrong fields fail).
+  Error, refusal and busy tests also assert the mock returned
+  (`mock.results[i].type === "return"` and the expected `response.status`): a
+  `strictReply` throw can be caught and rendered in the same error UI, hiding
+  a broken expectation. Do not add new blind default handlers for writes or
+  weaken assertions to make a strict mock pass.
+- **Shared E2E helpers live in kernel testing.** `app/kernel/testing/fixtures.py`
+  provides `api_client`, the `complete_setup`/`delete_novel` adapters around
+  `seed.py`, `install_empty`, `acquire_bare_stack`, `session_model_dir`,
+  `staged_catalog_vendor`, `set_theme` and `assign_continuation_to_standin`.
+  Capability E2E conftests and helpers use or wrap them while keeping their
+  existing fixture/export names; database names, stack fixtures and
+  env-specific faces stay capability-local. That deliberately includes
+  writing's stream chunk delay, the local `release_vendor` fixture in settings
+  and shell (the `ReleaseVendor` class lives in
+  `app/kernel/testing/release_vendor.py`), setup's keyring-off connection stack
+  and `chat_vendor`/`embed_vendor` stand-ins, and writing's
+  `installed_with_atelier`/`uninstalled` faces.
+- **`scripts/` is inert for E2E selection.** By owner decision,
+  `scripts/affected.py` owes no E2E suite for `scripts/` paths, including no
+  `settings` smoke; the smoke is only for `.github/workflows/` and
+  `.github/actions/` harness changes. Script tests still run in the backend
+  suite under `scripts/tests/`.
+
 ## Data and fixtures
 
 - Backend tests get the real test database named per run — worktree token plus
@@ -328,8 +390,15 @@ is governed by
   The default 1 s budget is a load allowance only for light components; relying
   on it for a heavy render is a flake source under the full suite. See
   `docs/superpowers/plans/2026-11-22-web-unit-flakes.md`.
-- Each capability conftest owns its database and spawned port pair; see
-  `app/kernel/testing/stack.py`. Chat can also attach to a running image through
+- Each capability conftest owns its database name, stack fixtures and
+  env-specific faces; the spawned port pair and shared stack plumbing live in
+  `app/kernel/testing/stack.py`, and shared helpers in
+  `app/kernel/testing/fixtures.py` (see
+  [Test hardening and shared helpers](#test-hardening-and-shared-helpers)).
+  A spawned stack resets on a lock-bounded fast path while the API stays up and
+  falls back to stop/drain/restart on a lock conflict or dead API; a refused
+  drain/reset leaves the API stopped and refuses reuse of that database for the
+  run. Chat can also attach to a running image through
   `NARRE_E2E_ATTACH`, where it uses the image's one database and no spawned
   API or Vite process. The attached instance must be started with
   `NARRE_ALLOWED_ORIGINS` naming that exact attach origin — the suite cannot
@@ -356,6 +425,10 @@ When reviewing a change, check:
 - [ ] No database mock was introduced.
 - [ ] E2E still passes for touched capabilities.
 - [ ] Frontend changes that add state have corresponding vitest coverage.
+- [ ] No new or increased wall-clock wait/timeout; a flake is fixed, not
+      delayed.
+- [ ] Write-path frontend tests keep `strictReply` (with `mock.results`
+      checks on error/refusal/busy tests) and do not weaken assertions.
 - [ ] Maintainer-tool proof follows rule 2 — Owner:
       [docs/_shared/CONSTRAINTS.md#the-nine-rules](docs/_shared/CONSTRAINTS.md#the-nine-rules)
       (no E2E for such a tool; smoke suite `settings` only for a CI-harness change).
