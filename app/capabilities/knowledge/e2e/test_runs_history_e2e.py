@@ -18,7 +18,6 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -35,7 +34,7 @@ from app.capabilities.knowledge.e2e.test_knowledge_flow_e2e import (
 from app.capabilities.knowledge.prompts import BODY_LIMIT
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -45,7 +44,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 
 def _runs(novel_id: str) -> list[dict[str, Any]]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/knowledge/novels/{novel_id}/runs")
     response.raise_for_status()
     runs: list[dict[str, Any]] = response.json()
@@ -53,7 +52,7 @@ def _runs(novel_id: str) -> list[dict[str, Any]]:
 
 
 def _run_detail(run_id: str) -> dict[str, Any]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/knowledge/runs/{run_id}")
     response.raise_for_status()
     detail: dict[str, Any] = response.json()
