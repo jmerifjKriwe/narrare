@@ -544,7 +544,7 @@ describe("the scratchpad page", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.saveError"));
-    expect(screen.queryByText("a tag is too long")).toBeNull();
+    expect(alert.textContent).not.toContain("a tag is too long");
     expect(title.value).toBe("Draft");
     expect(body.value).toBe("keep this draft");
     expect(tags.value).toBe("one, two");
@@ -552,6 +552,7 @@ describe("the scratchpad page", () => {
     expect(fieldset).toBeTruthy();
     expect((fieldset as HTMLFieldSetElement).disabled).toBe(false);
     expect(screen.queryByTestId("note-card-note-1")).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
 
     const created = noteRow({
       id: "note-1",
@@ -569,9 +570,10 @@ describe("the scratchpad page", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(api.POST).toHaveBeenNthCalledWith(1, "/api/notes", { body: payload });
     expect(api.POST).toHaveBeenNthCalledWith(2, "/api/notes", { body: payload });
+    expect(api.POST.mock.results[1]?.type).toBe("return");
   });
 
-  it("keeps the edited draft and retries after the update answers coded 404", async () => {
+  it("keeps the edited draft and retries after the update is temporarily refused (409 sentence)", async () => {
     store = [noteRow({ id: "n1", title: "One", body: "first body" })];
     await renderNotes();
     const body = (await screen.findByLabelText(
@@ -589,23 +591,22 @@ describe("the scratchpad page", () => {
       tags: [],
     };
     api.PATCH.mockImplementationOnce(
-      strictReply(
-        reply.patch("/api/notes/{note_id}", 404, {
-          detail: { code: "not-found", detail: "note not found" },
-        }),
-        { params: { path: { note_id: "n1" } }, body: payload },
-      ),
+      strictReply(reply.patch("/api/notes/{note_id}", 409, { detail: "setup required" }), {
+        params: { path: { note_id: "n1" } },
+        body: payload,
+      }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.save") }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.saveError"));
-    expect(screen.queryByText("note not found")).toBeNull();
+    expect(alert.textContent).not.toContain("setup required");
     expect(title.value).toBe("Revised");
     expect(body.value).toBe("revised body");
-    // No optimistic edit: the list still carries the pre-save row.
+    // The note still exists on the server with its old row: no optimistic edit.
     expect(screen.getByTestId("note-card-n1").textContent).toContain("first body");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
 
     const updated: Note = {
       ...store[0]!,
@@ -634,9 +635,57 @@ describe("the scratchpad page", () => {
       params: { path: { note_id: "n1" } },
       body: payload,
     });
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
   });
 
-  it("keeps the note and the delete dialog on a refused delete, then retries", async () => {
+  it("shows the save error when the update answers coded 404 and drops the vanished note from the list", async () => {
+    store = [noteRow({ id: "n1", title: "One", body: "first body" })];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+    const title = screen.getByLabelText(catalogText(de, "notes.titleLabel")) as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Revised" } });
+    fireEvent.change(body, { target: { value: "revised body" } });
+
+    const payload = {
+      title: "Revised",
+      note_type: "other",
+      body: "revised body",
+      tags: [],
+    };
+    api.PATCH.mockImplementationOnce(
+      strictReply(
+        reply.patch("/api/notes/{note_id}", 404, {
+          detail: { code: "not-found", detail: "note not found" },
+        }),
+        { params: { path: { note_id: "n1" } }, body: payload },
+      ),
+    );
+    // The note is gone on the server: the post-write refetch answers an
+    // empty list, never resurrecting the row from the mock store.
+    store = [];
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.save") }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(catalogText(de, "notes.saveError"));
+    expect(alert.textContent).not.toContain("note not found");
+    expect(title.value).toBe("Revised");
+    expect(body.value).toBe("revised body");
+    expect(await screen.findByText(catalogText(de, "notes.emptyTitle"))).toBeTruthy();
+    expect(screen.queryByTestId("note-card-n1")).toBeNull();
+    expect(api.PATCH).toHaveBeenNthCalledWith(1, "/api/notes/{note_id}", {
+      params: { path: { note_id: "n1" } },
+      body: payload,
+    });
+    const answered = api.PATCH.mock.results[0]?.value as { response?: Response } | undefined;
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(answered?.response?.status).toBe(404);
+  });
+
+  it("keeps the note and the delete dialog on a refused delete, then retries (409 sentence)", async () => {
     store = [noteRow({ id: "n1", title: "Doomed", body: "to be deleted" })];
     await renderNotes();
 
@@ -653,9 +702,10 @@ describe("the scratchpad page", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.deleteError"));
-    expect(screen.queryByText("setup required")).toBeNull();
+    expect(alert.textContent).not.toContain("setup required");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getByTestId("note-card-n1")).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
 
     store = [];
     api.DELETE.mockImplementationOnce(
@@ -673,9 +723,10 @@ describe("the scratchpad page", () => {
     expect(api.DELETE).toHaveBeenNthCalledWith(2, "/api/notes/{note_id}", {
       params: { path: { note_id: "n1" } },
     });
+    expect(api.DELETE.mock.results[1]?.type).toBe("return");
   });
 
-  it("shows the delete error and keeps the entry when the note is already gone (coded 404)", async () => {
+  it("shows the delete error when the note is already gone and drops it from the list (coded 404)", async () => {
     store = [noteRow({ id: "n1", title: "Doomed", body: "to be deleted" })];
     await renderNotes();
 
@@ -691,13 +742,23 @@ describe("the scratchpad page", () => {
         { params: { path: { note_id: "n1" } } },
       ),
     );
+    // The note is already absent on the server: the post-write refetch
+    // answers an empty list, never the stale row.
+    store = [];
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.deleteConfirm") }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.deleteError"));
-    expect(screen.queryByText("note not found")).toBeNull();
+    expect(alert.textContent).not.toContain("note not found");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    expect(screen.getByTestId("note-card-n1")).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "notes.emptyTitle"))).toBeTruthy();
+    expect(screen.queryByTestId("note-card-n1")).toBeNull();
+    expect(api.DELETE).toHaveBeenNthCalledWith(1, "/api/notes/{note_id}", {
+      params: { path: { note_id: "n1" } },
+    });
+    const answered = api.DELETE.mock.results[0]?.value as { response?: Response } | undefined;
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(answered?.response?.status).toBe(404);
   });
 
   it("applies a queued select against the settled row, not the placeholder (review low)", async () => {
