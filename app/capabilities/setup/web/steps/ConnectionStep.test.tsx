@@ -44,7 +44,7 @@ import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
@@ -152,31 +152,55 @@ function scriptApi(): void {
   });
 }
 
+const DEFAULT_LLM_PROBE_BODY = {
+  kind: "openai-chat",
+  base_url: "https://api.openai.com/v1",
+  model: "gpt-5.4",
+};
+
+const CATALOG_EMBED_BODY = { catalog_id: "embeddinggemma-300m" };
+
+const ENDPOINT_EMBED_BODY = {
+  kind: "openai-compatible",
+  base_url: "http://127.0.0.1:11434/v1",
+  api_key: "",
+  model: "nomic-embed-text",
+  name: catalogText(de, "setup.connection.embed.probeName"),
+};
+
 /** The LLM probe's by-value answer. */
-function scriptProbe(outcome: { ok: boolean; error?: string | null }): void {
-  api.POST.mockImplementation(async (path: string) => {
-    if (path === "/api/settings/providers/probe") {
-      return reply.post("/api/settings/providers/probe", 200, { ok: outcome.ok, latency_ms: 214, error: outcome.error ?? null });
-    }
-    throw new Error(`unexpected POST: ${path}`);
-  });
+function scriptProbe(
+  outcome: { ok: boolean; error?: string | null },
+  body: Record<string, unknown> = DEFAULT_LLM_PROBE_BODY,
+): void {
+  api.POST.mockImplementation(
+    strictReply(
+      reply.post("/api/settings/providers/probe", 200, {
+        ok: outcome.ok,
+        latency_ms: 214,
+        error: outcome.error ?? null,
+      }),
+      { body },
+    ),
+  );
 }
 
 /** A non-200 LLM probe answer with the refusal's field list — the status is
  *  the fact under test: the 422 is the designed refusal, any other status a
  *  server fault. */
 function scriptProbeStatus(status: 422 | 500): void {
-  api.POST.mockImplementation(async (path: string) => {
-    if (path === "/api/settings/providers/probe") {
-      if (status === 422) {
-        return reply.post("/api/settings/providers/probe", 422, {
-          detail: [{ loc: ["body", "base_url"], msg: "missing", type: "value_error" }],
-        });
-      }
-      return reply.post("/api/settings/providers/probe", 500, undefined);
-    }
-    throw new Error(`unexpected POST: ${path}`);
-  });
+  api.POST.mockImplementation(
+    status === 422
+      ? strictReply(
+          reply.post("/api/settings/providers/probe", 422, {
+            detail: [{ loc: ["body", "base_url"], msg: "missing", type: "value_error" }],
+          }),
+          { body: DEFAULT_LLM_PROBE_BODY },
+        )
+      : strictReply(reply.post("/api/settings/providers/probe", 500, undefined), {
+          body: DEFAULT_LLM_PROBE_BODY,
+        }),
+  );
 }
 
 /** The embedding probe's answer for both branches (the body's discriminator
@@ -187,19 +211,30 @@ function scriptEmbedProbe(
     | { ok: true; dim?: number }
     | { ok: false; error: string }
     | { status: 422; detail?: string },
+  body: Record<string, unknown>,
 ): void {
   const previous = api.POST.getMockImplementation() as
     | ((path: string, init?: { body?: unknown }) => unknown)
     | undefined;
-  api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
-    if (path === "/api/settings/embedding-profiles/probe") {
-      if ("status" in outcome) {
-        return reply.post("/api/settings/embedding-profiles/probe", 422, {
-          detail: outcome.detail ?? "refused",
-        });
-      }
-      return reply.post("/api/settings/embedding-profiles/probe", 200, { ok: outcome.ok, dimension: "dim" in outcome ? (outcome.dim ?? null) : null, latency_ms: 186, error: outcome.ok ? null : outcome.error });
-    }
+  const strict =
+    "status" in outcome
+      ? strictReply(
+          reply.post("/api/settings/embedding-profiles/probe", 422, {
+            detail: outcome.detail ?? "refused",
+          }),
+          { body },
+        )
+      : strictReply(
+          reply.post("/api/settings/embedding-profiles/probe", 200, {
+            ok: outcome.ok,
+            dimension: "dim" in outcome ? (outcome.dim ?? null) : null,
+            latency_ms: 186,
+            error: outcome.ok ? null : outcome.error,
+          }),
+          { body },
+        );
+  api.POST.mockImplementation((path: string, init?: { body?: unknown }) => {
+    if (path === "/api/settings/embedding-profiles/probe") return strict(path, init);
     if (previous) return previous(path, init);
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -526,7 +561,7 @@ describe("the connection step — the embedding face", () => {
       catalogText(de, "setup.connection.embed.endpoint.model"),
     ) as HTMLInputElement;
     fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
-    scriptEmbedProbe({ ok: true, dim: 1024 });
+    scriptEmbedProbe({ ok: true, dim: 1024 }, ENDPOINT_EMBED_BODY);
     const probe = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
     await waitFor(() => expect(probe.hasAttribute("disabled")).toBe(false));
     fireEvent.click(probe);
@@ -566,12 +601,14 @@ describe("the connection step — the embedding face", () => {
   it("downloads through the wizard's own door and follows the job's progress", async () => {
     let downloadAsk: unknown = null;
     let polls = 0;
-    api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
-      if (path === "/api/setup/embeddings/{entry_id}/download") {
-        downloadAsk = init?.body;
-        return reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-1" });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictDownload = strictReply(
+      reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-1" }),
+      { params: { path: { entry_id: GEMMA } }, body: { accept_license: true } },
+    );
+    api.POST.mockImplementation((path: string, init?: { body?: unknown }) => {
+      const answer = strictDownload(path, init);
+      downloadAsk = init?.body;
+      return answer;
     });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
@@ -613,6 +650,10 @@ describe("the connection step — the embedding face", () => {
     // The acceptance rode the ask (the manifest records it; the connection
     // carries no licence field of its own).
     await waitFor(() => expect(downloadAsk).toEqual({ accept_license: true }));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(202);
     // The job's progress is the card's own face: the bar, the percent, the
     // board's line (real numbers, never the draft's 124).
     await screen.findByTestId(`embed-downloading-${GEMMA}`);
@@ -629,12 +670,12 @@ describe("the connection step — the embedding face", () => {
     // The progress is the job entry's face — its own card, its own bytes,
     // selected or not — and the other card keeps its normal states while
     // the job runs.
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/setup/embeddings/{entry_id}/download") {
-        return reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-anchor" });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-anchor" }), {
+        params: { path: { entry_id: GEMMA } },
+        body: { accept_license: true },
+      }),
+    );
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
         return reply.get("/api/settings/embedding-catalog", 200, catalogFixture);
@@ -691,14 +732,16 @@ describe("the connection step — the embedding face", () => {
     catalogFixture[0]!.state = "ready";
     catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
     let probeAsk: unknown = null;
-    api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
-      if (path === "/api/settings/embedding-profiles/probe") {
-        probeAsk = init?.body;
-        return reply.post("/api/settings/embedding-profiles/probe", 200, {
-          ok: true, dimension: 768, latency_ms: 186, error: null,
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictProbe = strictReply(
+      reply.post("/api/settings/embedding-profiles/probe", 200, {
+        ok: true, dimension: 768, latency_ms: 186, error: null,
+      }),
+      { body: CATALOG_EMBED_BODY },
+    );
+    api.POST.mockImplementation((path: string, init?: { body?: unknown }) => {
+      const answer = strictProbe(path, init);
+      probeAsk = init?.body;
+      return answer;
     });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
@@ -711,6 +754,7 @@ describe("the connection step — the embedding face", () => {
     // The catalogue branch is exactly the id — the check is the activation's
     // own, nothing stored.
     await waitFor(() => expect(probeAsk).toEqual({ catalog_id: GEMMA }));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(
       await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 })),
     ).toBeTruthy();
@@ -718,7 +762,7 @@ describe("the connection step — the embedding face", () => {
 
   it("the red probe localizes the model failure behind its heading and offers the retry", async () => {
     catalogFixture[0]!.state = "ready";
-    scriptEmbedProbe({ status: 422, detail: "the embedding model could not be probed" });
+    scriptEmbedProbe({ status: 422, detail: "the embedding model could not be probed" }, CATALOG_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -732,12 +776,16 @@ describe("the connection step — the embedding face", () => {
     expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "errors.embeddingModelProbeFailed"))).toBeTruthy();
     expect(screen.queryByText("the embedding model could not be probed")).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     expect(screen.getByRole("button", { name: catalogText(de, "setup.connection.embed.retry") })).toBeTruthy();
   });
 
   it("the red catalogue probe hides unknown and foreign text behind the localized fallback", async () => {
     catalogFixture[0]!.state = "ready";
-    scriptEmbedProbe({ status: 422, detail: "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18" });
+    scriptEmbedProbe({ status: 422, detail: "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18" }, CATALOG_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -748,12 +796,16 @@ describe("the connection step — the embedding face", () => {
 
     expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "errors.connectionTestFailed"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
     expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
   });
 
   it("the endpoint form probes by value and its key lives only in the store", async () => {
-    scriptEmbedProbe({ ok: true, dim: 1024 });
+    scriptEmbedProbe({ ok: true, dim: 1024 }, { ...ENDPOINT_EMBED_BODY, api_key: "sk-embed-9" });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -810,7 +862,7 @@ describe("the connection step — the embedding face", () => {
   });
 
   it("the endpoint form's red probe localizes the embedding failure category", async () => {
-    scriptEmbedProbe({ ok: false, error: "the embedding endpoint could not be reached" });
+    scriptEmbedProbe({ ok: false, error: "the embedding endpoint could not be reached" }, ENDPOINT_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -839,6 +891,10 @@ describe("the connection step — the embedding face", () => {
     expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "errors.embeddingUnreachable"))).toBeTruthy();
     expect(screen.queryByText("the embedding endpoint could not be reached")).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 
   it("the ask closes the download button behind itself — a double click enqueues once", async () => {
@@ -850,15 +906,16 @@ describe("the connection step — the embedding face", () => {
     // narrowing the variable to `null` across the mock's closure (the mock
     // assigns it before the release below runs).
     let releaseAsk!: () => void;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/setup/embeddings/{entry_id}/download") {
-        downloadAsks += 1;
-        return new Promise((resolve) => {
-          releaseAsk = () =>
-            resolve(reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-double" }));
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictDownload = strictReply(
+      reply.post("/api/setup/embeddings/{entry_id}/download", 202, { job_id: "job-double" }),
+      { params: { path: { entry_id: GEMMA } }, body: { accept_license: true } },
+    );
+    api.POST.mockImplementation((path: string, init?: { body?: unknown }) => {
+      const answer = strictDownload(path, init);
+      downloadAsks += 1;
+      return new Promise((resolve) => {
+        releaseAsk = () => resolve(answer);
+      });
     });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/embedding-catalog") {
@@ -919,7 +976,7 @@ describe("the connection step — the embedding face", () => {
     // checkbox and no hint stand waiting on a tick (F6); the card's probe
     // is the door and it answers.
     catalogFixture[0]!.state = "ready";
-    scriptEmbedProbe({ ok: true, dim: 768 });
+    scriptEmbedProbe({ ok: true, dim: 768 }, CATALOG_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
@@ -939,7 +996,7 @@ describe("the connection step — the embedding face", () => {
 
 describe("the connection step — the by-value probe", () => {
   it("sends kind, URL, model and the store's key, and shows the green face", async () => {
-    scriptProbe({ ok: true });
+    scriptProbe({ ok: true }, { ...DEFAULT_LLM_PROBE_BODY, api_key: "sk-green-1" });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
@@ -983,6 +1040,10 @@ describe("the connection step — the by-value probe", () => {
     // check could not run, the details are the fault.
     expect(await screen.findByText(catalogText(de, "setup.connection.llm.refused"))).toBeTruthy();
     expect(screen.queryByText(catalogText(de, "setup.connection.llm.failed"))).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     // The retry stays real, the gate stays shut.
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
@@ -1001,6 +1062,10 @@ describe("the connection step — the by-value probe", () => {
     // honest fallback, retry and shut gate included.
     expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
     expect(screen.queryByText(catalogText(de, "setup.connection.llm.refused"))).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(500);
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
@@ -1017,6 +1082,10 @@ describe("the connection step — the by-value probe", () => {
     expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "errors.providerTimeout"))).toBeTruthy();
     expect(screen.queryByText("the provider call timed out")).toBeNull();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
@@ -1037,6 +1106,10 @@ describe("the connection step — the by-value probe", () => {
 
     expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "errors.connectionTestFailed"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
     expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
     expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
     expect(retryButton()).toBeTruthy();
@@ -1064,10 +1137,10 @@ describe("the connection step — the by-value probe", () => {
 
 describe("the connection step — the walk-back", () => {
   it("a soft walk-back asks for the key again — the store empties on remount", async () => {
-    scriptProbe({ ok: true });
+    scriptProbe({ ok: true }, { ...DEFAULT_LLM_PROBE_BODY, api_key: "sk-walk-1" });
     catalogFixture[0]!.state = "ready";
     catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
-    scriptEmbedProbe({ ok: true, dim: 768 });
+    scriptEmbedProbe({ ok: true, dim: 768 }, CATALOG_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
@@ -1128,7 +1201,7 @@ describe("the connection step — the gate", () => {
     scriptProbe({ ok: true });
     catalogFixture[0]!.state = "ready";
     catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
-    scriptEmbedProbe({ ok: true, dim: 768 });
+    scriptEmbedProbe({ ok: true, dim: 768 }, CATALOG_EMBED_BODY);
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
@@ -1165,7 +1238,7 @@ describe("the connection step — the gate", () => {
     scriptProbe({ ok: true });
     catalogFixture[0]!.state = "ready";
     catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
-    scriptEmbedProbe({ ok: true, dim: 768 });
+    scriptEmbedProbe({ ok: true, dim: 768 }, CATALOG_EMBED_BODY);
     const router = renderConnection("/setup/connection?ohne-ki=1");
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
       timeout: 10000,
@@ -1300,12 +1373,14 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/probe") {
-        await gate;
-        return reply.post("/api/settings/providers/probe", 200, { ok: true, latency_ms: 214, error: null });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictProbe = strictReply(
+      reply.post("/api/settings/providers/probe", 200, { ok: true, latency_ms: 214, error: null }),
+      { body: DEFAULT_LLM_PROBE_BODY },
+    );
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictProbe(path, init);
+      await gate;
+      return answer;
     });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
@@ -1337,14 +1412,16 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-profiles/probe") {
-        await gate;
-        return reply.post("/api/settings/embedding-profiles/probe", 200, {
-          ok: true, dimension: 768, latency_ms: 186, error: null,
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictProbe = strictReply(
+      reply.post("/api/settings/embedding-profiles/probe", 200, {
+        ok: true, dimension: 768, latency_ms: 186, error: null,
+      }),
+      { body: CATALOG_EMBED_BODY },
+    );
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictProbe(path, init);
+      await gate;
+      return answer;
     });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
@@ -1378,14 +1455,16 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/embedding-profiles/probe") {
-        await gate;
-        return reply.post("/api/settings/embedding-profiles/probe", 200, {
-          ok: true, dimension: 1024, latency_ms: 186, error: null,
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictProbe = strictReply(
+      reply.post("/api/settings/embedding-profiles/probe", 200, {
+        ok: true, dimension: 1024, latency_ms: 186, error: null,
+      }),
+      { body: ENDPOINT_EMBED_BODY },
+    );
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictProbe(path, init);
+      await gate;
+      return answer;
     });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
