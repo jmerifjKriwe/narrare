@@ -42,7 +42,7 @@ import type { AuthorVoiceProfile } from "@shell/lib/api/client";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { novel } from "@shell/lib/test/fixtures";
 
@@ -127,7 +127,7 @@ function scriptApi() {
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: WireInit) => {
+  api.PATCH.mockImplementation((path: string, init?: WireInit) => {
     if (path !== "/api/settings/voice-profile") throw new Error(`unexpected request: ${path}`);
     const novelId = init?.params?.query?.novel_id ?? null;
     // Copy-on-first-write (F2): a novel row created when none stands seeds
@@ -145,9 +145,20 @@ function scriptApi() {
       novel_id: novelId,
       updated_at: "2026-01-02T00:00:00Z",
     };
+    const expectedBody =
+      novelId !== null
+        ? { tense: "Präsens" }
+        : init?.body?.catchphrases !== undefined
+          ? { diction: "Nuanciert", catchphrases: ["Hör zu.", "Komm her."] }
+          : { diction: "Entwurf" };
+    const answer = reply.patch("/api/settings/voice-profile", 200, merged);
+    const validated = strictReply(answer, {
+      ...(novelId !== null ? { params: { query: { novel_id: BOOK_ID } } } : {}),
+      body: expectedBody,
+    })(path, init);
     if (novelId !== null) novelRow = merged;
     else defaultRow = merged;
-    return reply.patch("/api/settings/voice-profile", 200, merged);
+    return validated;
   });
 }
 

@@ -33,7 +33,7 @@ import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "../routes";
@@ -50,11 +50,15 @@ function scriptApi() {
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-    // The row does not exist before setup: the structural refusal.
-    return reply.patch("/api/settings", 409, { detail: "setup required" });
+  const refusedDe = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+    body: { locale: "de" },
   });
+  const refusedEn = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+    body: { locale: "en" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string } }) =>
+    init?.body?.locale === "de" ? refusedDe(path, init) : refusedEn(path, init),
+  );
 }
 
 function renderStructure(entry = "/setup/structure") {
@@ -364,6 +368,8 @@ describe("the structure step's header", () => {
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 2, name: en["setup.structure.heroTitle"] });
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 });
 
