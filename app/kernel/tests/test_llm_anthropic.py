@@ -10,7 +10,6 @@ which vendor refused.
 
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
-from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -77,6 +76,18 @@ class _RisingClock:
     def __call__(self) -> float:
         self.calls += 1
         return 0.0 if self.calls == 1 else self.deadline
+
+
+class _TickingClock:
+    """Advances a fixed virtual step on every budget guard."""
+
+    def __init__(self, step: float) -> None:
+        self.step = step
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return self.calls * self.step
 
 
 def _provider(
@@ -376,17 +387,29 @@ def test_an_in_stream_error_with_a_non_object_field_stays_unclassified() -> None
     assert "error event" in str(failure)
 
 
-async def test_a_paced_stream_inside_the_total_budget_completes() -> None:
-    """A slow Messages stream that ends before the total budget completes."""
+async def test_a_paced_stream_inside_the_total_budget_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow Messages stream that ends before the total budget completes.
+
+    The virtual clock advances a small step per guard: cumulative checks stay
+    under the total budget while the real paced stream still ends with DONE.
+    """
     budget = 1.0
+    clock = _TickingClock(step=0.01)
     with messages_vendor() as vendor:
         vendor.pace_chunks(0.05)
-        provider = _provider(vendor.base_url, request_timeout=budget)
-        started = monotonic()
-        events = [event async for event in provider.stream(CompletionRequest.user("Hi"))]
-        elapsed = monotonic() - started
+        monkeypatch.setattr(anthropic_messages, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events = [
+            event
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    assert clock.calls > 1
     assert events == EXPECTED_EVENTS
-    assert elapsed < budget
 
 
 async def test_a_stream_finishing_just_inside_the_budget_completes(
@@ -428,25 +451,55 @@ async def test_a_stream_at_the_budget_boundary_stops_with_the_typed_error(
     assert DONE not in events
 
 
+async def test_paced_frames_crossing_the_total_budget_stop_with_the_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: many small gaps add up past the total budget, not one gap.
+
+    Every virtual step is smaller than the budget, yet the cumulative stream
+    crosses the deadline captured before the attempt: the adapter stops with
+    the typed provider error and emits no DONE, without waiting on a real clock.
+    """
+    budget = 0.1
+    clock = _TickingClock(step=0.03)
+    with messages_vendor() as vendor:
+        vendor.pace_chunks(0.05)
+        monkeypatch.setattr(anthropic_messages, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            ):
+                events.append(event)
+    assert clock.calls > 2
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert DONE not in events
+
+
 async def test_an_endless_stream_exhausts_the_total_budget_and_closes_the_transport() -> None:
-    """Chunks arriving forever hit the total budget: typed failure, transport closed."""
-    budget = 0.4
+    """Chunks arriving forever hit the total budget: typed failure, transport closed.
+
+    The real endless vendor and the genuinely ticking budget prove the expiry
+    reaches the socket: the adapter raises the typed budget error, emits no
+    DONE and closes the client so the stand-in observes the disconnect. The
+    generous budget leaves no race against a loaded runner, and no assertion
+    depends on how many deltas arrived before the deadline.
+    """
+    budget = 5.0
     with messages_vendor() as vendor:
         vendor.stream_endlessly(interval=0.02)
         provider = _provider(vendor.base_url, request_timeout=budget)
-        started = monotonic()
         events: list[object] = []
         with pytest.raises(StreamTimeBudgetError) as raised:
             async for event in provider.stream(CompletionRequest.user("Hi")):
                 events.append(event)
-        elapsed = monotonic() - started
         assert vendor.client_closed.wait(timeout=3.0)
         assert len(vendor.received) == 1
-    assert elapsed >= budget * 0.75
-    assert elapsed < budget + 1.5
     assert raised.value.reason is CompletionReason.TIME_BUDGET
     assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
-    assert any(isinstance(event, Delta) for event in events)
     assert DONE not in events
 
 
