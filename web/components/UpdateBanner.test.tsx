@@ -45,7 +45,7 @@ vi.mock("../lib/api/client", async (importOriginal) => {
 import { ApiError } from "../lib/api/errors";
 import { applyLocale } from "../lib/locale";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "../lib/shellOverlays";
-import { apiMock, reply } from "../lib/test/api";
+import { apiMock, reply, strictReply } from "../lib/test/api";
 import { UPDATE_KEY, type UpdateRead } from "../lib/updates";
 import { FOCUS } from "../ui/card";
 import { resetAnnouncedUpdates, UpdateBanner } from "./UpdateBanner";
@@ -321,7 +321,11 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
 
   it("Ignore this version posts the version, caches the answer and closes the strip", async () => {
     const { queryClient } = renderBanner(AVAILABLE);
-    api.POST.mockResolvedValue(reply.post("/api/updates/dismiss", 200, DISMISSED));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/updates/dismiss", 200, DISMISSED), {
+        body: { version: "v999.0.0" },
+      }),
+    );
     const dialog = await openNotes();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Ignore this version" }));
@@ -331,6 +335,10 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
         body: { version: "v999.0.0" },
       }),
     );
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(screen.queryByTestId("update-banner")).toBeNull());
     expect(screen.queryByTestId("update-toast")).toBeNull();
@@ -345,12 +353,19 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
 
   it("a refused dismissal keeps the strip and the cached answer", async () => {
     const { queryClient } = renderBanner(AVAILABLE);
-    api.POST.mockRejectedValue(new Error("offline"));
+    const strictDismiss = strictReply(reply.post("/api/updates/dismiss", 200, DISMISSED), {
+      body: { version: "v999.0.0" },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictDismiss(path, init);
+      return Promise.reject(new Error("offline"));
+    });
     const dialog = await openNotes();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Ignore this version" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(screen.getByTestId("update-banner")).toBeTruthy();
     expect(screen.getByText("Narrare v999.0.0 is available")).toBeTruthy();
     expect(queryClient.getQueryData(UPDATE_KEY)).toEqual(AVAILABLE);
