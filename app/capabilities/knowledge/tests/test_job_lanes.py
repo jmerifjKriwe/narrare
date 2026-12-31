@@ -1,11 +1,13 @@
 """The knowledge job lanes: one job per novel and kind, adopted only when safe.
 
 Both enqueue doors — extraction and the consistency check — answer a queued
-lane job instead of stacking a second one. A queued job has not read anything
-yet, so adopting it still covers this request's inputs; a running job already
-captured its inputs, so it is refused with HTTP 409 naming that job, and the
-caller retries after it settles. Extraction adds the chapter rule: a queued job
-for the same chapter adopts, while another chapter's queued job is refused.
+lane job instead of stacking a second one. A queued job is adopted only when
+it is this request's own plan — same subject, and the stored digest and call
+count equal the recomputed plan's; a queued job with another binding is never
+rewritten. It is refused like a running job, which already captured its
+inputs: HTTP 409 naming that job, and the caller retries after it settles.
+Extraction adds the chapter rule: a queued job for the same chapter adopts,
+while another chapter's queued job is refused.
 The look and the insert ride one transaction-scoped lock per lane, so two
 requests that arrive together still land on one row. A settled job frees the
 lane, and neither another novel nor the other job kind is blocked by it.
@@ -16,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app.api.main import app
 from app.capabilities.knowledge import enqueues as knowledge_enqueues
@@ -501,6 +503,58 @@ async def test_asking_again_for_the_same_chapter_answers_202_with_that_job() -> 
     assert adopted.status_code == 202
     assert adopted.json()["job_id"] == str(queued.id)
     assert [job.id for job in await _jobs()] == [queued.id]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("plan_digest", "another-plan"),
+        ("planned_calls", 2),
+        ("planned_calls", True),
+        ("planned_calls", 1.0),
+    ],
+)
+@pytest.mark.parametrize("kind", [KIND, KIND_CHECK])
+async def test_a_queued_job_with_another_binding_is_refused_and_left_as_is(
+    kind: str,
+    field: str,
+    value: object,
+) -> None:
+    """A request whose plan differs from the queued job's binding is refused; the
+    row stays.
+
+    The queued row's digest and call count are the confirmation it was given.
+    A request that computes another plan — another digest, another call count —
+    cannot rewrite them: it answers 409 naming the queued job, the payload
+    stays as it was, and no second row appears.
+    """
+    novel_id, [chapter_id] = await _novel_with_chapters()
+    queued = await (_extract(novel_id, chapter_id) if kind == KIND else _check(novel_id))
+    given: dict[str, object] = {
+        **queued.payload,
+        field: value,
+    }
+    async with Session() as session:
+        # Write the JSON value explicitly: ORM assignment can treat
+        # booleans and floats as equal to the original integer.
+        await session.execute(update(Job).where(Job.id == queued.id).values(payload=given))
+        await session.commit()
+
+    async with _client() as client:
+        refused = (
+            await client.post(
+                f"/api/knowledge/extraction/{novel_id}", json={"chapter_id": str(chapter_id)}
+            )
+            if kind == KIND
+            else await client.post(f"/api/knowledge/consistency/{novel_id}")
+        )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {"code": "job-lane-busy", "job_id": str(queued.id)}
+    [stored] = await _jobs()
+    assert stored.id == queued.id
+    assert stored.payload == given
+    assert type(stored.payload[field]) is type(value)
 
 
 async def test_a_concurrent_delete_waits_for_enqueue_and_removes_its_committed_job(

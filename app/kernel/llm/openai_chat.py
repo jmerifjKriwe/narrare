@@ -56,6 +56,7 @@ from app.kernel.llm.contract import (
     Usage,
 )
 from app.kernel.llm.discovery import fetch_model_ids
+from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 from app.kernel.llm.streaming import attempt_budget
 from app.kernel.vendor import needs_api_key
 
@@ -137,6 +138,11 @@ def keyless_headers(api_key: str) -> Mapping[str, Omit] | None:
 class OpenAIChatProvider:
     """Streams a chat completion from any OpenAI-shaped endpoint, over the SDK."""
 
+    reports_wire_events: bool = False
+    """Whether ``stream`` reports observer events. The legacy adapter does not
+    (the replacement wave's does), so the audit keeps Gesamtbericht 07's
+    accounting for it."""
+
     def __init__(
         self,
         *,
@@ -188,10 +194,13 @@ class OpenAIChatProvider:
             problems.append("NARRE_LLM_API_KEY is not set (a remote endpoint needs one)")
         return problems
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Stream text and reported usage, then DONE when the wire says [DONE].
 
-        Messages retain their roles; optional completion settings travel only
+        ``observer`` is accepted and ignored: this adapter reports no wire
+        events. Messages retain their roles; optional completion settings travel only
         when set — the request's temperature over the configured default, and
         neither when both are absent. Usage is yielded only when the server
         reports it. The whole attempt — connect, headers and every chunk — is

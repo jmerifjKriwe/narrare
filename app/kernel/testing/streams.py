@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from starlette.responses import StreamingResponse
     from starlette.types import Message
 
+    from app.kernel.llm.execution.policy import AttemptObserver
+
 
 class StreamProbeProvider(FakeProvider):
     """Report known text and usage, then complete, fail, or wait for cancellation."""
@@ -27,7 +29,9 @@ class StreamProbeProvider(FakeProvider):
         self.fail = fail
         self.waiting = waiting
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Expose cancellation while awaiting the provider as well as at a yield."""
         yield Delta("partial")
         yield Usage(3, 2)

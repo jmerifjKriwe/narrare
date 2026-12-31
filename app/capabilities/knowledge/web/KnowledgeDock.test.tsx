@@ -1091,17 +1091,20 @@ describe("the consistency trigger rides the job lane honestly", () => {
 
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobStatus = "failed";
+    jobError = "internal exception details";
     await renderDock();
     const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
+    expect(within(alert).queryByText(jobError)).toBeNull();
     await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
     expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
     // enqueue, the retry contract's other half (only a live lane resumes),
     // and the fresh job is a new row the poll asks for and settles.
     jobStatus = "done";
+    jobError = null;
     const findingsReads = () =>
       api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/novels/{novel_id}/findings")
         .length;
@@ -1617,7 +1620,7 @@ describe("the check control asks whether the check can run (U2)", () => {
     await waitFor(() => expect(checkIsDisabled(trigger)).toBe(false));
   });
 
-  it("rechecks availability after a stale digest before starting an automatic retry", async () => {
+  it("rechecks availability after a stale refusal before showing the refreshed plan", async () => {
     const postPath = "/api/knowledge/consistency/{novel_id}";
     const planPath = "/api/knowledge/consistency/{novel_id}/plan";
     checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
@@ -1685,12 +1688,12 @@ describe("the check control asks whether the check can run (U2)", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it.each(["start", "automatic retry"] as const)(
-    "does not execute a single-call preview after a refetch locks its %s",
+  it.each(["start", "stale refresh"] as const)(
+    "does not offer a single-call preview after a refetch locks its %s",
     async (pathToPreview) => {
       const planPath = "/api/knowledge/consistency/{novel_id}/plan";
       const postPath = "/api/knowledge/consistency/{novel_id}";
-      const isRetry = pathToPreview === "automatic retry";
+      const isRetry = pathToPreview === "stale refresh";
       checkPlan = planRow({ planned_calls: isRetry ? 2 : 1, max_calls: 8 });
       let available = true;
       let planReads = 0;
@@ -2152,11 +2155,13 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobKind = "extraction";
     jobStatus = "failed";
+    jobError = "internal exception details";
     await renderDock();
     const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
+    expect(within(alert).queryByText(jobError)).toBeNull();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
@@ -2165,6 +2170,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     // settles. The check lane's own pin's twin: the lanes share the
     // code shape, so they share the pin.
     jobStatus = "done";
+    jobError = null;
     const suggestionsReads = () =>
       api.GET.mock.calls.filter(([path]) => path === "/api/knowledge/novels/{novel_id}/suggestions")
         .length;
@@ -3053,6 +3059,38 @@ describe("Task 2: the run history section", () => {
 });
 
 describe("the plan preview and confirmation flow", () => {
+  it.each([
+    [
+      "consistency",
+      "knowledge.check-consistency.title",
+      "knowledge.dock.checkFailed",
+      "/api/knowledge/consistency/{novel_id}",
+    ],
+    [
+      "extraction",
+      "knowledge.dock.extract",
+      "knowledge.dock.extractFailed",
+      "/api/knowledge/extraction/{novel_id}",
+    ],
+  ] as const)("names an unverifiable saved plan from the %s job", async (lane, title, generic, endpoint) => {
+    jobKind = lane;
+    jobStatus = "failed";
+    jobError = "proposal-stale";
+    await renderDock();
+    const trigger = await screen.findByRole("button", { name: catalogText(de, title) });
+    fireEvent.click(trigger);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.savedPlanUnverified"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, generic))).toBeNull();
+    expect(within(alert).queryByText("proposal-stale")).toBeNull();
+    await waitFor(() => {
+      expect(checkIsDisabled(trigger)).toBe(false);
+      expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    });
+    expect(api.POST.mock.calls.filter(([path]) => path === endpoint)).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("a single-call check goes straight to enqueue with the digest and no dialog", async () => {
     await renderDock();
     const trigger = await screen.findByRole("button", {
@@ -3634,6 +3672,121 @@ describe("the plan preview and confirmation flow", () => {
     expect(previewedChapterIds).not.toContain("c3");
   });
 
+  it("a stale extraction refusal shows a shrunk one-call plan for confirmation and never resends it", async () => {
+    const postPath = "/api/knowledge/extraction/{novel_id}";
+    const planPath = "/api/knowledge/extraction/{novel_id}/plan";
+    extractPlan = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 2,
+      max_calls: 8,
+      segments: [
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 0,
+          end: 4000,
+          chars: 4000,
+          call: 0,
+        },
+        {
+          chapter_id: "c2",
+          position: CH2.position,
+          title: CH2.title,
+          start: 4000,
+          end: 8000,
+          chars: 4000,
+          call: 1,
+        },
+      ],
+    });
+    const fresh = planRow({
+      analysis: "knowledge.extract-entities",
+      planned_calls: 1,
+      max_calls: 4,
+      plan_digest: FRESH_DIGEST,
+    });
+    let posts = 0;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === postPath) {
+        posts += 1;
+        if (posts === 1) {
+          extractPlan = fresh;
+          return reply.post(postPath, 409, {
+            detail: { code: "proposal-stale", detail: "scope changed" },
+          });
+        }
+        return reply.post(postPath, 202, { job_id: "j-fresh" });
+      }
+      return basePost(path);
+    });
+    await renderDock();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") }),
+    );
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // An ordinary open carries no refusal hint and announces nothing.
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    // The refreshed plan shrank to one call: it is shown again, never sent —
+    // and the dialog says why the first confirmation did not start.
+    await waitFor(() => {
+      dialog = screen.getByRole("alertdialog");
+      expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
+      // The note arrives in place, in a status region that announces it.
+      expect(within(dialog).getByRole("status").textContent).toBe(t("knowledge.dock.planRefreshed"));
+    });
+    const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
+    expect(calls()).toHaveLength(1);
+    expect(reads(planPath)).toBe(2);
+    // Only the explicit confirmation sends the refreshed plan — once.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
+    );
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls()[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { chapter_id: "c2", plan_digest: FRESH_DIGEST },
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls()).toHaveLength(2);
+  });
+
+  it("the extraction refusal hint leaves with the closed dialog and stays away on the next ordinary open", async () => {
+    const postPath = "/api/knowledge/extraction/{novel_id}";
+    const extractButton = catalogText(de, "knowledge.dock.extract");
+    // Both plans read alike: two calls, the same chapter. Only the digest differs.
+    extractPlan = planRow({ analysis: "knowledge.extract-entities", planned_calls: 2, max_calls: 8 });
+    api.POST.mockImplementation(async (path: string) =>
+      Promise.resolve(path === postPath
+        ? reply.post(postPath, 409, { detail: { code: "proposal-stale", detail: "scope changed" } })
+        : basePost(path)),
+    );
+    await renderDock();
+    fireEvent.click(await screen.findByRole("button", { name: extractButton }));
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("status").textContent).toBe(t("knowledge.dock.planRefreshed")),
+    );
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // Closing the dialog drops the hint; the next ordinary open shows the plan alone.
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.crud.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: extractButton }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
+    expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
+  });
+
   it("a stale extraction retry fails without switching when the confirmed chapter is gone", async () => {
     extractPlan = planRow({
       analysis: "knowledge.extract-entities",
@@ -3717,21 +3870,21 @@ describe("the plan preview and confirmation flow", () => {
     expect(previewedChapterIds).not.toContain("c3");
   });
 
-  it("recurring proposal-stale stops after one automatic single-call retry", async () => {
+  it("a stale refusal shows a shrunk one-call check for confirmation and never resends it", async () => {
+    const postPath = "/api/knowledge/consistency/{novel_id}";
+    const planPath = "/api/knowledge/consistency/{novel_id}/plan";
     checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
     let posts = 0;
     api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/consistency/{novel_id}") {
+      if (path === postPath) {
         posts += 1;
         if (posts === 1) {
           checkPlan = planRow({ planned_calls: 1, plan_digest: FRESH_DIGEST });
-          return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
+          return reply.post(postPath, 409, {
             detail: { code: "proposal-stale", detail: "scope changed" },
           });
         }
-        return reply.post("/api/knowledge/consistency/{novel_id}", 409, {
-          detail: { code: "proposal-stale", detail: "changed again" },
-        });
+        return reply.post(postPath, 202, { job_id: "j-fresh" });
       }
       return basePost(path);
     });
@@ -3739,29 +3892,68 @@ describe("the plan preview and confirmation flow", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: catalogText(de, "knowledge.check-consistency.title") }),
     );
-    const dialog = await screen.findByRole("alertdialog");
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // An ordinary open carries no refusal hint and announces nothing.
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
+    // The refreshed plan shrank to one call: it is shown again, never sent —
+    // and the dialog says why the first confirmation did not start.
     await waitFor(() => {
-      const calls = api.POST.mock.calls.filter(
-        ([path]) => path === "/api/knowledge/consistency/{novel_id}",
-      );
-      expect(calls).toHaveLength(2);
-      expect(calls[1]?.[1]).toEqual({
-        params: { path: { novel_id: NOVEL_ID } },
-        body: { plan_digest: FRESH_DIGEST },
-      });
+      dialog = screen.getByRole("alertdialog");
+      expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 1 }))).toBeTruthy();
+      // The note arrives in place, in a status region that announces it.
+      expect(within(dialog).getByRole("status").textContent).toBe(t("knowledge.dock.planRefreshed"));
     });
-    await waitFor(() =>
-      expect(screen.getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy(),
+    const calls = () => api.POST.mock.calls.filter(([path]) => path === postPath);
+    expect(calls()).toHaveLength(1);
+    expect(availabilityReads()).toBe(2);
+    expect(reads(planPath)).toBe(2);
+    // Only the explicit confirmation sends the refreshed plan — once.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }),
     );
-    expect(
-      api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
-    ).toHaveLength(2);
-    expect(availabilityReads()).toBe(3);
-    expect(reads("/api/knowledge/consistency/{novel_id}/plan")).toBe(2);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls()[1]?.[1]).toEqual({
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { plan_digest: FRESH_DIGEST },
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls()).toHaveLength(2);
+  });
+
+  it("the check refusal hint leaves with the closed dialog and stays away on the next ordinary open", async () => {
+    const postPath = "/api/knowledge/consistency/{novel_id}";
+    const checkButton = catalogText(de, "knowledge.check-consistency.title");
+    // Both plans read alike: two calls. Only the digest differs.
+    checkPlan = planRow({ planned_calls: 2, max_calls: 8 });
+    api.POST.mockImplementation(async (path: string) =>
+      Promise.resolve(path === postPath
+        ? reply.post(postPath, 409, { detail: { code: "proposal-stale", detail: "scope changed" } })
+        : basePost(path)),
+    );
+    await renderDock();
+    fireEvent.click(await screen.findByRole("button", { name: checkButton }));
+    let dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.dock.planConfirm") }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("status").textContent).toBe(t("knowledge.dock.planRefreshed")),
+    );
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    // Closing the dialog drops the hint; the next ordinary open shows the plan alone.
+    fireEvent.click(within(dialog).getByRole("button", { name: t("knowledge.crud.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: checkButton }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(t("knowledge.dock.planBody", { count: 2 }))).toBeTruthy();
+    expect(within(dialog).queryByText(t("knowledge.dock.planRefreshed"))).toBeNull();
+    expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
+    expect(api.POST.mock.calls.filter(([path]) => path === postPath)).toHaveLength(1);
   });
 });
 

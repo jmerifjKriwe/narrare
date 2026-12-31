@@ -39,8 +39,9 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
             "model": KnowledgeErrorRead | LlmNotConfiguredBody | JobLaneBusyBody | PlanRefusalBody,
             "description": (
                 "Setup required, no model serves, the prompt cannot render,"
-                " the plan is stale, its budget leaves no room, or the lane"
-                " already holds a job"
+                " a required digest is missing, a supplied digest does not"
+                " match the current plan, the budget leaves no room, or the"
+                " lane holds a job this request cannot reuse"
             ),
         },
         503: {
@@ -55,17 +56,22 @@ async def start_extraction(
     """Enqueue entity extraction for a chapter. The worker does the rest; poll
     ``GET /api/jobs/{job_id}`` — the row's state is the answer.
 
-    One extraction runs per novel at a time. Asking again while its job is
-    queued for the same chapter answers that job's id (202). A queued job for
-    another chapter, or any running job, is HTTP 409 with the coded
-    ``job-lane-busy`` detail naming that job: a running job already read its
-    inputs, so it cannot cover the requested chapter's edits.
+    A single-call plan does not require a digest. A missing digest for two
+    or more calls, or any supplied digest that does not match the current
+    plan, returns HTTP 409 ``proposal-stale`` before enqueue.
+
+    In this novel's extraction lane, a queued job is returned with its
+    existing ID (202) only for the same chapter and a valid saved binding
+    whose digest and call count both match the current plan. A running job
+    or a queued job that cannot be reused returns HTTP 409 ``job-lane-busy``
+    with the existing job's ID. The saved binding is never overwritten.
+    Legacy extraction jobs without a saved ``novel_id`` are outside the
+    lane lookup: they are neither reused nor a reason to block a new job.
 
     The provider refusal comes first: without a serving model the answer is
     HTTP 409 ``llm-not-configured`` and no job lands. Once a provider serves,
     HTTP 404 names an absent or unowned novel or chapter, including a chapter
-    from a different novel. Respond with HTTP 409 when setup is required, or
-    when the novel's extraction lane holds work this request cannot reuse.
+    from a different novel. Required setup is HTTP 409.
     """
     job = await service.enqueue_extraction(novel_id, payload.chapter_id, payload.plan_digest)
     return ExtractionAccepted(job_id=job.id)
