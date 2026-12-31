@@ -32,7 +32,7 @@ import { LanguageSwitcher, useLanguageChoice } from "../lib/language";
 import { activeLocale, applyLocale, chosenLocale, subscribeLocale } from "../lib/locale";
 import { readPreSetupLocale, storePreSetupLocale } from "../lib/preSetupLocale";
 import { queryClient, useSettings, useTheme } from "../lib/query";
-import { apiMock, reply } from "../lib/test/api";
+import { apiMock, reply, strictReply } from "../lib/test/api";
 import { catalogText, de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
 import { settings } from "../lib/test/fixtures";
 import { ToastProvider } from "../ui/toast";
@@ -379,13 +379,14 @@ it("a settings change that changes nothing does not supersede a language choice 
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      storedLocale = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme })), {
+    body: { locale: "fr" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    storedLocale = "fr";
+    return answer;
+  });
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -461,13 +462,14 @@ it("the click's patch does not let the boot's re-run supersede the choice", asyn
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      row = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme: null })), {
+    body: { locale: "fr" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    row = "fr";
+    return answer;
+  });
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -527,10 +529,8 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockResolvedValue(
-    reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    }),
+  api.PATCH.mockImplementation(
+    strictReply(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }), { body: { locale: "fr" } }),
   );
   const reads = () => api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
 
@@ -557,6 +557,8 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
   expect(document.documentElement.lang).toBe("de");
   expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
   expect(chosenLocale()).toBe("de");
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
   expect(screen.queryByTestId("toast")).toBeNull();
   unsubscribe();
 });
@@ -632,12 +634,14 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseB!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "en" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseB = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseB = () => resolve(answer);
     });
   });
   let releaseFr!: () => void;
@@ -696,6 +700,8 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
   expect(chosenLocale()).toBe("fr");
   expect(document.documentElement.lang).toBe("fr");
   expect(api.PATCH).toHaveBeenCalledTimes(1);
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
 });
 
 it("a lost write answer still reconciles the floor to the committed row", async () => {
@@ -715,7 +721,10 @@ it("a lost write answer still reconciles the floor to the committed row", async 
     throw new Error(`unexpected request: ${path}`);
   });
   // The server commits the write, then its answer is lost: a transport error.
-  api.PATCH.mockImplementation(async () => {
+  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
+    if (path !== "/api/settings" || init?.body?.locale !== "fr") {
+      throw new Error(`unexpected PATCH: ${path}`);
+    }
     row = "fr";
     throw new Error("response lost");
   });
@@ -878,12 +887,14 @@ it("a failed write after another client's row lands leaves the server's row", as
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseWrite = () => resolve(answer);
     });
   });
 
@@ -923,6 +934,8 @@ it("a failed write after another client's row lands leaves the server's row", as
   expect(document.documentElement.lang).toBe("de");
   expect(screen.queryByTestId("toast")).toBeNull();
   expect(api.PATCH).toHaveBeenCalledTimes(1);
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
 });
 
 it("a hydration that supersedes a click leaves the refetched row — no toast, no write", async () => {
@@ -1002,14 +1015,20 @@ it("a superseded write's refetch does not bring the superseded language back", a
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme: null })), {
+    body: { locale: "fr" },
+  });
+  const strictEn = strictReply(reply.patch("/api/settings", 200, settings({ locale: "en", theme: null })), {
+    body: { locale: "en" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
     const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
       (resolve) => {
         const settle = () => {
           row = wanted;
-          resolve(reply.patch("/api/settings", 200, settings({ locale: row, theme: null })));
+          resolve(answer);
         };
         if (wanted === "fr") releaseFr = settle;
         else releaseEn = settle;
@@ -1071,13 +1090,19 @@ it("two failed writes leave the page on the state before the first click", async
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  const strictEn = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "en" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
     const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      const settle = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      const settle = () => resolve(answer);
       if (wanted === "fr") releaseFr = settle;
       else releaseDe = settle;
     });
@@ -1102,6 +1127,10 @@ it("two failed writes leave the page on the state before the first click", async
 
   // Both writes failed: neither row was written, so the page returns to the
   // state before the first click — never a row no write backs.
+  for (const result of api.PATCH.mock.results) {
+    expect(result.type).toBe("return");
+    expect(((await result.value) as { response: Response }).response.status).toBe(422);
+  }
   expect(activeLocale()).toBe("en");
   expect(document.documentElement.lang).toBe("en");
   expect(chosenLocale()).toBe("en");
@@ -1123,12 +1152,19 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  const strictDe = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "de" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
+    const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictDe)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseWrite = () => resolve(answer);
     });
   });
   let releaseFr!: () => void;
@@ -1169,6 +1205,9 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
     releaseWrite();
   });
   await act(async () => {});
+  const refused = api.PATCH.mock.results.at(-1);
+  expect(refused?.type).toBe("return");
+  expect(((await refused?.value) as { response?: Response } | undefined)?.response?.status).toBe(422);
   unsubscribe();
 
   // The unwind returns to the floor's choice (`en`); no announcement after
@@ -1197,13 +1236,14 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      row = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: null, theme: null })), {
+    body: { locale: null },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    row = null;
+    return answer;
+  });
 
   renderTree([home, follow], "/follow");
   const button = await screen.findByRole("button", { name: "follow" });
@@ -1259,8 +1299,11 @@ it("an optimistic theme choice survives a stale boot hydration landing after it"
   });
   // The write stays open so the assertion sees the boot's stale hydration
   // alone, not a landed refetch that would confirm the new row.
-  api.PATCH.mockImplementation((path: string) => {
-    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), {
+    body: { theme: "dark" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    strict(path, init);
     return new Promise(() => {});
   });
 
@@ -1324,11 +1367,14 @@ it("a settings refetch carrying the old theme during a pending write keeps the o
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  let settle!: (value: unknown) => void;
-  api.PATCH.mockImplementation((path: string) => {
-    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), {
+    body: { theme: "dark" },
+  });
+  let settle!: () => void;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise((resolve) => {
-      settle = resolve;
+      settle = () => resolve(answer);
     });
   });
 
@@ -1351,7 +1397,7 @@ it("a settings refetch carrying the old theme during a pending write keeps the o
 
   serverTheme = "dark";
   await act(async () => {
-    settle(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+    settle();
   });
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
 });
@@ -1369,11 +1415,15 @@ it("a refused pending theme write after a stale settings refetch restores the co
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  let settle!: (value: unknown) => void;
-  api.PATCH.mockImplementation((path: string) => {
-    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(
+    reply.patch("/api/settings/theme", 409, { detail: "refused" }),
+    { body: { theme: "dark" } },
+  );
+  let settle!: () => void;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise((resolve) => {
-      settle = resolve;
+      settle = () => resolve(answer);
     });
   });
 
@@ -1390,9 +1440,11 @@ it("a refused pending theme write after a stale settings refetch restores the co
   expect(document.documentElement.dataset.theme).toBe("dark");
 
   await act(async () => {
-    settle(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+    settle();
   });
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(409);
   expect(
     queryClient.getQueryData<{ author_name: string | null; theme: string | null }>(["settings"]),
   ).toMatchObject({ author_name: "Fresh Author", theme: "light" });
