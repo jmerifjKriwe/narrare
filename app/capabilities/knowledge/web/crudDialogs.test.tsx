@@ -346,7 +346,11 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
   });
 
   it("confirm fires the real DELETE and closes; the scrim does not dismiss", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     mount(harnessDelete);
     openDialog();
     // A press on the scrim is not an answer.
@@ -359,6 +363,8 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
       params: { path: { entity_id: "e1" } },
     });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("Escape cancels and returns focus to the opener", () => {
@@ -483,7 +489,12 @@ describe("CreateRelationDialog", () => {
   });
 
   it("free text rides as the type it is (D7); a carried note rides trimmed", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1), {
+        params: { path: { entity_id: "e1" } },
+        body: { to_entity_id: "e3", relation_type: "Neuro-Link", note: "Direkter Kanal" },
+      }),
+    );
     mount(harnessAdd);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e3" } });
@@ -496,10 +507,17 @@ describe("CreateRelationDialog", () => {
       relation_type: "Neuro-Link",
       note: "Direkter Kanal",
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
   });
 
   it("a 409 names the duplicate, not an outage", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 409, { detail: "this relation exists already" }));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/relations", 409, { detail: "this relation exists already" }), {
+        params: { path: { entity_id: "e1" } },
+        body: { to_entity_id: "e2", relation_type: "ally_of" },
+      }),
+    );
     mount(harnessAdd);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
@@ -507,6 +525,8 @@ describe("CreateRelationDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.relationExists"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("with no fixed end the from box appears and is required", () => {
@@ -546,7 +566,12 @@ describe("EditRelationDialog", () => {
   });
 
   it("save fires the real PATCH with type and note only", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1), {
+        params: { path: { relation_id: "r1" } },
+        body: { relation_type: "enemy_of", note: null },
+      }),
+    );
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "enemy_of" } });
@@ -557,6 +582,8 @@ describe("EditRelationDialog", () => {
       params: { path: { relation_id: "r1" } },
       body: { relation_type: "enemy_of", note: null },
     });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("a 409 names the duplicate", async () => {
@@ -667,7 +694,12 @@ describe("MergeDialog — source → target, the confirm family", () => {
   });
 
   it("confirm is held until a target stands; then the real merge POST fires", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA), {
+        params: { path: { entity_id: "e1" } },
+        body: { target_id: "e2" },
+      }),
+    );
     mount(harnessMerge);
     openDialog();
     const confirm = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }) as HTMLButtonElement;
@@ -680,6 +712,8 @@ describe("MergeDialog — source → target, the confirm family", () => {
       params: { path: { entity_id: "e1" } },
       body: { target_id: "e2" },
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("with no fixed source the source box appears and the target excludes it", () => {
