@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import sys
+import traceback
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import replace
 from hashlib import sha256
@@ -1082,6 +1083,7 @@ def main() -> int:
             _write(out, "error", code=str(error))
             return 1
         except Exception:
+            traceback.print_exc(file=sys.stderr)
             _write(out, "error", code="worker_failed")
             return 1
     return 0
