@@ -52,11 +52,30 @@ and a new <expr> tuple appears (blocked unless already frozen).
 
 Baseline: scripts/flake_baseline.json, a sorted JSON object with a version
 and entries, each {file, kind, value, count}. Check mode (default) recomputes
-the tree and fails when any tuple is new or its count increased. Decreases
-always pass and are reported as information. --write regenerates the committed
-baseline.
+the tree and verifies three things:
 
-CLI: uv run python -m scripts.flake_baseline [--write] — the
+- the current scan against the baseline file in the working tree (including
+  uncommitted edits);
+- the current scan against the trusted baseline from the target branch
+  (git show <base-ref>:scripts/flake_baseline.json), so a PR cannot add a new
+  wait or raise a count and regenerate its own baseline in the same change;
+- the baseline file in the working tree against the trusted base baseline:
+  the worktree baseline may only shrink (decreases and removals) relative to
+  the target branch. New entries or raised counts are blocked, so a PR cannot
+  pre-fill an entry for a wait that does not exist yet and let a later PR use
+  it.
+
+Every violation fails with the comparison named; decreases remain
+information only. The trusted base-ref resolves in this order: --base-ref;
+GITHUB_BASE_REF (origin/<ref>, then <ref>); GITHUB_BASE_SHA; then the remotes
+origin/main, narrare/main and main. Each candidate is verified with
+git rev-parse and the baseline is read with git show. In CI (CI or
+GITHUB_ACTIONS set) an unresolvable base-ref fails closed; locally without a
+usable git ref the check warns and still runs the worktree-baseline comparison.
+--write still regenerates the committed baseline, and warns when the written
+baseline exceeds the trusted base; check mode remains the gate.
+
+CLI: uv run python -m scripts.flake_baseline [--base-ref REF] [--write] — the
 check-flake-baseline recipe. Stdlib only.
 """
 
@@ -65,8 +84,9 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
-import subprocess  # nosec B404 - fixed argv git ls-files, no shell
+import subprocess  # nosec B404 - fixed argv git commands, no shell
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -77,6 +97,7 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "scripts" / "flake_baseline.json"
+BASELINE_REL_PATH = "scripts/flake_baseline.json"
 BASELINE_VERSION = 1
 EXPR = "<expr>"
 
@@ -707,14 +728,178 @@ def compare_counts(baseline: Mapping[EntryKey, int], current: Mapping[EntryKey, 
     return Comparison(tuple(violations), tuple(decreases))
 
 
-def write_baseline(root: Path = REPO_ROOT, path: Path = BASELINE_PATH) -> int:
+class BaseRefError(BaselineError):
+    """A trusted base ref that cannot be resolved or read."""
+
+
+@dataclass(frozen=True)
+class TrustedBaseline:
+    """A baseline read from a verified git revision."""
+
+    counts: Counts
+    label: str
+
+
+def _is_ci(env: Mapping[str, str]) -> bool:
+    return bool(env.get("GITHUB_ACTIONS") or env.get("CI"))
+
+
+def _git_command(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str] | None:
+    """Run a fixed-argv git command in root, or None when git is unavailable."""
+    try:
+        return subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
+            ["git", *args],  # noqa: S607  # git from PATH
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+
+
+def _resolve_commit(root: Path, ref: str) -> str | None:
+    completed = _git_command(root, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+    if completed is None or completed.returncode != 0:
+        return None
+    sha = completed.stdout.strip()
+    return sha or None
+
+
+def base_ref_candidates(env: Mapping[str, str]) -> list[str]:
+    """Candidate base refs in resolution order, deduplicated."""
+    candidates: list[str] = []
+    base_ref = env.get("GITHUB_BASE_REF", "").strip()
+    if base_ref:
+        candidates.extend([f"origin/{base_ref}", base_ref])
+    base_sha = env.get("GITHUB_BASE_SHA", "").strip()
+    if base_sha:
+        candidates.append(base_sha)
+    candidates.extend(["origin/main", "narrare/main", "main"])
+    unique: list[str] = []
+    for candidate in candidates:
+        if candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
+def _read_baseline_at_commit(
+    root: Path, ref: str, sha: str, rel: str = BASELINE_REL_PATH
+) -> TrustedBaseline:
+    completed = _git_command(root, ["show", f"{sha}:{rel}"])
+    if completed is None:
+        raise BaseRefError("git is not available to read the trusted base baseline")
+    short_sha = sha[:12]
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or "git show failed"
+        raise BaseRefError(f"cannot read {rel} at base ref {ref!r} ({short_sha}): {detail}")
+    label = f"{ref} ({short_sha})"
+    try:
+        counts = parse_baseline(completed.stdout)
+    except BaselineError as exc:
+        raise BaseRefError(f"{rel} at base ref {ref!r} ({short_sha}) is invalid: {exc}") from exc
+    return TrustedBaseline(counts, label)
+
+
+def resolve_base_baseline(
+    root: Path = REPO_ROOT,
+    *,
+    base_ref: str | None = None,
+    env: Mapping[str, str] | None = None,
+    rel: str = BASELINE_REL_PATH,
+) -> TrustedBaseline | None:
+    """Resolve the trusted baseline from the target branch in git.
+
+    An explicit base_ref must resolve to a commit and carry a readable,
+    valid baseline (BaseRefError otherwise). Without one, candidates are
+    tried in order and None is returned when none resolves to a commit.
+    """
+    environ = os.environ if env is None else env
+    if base_ref is not None:
+        candidate = base_ref.strip()
+        if not candidate:
+            raise BaseRefError("--base-ref must not be empty")
+        sha = _resolve_commit(root, candidate)
+        if sha is None:
+            raise BaseRefError(f"base ref {candidate!r} does not resolve to a commit in {root}")
+        return _read_baseline_at_commit(root, candidate, sha, rel)
+    for candidate in base_ref_candidates(environ):
+        sha = _resolve_commit(root, candidate)
+        if sha is None:
+            continue
+        return _read_baseline_at_commit(root, candidate, sha, rel)
+    return None
+
+
+def _trusted_baseline(
+    root: Path,
+    *,
+    base_baseline: Mapping[EntryKey, int] | None,
+    base_label: str,
+    base_ref: str | None,
+    env: Mapping[str, str] | None,
+) -> TrustedBaseline | None:
+    if base_baseline is not None:
+        return TrustedBaseline(dict(base_baseline), base_label)
+    return resolve_base_baseline(root, base_ref=base_ref, env=env)
+
+
+def write_baseline(
+    root: Path = REPO_ROOT,
+    path: Path = BASELINE_PATH,
+    *,
+    base_baseline: Mapping[EntryKey, int] | None = None,
+    base_label: str = "injected base",
+    base_ref: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
     counts = scan_tree(root)
     path.write_text(render_baseline(counts), encoding="utf-8")
     print(f"wrote {path} ({len(counts)} entries)")
+    environ = os.environ if env is None else env
+    try:
+        trusted = _trusted_baseline(
+            root,
+            base_baseline=base_baseline,
+            base_label=base_label,
+            base_ref=base_ref,
+            env=environ,
+        )
+    except BaseRefError as exc:
+        print(
+            f"warning: cannot verify written baseline against trusted base: {exc}",
+            file=sys.stderr,
+        )
+        return 0
+    if trusted is None:
+        if _is_ci(environ):
+            print(
+                "warning: cannot resolve a trusted base ref in CI; "
+                "written baseline was not verified against the target branch",
+                file=sys.stderr,
+            )
+        return 0
+    above = compare_counts(trusted.counts, counts)
+    if not above.ok:
+        print(
+            f"warning: written baseline exceeds trusted base ({trusted.label}); "
+            "check mode will fail until those workarounds are removed:",
+            file=sys.stderr,
+        )
+        for line in above.violations:
+            print(f"  {line}", file=sys.stderr)
     return 0
 
 
-def check_baseline(root: Path = REPO_ROOT, path: Path = BASELINE_PATH) -> int:
+def check_baseline(
+    root: Path = REPO_ROOT,
+    path: Path = BASELINE_PATH,
+    *,
+    base_baseline: Mapping[EntryKey, int] | None = None,
+    base_label: str = "injected base",
+    base_ref: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
     try:
         baseline = load_baseline(path)
     except (OSError, BaselineError) as exc:
@@ -724,37 +909,108 @@ def check_baseline(root: Path = REPO_ROOT, path: Path = BASELINE_PATH) -> int:
             file=sys.stderr,
         )
         return 1
+    environ = os.environ if env is None else env
+    try:
+        trusted = _trusted_baseline(
+            root,
+            base_baseline=base_baseline,
+            base_label=base_label,
+            base_ref=base_ref,
+            env=environ,
+        )
+    except BaseRefError as exc:
+        print(f"flake baseline: trusted base baseline unavailable: {exc}", file=sys.stderr)
+        return 1
+    if trusted is None:
+        if _is_ci(environ):
+            print(
+                "flake baseline: cannot resolve a trusted base ref in CI; "
+                "pass --base-ref or fetch the target branch (failing closed)",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            "warning: cannot resolve a trusted base ref; checking only the worktree baseline",
+            file=sys.stderr,
+        )
     current = scan_tree(root)
-    result = compare_counts(baseline, current)
-    for line in result.decreases:
+    worktree = compare_counts(baseline, current)
+    for line in worktree.decreases:
         print(f"info: {line}")
-    if not result.ok:
-        for line in result.violations:
+    violations: list[str] = [f"worktree-baseline-vs-scan: {line}" for line in worktree.violations]
+    if trusted is not None:
+        scan_vs_base = compare_counts(trusted.counts, current)
+        baseline_vs_base = compare_counts(trusted.counts, baseline)
+        violations.extend(
+            f"scan-vs-trusted-base ({trusted.label}): {line}" for line in scan_vs_base.violations
+        )
+        violations.extend(
+            f"worktree-baseline-vs-trusted-base ({trusted.label}): {line}"
+            for line in baseline_vs_base.violations
+        )
+        for line in baseline_vs_base.decreases:
+            print(f"info: worktree-baseline-vs-trusted-base ({trusted.label}): {line}")
+    if violations:
+        for line in violations:
             print(line, file=sys.stderr)
         print(
             "flake baseline: new or increased wall-clock workarounds are blocked; "
-            "remove the wait or timeout instead of raising the baseline",
+            "remove the wait or timeout instead of raising the baseline; "
+            "the worktree baseline may only shrink relative to the target branch",
             file=sys.stderr,
         )
         return 1
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    root: Path | None = None,
+    path: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(
         prog="scripts.flake_baseline",
-        description="Ratchet test wall-clock workarounds against scripts/flake_baseline.json.",
+        description=(
+            "Ratchet test wall-clock workarounds against scripts/flake_baseline.json "
+            "and the target branch baseline; the worktree baseline may only shrink."
+        ),
+    )
+    parser.add_argument(
+        "--base-ref",
+        default=None,
+        metavar="REF",
+        help=(
+            "trusted target-branch git ref for the baseline comparison "
+            "(default: GITHUB_BASE_REF/SHA or origin/main, narrare/main, main)"
+        ),
     )
     parser.add_argument(
         "--write",
         action="store_true",
-        help="regenerate scripts/flake_baseline.json from the current tree",
+        help=(
+            "regenerate scripts/flake_baseline.json from the current tree "
+            "(check mode still blocks growth over the trusted base)"
+        ),
     )
     args = parser.parse_args(argv)
+    effective_root = REPO_ROOT if root is None else root
+    effective_path = BASELINE_PATH if path is None else path
     try:
         if args.write:
-            return write_baseline()
-        return check_baseline()
+            return write_baseline(
+                effective_root,
+                effective_path,
+                base_ref=args.base_ref,
+                env=env,
+            )
+        return check_baseline(
+            effective_root,
+            effective_path,
+            base_ref=args.base_ref,
+            env=env,
+        )
     except ValueError as exc:
         print(f"flake baseline scan failed: {exc}", file=sys.stderr)
         return 1
