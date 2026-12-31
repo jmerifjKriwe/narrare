@@ -671,6 +671,35 @@ async def test_import_reports_conflicts_with_file_and_reason() -> None:
         assert entities.json() == []
 
 
+async def test_import_duplicate_entity_id_is_422_named() -> None:
+    """Two entity files with one frontmatter id refuse the archive at parse:
+    422 with the existing archive_invalid shape naming the file and the clash."""
+    shared_id = UUID("a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d")
+    files = {
+        "metadata.json": b'{"title": "Doppelt"}',
+        "kb/eins.md": (
+            f"---\ntype: character\nname: Eins\nid: {shared_id}\n---\n\nEins.\n"
+        ).encode(),
+        "kb/zwei.md": (
+            f"---\ntype: character\nname: Zwei\nid: {shared_id}\n---\n\nZwei.\n"
+        ).encode(),
+    }
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("doppelt.zip", zip_bytes(files))},
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "archive_invalid"
+        assert detail["file"] == "kb/zwei.md"
+        assert "duplicate entity 'id'" in detail["reason"]
+        assert str(shared_id) in detail["reason"]
+        assert "kb/eins.md" in detail["reason"]
+        # The refusal landed before any write: no novel on the shelf.
+        assert (await client.get("/api/writing/novels")).json() == []
+
+
 async def test_export_path_mode_needs_a_path() -> None:
     """mode=path without a target path is a 422 naming the field."""
     async with _client() as client:
