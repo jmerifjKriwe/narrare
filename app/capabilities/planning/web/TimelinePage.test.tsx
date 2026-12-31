@@ -37,7 +37,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { TimelinePage } from "./TimelinePage";
@@ -247,9 +247,30 @@ beforeEach(() => {
   chaptersFail = false;
   scenesFail = false;
   api.GET.mockImplementation(baseGet);
-  api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, BRUCH));
-  api.PUT.mockResolvedValue(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, BRUCH));
-  api.DELETE.mockResolvedValue(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined));
+  api.POST.mockImplementation(
+    strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, BRUCH), {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: {
+        title: "Verlegung Transmitter L2",
+        description: "",
+        date_label: "",
+        character_names: [],
+        chapter_id: null,
+        position: null,
+      },
+    }),
+  );
+  api.PUT.mockImplementation(
+    strictReply(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, BRUCH), {
+      params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+      body: { date_label: "2279" },
+    }),
+  );
+  api.DELETE.mockImplementation(
+    strictReply(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined), {
+      params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+    }),
+  );
 });
 
 afterEach(() => {
