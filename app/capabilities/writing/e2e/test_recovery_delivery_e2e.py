@@ -685,28 +685,33 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
                     page_b.keyboard.insert_text("Der LAN-Entwurf.")
                     page_b.wait_for_function(
                         """async ([sceneId, text]) => {
-                          const databases = await indexedDB.databases();
-                          if (!databases.some(
-                            database => database.name === 'narrare-writing-drafts'
-                          )) return false;
-                          const db = await new Promise((resolve, reject) => {
-                            const request = indexedDB.open('narrare-writing-drafts');
-                            request.onsuccess = () => resolve(request.result);
-                            request.onerror = () => reject(request.error);
-                          });
-                          try {
-                            if (!db.objectStoreNames.contains('drafts')) return false;
-                            const drafts = await new Promise((resolve, reject) => {
-                              const request = db.transaction('drafts')
-                                .objectStore('drafts').getAll();
-                              request.onsuccess = () => resolve(request.result);
-                              request.onerror = () => reject(request.error);
-                            });
-                            return drafts.some(
-                              draft => draft.sceneId === sceneId && draft.text === text
-                            );
-                          } finally {
-                            db.close();
+                          for (;;) {
+                            const databases = await indexedDB.databases();
+                            if (databases.some(
+                              database => database.name === 'narrare-writing-drafts'
+                            )) {
+                              const db = await new Promise((resolve, reject) => {
+                                const request = indexedDB.open('narrare-writing-drafts');
+                                request.onsuccess = () => resolve(request.result);
+                                request.onerror = () => reject(request.error);
+                              });
+                              try {
+                                if (db.objectStoreNames.contains('drafts')) {
+                                  const drafts = await new Promise((resolve, reject) => {
+                                    const request = db.transaction('drafts')
+                                      .objectStore('drafts').getAll();
+                                    request.onsuccess = () => resolve(request.result);
+                                    request.onerror = () => reject(request.error);
+                                  });
+                                  if (drafts.some(
+                                    draft => draft.sceneId === sceneId && draft.text === text
+                                  )) return true;
+                                }
+                              } finally {
+                                db.close();
+                              }
+                            }
+                            await new Promise(resolve => requestAnimationFrame(resolve));
                           }
                         }""",
                         arg=[scene_id, "Der LAN-Entwurf."],
