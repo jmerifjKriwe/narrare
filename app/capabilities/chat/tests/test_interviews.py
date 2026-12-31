@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
     from app.capabilities.chat.models import AssistantTurn
     from app.capabilities.chat.schemas import TurnAct
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -101,7 +102,9 @@ class _StubProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Answer with the next scripted line, or with the prompt's own slots."""
         self.requests.append(request)
         prompt = "\n".join(
@@ -142,7 +145,9 @@ class _FailingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Wait out the scripted delay, then raise before a single event."""
         self.requests.append(request)
         if self.delay:
@@ -176,7 +181,9 @@ class _RacingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Hold until both calls have read, then answer each with its own change."""
         self.calls += 1
         call = self.calls
@@ -231,7 +238,9 @@ class _AliasRacingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Hold until both calls have read, then answer each with its own alias."""
         self.calls += 1
         call = self.calls
@@ -285,7 +294,9 @@ class _ClosingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Close the session from another session, then answer."""
         self.requests.append(request)
         async with Session() as session:
@@ -328,7 +339,9 @@ class _NewSuggestionProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Store a newer pending suggestion from another session, then answer."""
         self.requests.append(request)
         async with Session() as session:
@@ -385,7 +398,9 @@ class _ConcurrentSaveProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Save the other turn's proposal, then answer with the given slots."""
         self.requests.append(request)
         async with Session() as session:
@@ -441,7 +456,9 @@ class _ConcurrentTurnProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Take B's turn from another session, then answer A's call."""
         self.requests.append(request)
         self.calls += 1
@@ -482,7 +499,9 @@ class _MalformedThenFailingProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Answer unordered prose once, then die on the retry."""
         self.calls += 1
         if self.calls == 1:

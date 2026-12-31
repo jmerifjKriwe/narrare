@@ -9,7 +9,7 @@ book/run/job/profile/prompt-key link is stored.
 import asyncio
 from collections.abc import AsyncIterator  # noqa: TC003
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -36,6 +36,9 @@ from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import DONE_FRAME, answer_events
 from app.kernel.testing.vendor import chat_vendor
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 BUCKET_COLUMNS = {
     "user_id",
@@ -506,7 +509,9 @@ class _ScriptedProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         if self.fail is not None:
             raise self.fail
         for event in self.events:
@@ -582,7 +587,9 @@ async def test_the_terminal_frame_is_yielded_only_after_the_booking_committed(
     """
 
     class _FailingAfterDelta(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             yield Delta(text="part ")
             raise RuntimeError("provider died mid-stream")
 
@@ -697,7 +704,9 @@ async def test_a_typed_stream_failure_marks_the_profile_with_its_wire_code(
 
 
 class _EndingWithoutDoneProvider(_ScriptedProvider):
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         yield Delta(text="part ")
         yield Usage(input_tokens=3, output_tokens=2)
 
@@ -733,7 +742,9 @@ async def test_a_time_budget_failure_books_once_with_its_usage_and_marks_the_pro
     profile_id, _ = await _make_profile()
 
     class _BudgetAfterUsage(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             for event in self.events:
                 yield event
             raise StreamTimeBudgetError()
@@ -769,7 +780,9 @@ async def test_a_consumer_abort_books_one_coded_error_attempt(
     closed = asyncio.Event()
 
     class _HangingProvider(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             try:
                 yield Delta(text="part ")
                 await asyncio.Event().wait()
@@ -807,7 +820,9 @@ async def test_a_cancelled_stream_logs_aborted_and_books_one_error(
     started = asyncio.Event()
 
     class _WaitingProvider(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             started.set()
             await asyncio.Event().wait()
             yield DONE  # pragma: no cover — cancellation ends the wait
@@ -883,7 +898,9 @@ async def test_an_answer_events_walkaway_closes_the_provider_transport_and_books
 @pytest.mark.usefixtures("a_user")
 async def test_a_raise_after_done_is_an_error_not_a_contradiction() -> None:
     class RaisingAfterDone(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             yield Delta(text="part ")
             yield DONE
             raise RuntimeError("sk-SENTINEL-KEY-18 SENTINEL-PROSE-18")

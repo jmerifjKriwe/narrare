@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import pytest
@@ -13,6 +14,9 @@ from app.kernel.db.session import Session
 from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Delta
 from app.kernel.llm.resolution import ENV_PROVIDERS
 from app.kernel.testing.streams import event_names
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -51,7 +55,9 @@ class _FailingProvider:
     def __init__(self, marker: str | None = None) -> None:
         self.marker = marker
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         if self.marker is not None:
             yield Delta(self.marker)
         raise RuntimeError("provider unavailable")

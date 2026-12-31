@@ -13,7 +13,7 @@ rewrite branch under the suite's ``NARRE_ALLOW_FAKE=1``.
 import asyncio
 from collections.abc import AsyncIterator  # noqa: TC003
 from datetime import date  # noqa: TC003
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -43,6 +43,9 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.secrets import KeyUnavailableError
 
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
+
 pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
@@ -67,7 +70,9 @@ class _ScriptedProvider:
     def configuration_problems(self) -> list[str]:
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.request = request
         yield Delta(text=self.answer)
         yield DONE
@@ -731,7 +736,9 @@ class _RaceProvider(_ScriptedProvider):
         super().__init__(answer)
         self.holder = holder
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.request = request
         async with Session() as session:
             await session.execute(
@@ -804,7 +811,9 @@ class _DeletingProvider(_ScriptedProvider):
         super().__init__(answer)
         self.holder = holder
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.request = request
         async with Session() as session:
             await session.execute(
@@ -859,7 +868,9 @@ async def test_a_scene_deleted_mid_generation_404s_and_books_the_call(
 class _DyingProvider(_ScriptedProvider):
     """Yields a partial answer, then dies: the booked-error path's witness."""
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.request = request
         yield Delta(text="Alpha partly.")
         raise RuntimeError("the provider died")
