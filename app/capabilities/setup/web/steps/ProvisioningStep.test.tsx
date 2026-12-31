@@ -264,15 +264,32 @@ describe("the provisioning step — the one POST", () => {
   });
 
   it("the keys survive a refused binding for the retry", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path !== "/api/setup") throw new Error(`unexpected request: ${path}`);
-      return reply.post("/api/setup", 503, { detail: "boom" });
-    });
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/setup", 503, { detail: "boom" }), {
+        body: {
+          novel_title: "Der Klang des Eises",
+          ai_disabled: false,
+          connection: {
+            llm: {
+              kind: "openai-chat",
+              base_url: "https://api.openai.com/v1",
+              api_key: "sk-keep",
+              model: "gpt-5.4",
+            },
+            embedding: { catalog_id: "embeddinggemma-300m" },
+          },
+        },
+      }),
+    );
     setSecrets({ llmKey: "sk-keep", ready: true });
     renderProvisioning(KEYED);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(503);
     // The read-and-clear happens on success only: the failed attempt keeps
     // the keys where the retry's next read finds them.
     expect(peekSecrets().llmKey).toBe("sk-keep");
@@ -334,9 +351,20 @@ describe("the provisioning step — the one POST", () => {
   });
 
   it("keeps the English display title through the bound face while posting the archive title", async () => {
-    api.POST.mockImplementation(async () => {
+    const strict = strictReply(
+      reply.post("/api/setup", 201, { ...RESULT, novel_title: "Im Stillen Wald", genre: "Literary", chapters: 2 }),
+      {
+        body: {
+          novel_title: "Im Stillen Wald",
+          demo: "im-stillen-wald",
+          ai_disabled: true,
+        },
+      },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const result = strict(path, init);
       instanceComplete = true;
-      return reply.post("/api/setup", 201, { ...RESULT, novel_title: "Im Stillen Wald", genre: "Literary", chapters: 2 });
+      return result;
     });
     storePreSetupLocale("en");
     renderProvisioning(
@@ -361,6 +389,7 @@ describe("the provisioning step — the one POST", () => {
     ).toBeNull();
 
     // The POST still carries the archive's own title, never the display face.
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(api.POST).toHaveBeenCalledWith(
       "/api/setup",
       expect.objectContaining({
@@ -522,16 +551,21 @@ describe("the provisioning step — the checklist renders the response's facts",
   });
 
   it("the blank path's zero chapters and absent answers render honestly", async () => {
-    api.POST.mockImplementation(async () => {
-      instanceComplete = true;
-      return reply.post("/api/setup", 201, {
+    const strict = strictReply(
+      reply.post("/api/setup", 201, {
         ...RESULT,
         novel_title: "Der Klang des Eises",
         genre: null,
         dramatic_form: null,
         ai_role: null,
         chapters: 0,
-      });
+      }),
+      { body: { novel_title: "Der Klang des Eises", ai_disabled: true } },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const result = strict(path, init);
+      instanceComplete = true;
+      return result;
     });
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
@@ -702,12 +736,29 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
   });
 
   it("an HTTP refusal names its status as the cause", async () => {
-    api.POST.mockImplementationOnce(async () => reply.post("/api/setup", 503, { detail: "boom" }));
+    api.POST.mockImplementationOnce(
+      strictReply(reply.post("/api/setup", 503, { detail: "boom" }), {
+        body: {
+          novel_title: "Dead Signal",
+          demo: "dead-signal",
+          ai_disabled: true,
+          target_words: 65000,
+          author_typology: "plotter",
+          dramatic_form: "three-act",
+          ai_role: "lektor",
+          canon_strictness: 3,
+        },
+      }),
+    );
     renderProvisioning(DEMO_ENTRY);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("503");
     expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(503);
   });
 
   it("back to step one keeps the accumulated state", async () => {
@@ -754,15 +805,22 @@ describe("the provisioning step — the locale seam and the bound actions", () =
 
   it("a refused carry-over keeps the mirror — no locale flash", async () => {
     storePreSetupLocale("fr");
-    api.PATCH.mockImplementation(async () =>
-      reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }),
+    api.PATCH.mockImplementation(
+      strictReply(
+        reply.patch("/api/settings", 422, {
+          detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+        }),
+        { body: { locale: "fr" } },
+      ),
     );
     renderProvisioning(DEMO_ENTRY);
 
     expect(await screen.findByText(catalogText(fr, "setup.provisioning.bound.item1"))).toBeTruthy();
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     expect(localStorage.getItem("narrare.locale.preSetup")).toBe("fr");
   });
 

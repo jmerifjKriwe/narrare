@@ -59,7 +59,11 @@ A failing or flaky test is never ignored, skipped or re-rolled. The root cause
 is found and fixed — a flaky assertion is a real defect in the code or the
 test's assumptions, not a CI inconvenience. Skipping, `xit`, `@pytest.mark.skip`,
 re-rolling snapshots or raising timeouts without understanding why counts as a
-review finding. A flake in the task's own scope blocks completion.
+review finding. Wall-clock exceptions are frozen by the `check-flake-baseline`
+ratchet: new or increased waits/timeouts are blocked and the baseline may only
+shrink relative to the target branch — see
+[TESTING.md](../../TESTING.md#test-hardening-and-shared-helpers). A flake in the
+task's own scope blocks completion.
 Only a larger flake with a clearly different subject becomes a `bug` issue
 (`severity:` + `kind: flake`), hung under its wave's epic, and closed from the
 commit that lands the fix.
