@@ -46,7 +46,7 @@ import {
   useUpdateVoiceProfile,
   useUploadDocument,
 } from "./knowledgeQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 
 
 
@@ -72,7 +72,11 @@ describe("the shared [\"knowledge\", \"passages\"] family — the sources door",
   }
 
   it("the sources door throws the enriched refusal under the family key", async () => {
-    api.POST.mockResolvedValue(mismatch());
+    api.POST.mockImplementation(
+      strictReply(mismatch(), {
+        body: { query: "Echo", limit: 5 },
+      }),
+    );
     const sources = renderHook(() => useSourceSearch("Echo"), { wrapper });
 
     await waitFor(() => expect(sources.result.current.isError).toBe(true));
@@ -83,14 +87,26 @@ describe("the shared [\"knowledge\", \"passages\"] family — the sources door",
     expect(isModelChange(sources.result.current.error)).toBe(true);
     expect((sources.result.current.error as { status?: number }).status).toBe(409);
     expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.status).toBe("error");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]!.value as { response: Response }).response.status,
+    ).toBe(409);
   });
 });
 
 describe("the document mutations' invalidation family — the archive and the corpus move together", () => {
   it("a settled delete refetches a standing passage query — a deleted document must not survive a same-string resubmit", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/search", 200, []));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/search", 200, []), {
+        body: { query: "Echo", limit: 5 },
+      }),
+    );
     api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined), {
+        params: { path: { document_id: "d1" } },
+      }),
+    );
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
     await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
     const asks = () => api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/search").length;
@@ -119,20 +135,30 @@ describe("the document mutations' invalidation family — the archive and the co
   });
 
   it("a settled upload invalidates the passages family beside the documents list", async () => {
-    api.POST.mockImplementation((path: string) => {
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       if (path === "/api/knowledge/documents") {
+        const body = (init as { body?: unknown } | undefined)?.body;
+        expect(body).toBeInstanceOf(FormData);
+        expect(((body as FormData).get("file") as File).name).toBe("Neue Quelle.txt");
         return Promise.resolve(
-          reply.post("/api/knowledge/documents", 201, {
-            id: "d1",
-            title: "Neue Quelle.txt",
-            created_at: "2026-11-19T10:00:00Z",
-            byte_size: 1,
-            chunk_count: 0,
-            stale: false,
-          }),
+          strictReply(
+            reply.post("/api/knowledge/documents", 201, {
+              id: "d1",
+              title: "Neue Quelle.txt",
+              created_at: "2026-11-19T10:00:00Z",
+              byte_size: 1,
+              chunk_count: 0,
+              stale: false,
+            }),
+            {},
+          )(path, init),
         );
       }
-      return Promise.resolve(reply.post("/api/knowledge/search", 200, []));
+      return Promise.resolve(
+        strictReply(reply.post("/api/knowledge/search", 200, []), {
+          body: { query: "Echo", limit: 5 },
+        })(path, init),
+      );
     });
     api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
@@ -197,11 +223,14 @@ describe("series-tier writes invalidate the whole entities family (fix round 1, 
     await waitFor(() => expect(vol2.result.current.isSuccess).toBe(true));
     vol2.unmount();
 
-    api.POST.mockResolvedValue(
-      reply.post(
-        "/api/knowledge/entities/{entity_id}/promote",
-        200,
-        row({ novel_id: null, series_id: SERIES, scope: "series" }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post(
+          "/api/knowledge/entities/{entity_id}/promote",
+          200,
+          row({ novel_id: null, series_id: SERIES, scope: "series" }),
+        ),
+        { params: { path: { entity_id: "e1" } } },
       ),
     );
     const promote = renderHook(() => usePromoteEntity(VOL1), { wrapper });
@@ -221,7 +250,13 @@ describe("series-tier writes invalidate the whole entities family (fix round 1, 
     vol2.unmount();
     queryClient.setQueryData(["series", SERIES], { id: SERIES });
 
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    const deletedIds = ["c1", "e9"];
+    api.DELETE.mockImplementation((path: string, init?: unknown) => {
+      const expectedId = deletedIds.shift();
+      return strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: expectedId } },
+      })(path, init);
+    });
     const remove = renderHook(() => useDeleteEntity(VOL1), { wrapper });
     await remove.result.current.mutateAsync("c1");
     const afterCanonDelete = queryClient.getQueryCache().findAll({ queryKey: ["knowledge", "entities", VOL2] });
@@ -250,11 +285,17 @@ describe("series-tier writes invalidate the whole entities family (fix round 1, 
     // The dossier graph cache stands warm under the novel-relations key
     // with an edge into the canon row the overlay now hides.
     queryClient.setQueryData(["knowledge", "relations", "novel", VOL1], [{ id: "r1" }]);
-    api.POST.mockResolvedValue(
-      reply.post(
-        "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
-        201,
-        row({ id: "o1", novel_id: VOL1, overrides_entity_id: "c1" }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post(
+          "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+          201,
+          row({ id: "o1", novel_id: VOL1, overrides_entity_id: "c1" }),
+        ),
+        {
+          params: { path: { novel_id: VOL1, canon_entity_id: "c1" } },
+          body: {},
+        },
       ),
     );
     const overlay = renderHook(() => useCreateOverlay(VOL1), { wrapper });
@@ -315,8 +356,11 @@ const VOICE_ROW = {
 
 describe("the voice-profile cache family — merges, retypes and saves re-ask the affected reads", () => {
   it("a settled merge invalidates both ends' voice-profile reads (the fold moves the row)", async () => {
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ENTITY_ROW),
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ENTITY_ROW), {
+        params: { path: { entity_id: "e-src" } },
+        body: { target_id: "e-tgt" },
+      }),
     );
     queryClient.setQueryData(["knowledge", "voice-profile", "e-src"], VOICE_ROW);
     queryClient.setQueryData(["knowledge", "voice-profile", "e-tgt"], VOICE_ROW);
@@ -329,8 +373,11 @@ describe("the voice-profile cache family — merges, retypes and saves re-ask th
   });
 
   it("a settled entity update invalidates the voice-profile read (a retype may have deleted it)", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/knowledge/entities/{entity_id}", 200, ENTITY_ROW),
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, ENTITY_ROW), {
+        params: { path: { entity_id: "e1" } },
+        body: { type: "location" },
+      }),
     );
     queryClient.setQueryData(["knowledge", "voice-profile", "e1"], VOICE_ROW);
 
@@ -344,8 +391,11 @@ describe("the voice-profile cache family — merges, retypes and saves re-ask th
   });
 
   it("a settled voice-profile save invalidates its read and the novel shelf (touch_novel moved)", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/knowledge/entities/{entity_id}/voice-profile", 200, VOICE_ROW),
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}/voice-profile", 200, VOICE_ROW), {
+        params: { path: { entity_id: "e1" } },
+        body: { want: "Heim" },
+      }),
     );
     queryClient.setQueryData(["knowledge", "voice-profile", "e1"], VOICE_ROW);
     queryClient.setQueryData(["novels", { include_archived: false }], []);
@@ -442,15 +492,22 @@ describe("the analysis preview hooks and confirmed enqueue bodies", () => {
   });
 
   it("sends the confirmation digest in both enqueue bodies", async () => {
-    api.POST.mockImplementation((path: string) =>
-      Promise.resolve(
-        reply.post(
-          path as "/api/knowledge/consistency/{novel_id}" | "/api/knowledge/extraction/{novel_id}",
-          202,
-          { job_id: "j1" },
-        ),
-      ),
-    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path === "/api/knowledge/consistency/{novel_id}") {
+        return Promise.resolve(
+          strictReply(reply.post("/api/knowledge/consistency/{novel_id}", 202, { job_id: "j1" }), {
+            params: { path: { novel_id: "n1" } },
+            body: { plan_digest: "check-digest" },
+          })(path, init),
+        );
+      }
+      return Promise.resolve(
+        strictReply(reply.post("/api/knowledge/extraction/{novel_id}", 202, { job_id: "j1" }), {
+          params: { path: { novel_id: "n1" } },
+          body: { chapter_id: "c2", plan_digest: "extract-digest" },
+        })(path, init),
+      );
+    });
     const check = renderHook(() => useEnqueueCheck("n1"), { wrapper });
     await check.result.current.mutateAsync({ plan_digest: "check-digest" });
     expect(api.POST).toHaveBeenCalledWith("/api/knowledge/consistency/{novel_id}", {
