@@ -23,7 +23,6 @@ from collections.abc import Iterator  # noqa: TC003
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-import httpx
 import pytest
 from playwright.sync_api import Browser, FloatRect, Page, Request, Route, expect
 
@@ -35,7 +34,8 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_overlay, assert_page_fits
 
@@ -595,7 +595,7 @@ def _mobile_passage(token: str) -> str:
 
 
 def _mobile_scene_body(scene_id: str) -> str:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return str(response.json()["body"])
