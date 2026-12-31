@@ -12,6 +12,7 @@ export {
   useTheme,
   settingsReadRow,
   settingsRow,
+  themeStateVersion,
 } from "./settingsQueries";
 export type { SettingsPayload, SettingsReadRow, SettingsRow } from "./settingsQueries";
 export {

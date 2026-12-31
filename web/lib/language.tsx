@@ -60,7 +60,13 @@ import {
   type Locale,
 } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
-import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
+import {
+  queryClient,
+  settingsReadRow,
+  settingsRow,
+  themeStateVersion,
+  type SettingsPayload,
+} from "./query";
 import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
 import { Menu, type MenuEntry } from "../ui/menu";
@@ -370,6 +376,7 @@ async function askLocaleFloorOnce(): Promise<void> {
     key,
     count: queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
   }));
+  const sinceThemeVersion = themeStateVersion();
   let response: Response;
   let data: SettingsPayload | undefined;
   try {
@@ -390,8 +397,8 @@ async function askLocaleFloorOnce(): Promise<void> {
   // Each entry in the shape its own query function answers with — the same
   // shapers those functions use, so a field added to the row cannot be
   // silently missing here.
-  queryClient.setQueryData(["settings"], settingsRow(data));
-  queryClient.setQueryData(["settings", "read"], settingsReadRow(data));
+  queryClient.setQueryData(["settings"], settingsRow(data, sinceThemeVersion));
+  queryClient.setQueryData(["settings", "read"], settingsReadRow(data, sinceThemeVersion));
 }
 
 /** The newest layer a write backs: its rows, its language, its mirror. Every

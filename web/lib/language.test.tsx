@@ -33,7 +33,7 @@ import { catalogLoaders } from "./generated/catalogs";
 import { LanguageChip, LanguageSwitcher, useLanguageChoice } from "./language";
 import { activeLocale, adoptServerLocale, applyLocale, chosenLocale, hydrateLocale, targetLocale, type Locale } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
-import { queryClient, useSettings, useSettingsQuery } from "./query";
+import { queryClient, useSettings, useSettingsQuery, useTheme } from "./query";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
 import { apiMock, reply } from "./test/api";
 import { catalogText, de, merged, preloadCatalogs } from "./test/catalogs";
@@ -117,6 +117,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   applyLocale(null);
   localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
   Object.assign(catalogLoaders, generatedLoaders);
   // A case that emptied the store (a refused or held catalog) restores the
   // bed's preloaded catalogs for the next one.
@@ -994,6 +995,16 @@ function SaveSurfaceProbe() {
   useSettings();
   useSettingsQuery();
   return null;
+}
+
+/** The appearance seam's optimistic choice, driven beside the language faces. */
+function ThemeToggleProbe() {
+  const { setTheme } = useTheme();
+  return (
+    <button type="button" onClick={() => void setTheme("dark")}>
+      make-dark
+    </button>
+  );
 }
 
 /** The unit harness has no shell, so this stands in for the boot's adoption:
@@ -2837,6 +2848,98 @@ describe("the floor's ask", () => {
     expect(chosenLocale()).toBe("en");
     expect(activeLocale()).toBe("en");
     unsubscribe();
+  });
+
+  it("a floor answer with the old theme after a pending write settles keeps the confirmed theme in both caches", async () => {
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
+    applyLocale("de");
+    let getCalls = 0;
+    let holdAsk = false;
+    let holdRefetch = false;
+    let releaseAsk: (() => void) | null = null;
+    api.GET.mockImplementation((path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      getCalls += 1;
+      if (holdAsk) {
+        holdAsk = false;
+        return new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>((resolve) => {
+          releaseAsk = () =>
+            resolve(reply.get("/api/settings", 200, settings({ locale: "de", theme: "light" })));
+        });
+      }
+      if (holdRefetch) {
+        // The settled write's own invalidation refetch stays in flight, so
+        // the floor's answer is the next settings write to land.
+        return new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>(() => {});
+      }
+      return Promise.resolve(
+        reply.get("/api/settings", 200, settings({ locale: "de", theme: "light" })),
+      );
+    });
+    let releaseTheme!: () => void;
+    api.PATCH.mockImplementation((path: string) => {
+      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+      return new Promise<ReturnType<typeof reply.patch<"/api/settings/theme", 200>>>((resolve) => {
+        releaseTheme = () =>
+          resolve(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+      });
+    });
+    catalogLoaders.fr = async () => {
+      throw new Error("chunk");
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <ThemeToggleProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+
+    // The optimistic dark choice is pending on its PATCH.
+    fireEvent.click(screen.getByRole("button", { name: "make-dark" }));
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } }),
+    );
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    // The failed French switch sends the floor's ask out while dark is pending.
+    holdAsk = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+    expect(releaseAsk).not.toBeNull();
+
+    // The write settles first; its invalidation refetch hangs so the floor
+    // answer is the next stale row to arrive.
+    holdRefetch = true;
+    const callsBeforeSettle = getCalls;
+    await act(async () => {
+      releaseTheme();
+    });
+    await waitFor(() => expect(getCalls).toBe(callsBeforeSettle + 2));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    // The floor's answer carries the old light theme: the read began before
+    // the write settled, so the confirmed dark must win in both caches.
+    await act(async () => {
+      releaseAsk?.();
+    });
+    await act(async () => {});
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(queryClient.getQueryData<{ theme: string | null }>(["settings"])?.theme).toBe("dark");
+    expect(queryClient.getQueryData<{ theme: string | null }>(["settings", "read"])?.theme).toBe("dark");
+    quiet.mockRestore();
   });
 });
 

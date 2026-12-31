@@ -41,6 +41,11 @@ function writeTheme(theme: Theme | null): void {
   }
 }
 
+/** The stored theme value a document can wear; anything else means "system". */
+export function normalizeTheme(theme: string | null): Theme | null {
+  return theme === "light" || theme === "dark" ? theme : null;
+}
+
 /** Set or clear the document's theme and the pre-paint hint. */
 export function applyTheme(theme: Theme | null): void {
   localRevision += 1;
@@ -52,5 +57,5 @@ export function applyTheme(theme: Theme | null): void {
  *  after that snapshot — the server row read before it is already stale. */
 export function adoptServerTheme(theme: string | null, sinceRevision?: number): void {
   if (sinceRevision !== undefined && sinceRevision !== localRevision) return;
-  writeTheme(theme === "light" || theme === "dark" ? theme : null);
+  writeTheme(normalizeTheme(theme));
 }
