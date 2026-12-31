@@ -34,7 +34,6 @@ from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
@@ -93,7 +92,7 @@ def fresh_instance() -> None:
 @pytest.fixture
 def no_ai_instance(connection_stack: Stack) -> Stack:
     """A fresh database on the wizard's own stack."""
-    reset(DATABASE)
+    connection_stack.reset_database()
     return connection_stack
 
 

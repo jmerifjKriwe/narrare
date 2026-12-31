@@ -75,13 +75,21 @@ async def _wait_for_other_clients(connection: AsyncConnection, database: str) ->
         raise RuntimeError(f"{database}: clients did not drain before reset: {clients}") from error
 
 
-def reset(database: str, *, wait_for_clients: bool = False) -> None:
+def reset(
+    database: str,
+    *,
+    wait_for_clients: bool = False,
+    lock_timeout: str | None = None,
+) -> None:
     """Empty every user table — back to an uninstalled instance.
 
     The cascade takes the tables' rows, so the list of tables never has to be
     hand-kept (see follow-up #361). ``alembic_version`` stays: the schema is
     the suite's, only its contents reset. A spawned stack that has stopped
-    its API can require its database to have no other clients before reset.
+    its API can require its database to have no other clients before reset;
+    ``lock_timeout`` bounds TRUNCATE's lock acquisition when the API stays up
+    and a conflicting in-flight transaction must fail the attempt instead of
+    blocking the reset forever.
     """
 
     async def run() -> None:
@@ -92,7 +100,15 @@ def reset(database: str, *, wait_for_clients: bool = False) -> None:
                     await _wait_for_other_clients(connection, database)
                     # Bound lock acquisition even if a session arrives after
                     # the sample or an internal worker still holds a lock.
-                    await connection.execute(text("SET LOCAL lock_timeout = '1s'"))
+                    await connection.execute(
+                        text("SELECT set_config('lock_timeout', :timeout, true)"),
+                        {"timeout": lock_timeout or "1s"},
+                    )
+                elif lock_timeout is not None:
+                    await connection.execute(
+                        text("SELECT set_config('lock_timeout', :timeout, true)"),
+                        {"timeout": lock_timeout},
+                    )
                 result = await connection.execute(
                     text(
                         "SELECT tablename FROM pg_tables "

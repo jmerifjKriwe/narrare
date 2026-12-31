@@ -38,7 +38,6 @@ from playwright.sync_api import FloatRect, Locator, Page, Route, expect
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.llm.presets import PRESETS
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
@@ -84,7 +83,7 @@ def fresh_instance(connection_stack: Stack) -> None:
     on ``connection_stack``, so the override keeps the reset on this leg's
     own stack — and keeps the plain stack from spawning at all.
     """
-    reset(DATABASE)
+    connection_stack.reset_database()
 
 
 def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple[object, ...]]:
