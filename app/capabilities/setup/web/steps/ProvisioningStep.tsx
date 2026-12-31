@@ -41,10 +41,12 @@ import { FOCUS, SERIF } from "@shell/ui/card";
  * trimmed here (the address keeps the raw string a refresh would land on),
  * the demo path posts the archive's slug and title with no genre beside it,
  * the blank path joins the genre pills into the one ≤80-char string, and the
- * target always rides along. A 409 means the instance is already complete —
- * the step invalidates the status and the shelf and routes to the landing,
- * never re-posting. The effect is ref-guarded so StrictMode's double mount
- * still posts exactly once.
+ * target always rides along. A 409 carries either the already-complete
+ * sentence (the step invalidates the status and the shelf and routes to the
+ * landing, never re-posting) or the not-ready entry's object detail (the
+ * step stays put, names the state and the missing files, and keeps the keys
+ * for a retry). The effect is ref-guarded so StrictMode's double mount still
+ * posts exactly once.
  *
  * The locale seam lives here: once the POST lands and the settings row
  * exists, the pre-setup mirror is carried into it with a PATCH, then cleared.
@@ -98,8 +100,40 @@ export const PROVISIONING_TIMEOUT_MS = 60_000;
 type Phase = "binding" | "bound" | "failed";
 
 /** Why a binding failed: the service unreachable, an HTTP refusal whose
- *  status the cause line names, or a request that outlived its deadline. */
-type Cause = { kind: "network" } | { kind: "status"; status: number } | { kind: "timeout" };
+ *  status the cause line names, a request that outlived its deadline, or a
+ *  not-ready catalogue entry whose state and missing files the wire carries. */
+type Cause =
+  | { kind: "network" }
+  | { kind: "status"; status: number }
+  | { kind: "timeout" }
+  | { kind: "not-ready"; state: string; problems: string[] };
+
+/** The not-ready 409's sentence data: an object detail carrying the install
+ *  state and one problem per missing file. Returns null for the plain
+ *  already-complete sentence (or any other body), so the caller keeps the
+ *  two 409 shapes apart. */
+function notReadyFacts(error: unknown): { state: string; problems: string[] } | null {
+  if (typeof error !== "object" || error === null || Array.isArray(error)) return null;
+  const detail = (error as { detail?: unknown }).detail;
+  if (typeof detail !== "object" || detail === null || Array.isArray(detail)) return null;
+  const facts = detail as Record<string, unknown>;
+  if (
+    typeof facts.detail !== "string" ||
+    typeof facts.state !== "string" ||
+    !Array.isArray(facts.problems) ||
+    !facts.problems.every((problem): problem is string => typeof problem === "string")
+  ) {
+    return null;
+  }
+  return { state: facts.state, problems: facts.problems };
+}
+
+/** The already-complete 409's wire body: the sentence lives directly under
+ *  detail, never as an object. */
+function alreadyCompleteBody(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || Array.isArray(error)) return false;
+  return typeof (error as { detail?: unknown }).detail === "string";
+}
 
 /** The five dramatic forms → their localized labels, the structure step's
  *  own keys. The ids are the backend Literals. */
@@ -202,10 +236,12 @@ export function ProvisioningStep() {
 
   /** The one POST. Sets the binding face first, posts the wizardState at the
    *  boundary under the step's deadline, and on success renders the response's
-   *  facts and runs the locale seam. A 409 routes to the landing; any other
-   *  refusal names its cause and offers the retry. A settlement that arrives
-   *  after unmount is dropped: the user navigated away, the step owns no face
-   *  to update any more. */
+   *  facts and runs the locale seam. A string-detail 409 means the instance is
+   *  already complete and routes to the landing; an object-detail 409 is the
+   *  not-ready entry, which stays on the failure card naming state and
+   *  problems with the retry available. Any other refusal names its cause and
+   *  offers the retry. A settlement that arrives after unmount is dropped: the
+   *  user navigated away, the step owns no face to update any more. */
   const bind = useCallback(async () => {
     setPhase("binding");
     setCause(null);
@@ -291,20 +327,31 @@ export function ProvisioningStep() {
       }
     };
     try {
-      const { data, response } = await post();
+      const { data, error, response } = await post();
       if (!mountedRef.current) return;
       if (response.status === 409) {
-        // The instance is already complete: the landing, never a re-post.
-        // Publish the fresh answer the `/` gate reads, refresh in the
-        // background, and leave — never await a roundtrip the user has no
-        // face for. The keys' story ends here too: nothing of the secret
-        // outlives the store's read-and-clear.
-        takeSecrets();
-        queryClient.setQueryData(setupStatusQueryKey, true);
-        void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
-        void queryClient.invalidateQueries({ queryKey: ["novels"] });
-        void navigate({ to: "/" });
-        return;
+        const notReady = notReadyFacts(error);
+        if (notReady !== null) {
+          // The connection's catalogue entry is not ready: setup did not run
+          // and the instance is not complete. Stay on the step, name the
+          // state and the missing files, and keep the keys for the retry.
+          setCause({ kind: "not-ready", ...notReady });
+          setPhase("failed");
+          return;
+        }
+        if (alreadyCompleteBody(error)) {
+          // The instance is already complete: the landing, never a re-post.
+          // Publish the fresh answer the `/` gate reads, refresh in the
+          // background, and leave — never await a roundtrip the user has no
+          // face for. The keys' story ends here too: nothing of the secret
+          // outlives the store's read-and-clear.
+          takeSecrets();
+          queryClient.setQueryData(setupStatusQueryKey, true);
+          void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
+          void queryClient.invalidateQueries({ queryKey: ["novels"] });
+          void navigate({ to: "/" });
+          return;
+        }
       }
       if (!response.ok || !data) {
         // The binding was refused, the keys were not consumed: the store
@@ -460,13 +507,29 @@ export function ProvisioningStep() {
                   <p className={`${SERIF} mt-1.5 text-body leading-relaxed text-muted`}>
                     {t("setup.provisioning.failedBody")}
                   </p>
-                  <p className="mt-2 border-t border-rule pt-2 font-mono text-meta leading-tight text-muted">
-                    {cause?.kind === "status"
-                      ? t("setup.provisioning.cause.status", { status: cause.status })
-                      : cause?.kind === "timeout"
-                        ? t("setup.provisioning.cause.timeout")
-                        : t("setup.provisioning.cause.network")}
-                  </p>
+                  {cause?.kind === "not-ready" ? (
+                    <div className="mt-2 border-t border-rule pt-2 font-mono text-meta leading-tight text-muted">
+                      <p>{t("setup.provisioning.cause.notReady", { state: cause.state })}</p>
+                      {cause.problems.length > 0 ? (
+                        <>
+                          <p className="mt-2">{t("setup.provisioning.notReady.problems")}</p>
+                          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                            {cause.problems.map((problem, index) => (
+                              <li key={`${index}-${problem}`}>{problem}</li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-2 border-t border-rule pt-2 font-mono text-meta leading-tight text-muted">
+                      {cause?.kind === "status"
+                        ? t("setup.provisioning.cause.status", { status: cause.status })
+                        : cause?.kind === "timeout"
+                          ? t("setup.provisioning.cause.timeout")
+                          : t("setup.provisioning.cause.network")}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <>
