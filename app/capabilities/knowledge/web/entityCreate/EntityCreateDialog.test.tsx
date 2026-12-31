@@ -126,7 +126,19 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("an added relation row is sent", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "Nevada-Trümmerfeld",
+          type: "location",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [{ to_entity_id: "e3", relation_type: "located_in", note: "nördlich" }],
+        },
+      })(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -157,6 +169,8 @@ describe("EntityCreateDialog — create by hand", () => {
         ],
       },
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("the add control stops at twelve rows and names the bound", () => {
@@ -390,7 +404,27 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a duplicate refusal's sent row maps to the visible row it names", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-duplicate", detail: "relation row 1 duplicates an earlier relation", row: 1 } }));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(
+        reply.post("/api/knowledge/entities", 422, {
+          detail: { code: "relation-duplicate", detail: "relation row 1 duplicates an earlier relation", row: 1 },
+        }),
+        {
+          body: {
+            novel_id: NOVEL_ID,
+            name: "Nevada-Trümmerfeld",
+            type: "location",
+            aliases: [],
+            tags: [],
+            content: "",
+            relations: [
+              { to_entity_id: "e3", relation_type: "located_in", note: null },
+              { to_entity_id: "e3", relation_type: "located_in", note: null },
+            ],
+          },
+        },
+      )(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -412,6 +446,8 @@ describe("EntityCreateDialog — create by hand", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "knowledge.create.refused.relation-duplicate"));
     expect(alert.textContent).not.toContain("relation row 1");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
 
     // Sent row 1 is visible row 2; the blank row 0 is not the refusal's row.
     expect(
@@ -478,7 +514,27 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a refused and duplicated row describes both the duplicate and the failure", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-duplicate", detail: "relation row 0 duplicates an earlier relation", row: 0 } }));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(
+        reply.post("/api/knowledge/entities", 422, {
+          detail: { code: "relation-duplicate", detail: "relation row 0 duplicates an earlier relation", row: 0 },
+        }),
+        {
+          body: {
+            novel_id: NOVEL_ID,
+            name: "Nevada-Trümmerfeld",
+            type: "location",
+            aliases: [],
+            tags: [],
+            content: "",
+            relations: [
+              { to_entity_id: "e3", relation_type: "located_in", note: null },
+              { to_entity_id: "e3", relation_type: "located_in", note: null },
+            ],
+          },
+        },
+      )(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -508,6 +564,8 @@ describe("EntityCreateDialog — create by hand", () => {
     expect(
       screen.getByTestId("entity-create-relation-0-label").getAttribute("aria-describedby"),
     ).toBe(`${duplicateNoteId} ${alert.id}`);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
   });
 
   it("the dialog's own close control clears the 24 px hit area floor", () => {
@@ -760,7 +818,19 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("unresolved rows are counted and left out", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "LC-89",
+          type: "object",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [{ to_entity_id: "e3", relation_type: "related_to", note: null }],
+        },
+      })(path, init),
+    );
     openInterview({
       name: "LC-89",
       type: "object",
@@ -797,6 +867,8 @@ describe("EntityCreateDialog — from the interview", () => {
     expect(call![1].body.relations).toEqual([
       { to_entity_id: "e3", relation_type: "related_to", note: null },
     ]);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("an unloaded roster shows no outcome and keeps the save closed", () => {
