@@ -897,13 +897,11 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
   });
 
   it("offers promote on a volume row only while the novel stands in a series", async () => {
-    api.POST.mockResolvedValue(
-      reply.post(
-        "/api/knowledge/entities/{entity_id}/promote",
-        200,
-        entityRow({ id: "e1", name: MAYA.name, novel_id: null, series_id: SERIES_ID, scope: "series" }),
-      ),
-    );
+    api.POST.mockImplementation(strictReply(
+      reply.post("/api/knowledge/entities/{entity_id}/promote", 200,
+        entityRow({ id: "e1", name: MAYA.name, novel_id: null, series_id: SERIES_ID, scope: "series" })),
+      { params: { path: { entity_id: "e1" } }, body: undefined },
+    ));
     novelSeriesId = SERIES_ID;
     await renderDossiers();
     await selectCard(0);
@@ -915,6 +913,9 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
         true,
       ),
     );
+    expect(api.POST.mock.calls[0]![1].body).toBeUndefined();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("hides promote on a standalone novel", async () => {
@@ -927,16 +928,10 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
     entities = [CANON, OVERLAY, MAYA];
     relations = [];
     novelSeriesId = SERIES_ID;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override") {
-        return reply.post(
-          "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
-          201,
-          OVERLAY,
-        );
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(strictReply(
+      reply.post("/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override", 201, OVERLAY),
+      { params: { path: { novel_id: NOVEL_ID, canon_entity_id: CANON.id } }, body: {} },
+    ));
     await renderDossiers();
     await selectCard(0);
     fireEvent.click(await screen.findByTestId("dossier-customize"));
@@ -947,6 +942,9 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
         ([p]) => p === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
       ),
     ).toBe(true);
+    expect(api.POST.mock.calls[0]![1].body).toEqual({});
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
   });
 
   it("surfaces the demote 409 conflict with its blocker count", async () => {
