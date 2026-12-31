@@ -110,6 +110,11 @@ _CONFIGURE_CALL_RE = re.compile(r"\bconfigure\s*\(")
 _VI_SETCONFIG_CALL_RE = re.compile(r"\bvi\.setConfig\s*\(")
 _FRONTEND_NUMBER_RE = re.compile(r"\d[\d_]*(?:\.\d[\d_]*)?")
 _JS_IDENTIFIER_RE = re.compile(r"[A-Za-z_$][\w$]*")
+# S8705: every CLI/env value that could become a git argv value is validated
+# before any subprocess runs. Refs are safe ASCII revision names with no
+# leading dash, spaces or shell metacharacters; SHAs are full 40-hex ids.
+_SAFE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
 class BaselineError(ValueError):
@@ -744,11 +749,30 @@ def _is_ci(env: Mapping[str, str]) -> bool:
     return bool(env.get("GITHUB_ACTIONS") or env.get("CI"))
 
 
+def _validated_ref(value: str) -> str | None:
+    """Return value when it is a safe git ref name, else None (S8705)."""
+    if _SAFE_REF_RE.fullmatch(value):
+        return value
+    return None
+
+
+def _validated_sha(value: str) -> str | None:
+    """Return value when it is a full 40-hex commit id, else None (S8705)."""
+    if _COMMIT_SHA_RE.fullmatch(value):
+        return value
+    return None
+
+
 def _git_command(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str] | None:
     """Run a fixed-argv git command in root, or None when git is unavailable."""
     try:
         return subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
-            ["git", *args],  # noqa: S607  # git from PATH
+            [  # noqa: S607  # git from PATH
+                "git",
+                "--no-lazy-fetch",
+                "--no-replace-objects",
+                *args,
+            ],
             cwd=root,
             capture_output=True,
             text=True,
@@ -759,21 +783,35 @@ def _git_command(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess
 
 
 def _resolve_commit(root: Path, ref: str) -> str | None:
-    completed = _git_command(root, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+    validated_ref = _validated_ref(ref)
+    if validated_ref is None:
+        return None
+    completed = _git_command(
+        root,
+        [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            f"{validated_ref}^{{commit}}",
+        ],
+    )
     if completed is None or completed.returncode != 0:
         return None
-    sha = completed.stdout.strip()
-    return sha or None
+    return _validated_sha(completed.stdout.strip())
 
 
 def base_ref_candidates(env: Mapping[str, str]) -> list[str]:
-    """Candidate base refs in resolution order, deduplicated."""
+    """Candidate base refs in resolution order, deduplicated.
+
+    Malformed env hints are dropped before they can reach git.
+    """
     candidates: list[str] = []
-    base_ref = env.get("GITHUB_BASE_REF", "").strip()
-    if base_ref:
+    base_ref = _validated_ref(env.get("GITHUB_BASE_REF", ""))
+    if base_ref is not None:
         candidates.extend([f"origin/{base_ref}", base_ref])
-    base_sha = env.get("GITHUB_BASE_SHA", "").strip()
-    if base_sha:
+    base_sha = _validated_sha(env.get("GITHUB_BASE_SHA", ""))
+    if base_sha is not None:
         candidates.append(base_sha)
     candidates.extend(["origin/main", "narrare/main", "main"])
     unique: list[str] = []
@@ -786,10 +824,15 @@ def base_ref_candidates(env: Mapping[str, str]) -> list[str]:
 def _read_baseline_at_commit(
     root: Path, ref: str, sha: str, rel: str = BASELINE_REL_PATH
 ) -> TrustedBaseline:
-    completed = _git_command(root, ["show", f"{sha}:{rel}"])
+    validated_sha = _validated_sha(sha)
+    if validated_sha is None:
+        raise BaseRefError(f"resolved base revision {sha!r} is not a 40-hex commit id")
+    if rel != BASELINE_REL_PATH:
+        raise BaseRefError(f"unsupported baseline path {rel!r}")
+    completed = _git_command(root, ["show", "--end-of-options", f"{validated_sha}:{rel}"])
     if completed is None:
         raise BaseRefError("git is not available to read the trusted base baseline")
-    short_sha = sha[:12]
+    short_sha = validated_sha[:12]
     if completed.returncode != 0:
         detail = completed.stderr.strip() or "git show failed"
         raise BaseRefError(f"cannot read {rel} at base ref {ref!r} ({short_sha}): {detail}")
@@ -810,20 +853,28 @@ def resolve_base_baseline(
 ) -> TrustedBaseline | None:
     """Resolve the trusted baseline from the target branch in git.
 
-    An explicit base_ref must resolve to a commit and carry a readable,
-    valid baseline (BaseRefError otherwise). Without one, candidates are
-    tried in order and None is returned when none resolves to a commit.
+    An explicit base_ref must have a safe ref form, resolve to a commit and
+    carry a readable, valid baseline (BaseRefError otherwise). Without one,
+    safe candidates are tried in order and None is returned when none
+    resolves to a commit; malformed env hints are skipped before git.
     """
+    if rel != BASELINE_REL_PATH:
+        raise BaseRefError(f"unsupported baseline path {rel!r}")
     environ = os.environ if env is None else env
     if base_ref is not None:
-        candidate = base_ref.strip()
+        candidate = base_ref
         if not candidate:
             raise BaseRefError("--base-ref must not be empty")
+        if _validated_ref(candidate) is None:
+            raise BaseRefError(f"base ref {candidate!r} has an invalid form")
         sha = _resolve_commit(root, candidate)
         if sha is None:
             raise BaseRefError(f"base ref {candidate!r} does not resolve to a commit in {root}")
         return _read_baseline_at_commit(root, candidate, sha, rel)
-    for candidate in base_ref_candidates(environ):
+    for raw_candidate in base_ref_candidates(environ):
+        candidate = _validated_ref(raw_candidate)
+        if candidate is None:
+            continue
         sha = _resolve_commit(root, candidate)
         if sha is None:
             continue

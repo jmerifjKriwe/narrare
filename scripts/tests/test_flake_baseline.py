@@ -24,6 +24,7 @@ from scripts.flake_baseline import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -759,10 +760,14 @@ def test_cli_remote_ref_and_explicit_base_ref(
 
 
 def test_base_ref_candidates_order() -> None:
+    sha = "a" * 40
     assert flake_baseline.base_ref_candidates(
-        {"GITHUB_BASE_REF": "main", "GITHUB_BASE_SHA": "abc123"}
-    ) == ["origin/main", "main", "abc123", "narrare/main"]
+        {"GITHUB_BASE_REF": "main", "GITHUB_BASE_SHA": sha}
+    ) == ["origin/main", "main", sha, "narrare/main"]
     assert flake_baseline.base_ref_candidates({}) == ["origin/main", "narrare/main", "main"]
+    assert flake_baseline.base_ref_candidates(
+        {"GITHUB_BASE_REF": "-evil", "GITHUB_BASE_SHA": "abc123"}
+    ) == ["origin/main", "narrare/main", "main"]
 
 
 def test_unchanged_baseline_matches_scan_and_trusted_base(
@@ -975,3 +980,118 @@ def test_empty_base_ref_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixtur
 
     assert flake_baseline.main(["--base-ref", ""], root=tmp_path, path=baseline, env={}) == 1
     assert "must not be empty" in capsys.readouterr().err
+
+
+# --- S8705: CLI/env values are validated before any git subprocess ------------
+
+
+@pytest.mark.parametrize(
+    "bad_ref",
+    [
+        "-evil",
+        "--upload-pack=evil",
+        "main;rm -rf /",
+        "main extra",
+        "main\n",
+        "../evil",
+        "main@{0}",
+    ],
+)
+def test_malicious_explicit_base_ref_is_rejected_before_git(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    bad_ref: str,
+) -> None:
+    calls: list[list[str]] = []
+
+    def record_git(root: Path, args: Sequence[str]) -> None:
+        calls.append(list(args))
+
+    monkeypatch.setattr(flake_baseline, "_git_command", record_git)
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _write(tmp_path, TEST_REL, "import time\n\ntime.sleep(0.1)\n")
+    baseline = tmp_path / BASE_REL
+    _write(tmp_path, BASE_REL, render_baseline(counts))
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref=bad_ref, env={}) == 1
+    assert calls == []
+    assert "invalid form" in capsys.readouterr().err
+
+    # The CLI path rejects the same value without reaching git.
+    assert flake_baseline.main([f"--base-ref={bad_ref}"], root=tmp_path, path=baseline, env={}) == 1
+    assert calls == []
+    assert "invalid form" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"GITHUB_BASE_REF": "-evil"},
+        {"GITHUB_BASE_REF": "main;rm -rf /"},
+        {"GITHUB_BASE_REF": "main extra"},
+        {"GITHUB_BASE_SHA": "abc123"},
+        {"GITHUB_BASE_SHA": "a" * 39 + "z"},
+        {"GITHUB_BASE_SHA": "--upload-pack=evil"},
+    ],
+)
+def test_malicious_env_candidates_are_skipped_before_git(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_git(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        return subprocess.CompletedProcess(["git", *args], 0, "", "")
+
+    monkeypatch.setattr(flake_baseline, "_git_command", fake_git)
+
+    assert flake_baseline.resolve_base_baseline(tmp_path, env=env) is None
+    # Only the fixed default candidates reached git; the malformed env hint did not.
+    assert [args[-1] for args in calls] == [
+        "origin/main^{commit}",
+        "narrare/main^{commit}",
+        "main^{commit}",
+    ]
+
+
+def test_non_hex_rev_parse_output_never_reaches_git_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_git(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        if args[0] == "rev-parse":
+            return subprocess.CompletedProcess(["git", *args], 0, "z" * 40 + "\n", "")
+        return subprocess.CompletedProcess(["git", *args], 0, render_baseline({}), "")
+
+    monkeypatch.setattr(flake_baseline, "_git_command", fake_git)
+    with pytest.raises(flake_baseline.BaseRefError, match="does not resolve"):
+        flake_baseline.resolve_base_baseline(tmp_path, base_ref="main", env={})
+    assert [args[0] for args in calls] == ["rev-parse"]
+
+
+def test_unsupported_baseline_rel_and_bad_sha_are_rejected_before_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def record_git(root: Path, args: Sequence[str]) -> None:
+        calls.append(list(args))
+
+    monkeypatch.setattr(flake_baseline, "_git_command", record_git)
+
+    with pytest.raises(flake_baseline.BaseRefError, match="unsupported baseline path"):
+        flake_baseline.resolve_base_baseline(tmp_path, env={}, rel="../evil.json")
+    assert calls == []
+
+    def bad_resolve(root: Path, ref: str) -> str:
+        return "not-a-sha"
+
+    monkeypatch.setattr(flake_baseline, "_resolve_commit", bad_resolve)
+    with pytest.raises(flake_baseline.BaseRefError, match="40-hex"):
+        flake_baseline.resolve_base_baseline(tmp_path, base_ref="main", env={})
+    assert calls == []
