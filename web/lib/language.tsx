@@ -62,6 +62,7 @@ import {
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import {
   queryClient,
+  restoreLocaleSnapshot,
   settingsReadRow,
   settingsRow,
   themeStateVersion,
@@ -346,7 +347,7 @@ function landLocaleLayer(layer: LocaleLayer, { setupRequired = false } = {}): vo
 function revealLocaleFloor(): void {
   const floor = localeLayers[0];
   if (floor === undefined) return;
-  for (const entry of floor.moved) queryClient.setQueryData(entry.key, entry.prior);
+  for (const entry of floor.moved) restoreLocaleSnapshot(entry.key, entry.prior);
   applyLocale(floor.previous);
   restorePreSetupMirror(floor.priorMirror);
   localeLayers = [];
@@ -407,7 +408,7 @@ async function askLocaleFloorOnce(): Promise<void> {
 function revealLocaleLayer(backing: LocaleLayer): void {
   const index = layerIndex(backing);
   if (index < 0) return;
-  for (const entry of backing.moved) queryClient.setQueryData(entry.key, entry.patched);
+  for (const entry of backing.moved) restoreLocaleSnapshot(entry.key, entry.patched);
   applyLocale(backing.next);
   restorePreSetupMirror(backing.mirror);
   localeLayers = localeLayers.slice(0, index + 1);

@@ -34,6 +34,7 @@ import { LanguageChip, LanguageSwitcher, useLanguageChoice } from "./language";
 import { activeLocale, adoptServerLocale, applyLocale, chosenLocale, hydrateLocale, targetLocale, type Locale } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, useSettings, useSettingsQuery, useTheme } from "./query";
+import { adoptServerTheme, localThemeRevision } from "./theme";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
 import { apiMock, reply } from "./test/api";
 import { catalogText, de, merged, preloadCatalogs } from "./test/catalogs";
@@ -1005,6 +1006,18 @@ function ThemeToggleProbe() {
       make-dark
     </button>
   );
+}
+
+/** The boot's theme adoption, with the same stale-hydration guard the shell
+ *  uses — a restored stale cache row would repaint the document here. */
+function ThemeAdopter() {
+  const settings = useSettingsQuery();
+  useEffect(() => {
+    if (!settings.isSuccess) return;
+    const revision = localThemeRevision();
+    adoptServerTheme(settings.data.theme, revision);
+  }, [settings.data, settings.isSuccess]);
+  return null;
 }
 
 /** The unit harness has no shell, so this stands in for the boot's adoption:
@@ -2939,6 +2952,249 @@ describe("the floor's ask", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(queryClient.getQueryData<{ theme: string | null }>(["settings"])?.theme).toBe("dark");
     expect(queryClient.getQueryData<{ theme: string | null }>(["settings", "read"])?.theme).toBe("dark");
+    quiet.mockRestore();
+  });
+});
+
+// --- Theme choices survive the language layers' row restores ---------------
+
+describe("theme choices survive language layer restores", () => {
+  const row = (key: readonly unknown[]) =>
+    queryClient.getQueryData<{
+      locale: string | null;
+      theme: string | null;
+      author_name: string | null;
+      daily_goal_words: number | null;
+    }>(key);
+
+  it("a refused language write rolls back its locale without resurrecting the pre-click theme", async () => {
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
+    applyLocale("de");
+    let serverTheme: string | null = "light";
+    let holdAsk = false;
+    let releaseLocale!: () => void;
+    let releaseTheme!: () => void;
+    api.GET.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      if (holdAsk) {
+        // The failed write's floor ask stays out while the rollback's cache
+        // restore is inspected.
+        return new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>(() => {});
+      }
+      return reply.get(
+        "/api/settings",
+        200,
+        settings({
+          locale: storedLocale,
+          theme: serverTheme,
+          author_name: "H. Calder",
+          daily_goal_words: 500,
+        }),
+      );
+    });
+    api.PATCH.mockImplementation((path: string) => {
+      if (path === "/api/settings") {
+        return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
+          releaseLocale = () =>
+            resolve(
+              reply.patch("/api/settings", 422, {
+                detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+              }),
+            );
+        });
+      }
+      if (path === "/api/settings/theme") {
+        return new Promise<ReturnType<typeof reply.patch<"/api/settings/theme", 200>>>((resolve) => {
+          releaseTheme = () => resolve(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+        });
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <ThemeAdopter />
+          <ThemeToggleProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+    // The language write hangs; the layer's prior/patched snapshots hold light.
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
+    );
+    await waitFor(() => expect(row(["settings"])?.locale).toBe("en"));
+
+    // The theme choice lands while the language write is still pending.
+    fireEvent.click(screen.getByRole("button", { name: "make-dark" }));
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } }),
+    );
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(row(["settings"])?.theme).toBe("dark");
+    expect(row(["settings", "read"])?.theme).toBe("dark");
+
+    // The language write is refused: the floor rollback restores locale de but
+    // must keep the newer dark theme in both caches and on the document.
+    holdAsk = true;
+    await act(async () => {
+      releaseLocale();
+    });
+    await waitFor(() => expect(activeLocale()).toBe("de"));
+    await act(async () => {});
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(row(["settings"])).toMatchObject({
+      locale: "de",
+      theme: "dark",
+      author_name: "H. Calder",
+      daily_goal_words: 500,
+    });
+    expect(row(["settings", "read"])).toMatchObject({
+      locale: "de",
+      theme: "dark",
+      author_name: "H. Calder",
+      daily_goal_words: 500,
+    });
+
+    // The theme write then lands without losing the choice.
+    serverTheme = "dark";
+    await act(async () => {
+      releaseTheme();
+    });
+    await waitFor(() => expect(row(["settings"])?.theme).toBe("dark"));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("revealing an earlier locale layer keeps the newer theme and current other fields", async () => {
+    setUp = true;
+    storedLocale = "de";
+    resetCatalogs();
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
+    applyLocale("de");
+    api.GET.mockImplementation(async (path: string) => {
+      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+      return reply.get(
+        "/api/settings",
+        200,
+        settings({
+          locale: storedLocale,
+          theme: "light",
+          author_name: "H. Calder",
+          daily_goal_words: 500,
+        }),
+      );
+    });
+    // The earlier language write and the theme write both stay pending; the
+    // theme snapshot in A's layer still carries the pre-click light theme.
+    let releaseLocale!: () => void;
+    let releaseTheme!: () => void;
+    api.PATCH.mockImplementation((path: string) => {
+      if (path === "/api/settings") {
+        return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>((resolve) => {
+          releaseLocale = () =>
+            resolve(
+              reply.patch(
+                "/api/settings",
+                200,
+                settings({
+                  locale: "en",
+                  theme: "dark",
+                  author_name: "Fresh Author",
+                  daily_goal_words: 500,
+                }),
+              ),
+            );
+        });
+      }
+      if (path === "/api/settings/theme") {
+        return new Promise<ReturnType<typeof reply.patch<"/api/settings/theme", 200>>>((resolve) => {
+          releaseTheme = () => resolve(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+        });
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    catalogLoaders.fr = async () => {
+      throw new Error("chunk");
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <SaveSurfaceProbe />
+          <ThemeAdopter />
+          <ThemeToggleProbe />
+          <LanguageSwitcher variant="welcome" />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
+    await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+    // Layer A: English, write pending; its snapshots captured light.
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
+    );
+    await waitFor(() => expect(row(["settings"])?.locale).toBe("en"));
+
+    // A newer theme and a newer non-theme field land after A's snapshots.
+    fireEvent.click(screen.getByRole("button", { name: "make-dark" }));
+    await waitFor(() =>
+      expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } }),
+    );
+    await act(async () => {
+      queryClient.setQueryData<Record<string, unknown>>(["settings"], (current) => ({
+        ...current,
+        author_name: "Fresh Author",
+      }));
+      queryClient.setQueryData<Record<string, unknown>>(["settings", "read"], (current) => ({
+        ...current,
+        author_name: "Fresh Author",
+      }));
+    });
+
+    // Layer B: French fails to load; the unwind reveals A through its patched
+    // snapshots, which must restore only locale en and keep dark/Fresh Author.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Français" }));
+    });
+    await act(async () => {});
+    expect(activeLocale()).toBe("en");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(row(["settings"])).toMatchObject({
+      locale: "en",
+      theme: "dark",
+      author_name: "Fresh Author",
+      daily_goal_words: 500,
+    });
+    expect(row(["settings", "read"])).toMatchObject({
+      locale: "en",
+      theme: "dark",
+      author_name: "Fresh Author",
+      daily_goal_words: 500,
+    });
+    // Settle both held writes so the module's shared write chain is free for
+    // the next case.
+    await act(async () => {
+      releaseLocale();
+      releaseTheme();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     quiet.mockRestore();
   });
 });

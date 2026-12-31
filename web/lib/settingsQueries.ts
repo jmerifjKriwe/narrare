@@ -234,6 +234,32 @@ registerCatalogReset(() => {
 });
 
 
+/**
+ * Restore a language layer's row snapshot without letting its stale theme
+ * overwrite a newer choice. The live cache row keeps every non-locale field
+ * (including its pending/confirmed theme authority); only the locale comes
+ * from the snapshot. If no row stands, the snapshot is rebuilt with the
+ * current theme authority rather than its captured theme.
+ */
+export function restoreLocaleSnapshot(key: readonly unknown[], snapshot: unknown): void {
+  if (typeof snapshot !== "object" || snapshot === null) return;
+  const row = snapshot as { locale?: string | null; theme?: string | null } & Record<string, unknown>;
+  const current = queryClient.getQueryData<Record<string, unknown>>(key);
+  if (current !== undefined) {
+    queryClient.setQueryData(key, { ...current, locale: row.locale ?? null });
+    return;
+  }
+  const pending = pendingThemeChoice();
+  const theme =
+    pending !== undefined
+      ? pending
+      : confirmedThemeKnown
+        ? confirmedTheme
+        : (row.theme ?? null);
+  queryClient.setQueryData(key, { ...row, theme });
+}
+
+
 /** The tolerant read's success shape, from any settings payload. */
 export function settingsRow(
   data: SettingsPayload | undefined,
