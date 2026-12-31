@@ -33,7 +33,7 @@ import {
   useTimelineEvents,
   useUpdateTimelineEvent,
 } from "./planningQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 
 const api = apiMock();
 
@@ -126,7 +126,19 @@ describe("the planning reads", () => {
 
   it("a settled create invalidates the timeline key the page reads", async () => {
     api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
-    api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: {
+          title: "Der Große Bruch",
+          description: "",
+          chapter_id: null,
+          position: 1,
+          date_label: "2278",
+          character_names: ["Maya Chen"],
+        },
+      }),
+    );
     const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
     await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
     list.unmount();
@@ -144,8 +156,11 @@ describe("the planning reads", () => {
   });
 
   it("the edit carries only the dirtied fields — a null clears, an absent field stays", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT),
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT), {
+        params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+        body: { title: "Der Große Bruch (korrigiert)", chapter_id: null },
+      }),
     );
     api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
@@ -166,10 +181,16 @@ describe("the planning reads", () => {
   });
 
   it("a refused 422 carries its detail across the mutation boundary", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 422, {
-        detail: "title must not be blank",
-      }),
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 422, {
+          detail: "title must not be blank",
+        }),
+        {
+          params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+          body: { title: "  " },
+        },
+      ),
     );
     api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
@@ -177,6 +198,8 @@ describe("the planning reads", () => {
       edit.result.current.mutateAsync({ eventId: "ev1", changes: { title: "  " } }),
     ).rejects.toThrow();
     await waitFor(() => expect(edit.result.current.error).not.toBeNull());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     const thrown = edit.result.current.error;
     expect(thrown).toBeInstanceOf(ApiError);
     expect((thrown as ApiError).code).toBeNull();
@@ -185,8 +208,13 @@ describe("the planning reads", () => {
   });
 
   it("the delete asks the 204 route and settles the list key on failure too", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined),
+        {
+          params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+        },
+      ),
     );
     api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
     const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
