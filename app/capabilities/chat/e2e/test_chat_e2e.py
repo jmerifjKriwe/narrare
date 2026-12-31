@@ -2,10 +2,9 @@
 
 import json
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -14,9 +13,13 @@ from app.kernel.db.migrate import head_revision
 from app.kernel.embeddings.fake import WIDTH as FAKE_EMBEDDING_WIDTH
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH, WEB_URL, Stack
 from app.kernel.testing.streams import event_names
 from app.kernel.testing.vendor import chat_vendor
+
+if TYPE_CHECKING:
+    import httpx
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(120)]
 
@@ -47,7 +50,7 @@ def test_the_image_shell_retrieves_and_streams_a_sourced_answer(
     passage = f"Der Leuchtturmwärter zählte {token} Boote im Hafen."
     question = f"Wo zählte der Leuchtturmwärter die {token} Boote?"
 
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         if ATTACH:
             shell = client.get("/")
             assert shell.status_code == 200
@@ -158,7 +161,7 @@ def test_an_over_budget_ask_answers_budget_refused_and_books_nothing(
     limited_model_id: str | None = None
     previous: dict[str, Any] | None = None
     assigned = False
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         try:
             normal_provider = client.post(
                 "/api/settings/providers",
@@ -279,7 +282,7 @@ def _assign_chat_to_standin(
     base_url: str, *, request_timeout: float | None = None
 ) -> tuple[str, str]:
     """Point chat.ask at the local stand-in, keeping a fake default for other tasks."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         models = client.get("/api/settings/models")
         models.raise_for_status()
         if not models.json():
@@ -324,7 +327,7 @@ def _assign_chat_to_standin(
 
 
 def _drop_standin(model_id: str, provider_id: str) -> None:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         cleared = client.put("/api/settings/assignments/chat.ask", json={"profile_id": None})
         assert cleared.status_code == 200, cleared.text
         deleted_model = client.delete(f"/api/settings/models/{model_id}")
@@ -334,7 +337,7 @@ def _drop_standin(model_id: str, provider_id: str) -> None:
 
 
 def _ask_with_passage(question: str, passage: str, token: str) -> httpx.Response:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         upload = client.post(
             "/api/knowledge/documents",
             files={"file": (f"Standin-{token}.md", passage.encode(), "text/plain")},

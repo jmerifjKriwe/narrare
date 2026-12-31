@@ -29,14 +29,14 @@ suite's one-key-per-module shape is the pattern this follows; its bare
 from collections.abc import Iterator  # noqa: TC003
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, acquire_stack
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH, WEB_URL, acquire_stack
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -109,17 +109,12 @@ def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple
     return _shared_rows(DATABASE, statement, params)
 
 
-def _api() -> httpx.Client:
-    """One client per call against this worker's stack — nothing to leak."""
-    return httpx.Client(base_url=API_URL, timeout=30.0)
-
-
 def _bind_without_ai(title: str) -> str:
     """The one POST the wizard's acknowledged „Weiter" leads to: the answers
     ride with ``ai_disabled`` and no connection — the state the card faces
     need. The browser walk that reaches this POST is the red-probe test's
     subject in ``test_no_ai_e2e.py``."""
-    with _api() as client:
+    with api_client() as client:
         response = client.post("/api/setup", json={"novel_title": title, "ai_disabled": True})
         assert response.status_code == 201, response.text
         result = response.json()
@@ -129,7 +124,7 @@ def _bind_without_ai(title: str) -> str:
 
 def _patch_theme(theme: str) -> None:
     """The settings row's theme — the shell adopts it at boot (dark face)."""
-    with _api() as client:
+    with api_client() as client:
         response = client.patch("/api/settings/theme", json={"theme": theme})
     response.raise_for_status()
 
@@ -180,7 +175,7 @@ def test_the_diagnose_card_switches_ai_on_at_once_and_off_through_the_dialog(
     expect(card.get_by_role("switch", name=SWITCH_OFF)).to_have_attribute("aria-checked", "true")
     # The card swap re-mounted the row; the keyboard keeps its place.
     expect(card.get_by_role("switch", name=SWITCH_OFF)).to_be_focused()
-    with _api() as client:
+    with api_client() as client:
         driver = client.get("/api/settings/driver")
         assert driver.status_code == 200, driver.text
         assert driver.json()["kind"] == "unconfigured"
