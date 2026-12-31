@@ -363,7 +363,8 @@ jobs:
   #   green — a docs-only pull request: `lint-types` ran only its docs gate
   #           and succeeded, every heavy job (`tests`, `frontend`, `build`,
   #           `video-check`, `workflow-lint`, `dependency-review`,
-  #           `e2e-suites`) is skipped, and the handoff named no capability.
+  #           `e2e-suites`, `sonar`) is skipped, and the handoff named no
+  #           capability.
   #           Any of those that ran, a skipped `lint-types`, or a non-empty
   #           capability list reddens this job.
   # `always()`: the hole this closes is a skipped job — a failed `needs`
@@ -438,10 +439,10 @@ jobs:
           # A docs-only pull request skips the heavy jobs by design: the lint
           # job still runs, but only its docs gate, so the static checks are
           # green while `tests`, `frontend`, `build`, `video-check`,
-          # `workflow-lint`, `dependency-review` and the e2e matrix are
-          # skipped. Each of those skips is owed; anything that ran instead,
-          # a skipped lint job, or a capability the handoff should not have
-          # named is a broken handoff and reddens this job.
+          # `workflow-lint`, `dependency-review`, the e2e matrix and
+          # `sonar` are skipped. Each of those skips is owed; anything that ran
+          # instead, a skipped lint job, or a capability the handoff should
+          # not have named is a broken handoff and reddens this job.
           if [ "$DOCS_ONLY" = true ]; then
             if [ "$LINT_TYPES" != success ]; then
               echo "::error::lint-types ended $LINT_TYPES; docs-only owes the static checks"
@@ -511,8 +512,8 @@ jobs:
             [ "$PR_FORK" != true ] &&
             [ "$SONAR" != success ]; then
             if [ "$SONAR" = skipped ]; then
-              echo "::error::sonar ended skipped; only the job's own exceptions may skip it"
-              note "sonar=$SONAR (skipped is a failure unless its if skips it)"
+              echo "::error::sonar ended skipped; the scan is red when owed, including when a needed job failed or was skipped"
+              note "sonar=$SONAR (skipped is red unless its if skips it)"
             else
               echo "::error::sonar ended $SONAR; the quality gate must pass"
               note "sonar=$SONAR"

@@ -507,6 +507,27 @@ def test_ci_required_judges_the_sonar_job_result() -> None:
     assert step["env"]["PR_FORK"] == "${{ github.event.pull_request.head.repo.fork }}"
 
 
+def test_ci_required_sonar_guards_mirror_the_sonar_job_if() -> None:
+    """The verdict's skip exceptions are the scan job's own `if` conditions."""
+    workflow = _load_yaml(CI)
+    condition = str(workflow["jobs"]["sonar"]["if"])
+    step = _steps(workflow["jobs"]["ci-required"])[0]
+    env = step["env"]
+    script = str(step["run"])
+
+    assert "needs.changes.outputs.release_pr != 'true'" in condition
+    assert env["RELEASE_PR"] == "${{ needs.changes.outputs.release_pr }}"
+    assert '[ "$RELEASE_PR" != true ]' in script
+
+    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in condition
+    assert env["PR_AUTHOR"] == "${{ github.event.pull_request.user.login }}"
+    assert "[ \"$PR_AUTHOR\" != 'dependabot[bot]' ]" in script
+
+    assert "github.event.pull_request.head.repo.fork != true" in condition
+    assert env["PR_FORK"] == "${{ github.event.pull_request.head.repo.fork }}"
+    assert '[ "$PR_FORK" != true ]' in script
+
+
 @pytest.mark.parametrize(
     "gate",
     [
