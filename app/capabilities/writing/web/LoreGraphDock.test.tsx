@@ -25,7 +25,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -43,12 +43,18 @@ import type {
 } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en } from "@shell/lib/test/catalogs";
 
 import { LoreGraphDock } from "./LoreGraphDock";
 
 const api = apiMock();
+
+async function returnedStatus(mock: Mock, index = 0): Promise<number> {
+  const result = mock.mock.results[index];
+  expect(result?.type).toBe("return");
+  return ((await result!.value) as { response: Response }).response.status;
+}
 
 const NOVEL_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -103,6 +109,15 @@ let failEntities = false;
 let failRelations = false;
 
 const SCENE_ID = "22222222-2222-2222-2222-222222222222";
+
+const ATTACH_EXPECTATION = {
+  params: { path: { scene_id: SCENE_ID } },
+  body: { chunk_id: "chunk-2" },
+};
+
+const DETACH_EXPECTATION = {
+  params: { path: { scene_id: SCENE_ID, passage_id: "sp-1" } },
+};
 
 function chapterRow(overrides: Partial<Chapter> = {}): Chapter {
   return {
@@ -195,6 +210,7 @@ let failSearch = false;
 let documentQueue: KnowledgeDocument[];
 let chunkQueue: Chunk[];
 let searchHits: Hit[];
+let expectedSearchQuery: string | null = null;
 
 /** The wire facts a POST attach resolves a chunk id against: its document
  *  and text, so the mock builds the attached row the way the server would. */
@@ -294,6 +310,7 @@ beforeEach(() => {
   documentQueue = [documentRow()];
   chunkQueue = [chunkRow(), chunkRow({ id: "chunk-2", position: 1, text: "Das Signal antwortet im selben Takt wie die Gezeiten." })];
   searchHits = [];
+  expectedSearchQuery = null;
   api.GET.mockImplementation(
     async (
       path: string,
@@ -364,9 +381,13 @@ beforeEach(() => {
       },
     ) => {
       if (path === "/api/knowledge/search") {
-        return failSearch
-          ? reply.post(path, 500, undefined)
-          : reply.post(path, 200, searchHits);
+        if (expectedSearchQuery === null) throw new Error(`unexpected search POST: ${path}`);
+        const answer = failSearch
+          ? reply.post("/api/knowledge/search", 500, undefined)
+          : reply.post("/api/knowledge/search", 200, searchHits);
+        return strictReply(answer, {
+          body: { query: expectedSearchQuery, limit: 5 },
+        })(path, init);
       }
       if (path === "/api/writing/scenes/{scene_id}/passages") {
         const sceneId = init?.params?.path?.scene_id ?? SCENE_ID;
@@ -376,9 +397,12 @@ beforeEach(() => {
             (passage) => passage.chunk_id === chunkId && passage.scene_id === sceneId,
           )
         ) {
-          return reply.post(path, 409, {
-            detail: "this passage is already attached to this scene",
-          });
+          return strictReply(
+            reply.post("/api/writing/scenes/{scene_id}/passages", 409, {
+              detail: "this passage is already attached to this scene",
+            }),
+            ATTACH_EXPECTATION,
+          )(path, init);
         }
         seedChunkMeta();
         const meta = chunkMeta.get(chunkId);
@@ -393,8 +417,10 @@ beforeEach(() => {
           position: passageQueue.length,
           included: true,
         };
+        const answer = reply.post("/api/writing/scenes/{scene_id}/passages", 201, row);
+        const validated = strictReply(answer, ATTACH_EXPECTATION)(path, init);
         passageQueue = [...passageQueue, row];
-        return reply.post(path, 201, row);
+        return validated;
       }
       throw new Error(`unexpected POST: ${path}`);
     },
@@ -406,8 +432,14 @@ beforeEach(() => {
     ) => {
       if (path === "/api/writing/scenes/{scene_id}/passages/{passage_id}") {
         const passageId = init?.params?.path?.passage_id ?? "";
+        const answer = reply.delete(
+          "/api/writing/scenes/{scene_id}/passages/{passage_id}",
+          204,
+          undefined,
+        );
+        const validated = strictReply(answer, DETACH_EXPECTATION)(path, init);
         passageQueue = passageQueue.filter((passage) => passage.id !== passageId);
-        return reply.delete(path, 204, undefined);
+        return validated;
       }
       throw new Error(`unexpected DELETE: ${path}`);
     },
@@ -936,6 +968,7 @@ describe("the passage picker attaches from search and from browse", () => {
   it("typing in the search attaches the clicked hit — POST body names the chunk", async () => {
     passageQueue = [];
     searchHits = [hitRow()];
+    expectedSearchQuery = "Gezeiten";
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
@@ -962,6 +995,12 @@ describe("the passage picker attaches from search and from browse", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const chip = await within(contexts).findByTestId("lore-passage-chip");
     expect(chip.textContent).toContain("Field Notes");
+    const searchIndex = api.POST.mock.calls.findIndex(([p]) => p === "/api/knowledge/search");
+    expect(api.POST.mock.calls[searchIndex]![1].body).toEqual({ query: "Gezeiten", limit: 5 });
+    const attachIndex = api.POST.mock.calls.findIndex(
+      ([p]) => p === "/api/writing/scenes/{scene_id}/passages",
+    );
+    expect(await returnedStatus(api.POST, attachIndex)).toBe(201);
   });
 
   it("the browse path selects a document, lists its chunks, and attaches one", async () => {
@@ -996,11 +1035,16 @@ describe("the passage picker attaches from search and from browse", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await within(contexts).findByTestId("lore-passage-chip")).toBeTruthy();
+    const attachIndex = api.POST.mock.calls.findIndex(
+      ([p]) => p === "/api/writing/scenes/{scene_id}/passages",
+    );
+    expect(await returnedStatus(api.POST, attachIndex)).toBe(201);
   });
 
   it("an already-attached passage is marked and not attachable again — in search and in browse", async () => {
     passageQueue = [passageRow()];
     searchHits = [hitRow({ chunk_id: "chunk-1", text: "Ein langer Abschnitt über das Signal der Forschungsstation." })];
+    expectedSearchQuery = "Signal";
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
@@ -1030,11 +1074,15 @@ describe("the passage picker attaches from search and from browse", () => {
       (call) => call[0] === "/api/writing/scenes/{scene_id}/passages",
     );
     expect(attachCalls).toHaveLength(0);
+    const searchCalls = api.POST.mock.calls.filter(([p]) => p === "/api/knowledge/search");
+    expect(searchCalls).toHaveLength(1);
+    expect(searchCalls[0]![1].body).toEqual({ query: "Signal", limit: 5 });
   });
 
   it("a failing search shows the generic passage failure copy, not the graph sentence", async () => {
     failSearch = true;
     passageQueue = [];
+    expectedSearchQuery = "Gezeiten";
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
@@ -1048,11 +1096,14 @@ describe("the passage picker attaches from search and from browse", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "writing.loreDock.passageFailed"));
     expect(alert.textContent).not.toContain(catalogText(de, "writing.loreDock.failed"));
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ query: "Gezeiten", limit: 5 });
+    expect(await returnedStatus(api.POST, 0)).toBe(500);
   });
 
   it("a fresh 409 marks the row already-attached instead of crying outage", async () => {
     passageQueue = [];
     searchHits = [hitRow()];
+    expectedSearchQuery = "Gezeiten";
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
@@ -1071,10 +1122,13 @@ describe("the passage picker attaches from search and from browse", () => {
     });
     expect(hitAttach.hasAttribute("disabled")).toBe(false);
     // The server names the duplicate the card had not seen yet.
-    api.POST.mockResolvedValueOnce(
-      reply.post("/api/writing/scenes/{scene_id}/passages", 409, {
-        detail: "this passage is already attached to this scene",
-      }),
+    api.POST.mockImplementationOnce(
+      strictReply(
+        reply.post("/api/writing/scenes/{scene_id}/passages", 409, {
+          detail: "this passage is already attached to this scene",
+        }),
+        ATTACH_EXPECTATION,
+      ),
     );
     fireEvent.click(hitAttach);
     await waitFor(() =>
@@ -1091,6 +1145,13 @@ describe("the passage picker attaches from search and from browse", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(within(dialog).queryByRole("alert")).toBeNull();
     expect(within(dialog).queryByText(catalogText(de, "writing.loreDock.passageFailed"))).toBeNull();
+    const searchIndex = api.POST.mock.calls.findIndex(([p]) => p === "/api/knowledge/search");
+    expect(api.POST.mock.calls[searchIndex]![1].body).toEqual({ query: "Gezeiten", limit: 5 });
+    const attachIndex = api.POST.mock.calls.findIndex(
+      ([p]) => p === "/api/writing/scenes/{scene_id}/passages",
+    );
+    expect(api.POST.mock.calls[attachIndex]![1].body).toEqual({ chunk_id: "chunk-2" });
+    expect(await returnedStatus(api.POST, attachIndex)).toBe(409);
   });
 });
 
@@ -1142,6 +1203,8 @@ describe("the detach confirm removes only the link", () => {
     await waitFor(() =>
       expect(within(contexts).queryByTestId("lore-passage-chip")).toBeNull(),
     );
+    expect(api.DELETE.mock.calls[0]![1].body).toBeUndefined();
+    expect(await returnedStatus(api.DELETE, 0)).toBe(204);
   });
 
   it("focus lands on the safe answer — the cancel button", async () => {
