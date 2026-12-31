@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -26,7 +25,7 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.interchange import ChapterFile, NovelArchive, serialize_archive, zip_bytes
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -39,26 +38,22 @@ AUTOSAVE_B = "Autosave B erster Absatz.\n\nZweiter Absatz für die Rettung."
 SCENE_C = "Szene C erster Absatz.\n\nZweiter Absatz der zweiten Szene."
 
 
-def _client() -> httpx.Client:
-    return httpx.Client(base_url=API_URL, timeout=30.0)
-
-
 def _versions(scene_id: str) -> list[dict[str, Any]]:
-    with _client() as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}/versions")
     response.raise_for_status()
     return response.json()
 
 
 def _chapter_scenes(chapter_id: str) -> list[dict[str, Any]]:
-    with _client() as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/chapters/{chapter_id}/scenes")
     response.raise_for_status()
     return response.json()
 
 
 def _displaced(novel_id: str) -> list[dict[str, Any]]:
-    with _client() as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/novels/{novel_id}/displaced-scenes")
     response.raise_for_status()
     return response.json()
@@ -84,7 +79,7 @@ def _replace_chapter(novel_id: str, chapter_id: str) -> None:
         ],
         entities=[],
     )
-    with _client() as client:
+    with api_client() as client:
         response = client.post(
             "/api/writing/novels/import",
             data={"novel_id": novel_id},
