@@ -31,7 +31,7 @@ import { useTranslation } from "../lib/i18n";
 import { LanguageSwitcher, useLanguageChoice } from "../lib/language";
 import { activeLocale, applyLocale, chosenLocale, subscribeLocale } from "../lib/locale";
 import { readPreSetupLocale, storePreSetupLocale } from "../lib/preSetupLocale";
-import { queryClient, useSettings } from "../lib/query";
+import { queryClient, useSettings, useTheme } from "../lib/query";
 import { apiMock, reply } from "../lib/test/api";
 import { catalogText, de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
 import { settings } from "../lib/test/fixtures";
@@ -108,6 +108,22 @@ const follow = createRoute({
   component: FollowProbe,
 });
 
+/** The appearance seam's optimistic choice, under the real boot. */
+function ThemeProbe() {
+  const { setTheme } = useTheme();
+  return (
+    <button type="button" onClick={() => void setTheme("dark")}>
+      make-dark
+    </button>
+  );
+}
+
+const themeProbe = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/theme",
+  component: ThemeProbe,
+});
+
 /** The switcher beside the settings page's strict read: the ruling's case
  *  needs both cache entries to hold the boot's row. */
 function StrictProbe() {
@@ -148,6 +164,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute("data-theme");
   queryClient.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
@@ -1207,4 +1224,176 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
   expect(activeLocale()).toBe("en");
   expect(document.documentElement.lang).toBe("en");
   expect(readPreSetupLocale()).toBeNull();
+});
+
+it("a normal boot adopts the server's stored theme once the catalog is ready", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: "dark" }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+
+  renderTree([home], "/nowhere");
+  expect(await screen.findByRole("heading", { name: catalogText(merged.de, "shell.notFound") })).toBeTruthy();
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+});
+
+it("an optimistic theme choice survives a stale boot hydration landing after it", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let localeRow: string | null = "de";
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: localeRow, theme: "light" }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  // The write stays open so the assertion sees the boot's stale hydration
+  // alone, not a landed refetch that would confirm the new row.
+  api.PATCH.mockImplementation((path: string) => {
+    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    return new Promise(() => {});
+  });
+
+  let releaseFr!: () => void;
+  let startedFr!: () => void;
+  const frGate = new Promise<void>((resolve) => {
+    releaseFr = resolve;
+  });
+  const frStarted = new Promise<void>((resolve) => {
+    startedFr = resolve;
+  });
+  const realFr = catalogLoaders.fr;
+  catalogLoaders.fr = async () => {
+    startedFr();
+    await frGate;
+    return realFr();
+  };
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+  // The row turns to French while its catalog is still out; the boot effect
+  // waits on that hydration with the old `light` row in its closure.
+  localeRow = "fr";
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: ["settings"] });
+  });
+  await act(async () => {
+    await frStarted;
+  });
+
+  // The reader chooses dark optimistically while the hydration is in flight.
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
+
+  // The delayed hydration settles; the stale row must not overwrite the
+  // choice that landed meanwhile.
+  await act(async () => {
+    releaseFr();
+  });
+  await waitFor(() => expect(document.documentElement.lang).toBe("fr"));
+  await act(async () => {});
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  // The optimistic cache patch in useTheme also keeps this scenario green on
+  // its own; the revision guard is pinned in isolation in theme.test.ts.
+});
+
+it("a settings refetch carrying the old theme during a pending write keeps the optimistic choice", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let serverTheme: string | null = "light";
+  let authorName: string | null = null;
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: serverTheme, author_name: authorName }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  let settle!: (value: unknown) => void;
+  api.PATCH.mockImplementation((path: string) => {
+    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    return new Promise((resolve) => {
+      settle = resolve;
+    });
+  });
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  // A write elsewhere refetches the row while the theme PATCH is still out:
+  // the server answers the old theme, while the unrelated author field updates.
+  authorName = "Fresh Author";
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["settings"] });
+  });
+  expect(
+    queryClient.getQueryData<{ author_name: string | null }>(["settings"])?.author_name,
+  ).toBe("Fresh Author");
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  serverTheme = "dark";
+  await act(async () => {
+    settle(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+  });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+});
+
+it("a refused pending theme write after a stale settings refetch restores the confirmed theme", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let authorName: string | null = null;
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: "light", author_name: authorName }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  let settle!: (value: unknown) => void;
+  api.PATCH.mockImplementation((path: string) => {
+    if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    return new Promise((resolve) => {
+      settle = resolve;
+    });
+  });
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  authorName = "Fresh Author";
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["settings"] });
+  });
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  await act(async () => {
+    settle(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+  });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  expect(
+    queryClient.getQueryData<{ author_name: string | null; theme: string | null }>(["settings"]),
+  ).toMatchObject({ author_name: "Fresh Author", theme: "light" });
 });

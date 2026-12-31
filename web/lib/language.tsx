@@ -60,7 +60,14 @@ import {
   type Locale,
 } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
-import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
+import {
+  queryClient,
+  restoreLocaleSnapshot,
+  settingsReadRow,
+  settingsRow,
+  themeStateVersion,
+  type SettingsPayload,
+} from "./query";
 import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
 import { Menu, type MenuEntry } from "../ui/menu";
@@ -340,7 +347,7 @@ function landLocaleLayer(layer: LocaleLayer, { setupRequired = false } = {}): vo
 function revealLocaleFloor(): void {
   const floor = localeLayers[0];
   if (floor === undefined) return;
-  for (const entry of floor.moved) queryClient.setQueryData(entry.key, entry.prior);
+  for (const entry of floor.moved) restoreLocaleSnapshot(entry.key, entry.prior);
   applyLocale(floor.previous);
   restorePreSetupMirror(floor.priorMirror);
   localeLayers = [];
@@ -370,6 +377,7 @@ async function askLocaleFloorOnce(): Promise<void> {
     key,
     count: queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
   }));
+  const sinceThemeVersion = themeStateVersion();
   let response: Response;
   let data: SettingsPayload | undefined;
   try {
@@ -390,8 +398,8 @@ async function askLocaleFloorOnce(): Promise<void> {
   // Each entry in the shape its own query function answers with — the same
   // shapers those functions use, so a field added to the row cannot be
   // silently missing here.
-  queryClient.setQueryData(["settings"], settingsRow(data));
-  queryClient.setQueryData(["settings", "read"], settingsReadRow(data));
+  queryClient.setQueryData(["settings"], settingsRow(data, sinceThemeVersion));
+  queryClient.setQueryData(["settings", "read"], settingsReadRow(data, sinceThemeVersion));
 }
 
 /** The newest layer a write backs: its rows, its language, its mirror. Every
@@ -400,7 +408,7 @@ async function askLocaleFloorOnce(): Promise<void> {
 function revealLocaleLayer(backing: LocaleLayer): void {
   const index = layerIndex(backing);
   if (index < 0) return;
-  for (const entry of backing.moved) queryClient.setQueryData(entry.key, entry.patched);
+  for (const entry of backing.moved) restoreLocaleSnapshot(entry.key, entry.patched);
   applyLocale(backing.next);
   restorePreSetupMirror(backing.mirror);
   localeLayers = localeLayers.slice(0, index + 1);
