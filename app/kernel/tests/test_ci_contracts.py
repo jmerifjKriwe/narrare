@@ -398,6 +398,9 @@ def _run_ci_required(
     build: str = "success",
     video_check: str = "success",
     workflow_lint: str = "success",
+    sonar: str = "success",
+    pr_author: str = "",
+    pr_fork: str = "",
 ) -> subprocess.CompletedProcess[str]:
     step = _steps(_load_yaml(CI)["jobs"]["ci-required"])[0]
     env = {
@@ -415,6 +418,9 @@ def _run_ci_required(
         "EVENT": event,
         "DEPENDENCY_REVIEW": dependency_review,
         "DOCS_ONLY": docs_only,
+        "SONAR": sonar,
+        "PR_AUTHOR": pr_author,
+        "PR_FORK": pr_fork,
     }
     return _run_step(str(step["run"]), env=env, cwd=ROOT)
 
@@ -431,6 +437,7 @@ def _docs_only(**overrides: str) -> dict[str, str]:
         "dependency_review": "skipped",
         "capabilities": "[]",
         "suites": "skipped",
+        "sonar": "skipped",
     }
     values.update(overrides)
     return values
@@ -439,6 +446,86 @@ def _docs_only(**overrides: str) -> dict[str, str]:
 def test_docs_only_accepts_the_heavy_skips() -> None:
     completed = _run_ci_required(**_docs_only())
     assert completed.returncode == 0, completed.stdout
+
+
+def test_docs_only_accepts_the_sonar_skip() -> None:
+    """Docs-only passes even though the skipped needs cascade into sonar."""
+    completed = _run_ci_required(**_docs_only(sonar="skipped"))
+    assert completed.returncode == 0, completed.stdout
+
+
+def test_release_pr_accepts_the_sonar_skip() -> None:
+    """A release PR skips sonar by its if; the release gates live elsewhere."""
+    completed = _run_ci_required(
+        release_pr="true",
+        docs_only="false",
+        capabilities="[]",
+        lint_types="skipped",
+        tests="skipped",
+        frontend="skipped",
+        build="skipped",
+        video_check="skipped",
+        workflow_lint="skipped",
+        suites="skipped",
+        sonar="skipped",
+        dependency_review="success",
+    )
+    assert completed.returncode == 0, completed.stdout
+
+
+@pytest.mark.parametrize(
+    "exception",
+    [
+        pytest.param({"pr_author": "dependabot[bot]"}, id="dependabot-authored-pr"),
+        pytest.param({"pr_fork": "true"}, id="fork-pr"),
+    ],
+)
+def test_sonar_skip_is_owed_for_the_job_if_exceptions(exception: dict[str, str]) -> None:
+    completed = _run_ci_required(docs_only="false", sonar="skipped", **exception)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_a_failed_sonar_quality_gate_reddens_ci_required() -> None:
+    completed = _run_ci_required(docs_only="false", sonar="failure")
+    assert completed.returncode == 1, completed.stdout
+    assert "sonar=failure" in completed.stdout
+
+
+def test_sonar_skipped_without_an_if_exception_reddens_ci_required() -> None:
+    completed = _run_ci_required(docs_only="false", sonar="skipped")
+    assert completed.returncode == 1, completed.stdout
+    assert "sonar=skipped" in completed.stdout
+
+
+def test_ci_required_judges_the_sonar_job_result() -> None:
+    workflow = _load_yaml(CI)
+    needs = workflow["jobs"]["ci-required"]["needs"]
+    assert "sonar" in (needs if isinstance(needs, list) else [needs])
+    step = _steps(workflow["jobs"]["ci-required"])[0]
+    assert step["env"]["SONAR"] == "${{ needs.sonar.result }}"
+    assert step["env"]["PR_AUTHOR"] == "${{ github.event.pull_request.user.login }}"
+    assert step["env"]["PR_FORK"] == "${{ github.event.pull_request.head.repo.fork }}"
+
+
+def test_ci_required_sonar_guards_mirror_the_sonar_job_if() -> None:
+    """The verdict's skip exceptions are the scan job's own `if` conditions."""
+    workflow = _load_yaml(CI)
+    condition = str(workflow["jobs"]["sonar"]["if"])
+    step = _steps(workflow["jobs"]["ci-required"])[0]
+    env = step["env"]
+    script = str(step["run"])
+
+    assert "needs.changes.outputs.release_pr != 'true'" in condition
+    assert env["RELEASE_PR"] == "${{ needs.changes.outputs.release_pr }}"
+    assert '[ "$RELEASE_PR" != true ]' in script
+
+    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in condition
+    assert env["PR_AUTHOR"] == "${{ github.event.pull_request.user.login }}"
+    assert "[ \"$PR_AUTHOR\" != 'dependabot[bot]' ]" in script
+
+    assert "github.event.pull_request.head.repo.fork != true" in condition
+    assert env["PR_FORK"] == "${{ github.event.pull_request.head.repo.fork }}"
+    assert '[ "$PR_FORK" != true ]' in script
 
 
 @pytest.mark.parametrize(
