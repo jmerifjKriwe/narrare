@@ -122,6 +122,13 @@ function scriptReads() {
 
 const posts = () => api.POST.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>;
 
+/** The status a write mock answered at `index`, asserting it returned (not threw). */
+async function returnedStatus(mock: typeof api.POST, index = 0): Promise<number> {
+  const result = mock.mock.results[index];
+  expect(result?.type).toBe("return");
+  return ((await result!.value) as { response: Response }).response.status;
+}
+
 /** Renders and waits for the section's body: the three reads answered,
  *  the loading line retired — the cards stand before any query runs. */
 async function renderSection() {
@@ -297,6 +304,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     api.DELETE.mockImplementation(
       strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
         params: { path: { profile_id: "prof-1" } },
+        body: undefined,
       }),
     );
     await renderSection();
@@ -318,7 +326,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: { detail: "2 documents still embed with this profile", count: 2 },
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -338,7 +346,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: "the profile is active; activate another profile before deleting it",
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -369,7 +377,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: { detail: "2 documents still embed with this profile", count: 2 },
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -394,6 +402,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     api.DELETE.mockImplementation(
       strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
         params: { path: { profile_id: "prof-1" } },
+        body: undefined,
       }),
     );
     await renderSection();
@@ -433,7 +442,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     await renderSection();
     for (const [answer, expected] of families) {
       api.DELETE.mockImplementation(
-        strictReply(answer, { params: { path: { profile_id: "prof-1" } } }),
+        strictReply(answer, { params: { path: { profile_id: "prof-1" } }, body: undefined }),
       );
       fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
       confirmDelete();
@@ -618,12 +627,14 @@ describe("the endpoint form — probe by value, create once", () => {
     const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/probe") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null }), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
         await probeGate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null }), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
+        return answer;
       }
       if (path === "/api/settings/embedding-profiles") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles", 201, created), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
         await createGate;
-        return strictReply(reply.post("/api/settings/embedding-profiles", 201, created), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -647,6 +658,7 @@ describe("the endpoint form — probe by value, create once", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/probe", { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } });
     releaseProbe();
     await screen.findByTestId("endpoint-probe-result");
+    expect(await returnedStatus(api.POST, 0)).toBe(200);
     fireEvent.click(submitDoor);
     const busySubmit = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
     expect((busySubmit as HTMLButtonElement).disabled).toBe(true);
@@ -655,6 +667,7 @@ describe("the endpoint form — probe by value, create once", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles", { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } });
     releaseCreate();
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull());
+    expect(await returnedStatus(api.POST, 1)).toBe(201);
   });
 });
 
@@ -1249,8 +1262,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
+        const answer = strictReply(reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 }), { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 }), { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1271,6 +1285,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-catalog/{entry_id}/activate", { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } });
     release();
     await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the profile-row test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
@@ -1283,8 +1298,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1305,6 +1321,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}/test", { params: { path: { profile_id: "prof-1" } } });
     release();
     await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the profile-row activate door: idle word, xs rung; busy carries the catalogue activating word, spinner, aria-busy and disabled", async () => {
@@ -1317,8 +1334,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.PATCH.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}") {
+        const answer = strictReply(reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true })), { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } })(path, init);
         await gate;
-        return strictReply(reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true })), { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -1339,6 +1357,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}", { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } });
     release();
     await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+    expect(await returnedStatus(api.PATCH)).toBe(200);
   });
 
   it("the active-card test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
@@ -1351,8 +1370,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1373,6 +1393,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}/test", { params: { path: { profile_id: "prof-1" } } });
     release();
     await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the test doors keep the retest idle word after a failed check", async () => {
