@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.kernel.errors import SafeError, safe_error_text
 from app.kernel.jobs.models import DONE, FAILED, QUEUED, RUNNING, Job
+from app.kernel.llm.execution.policy import RETRY_POLICY
 
 # What a handler reports as it goes: 0-100 on the claimed row, persisted by
 # the lane, never the handler.
@@ -39,7 +40,7 @@ type ProgressReport = Callable[[int], Awaitable[None]]
 # re-run leaves nothing half-written.
 type JobHandler = Callable[[AsyncSession, Job, ProgressReport], Awaitable[dict[str, object]]]
 
-MAX_ATTEMPTS = 2  # the first run and the one re-run a failure earns
+MAX_ATTEMPTS = RETRY_POLICY.job_attempts  # the first run and the one re-run a failure earns
 
 HEARTBEAT_EVERY = 2.0  # seconds between freshness writes on a live claim
 
