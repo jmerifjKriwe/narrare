@@ -2,7 +2,7 @@
 
 Capability E2E suites each carried their own copy of the API client factory,
 the setup/cleanup adapters around ``seed.py``, the installed-fixture body, the
-bare (provider-less) stack fixture and the catalog download fixtures. The
+bare (provider-less) stack fixture, the theme/stand-in helpers and catalog fixtures. The
 helpers here own the shared plumbing: the client factory, the adapters,
 ``install_empty``, which each suite's ``installed`` wrapper calls,
 ``acquire_bare_stack``, which each ``bare_stack`` fixture wraps, and the
@@ -47,6 +47,61 @@ def delete_novel(novel_id: str) -> None:
     """Delete one book through the writing API — the setup cleanup door."""
     with api_client() as client:
         _delete_novel(client, novel_id)
+
+
+def set_theme(theme: str | None) -> None:
+    """The settings row's theme — the shell adopts it at boot (dark face)."""
+    with api_client() as client:
+        response = client.patch("/api/settings/theme", json={"theme": theme})
+    response.raise_for_status()
+
+
+def assign_continuation_to_standin(base_url: str) -> None:
+    """Point ``writing.continuation`` at the test-owned HTTP stand-in.
+
+    A stored kind-fake default model answers every other task (the E2E fake
+    floor unchanged); the exact ``writing.continuation`` assignment selects
+    the real OpenAI-shape adapter against the stand-in, whose in-memory
+    record is the provider-boundary capture. No prompt is stored in the app.
+    """
+    with api_client() as client:
+        fake_provider = client.post(
+            "/api/settings/providers", json={"name": "E2E Fake", "kind": "fake"}
+        )
+        assert fake_provider.status_code == 201, fake_provider.text  # noqa: S101
+        fake_model = client.post(
+            "/api/settings/models",
+            json={
+                "name": "E2E Fake Default",
+                "provider_id": fake_provider.json()["id"],
+                "model": "fake",
+            },
+        )
+        assert fake_model.status_code == 201, fake_model.text  # noqa: S101
+        standin = client.post(
+            "/api/settings/providers",
+            json={
+                "name": "E2E Stand-in",
+                "kind": "openai-chat",
+                "base_url": base_url,
+                "api_key": "sk-e2e-standin",
+            },
+        )
+        assert standin.status_code == 201, standin.text  # noqa: S101
+        model = client.post(
+            "/api/settings/models",
+            json={
+                "name": "E2E Stand-in Model",
+                "provider_id": standin.json()["id"],
+                "model": "vendor-max",
+            },
+        )
+        assert model.status_code == 201, model.text  # noqa: S101
+        assigned = client.put(
+            "/api/settings/assignments/writing.continuation",
+            json={"profile_id": model.json()["id"]},
+        )
+        assert assigned.status_code == 200, assigned.text  # noqa: S101
 
 
 def install_empty(stack: Stack) -> Stack:
