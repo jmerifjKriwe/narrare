@@ -519,10 +519,13 @@ function PlanConfirmDialog({
       body={
         <>
           {t("knowledge.dock.planBody", { count: plan.planned_calls })}
-          {refreshed && (
-            // Part of the description, like the plan sentence: read with the dialog.
-            <span className="block text-foreground">{t("knowledge.dock.planRefreshed")}</span>
-          )}
+          {/* Part of the description, like the plan sentence — and a status region that
+              exists from the first render, empty: the dialog stays mounted while a stale
+              plan is read again, so the note arriving here is announced rather than
+              silently swapped in. */}
+          <span role="status" className="block text-foreground">
+            {refreshed && t("knowledge.dock.planRefreshed")}
+          </span>
         </>
       }
       badge={<ConfirmBadge icon={isCheck ? "refresh" : "spark"} />}
