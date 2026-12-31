@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.kernel.db.testsupport import drop_run_databases
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
 from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
@@ -118,7 +117,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists) and the shelf is empty — the
     TopBar stands either way, which is all the help centre's door needs.
     """
-    reset(DATABASE)
+    stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
