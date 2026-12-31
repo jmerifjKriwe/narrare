@@ -54,7 +54,7 @@ import type { Editor } from "@tiptap/core";
 import type { Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { useCreateSceneComment } from "./structure";
@@ -565,10 +565,18 @@ describe("the CRUD mutations", () => {
   });
 
   it("createChapter posts the honest empty title and asks the structure family", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/writing/novels/{novel_id}/chapters", 201, { ...CH1, id: "c3", title: "" }));
+    const answer = reply.post("/api/writing/novels/{novel_id}/chapters", 201, { ...CH1, id: "c3", title: "" });
+    api.POST.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: "n1" } },
+        body: { title: "" },
+      }),
+    );
     const { result } = renderHook(() => useCreateChapter("n1"), { wrapper });
     const created = await result.current.mutateAsync();
     expect(created.id).toBe("c3");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
     expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapters", {
       params: { path: { novel_id: "n1" } },
       body: { title: "" },
@@ -580,9 +588,17 @@ describe("the CRUD mutations", () => {
   });
 
   it("createScene posts the empty scene under its chapter and asks the scene family", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, { ...S11, id: "s3" }));
+    const answer = reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, { ...S11, id: "s3" });
+    api.POST.mockImplementation(
+      strictReply(answer, {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "", body: "" },
+      }),
+    );
     const { result } = renderHook(() => useCreateScene("n1"), { wrapper });
     await result.current.mutateAsync({ chapterId: "c1" });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
     expect(api.POST).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}/scenes", {
       params: { path: { chapter_id: "c1" } },
       body: { title: "", body: "" },
@@ -596,9 +612,17 @@ describe("the CRUD mutations", () => {
   });
 
   it("updateChapter carries the title alone and asks the structure family", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 200, { ...CH1, title: "Neu" }));
+    const answer = reply.put("/api/writing/chapters/{chapter_id}", 200, { ...CH1, title: "Neu" });
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "Neu" },
+      }),
+    );
     const { result } = renderHook(() => useUpdateChapter("n1"), { wrapper });
     await result.current.mutateAsync({ chapterId: "c1", title: "Neu" });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
       body: { title: "Neu" },
@@ -610,13 +634,21 @@ describe("the CRUD mutations", () => {
   });
 
   it("updateScene carries only the changed fields — a carried null clears a label", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 200, { ...S11, setting: null }));
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 200, { ...S11, setting: null });
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { scene_id: "s11" } },
+        body: { title: "Neu", setting: null, story_time: "Dritte Stunde" },
+      }),
+    );
     const { result } = renderHook(() => useUpdateScene("n1"), { wrapper });
     await result.current.mutateAsync({
       sceneId: "s11",
       chapterId: "c1",
       changes: { title: "Neu", setting: null, story_time: "Dritte Stunde" },
     });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
       params: { path: { scene_id: "s11" } },
       body: { title: "Neu", setting: null, story_time: "Dritte Stunde" },
@@ -628,11 +660,17 @@ describe("the CRUD mutations", () => {
   });
 
   it("a membership change refreshes the series family beside novels and knowledge (HeyDeer H5)", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: "se1", series_volume: 1 })),
+    const answer = reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: "se1", series_volume: 1 }));
+    api.PATCH.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: "n1" } },
+        body: { series_id: "se1", series_volume: 1 },
+      }),
     );
     const { result } = renderHook(() => useUpdateNovel("n1"), { wrapper });
     await result.current.mutateAsync({ series_id: "se1", series_volume: 1 });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
     expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", {
       params: { path: { novel_id: "n1" } },
       body: { series_id: "se1", series_volume: 1 },
@@ -643,19 +681,28 @@ describe("the CRUD mutations", () => {
   });
 
   it("a plain metadata edit never reaches the series family (HeyDeer H5)", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ title: "Neu" })),
+    const answer = reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ title: "Neu" }));
+    api.PATCH.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: "n1" } },
+        body: { title: "Neu" },
+      }),
     );
     const { result } = renderHook(() => useUpdateNovel("n1"), { wrapper });
     await result.current.mutateAsync({ title: "Neu" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).not.toContainEqual(["series"]);
   });
 
   it("deleteChapter removes the row, asks the structure family and retires the dead scene list", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined));
+    const answer = reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined);
+    api.DELETE.mockImplementation(strictReply(answer, { params: { path: { chapter_id: "c1" } } }));
     const { result } = renderHook(() => useDeleteChapter("n1"), { wrapper });
     await result.current.mutateAsync("c1");
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(api.DELETE.mock.results[0]?.value).toBe(answer);
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
     });
@@ -668,9 +715,12 @@ describe("the CRUD mutations", () => {
   });
 
   it("deleteScene is always allowed — the last scene leaves the chapter empty (D16)", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/writing/scenes/{scene_id}", 204, undefined));
+    const answer = reply.delete("/api/writing/scenes/{scene_id}", 204, undefined);
+    api.DELETE.mockImplementation(strictReply(answer, { params: { path: { scene_id: "s11" } } }));
     const { result } = renderHook(() => useDeleteScene("n1"), { wrapper });
     await result.current.mutateAsync({ sceneId: "s11", chapterId: "c1" });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(api.DELETE.mock.results[0]?.value).toBe(answer);
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
       params: { path: { scene_id: "s11" } },
     });
@@ -682,47 +732,64 @@ describe("the CRUD mutations", () => {
   });
 
   it("createSceneComment asks the comments, history and diff families — the anchor version row is visible", async () => {
-    api.POST.mockResolvedValue(
-      reply.post("/api/writing/scenes/{scene_id}/comments", 201, {
-        id: "cm1",
-        scene_id: "s11",
-        novel_id: "n1",
-        scene_version_id: "v1",
-        body: "this rushes",
-        state: "open",
-        quote: null,
-        prefix: null,
-        suffix: null,
-        start_n: null,
-        end_n: null,
-        anchor_state: null,
-        checked_start_n: null,
-        checked_end_n: null,
-        scene_moved: false,
-        created_at: "2026-12-14T10:00:00Z",
-        updated_at: "2026-12-14T10:00:00Z",
+    const answer = reply.post("/api/writing/scenes/{scene_id}/comments", 201, {
+      id: "cm1",
+      scene_id: "s11",
+      novel_id: "n1",
+      scene_version_id: "v1",
+      body: "this rushes",
+      state: "open",
+      quote: null,
+      prefix: null,
+      suffix: null,
+      start_n: null,
+      end_n: null,
+      anchor_state: null,
+      checked_start_n: null,
+      checked_end_n: null,
+      scene_moved: false,
+      created_at: "2026-12-14T10:00:00Z",
+      updated_at: "2026-12-14T10:00:00Z",
+    });
+    api.POST.mockImplementation(
+      strictReply(answer, {
+        params: { path: { scene_id: "s11" } },
+        body: { body: "this rushes" },
       }),
     );
     const { result } = renderHook(() => useCreateSceneComment("s11"), { wrapper });
     await result.current.mutateAsync({ body: "this rushes" });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
     expect(invalidated).toContainEqual(["writing", "scene-comments", "s11"]);
     expect(invalidated).toContainEqual(["writing", "scene-versions", "s11"]);
     expect(invalidated).toContainEqual(["writing", "scene-diff", "s11"]);
   });
 
   it("a refused create throws with its status and asks for nothing", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "refused" }));
+    const refused = reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "refused" });
+    api.POST.mockImplementation(
+      strictReply(refused, {
+        params: { path: { novel_id: "n1" } },
+        body: { title: "" },
+      }),
+    );
     const { result } = renderHook(() => useCreateChapter("n1"), { wrapper });
     await expect(result.current.mutateAsync()).rejects.toMatchObject({ status: 409 });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(invalidated).toEqual([]);
   });
 
   it("a refused delete asks for nothing — the rows it would change did not change", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/writing/scenes/{scene_id}", 404, { detail: "scene not found" }));
+    const refused = reply.delete("/api/writing/scenes/{scene_id}", 404, { detail: "scene not found" });
+    api.DELETE.mockImplementation(strictReply(refused, { params: { path: { scene_id: "s11" } } }));
     const { result } = renderHook(() => useDeleteScene("n1"), { wrapper });
     await expect(result.current.mutateAsync({ sceneId: "s11", chapterId: "c1" })).rejects.toMatchObject({
       status: 404,
     });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
     expect(invalidated).toEqual([]);
     expect(removed).toEqual([]);
   });
@@ -748,9 +815,17 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
   });
 
   it("chapter order PUTs the whole rail; success asks the novel's timestamp, never the ordered list", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined));
+    const answer = reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: "n1" } },
+        body: { chapter_ids: ["c2", "c1"] },
+      }),
+    );
     const { result } = renderHook(() => useReorderChapters("n1"), { wrapper });
     await result.current.mutateAsync(["c2", "c1"]);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapter-order", {
       params: { path: { novel_id: "n1" } },
       body: { chapter_ids: ["c2", "c1"] },
@@ -765,9 +840,17 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
   });
 
   it("scene order PUTs the whole chapter under its own door", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}/scene-order", 204, undefined));
+    const answer = reply.put("/api/writing/chapters/{chapter_id}/scene-order", 204, undefined);
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { chapter_id: "c1" } },
+        body: { ids: ["s12", "s11"] },
+      }),
+    );
     const { result } = renderHook(() => useReorderScenes("n1"), { wrapper });
     await result.current.mutateAsync({ chapterId: "c1", ids: ["s12", "s11"] });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}/scene-order", {
       params: { path: { chapter_id: "c1" } },
       body: { ids: ["s12", "s11"] },
@@ -781,9 +864,13 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
   });
 
   it("a 409 carries the stored ids — the arrangement the client reverts to", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
-        detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
+    const refused = reply.put("/api/writing/novels/{novel_id}/chapter-order", 409, {
+      detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
+    });
+    api.PUT.mockImplementation(
+      strictReply(refused, {
+        params: { path: { novel_id: "n1" } },
+        body: { chapter_ids: ["c2", "c1"] },
       }),
     );
     const { result } = renderHook(() => useReorderChapters("n1"), { wrapper });
@@ -791,13 +878,19 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
       status: 409,
       storedIds: ["c1", "c2", "c3"],
     });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(invalidated).toEqual([]);
   });
 
   it("a scene 409 carries scene_ids the same way", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/writing/chapters/{chapter_id}/scene-order", 409, {
-        detail: { code: "order_mismatch", scene_ids: ["s11", "s12", "s13"] },
+    const refused = reply.put("/api/writing/chapters/{chapter_id}/scene-order", 409, {
+      detail: { code: "order_mismatch", scene_ids: ["s11", "s12", "s13"] },
+    });
+    api.PUT.mockImplementation(
+      strictReply(refused, {
+        params: { path: { chapter_id: "c1" } },
+        body: { ids: ["s12", "s11"] },
       }),
     );
     const { result } = renderHook(() => useReorderScenes("n1"), { wrapper });
@@ -805,15 +898,25 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
       status: 409,
       storedIds: ["s11", "s12", "s13"],
     });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("another refusal keeps its status and no stored ids — nothing to revert to", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" }));
+    const refused = reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
+    api.PUT.mockImplementation(
+      strictReply(refused, {
+        params: { path: { novel_id: "n1" } },
+        body: { chapter_ids: ["c2", "c1"] },
+      }),
+    );
     const { result } = renderHook(() => useReorderChapters("n1"), { wrapper });
     await expect(result.current.mutateAsync(["c2", "c1"])).rejects.toMatchObject({
       status: 404,
       storedIds: null,
     });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
     expect(invalidated).toEqual([]);
   });
 });

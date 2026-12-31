@@ -21,7 +21,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
@@ -78,9 +78,16 @@ beforeEach(() => {
   driverKind = "configured";
   requests = [];
   scriptReads();
-  api.PATCH.mockImplementation(async (path: string) => {
+  const strictOff = strictReply(reply.patch("/api/settings", 200, settings()), {
+    body: { ai_disabled: false },
+  });
+  const strictOn = strictReply(reply.patch("/api/settings", 200, settings()), {
+    body: { ai_disabled: true },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
     requests.push(`PATCH ${path}`);
-    return reply.patch("/api/settings", 200, settings());
+    const body = (init as { body?: { ai_disabled?: unknown } } | undefined)?.body;
+    return body?.ai_disabled === true ? strictOn(path, init) : strictOff(path, init);
   });
   localStorage.clear();
   applyLocale("de");
@@ -135,6 +142,8 @@ describe("the switch's two directions", () => {
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     // The flag travels alone: no stored locale is read or re-sent, so a
     // concurrent language write in another tab can never be reverted. The
     // successful write's own invalidation refetch may follow; nothing may
@@ -173,6 +182,8 @@ describe("the switch's two directions", () => {
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("unconfigured"),
     );
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(document.activeElement).toBe(elsewhere);
     expect(document.activeElement).not.toBe(screen.getByTestId("ai-master-switch"));
     elsewhere.remove();
@@ -200,6 +211,8 @@ describe("the switch's two directions", () => {
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     // Nothing is asked before the write: the PATCH is the very next request.
     expect(requests[atRest]).toBe("PATCH /api/settings");
     expect(patches()[0]![1].body).toEqual({ ai_disabled: true });
@@ -249,16 +262,24 @@ describe("the switch's two directions", () => {
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(requests[atRest]).toBe("PATCH /api/settings");
     expect(patches()[0]![1].body).toEqual({ ai_disabled: false });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("a refused write appears in the usual notice form, and the switch keeps its truth", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 409, { detail: "refused" }));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), {
+        body: { ai_disabled: false },
+      }),
+    );
     driverKind = "disabled";
     renderSection();
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
 
     const alert = await screen.findByTestId("ai-master-switch-error");
     expect(alert.textContent).toBe(catalogText(de, "errors.refused"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     // The write never landed, so the driver's word stands: off.
     expect(screen.getByTestId("ai-master-switch").getAttribute("aria-checked")).toBe("false");
   });
