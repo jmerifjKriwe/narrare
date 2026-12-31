@@ -213,6 +213,64 @@ def test_malformed_frontmatter_names_the_file() -> None:
     assert "chapters/01-x.md" in str(raised.value)
 
 
+def test_duplicate_chapter_id_is_refused_by_name() -> None:
+    """Two chapter files claiming one id refuse at parse, naming the later file."""
+    files = {
+        "chapters/01-eins.md": (
+            f"---\ntitle: Eins\nposition: 1\nid: {_CHAPTER_ID}\n---\n\nErster.\n"
+        ).encode(),
+        "chapters/02-zwei.md": (
+            f"---\ntitle: Zwei\nposition: 2\nid: {_CHAPTER_ID}\n---\n\nZweiter.\n"
+        ).encode(),
+    }
+
+    with pytest.raises(ArchiveError) as raised:
+        parse_archive(open_zip(zip_bytes(files)))
+
+    assert raised.value.path == "chapters/02-zwei.md"
+    assert "duplicate chapter 'id'" in raised.value.reason
+    assert str(_CHAPTER_ID) in raised.value.reason
+    assert "chapters/01-eins.md" in raised.value.reason
+
+
+def test_duplicate_entity_id_is_refused_by_name() -> None:
+    """Two knowledge-base files claiming one id refuse at parse, naming the later file."""
+    files = {
+        "kb/eins.md": (
+            f"---\ntype: character\nname: Eins\nid: {_ENTITY_ID}\n---\n\nErster.\n"
+        ).encode(),
+        "kb/zwei.md": (
+            f"---\ntype: character\nname: Zwei\nid: {_ENTITY_ID}\n---\n\nZweiter.\n"
+        ).encode(),
+    }
+
+    with pytest.raises(ArchiveError) as raised:
+        parse_archive(open_zip(zip_bytes(files)))
+
+    assert raised.value.path == "kb/zwei.md"
+    assert "duplicate entity 'id'" in raised.value.reason
+    assert str(_ENTITY_ID) in raised.value.reason
+    assert "kb/eins.md" in raised.value.reason
+
+
+def test_chapter_and_entity_may_share_an_id() -> None:
+    """Chapters and entities match separate stock tables, so their id spaces
+    are independent; the same UUID across the two kinds is not a duplicate."""
+    files = {
+        "chapters/01-eins.md": (
+            f"---\ntitle: Eins\nposition: 1\nid: {_CHAPTER_ID}\n---\n\nText.\n"
+        ).encode(),
+        "kb/eins.md": (
+            f"---\ntype: character\nname: Eins\nid: {_CHAPTER_ID}\n---\n\nText.\n"
+        ).encode(),
+    }
+
+    parsed = parse_archive(open_zip(zip_bytes(files)))
+
+    assert parsed.chapters[0].id == _CHAPTER_ID
+    assert parsed.entities[0].id == _CHAPTER_ID
+
+
 def test_directory_reads_only_the_format_surface(tmp_path: Path) -> None:
     """A directory is not a filesystem walk: the format's three groups are the
     archive, and everything beside them (a checkout, a binary, a stray note)
