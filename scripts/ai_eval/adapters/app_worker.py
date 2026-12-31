@@ -148,6 +148,10 @@ async def _create(database: str, marker: str) -> int:
         return row[0]
 
 
+def _sqlstate(error: DBAPIError) -> object:
+    return getattr(error.orig, "sqlstate", None)
+
+
 async def _drop(database: str, prefix: str, marker: str, database_oid: int | None) -> bool:
     checked_database(database, prefix)
     async with _admin(autocommit=True) as connection:
@@ -161,13 +165,30 @@ async def _drop(database: str, prefix: str, marker: str, database_oid: int | Non
                 raise IsolationError("database_ownership_unproven")
             # Have PostgreSQL enforce ownership at the destructive statement,
             # even if a different owner takes the name after our catalog read.
-            await connection.execute(text(f'SET ROLE "{database}"'))
+            # A concurrent cleanup of this same proven lease can remove the
+            # role or database first; tolerate only that race, and verify the
+            # final state against any replacement afterwards.
+            # SET ROLE reports a vanished role as 22023 on PostgreSQL.
             try:
-                await connection.execute(text(f'DROP DATABASE "{database}" WITH (FORCE)'))
-            finally:
-                await connection.execute(text("RESET ROLE"))
+                await connection.execute(text(f'SET ROLE "{database}"'))
+            except DBAPIError as error:
+                if _sqlstate(error) not in ("22023", "42704"):
+                    raise
+            else:
+                try:
+                    try:
+                        await connection.execute(text(f'DROP DATABASE "{database}" WITH (FORCE)'))
+                    except DBAPIError as error:
+                        if _sqlstate(error) != "3D000":
+                            raise
+                finally:
+                    await connection.execute(text("RESET ROLE"))
         if owned:
-            await connection.execute(text(f'DROP ROLE "{database}"'))
+            try:
+                await connection.execute(text(f'DROP ROLE "{database}"'))
+            except DBAPIError as error:
+                if _sqlstate(error) != "42704":
+                    raise
         role = await connection.scalar(
             text("SELECT 1 FROM pg_roles WHERE rolname = :name"), {"name": database}
         )
