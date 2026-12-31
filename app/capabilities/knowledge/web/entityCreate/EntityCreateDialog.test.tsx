@@ -236,8 +236,22 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("the fields hold while the save is pending", async () => {
-    let resolve: (value: ReturnType<typeof reply.post<"/api/knowledge/entities", 201>>) => void = () => {};
-    api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictCreate = strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })), {
+      body: {
+        novel_id: NOVEL_ID,
+        name: "Nevada-Trümmerfeld",
+        type: "location",
+        aliases: [],
+        tags: [],
+        content: "",
+        relations: [],
+      },
+    });
+    let resolveCreate: () => void = () => {};
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictCreate(path, init);
+      return new Promise((resolve) => { resolveCreate = () => resolve(answer); });
+    });
     openCreate();
     const name = screen.getByTestId("entity-create-name") as HTMLInputElement;
     const type = screen.getByTestId("entity-create-type") as HTMLSelectElement;
@@ -245,13 +259,24 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(type, { target: { value: "location" } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.getByTestId("entity-create-save").textContent).toContain(catalogText(de, "knowledge.crud.busy")));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     // The fieldset disables its fields; :disabled sees the ancestor's state.
     expect(name.closest("fieldset")?.disabled).toBe(true);
     expect(name.matches(":disabled")).toBe(true);
     expect(type.matches(":disabled")).toBe(true);
     expect(screen.getByTestId("entity-create-tags").matches(":disabled")).toBe(true);
-    resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
+    resolveCreate();
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
+    expect(api.POST.mock.calls[0]![1].body).toEqual({
+      novel_id: NOVEL_ID,
+      name: "Nevada-Trümmerfeld",
+      type: "location",
+      aliases: [],
+      tags: [],
+      content: "",
+      relations: [],
+    });
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("a chip draft is committed on blur", () => {
