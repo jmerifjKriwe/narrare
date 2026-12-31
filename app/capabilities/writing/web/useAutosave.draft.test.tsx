@@ -34,7 +34,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 
 import type { DraftCapture } from "./draftCapture";
 import { useCleanup } from "./recoveryPrepare";
@@ -378,7 +378,12 @@ describe("the pending-edit Web Lock", () => {
   it("stays held while a save failed, and releases on explicit discard or a scene switch", async () => {
     const lock = stubLocks();
     try {
-      api.PUT.mockResolvedValueOnce(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
+      api.PUT.mockImplementationOnce(
+        strictReply(reply.put("/api/writing/scenes/{scene_id}", 500, undefined), {
+          params: { path: { scene_id: "s1" } },
+          body: { body: "Der gescheiterte Satz." },
+        }),
+      );
       const { result, rerender } = renderHook(
         ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
         { initialProps: { sceneId: "s1" } },
@@ -387,6 +392,8 @@ describe("the pending-edit Web Lock", () => {
       act(() => result.current.schedule("Der gescheiterte Satz."));
       await tick(AUTOSAVE_DELAY_MS);
       await vi.waitFor(() => expect(result.current.status).toBe("failed"));
+      expect(api.PUT.mock.results[0]?.type).toBe("return");
+      expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
       expect([...lock.active]).toEqual(["narrare-writing-pending:s1"]);
       // The explicit discard drops the words and lets the lock go.
       act(() => result.current.discard());
@@ -409,7 +416,12 @@ describe("the pending-edit Web Lock", () => {
   it("releases the pending lock on unmount when the failed save's body is still pending", async () => {
     const lock = stubLocks();
     try {
-      api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
+      api.PUT.mockImplementation(
+        strictReply(reply.put("/api/writing/scenes/{scene_id}", 500, undefined), {
+          params: { path: { scene_id: "s1" } },
+          body: { body: "Der ungesicherte Satz." },
+        }),
+      );
       const { result, unmount } = renderHook(
         ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
         { initialProps: { sceneId: "s1" } },
@@ -418,6 +430,8 @@ describe("the pending-edit Web Lock", () => {
       act(() => result.current.schedule("Der ungesicherte Satz."));
       await tick(AUTOSAVE_DELAY_MS);
       await vi.waitFor(() => expect(result.current.status).toBe("failed"));
+      expect(api.PUT.mock.results[0]?.type).toBe("return");
+      expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
       // The pending body survives its failed save, so the lock is still held.
       expect([...lock.active]).toEqual(["narrare-writing-pending:s1"]);
       // The editor goes away: the final flush fails again (pending stays),
