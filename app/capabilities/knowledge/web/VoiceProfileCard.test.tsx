@@ -24,7 +24,7 @@ import type { Entity, VoiceProfile } from "@shell/lib/api/client";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { VoiceProfileCard } from "./VoiceProfileCard";
@@ -47,6 +47,7 @@ const ENTITY: Entity = {
 };
 
 let row: VoiceProfile | null;
+let expectedPatchBody: Record<string, unknown> | null = null;
 
 function voiceRow(overrides: Partial<VoiceProfile> = {}): VoiceProfile {
   return {
@@ -100,13 +101,19 @@ function scriptApi() {
     if (path !== "/api/knowledge/entities/{entity_id}/voice-profile") {
       throw new Error(`unexpected request: ${path}`);
     }
+    if (expectedPatchBody === null) throw new Error(`unexpected PATCH: ${path}`);
     const merged: VoiceProfile = {
       ...(row ?? voiceRow()),
       ...(init?.body as Partial<VoiceProfile>),
       updated_at: "2026-01-02T00:00:00Z",
     };
+    const answer = reply.patch("/api/knowledge/entities/{entity_id}/voice-profile", 200, merged);
+    const validated = strictReply(answer, {
+      params: { path: { entity_id: "e1" } },
+      body: expectedPatchBody,
+    })(path, init);
     row = merged;
-    return reply.patch("/api/knowledge/entities/{entity_id}/voice-profile", 200, merged);
+    return validated;
   });
 }
 
@@ -133,6 +140,7 @@ beforeEach(() => {
   api.GET.mockReset();
   api.PATCH.mockReset();
   row = null;
+  expectedPatchBody = null;
   scriptApi();
   queryClient.clear();
   applyLocale("de");
@@ -148,6 +156,7 @@ afterEach(() => {
 describe("the character voice card", () => {
   it("the save carries only the changed fields against the stored baseline", async () => {
     row = voiceRow({ want: "Heim", diction: "knapp und klar" });
+    expectedPatchBody = { want: "Weg" };
     renderCard();
     await waitFor(() => expect(field("knowledge.voiceProfile.want").value).toBe("Heim"));
 
@@ -159,6 +168,10 @@ describe("the character voice card", () => {
     // diction stands stored server-side: absent here, never overwritten
     // by the form's untouched copy.
     expect(init.body).toEqual({ want: "Weg" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      ((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status,
+    ).toBe(200);
     // The saved row re-seeds the form: the save button rests again.
     await waitFor(() => expect(saveButton().disabled).toBe(true));
     expect(field("knowledge.voiceProfile.diction").value).toBe("knapp und klar");
@@ -193,6 +206,7 @@ describe("the character voice card", () => {
 
   it("a 404 opens the honest blank; the first save carries only what was typed", async () => {
     row = null;
+    expectedPatchBody = { want: "Heim" };
     renderCard();
     expect(await screen.findByTestId("dossier-voice-profile-save")).toBeTruthy();
     // The 404 settled: the blank stands and its inputs are enabled (they
@@ -209,5 +223,9 @@ describe("the character voice card", () => {
     // stored values instead of receiving explicit clears for fields the
     // writer never touched.
     expect(init.body).toEqual({ want: "Heim" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      ((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status,
+    ).toBe(200);
   });
 });
