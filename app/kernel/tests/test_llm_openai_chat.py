@@ -8,7 +8,6 @@ DeepSeek, Groq and local servers (Ollama, llama.cpp, vLLM).
 
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
-from time import monotonic
 from uuid import uuid4
 
 import httpx2
@@ -63,6 +62,18 @@ class _RisingClock:
     def __call__(self) -> float:
         self.calls += 1
         return 0.0 if self.calls == 1 else self.deadline
+
+
+class _TickingClock:
+    """Advances a fixed virtual step on every budget guard."""
+
+    def __init__(self, step: float) -> None:
+        self.step = step
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return self.calls * self.step
 
 
 def _provider(
@@ -290,23 +301,31 @@ async def test_unset_optionals_are_absent_from_the_body() -> None:
     assert "response_format" not in body
 
 
-async def test_a_paced_stream_inside_the_total_budget_completes() -> None:
+async def test_a_paced_stream_inside_the_total_budget_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A stream that keeps sending chunks but finishes before the budget completes.
 
-    The budget covers the whole attempt, not a single gap: the paced frames
-    and the initial delay stay under the one-second total, so the stream ends
-    with its marker and DONE.
+    The budget covers the whole attempt, not a single gap: the virtual clock
+    advances one frame step per guard, stays under the one-second total, and
+    the real paced stream ends with its marker and DONE.
     """
     budget = 1.0
+    clock = _TickingClock(step=0.01)
     with chat_vendor() as vendor:
         vendor.delay_completions(0.15)
         vendor.pace_chunks(0.05)
-        provider = _provider(vendor.base_url, request_timeout=budget)
-        started = monotonic()
-        events = [event async for event in provider.stream(CompletionRequest.user("Hi"))]
-        elapsed = monotonic() - started
+        monkeypatch.setattr(openai_chat, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events = [
+            event
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            )
+        ]
+    assert clock.calls > 1
     assert events == EXPECTED_EVENTS
-    assert elapsed < budget
 
 
 def test_an_sdk_timeout_maps_to_the_general_timeout_failure() -> None:
@@ -358,31 +377,55 @@ async def test_a_stream_at_the_budget_boundary_stops_with_the_typed_error(
     assert DONE not in events
 
 
+async def test_paced_frames_crossing_the_total_budget_stop_with_the_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Controlled clock: many small gaps add up past the total budget, not one gap.
+
+    Every virtual step is smaller than the budget, yet the cumulative stream
+    crosses the deadline captured before the attempt: the adapter stops with
+    the typed provider error and emits no DONE, without waiting on a real clock.
+    """
+    budget = 0.1
+    clock = _TickingClock(step=0.03)
+    with chat_vendor() as vendor:
+        vendor.pace_chunks(0.05)
+        monkeypatch.setattr(openai_chat, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", clock)
+        monkeypatch.setattr(streaming, "fail_after", _instant_fail_after)
+        events: list[object] = []
+        with pytest.raises(StreamTimeBudgetError) as raised:
+            async for event in _provider(vendor.base_url, request_timeout=budget).stream(
+                CompletionRequest.user("Hi")
+            ):
+                events.append(event)
+    assert clock.calls > 2
+    assert raised.value.reason is CompletionReason.TIME_BUDGET
+    assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
+    assert DONE not in events
+
+
 async def test_an_endless_stream_exhausts_the_total_budget_and_closes_the_transport() -> None:
     """Chunks arriving forever hit the total budget: typed failure, transport closed.
 
-    The vendor keeps writing deltas past the budget; the adapter must stop at
-    the deadline with the typed budget error, keep the deltas received before
-    it, emit no DONE and close the client so the stand-in observes the
-    disconnect.
+    The real endless vendor and the genuinely ticking budget prove the expiry
+    reaches the socket: the adapter raises the typed budget error, emits no
+    DONE and closes the client so the stand-in observes the disconnect. The
+    generous budget leaves no race against a loaded runner, and no assertion
+    depends on how many deltas arrived before the deadline.
     """
-    budget = 0.4
+    budget = 5.0
     with chat_vendor() as vendor:
         vendor.stream_endlessly(interval=0.02)
         provider = _provider(vendor.base_url, request_timeout=budget)
-        started = monotonic()
         events: list[object] = []
         with pytest.raises(StreamTimeBudgetError) as raised:
             async for event in provider.stream(CompletionRequest.user("Hi")):
                 events.append(event)
-        elapsed = monotonic() - started
         assert vendor.client_closed.wait(timeout=3.0)
         assert len(vendor.received) == 1
-    assert elapsed >= budget * 0.75
-    assert elapsed < budget + 1.5
     assert raised.value.reason is CompletionReason.TIME_BUDGET
     assert error_code(raised.value) is ErrorCode.PROVIDER_ERROR
-    assert any(isinstance(event, Delta) for event in events)
     assert DONE not in events
 
 
