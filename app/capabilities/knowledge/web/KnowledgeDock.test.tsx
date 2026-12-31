@@ -84,7 +84,7 @@ import { formatNumber } from "@shell/lib/format";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { KnowledgeDock } from "./KnowledgeDock";
@@ -670,6 +670,16 @@ describe("the findings face reads the real queue", () => {
 
 describe("the two review decisions are real mutations", () => {
   it("acknowledge posts the finding's own door and the queue refetches", async () => {
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post(
+          "/api/knowledge/findings/{finding_id}/acknowledge",
+          200,
+          findingRow({ status: "acknowledged" }),
+        ),
+        { params: { path: { finding_id: "f1" } } },
+      ),
+    );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     // The server consumes the row at the moment the POST lands: the
@@ -691,6 +701,16 @@ describe("the two review decisions are real mutations", () => {
   });
 
   it("dismiss posts the finding's own door and the queue refetches", async () => {
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post(
+          "/api/knowledge/findings/{finding_id}/dismiss",
+          200,
+          findingRow({ status: "dismissed" }),
+        ),
+        { params: { path: { finding_id: "f2" } } },
+      ),
+    );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     queue = [findingRow()];
@@ -707,12 +727,21 @@ describe("the two review decisions are real mutations", () => {
 
   it("a pending decision wears the busy face — its own card alone", async () => {
     let resolveAck: (value: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 200>>) => void = () => {};
-    api.POST.mockImplementation(
-      (path: string) =>
-        new Promise((resolve) => {
-          if (path === "/api/knowledge/findings/{finding_id}/acknowledge") resolveAck = resolve;
-        }),
+    const ackReply = strictReply(
+      reply.post(
+        "/api/knowledge/findings/{finding_id}/acknowledge",
+        200,
+        findingRow({ status: "acknowledged" }),
+      ),
+      { params: { path: { finding_id: "f1" } } },
     );
+    let pendingAck: ReturnType<typeof reply.post<"/api/knowledge/findings/{finding_id}/acknowledge", 200>> | undefined;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      pendingAck = ackReply(path, init);
+      return new Promise((resolve) => {
+        resolveAck = resolve;
+      });
+    });
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
@@ -730,8 +759,11 @@ describe("the two review decisions are real mutations", () => {
     const siblingDismiss = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     expect((siblingDismiss as HTMLButtonElement).disabled).toBe(false);
     queue = [F2];
-    resolveAck(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" })));
+    resolveAck(pendingAck!);
     await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const settled = await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(settled.response.status).toBe(200);
   });
 
   it("a pending dismiss locks its card's acknowledge too — the guard is symmetric", async () => {
@@ -761,12 +793,12 @@ describe("the two review decisions are real mutations", () => {
   });
 
   it("a refused decision names itself on its card and unlocks it again", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/findings/{finding_id}/acknowledge") {
-        return reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" }),
+        { params: { path: { finding_id: "f1" } } },
+      ),
+    );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
@@ -776,6 +808,10 @@ describe("the two review decisions are real mutations", () => {
     await waitFor(() => expect((ack as HTMLButtonElement).disabled).toBe(false));
     // The 409's refetch keeps the card standing — the queue is the truth.
     expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(2);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]!.value as { response: Response }).response.status,
+    ).toBe(409);
   });
 
   it("two decisions in flight keep both cards busy — the observer's last call repaints neither idle", async () => {
