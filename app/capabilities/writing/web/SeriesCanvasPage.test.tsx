@@ -22,7 +22,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -31,12 +31,37 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Entity, Novel, SeriesDetail } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply, type ExpectedCall } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { SeriesCanvasPage } from "./SeriesCanvasPage";
 
 const api = apiMock();
+
+type WriteMethod = "PATCH" | "PUT" | "DELETE";
+
+const expectedWrites: Record<WriteMethod, ExpectedCall[]> = { PATCH: [], PUT: [], DELETE: [] };
+
+function expectWrite(method: WriteMethod, expected: ExpectedCall): void {
+  expectedWrites[method].push(expected);
+}
+
+function settleWrite<T extends object>(
+  method: WriteMethod,
+  answer: T,
+  path: string,
+  init: unknown,
+): T {
+  const expected = expectedWrites[method].shift();
+  if (expected === undefined) throw new Error(`unexpected ${method}: ${path}`);
+  return strictReply(answer, expected)(path, init);
+}
+
+async function returnedStatus(mock: Mock, index = 0): Promise<number> {
+  const result = mock.mock.results[index];
+  expect(result?.type).toBe("return");
+  return ((await result!.value) as { response: Response }).response.status;
+}
 
 function freshDetail(): SeriesDetail {
   return {
@@ -164,9 +189,9 @@ function mockApi() {
     ) => {
       if (path === "/api/writing/series/{series_id}") {
         if (patchSeriesStatus === 409) {
-          return reply.patch("/api/writing/series/{series_id}", 409, {
+          return settleWrite("PATCH", reply.patch("/api/writing/series/{series_id}", 409, {
             detail: "series title already exists",
-          });
+          }), path, init);
         }
         const body = init?.body ?? {};
         if (typeof body.title === "string") detailState = { ...detailState, title: body.title };
@@ -177,22 +202,22 @@ function mockApi() {
           };
         }
         const { volumes: _volumes, ...series } = detailState;
-        return reply.patch("/api/writing/series/{series_id}", 200, series);
+        return settleWrite("PATCH", reply.patch("/api/writing/series/{series_id}", 200, series), path, init);
       }
       if (path === "/api/writing/novels/{novel_id}") {
         if (patchNovelBlocked) {
-          return reply.patch("/api/writing/novels/{novel_id}", 409, {
+          return settleWrite("PATCH", reply.patch("/api/writing/novels/{novel_id}", 409, {
             detail: "novel still references series canon",
             canon_count: 2,
             blockers: [
               { novel_id: "n1", count: 2, overlay_count: 1, relation_count: 1 },
             ],
-          });
+          }), path, init);
         }
         if (patchNovelStatus === 409) {
-          return reply.patch("/api/writing/novels/{novel_id}", 409, {
+          return settleWrite("PATCH", reply.patch("/api/writing/novels/{novel_id}", 409, {
             detail: "series volume already exists",
-          });
+          }), path, init);
         }
         const body = init?.body ?? {};
         const novelId = init?.params?.path.novel_id ?? "";
@@ -210,7 +235,7 @@ function mockApi() {
             ),
           };
         }
-        return reply.patch("/api/writing/novels/{novel_id}", 200, novelReply({ id: novelId }));
+        return settleWrite("PATCH", reply.patch("/api/writing/novels/{novel_id}", 200, novelReply({ id: novelId })), path, init);
       }
       throw new Error(`unexpected PATCH: ${path}`);
     },
@@ -219,51 +244,51 @@ function mockApi() {
     async (path: string, init?: { body?: { content?: string; series_id?: string } }) => {
       if (path === "/api/prompts/{key}") {
         if (promptPutStatus !== 200) {
-          return reply.put("/api/prompts/{key}", 422, {
+          return settleWrite("PUT", reply.put("/api/prompts/{key}", 422, {
             detail: { reason: "contract", detail: "refused" },
-          });
+          }), path, init);
         }
         promptOverride = init?.body?.content ?? null;
-        return reply.put("/api/prompts/{key}", 200, promptDetail());
+        return settleWrite("PUT", reply.put("/api/prompts/{key}", 200, promptDetail()), path, init);
       }
       throw new Error(`unexpected PUT: ${path}`);
     },
   );
-  api.DELETE.mockImplementation(async (path: string) => {
+  api.DELETE.mockImplementation(async (path: string, init?: unknown) => {
     if (path === "/api/prompts/{key}") {
       promptOverride = null;
-      return reply.delete("/api/prompts/{key}", 204, undefined);
+      return settleWrite("DELETE", reply.delete("/api/prompts/{key}", 204, undefined), path, init);
     }
     if (path === "/api/writing/series/{series_id}") {
       if (deleteBareCanon) {
         detailState = { ...detailState, canon_count: 2 };
-        return reply.delete("/api/writing/series/{series_id}", 409, {
+        return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 409, {
           detail: "series still owns canon",
           canon_count: 2,
           blockers: [],
-        });
+        }), path, init);
       }
       if (deleteStatus === 409) {
         if (deleteTargetOnly) {
-          return reply.delete("/api/writing/series/{series_id}", 409, {
+          return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 409, {
             detail: "series canon is still referenced by the demote target volume",
             canon_count: 2,
             blockers: [
               { novel_id: "n1", count: 1, overlay_count: 1, relation_count: 0 },
             ],
-          });
+          }), path, init);
         }
         if (deleteTargetMulti) {
-          return reply.delete("/api/writing/series/{series_id}", 409, {
+          return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 409, {
             detail: "series canon is still referenced by the demote target volume",
             canon_count: 2,
             blockers: [
               { novel_id: "n1", count: 2, overlay_count: 2, relation_count: 0 },
             ],
-          });
+          }), path, init);
         }
         if (deleteMixedBlockers) {
-          return reply.delete("/api/writing/series/{series_id}", 409, {
+          return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 409, {
             detail: "series still owns canon",
             canon_count: 2,
             blockers: [
@@ -275,9 +300,9 @@ function mockApi() {
                 relation_count: 2,
               },
             ],
-          });
+          }), path, init);
         }
-        return reply.delete("/api/writing/series/{series_id}", 409, {
+        return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 409, {
           detail: "series still owns canon",
           canon_count: 2,
           blockers: [
@@ -288,10 +313,10 @@ function mockApi() {
               relation_count: 1,
             },
           ],
-        });
+        }), path, init);
       }
       seriesDeleted = true;
-      return reply.delete("/api/writing/series/{series_id}", 204, undefined);
+      return settleWrite("DELETE", reply.delete("/api/writing/series/{series_id}", 204, undefined), path, init);
     }
     throw new Error(`unexpected DELETE: ${path}`);
   });
@@ -355,9 +380,15 @@ beforeEach(() => {
   deleteTargetMulti = false;
   canonGetStatus = 200;
   seriesDeleted = false;
+  expectedWrites.PATCH.length = 0;
+  expectedWrites.PUT.length = 0;
+  expectedWrites.DELETE.length = 0;
 });
 
 afterEach(() => {
+  expect(expectedWrites.PATCH).toHaveLength(0);
+  expect(expectedWrites.PUT).toHaveLength(0);
+  expect(expectedWrites.DELETE).toHaveLength(0);
   cleanup();
   queryClient.clear();
   vi.unstubAllGlobals();
@@ -403,6 +434,10 @@ describe("the series canvas", () => {
   });
 
   it("saves the title and description inline — only the carried fields ride", async () => {
+    expectWrite("PATCH", {
+      params: { path: { series_id: "se1" } },
+      body: { title: "Tiefsee-Chroniken II", description: "Weniger Nebel." },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.series.titleLabel")), {
@@ -419,10 +454,15 @@ describe("the series canvas", () => {
       title: "Tiefsee-Chroniken II",
       description: "Weniger Nebel.",
     });
+    expect(await returnedStatus(api.PATCH)).toBe(200);
   });
 
   it("answers a duplicate title with its own note — nothing is saved", async () => {
     patchSeriesStatus = 409;
+    expectWrite("PATCH", {
+      params: { path: { series_id: "se1" } },
+      body: { title: "Erebus-Expeditionen" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.series.titleLabel")), {
@@ -432,10 +472,16 @@ describe("the series canvas", () => {
     expect(
       await screen.findByText(catalogText(de, "writing.settings.seriesDuplicate")),
     ).toBeTruthy();
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ title: "Erebus-Expeditionen" });
+    expect(await returnedStatus(api.PATCH)).toBe(409);
   });
 
   it("answers a duplicate volume number with its own note", async () => {
     patchNovelStatus = 409;
+    expectWrite("PATCH", {
+      params: { path: { novel_id: "n2" } },
+      body: { series_volume: 1 },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     const row = volumeRow("Band Zwei");
@@ -451,9 +497,15 @@ describe("the series canvas", () => {
     expect(
       await screen.findByText(catalogText(de, "writing.series.errorDuplicateVolume")),
     ).toBeTruthy();
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_volume: 1 });
+    expect(await returnedStatus(api.PATCH)).toBe(409);
   });
 
   it("unlinks a volume — the number goes with the link", async () => {
+    expectWrite("PATCH", {
+      params: { path: { novel_id: "n1" } },
+      body: { series_id: null, series_volume: null },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     const row = volumeRow("Band Eins");
@@ -463,10 +515,12 @@ describe("the series canvas", () => {
       }),
     );
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", expect.objectContaining({ body: { series_id: null, series_volume: null } })));
+    expect(await returnedStatus(api.PATCH)).toBe(200);
     await waitFor(() => expect(screen.queryByRole("link", { name: "Band Eins" })).toBeNull());
   });
 
   it("deletes the series through its confirm and lands on the shelf", async () => {
+    expectWrite("DELETE", { params: { path: { series_id: "se1" } } });
     let releaseHome: () => void = () => {};
     const homePending = new Promise<void>((resolve) => {
       releaseHome = resolve;
@@ -494,6 +548,8 @@ describe("the series canvas", () => {
       within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
     );
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.calls[0]![1].body).toBeUndefined();
+    expect(await returnedStatus(api.DELETE)).toBe(204);
     // The deferred home loader keeps navigation pending, so the canvas
     // stays mounted while delete success re-renders its observers: flush
     // the pending render/effects and check the gone reads stay gated.
@@ -546,6 +602,10 @@ describe("the series canvas", () => {
 
   it("offers the demote-or-delete canon choice and sends it", async () => {
     detailState = { ...freshDetail(), canon_count: 2 };
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "demote", demote_to_novel_id: "n1" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -563,11 +623,16 @@ describe("the series canvas", () => {
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
     const call = api.DELETE.mock.calls[0]!;
     expect(call[1].body).toEqual({ canon_action: "demote", demote_to_novel_id: "n1" });
+    expect(await returnedStatus(api.DELETE)).toBe(204);
   });
 
   it("names the blockers when the demote refuses with 409", async () => {
     detailState = { ...freshDetail(), canon_count: 2 };
     deleteStatus = 409;
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "demote", demote_to_novel_id: "n1" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -581,12 +646,21 @@ describe("the series canvas", () => {
     );
     // The dialog stays open on the refusal - nothing was silently deleted.
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE.mock.calls[0]![1].body).toEqual({
+      canon_action: "demote",
+      demote_to_novel_id: "n1",
+    });
+    expect(await returnedStatus(api.DELETE)).toBe(409);
   });
 
   it("names the demote target itself when only its overlay blocks (round 2)", async () => {
     detailState = { ...freshDetail(), canon_count: 2 };
     deleteStatus = 409;
     deleteTargetOnly = true;
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "demote", demote_to_novel_id: "n1" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -606,12 +680,21 @@ describe("the series canvas", () => {
     expect(blocked.textContent).not.toContain("anderen Bänden");
     expect(blocked.textContent).not.toContain("demote target volume");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE.mock.calls[0]![1].body).toEqual({
+      canon_action: "demote",
+      demote_to_novel_id: "n1",
+    });
+    expect(await returnedStatus(api.DELETE)).toBe(409);
   });
 
   it("names the target's own overlays in the plural when only they block (HeyDeer N1)", async () => {
     detailState = { ...freshDetail(), canon_count: 2 };
     deleteStatus = 409;
     deleteTargetMulti = true;
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "demote", demote_to_novel_id: "n1" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -624,12 +707,21 @@ describe("the series canvas", () => {
       "Blockiert durch die Band-Fassungen von «Band Eins». Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
     );
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE.mock.calls[0]![1].body).toEqual({
+      canon_action: "demote",
+      demote_to_novel_id: "n1",
+    });
+    expect(await returnedStatus(api.DELETE)).toBe(409);
   });
 
   it("renders the neutral count line when the target and another volume both block (HeyDeer N1)", async () => {
     detailState = { ...freshDetail(), canon_count: 2 };
     deleteStatus = 409;
     deleteMixedBlockers = true;
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "demote", demote_to_novel_id: "n1" },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -645,10 +737,19 @@ describe("the series canvas", () => {
     );
     expect(blocked.textContent).not.toContain("anderen Bänden");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE.mock.calls[0]![1].body).toEqual({
+      canon_action: "demote",
+      demote_to_novel_id: "n1",
+    });
+    expect(await returnedStatus(api.DELETE)).toBe(409);
   });
 
   it("names the blockers when the unlink refuses with a canon 409", async () => {
     patchNovelBlocked = true;
+    expectWrite("PATCH", {
+      params: { path: { novel_id: "n1" } },
+      body: { series_id: null, series_volume: null },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     const row = volumeRow("Band Eins");
@@ -663,6 +764,8 @@ describe("the series canvas", () => {
     );
     // The duplicate sentence does not stand beside the named blockers.
     expect(within(row).queryByText(catalogText(de, "writing.series.errorDuplicateVolume"))).toBeNull();
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: null, series_volume: null });
+    expect(await returnedStatus(api.PATCH)).toBe(409);
   });
 
   it("shows the canon load error when the shared canon list fails to load", async () => {
@@ -676,6 +779,10 @@ describe("the series canvas", () => {
 
   it("defaults to deleting the canon and hides demote when no volume can keep it", async () => {
     detailState = { ...freshDetail(), volumes: [], volume_count: 0, canon_count: 1 };
+    expectWrite("DELETE", {
+      params: { path: { series_id: "se1" } },
+      body: { canon_action: "delete", demote_to_novel_id: null },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -688,10 +795,12 @@ describe("the series canvas", () => {
     );
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
     expect(api.DELETE.mock.calls[0]![1].body).toEqual({ canon_action: "delete", demote_to_novel_id: null });
+    expect(await returnedStatus(api.DELETE)).toBe(204);
   });
 
   it("refetches the detail after a bare delete meets unseen canon, so the choice appears", async () => {
     deleteBareCanon = true;
+    expectWrite("DELETE", { params: { path: { series_id: "se1" } } });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
@@ -707,9 +816,18 @@ describe("the series canvas", () => {
     );
     expect(heading).toBeTruthy();
     expect(within(dialog).getByTestId("series-delete-canon-demote")).toBeTruthy();
+    expect(api.DELETE.mock.calls[0]![1].body).toBeUndefined();
+    expect(await returnedStatus(api.DELETE)).toBe(409);
   });
 
   it("saves and resets the series prompt override through the prompts door", async () => {
+    expectWrite("PUT", {
+      params: { path: { key: "writing.continuation" } },
+      body: { content: "Serien-Stimme {{ tail }}", series_id: "se1" },
+    });
+    expectWrite("DELETE", {
+      params: { path: { key: "writing.continuation" }, query: { series_id: "se1" } },
+    });
     renderCanvas();
     await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
     const state = screen.getByTestId("series-voice-state");
@@ -729,6 +847,7 @@ describe("the series canvas", () => {
       content: "Serien-Stimme {{ tail }}",
       series_id: "se1",
     });
+    expect(await returnedStatus(api.PUT)).toBe(200);
     expect(await screen.findByText(catalogText(de, "writing.series.voice.saved"))).toBeTruthy();
     // No empty flash: the saved text stands in the draft once the PUT
     // answer seeds the cache and the local draft clears.
@@ -748,16 +867,27 @@ describe("the series canvas", () => {
       ),
     );
     expect(api.DELETE.mock.calls.some(([p]) => p === "/api/prompts/{key}")).toBe(true);
+    expect(api.DELETE.mock.calls[0]![1].body).toBeUndefined();
+    expect(await returnedStatus(api.DELETE)).toBe(204);
   });
 
   it("keeps the draft and shows the error line when the gate refuses the save", async () => {
     promptPutStatus = 422;
+    expectWrite("PUT", {
+      params: { path: { key: "writing.continuation" } },
+      body: { content: "Kaputt {{ missing }}", series_id: "se1" },
+    });
     renderCanvas();
     const field = await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
     fireEvent.change(field, { target: { value: "Kaputt {{ missing }}" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.voice.save") }));
     expect(await screen.findByText(catalogText(de, "writing.series.voice.error"))).toBeTruthy();
     expect((field as HTMLTextAreaElement).value).toBe("Kaputt {{ missing }}");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({
+      content: "Kaputt {{ missing }}",
+      series_id: "se1",
+    });
+    expect(await returnedStatus(api.PUT)).toBe(422);
   });
 
   it("seeds the draft from the effective template and saves only edits (Greptile F4)", async () => {
@@ -785,6 +915,9 @@ describe("the series canvas", () => {
   it("returns to the inherited effective template after a reset (round 2)", async () => {
     promptOverride = "Series {{ tail }}";
     promptEffective = "Global {{ tail }}";
+    expectWrite("DELETE", {
+      params: { path: { key: "writing.continuation" }, query: { series_id: "se1" } },
+    });
     renderCanvas();
     const field = (await screen.findByLabelText(
       catalogText(de, "writing.series.voice.label"),
@@ -801,5 +934,7 @@ describe("the series canvas", () => {
     // The series override is gone and the draft cleared: the field
     // stands on the inherited effective template, not the reset text.
     expect(field.value).toBe("Global {{ tail }}");
+    expect(api.DELETE.mock.calls[0]![1].body).toBeUndefined();
+    expect(await returnedStatus(api.DELETE)).toBe(204);
   });
 });
