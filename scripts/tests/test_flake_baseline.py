@@ -7,6 +7,7 @@ ever touched; the committed baseline is only read and checked for determinism.
 from __future__ import annotations
 
 import json
+import subprocess
 import tomllib
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from scripts.flake_baseline import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -504,12 +506,13 @@ def test_write_then_check_passes_and_reports_decreases(
         "import time\n\ntime.sleep(0.1)\ntime.sleep(0.1)\ntime.sleep(0.2)\n",
     )
     assert flake_baseline.write_baseline(tmp_path, baseline) == 0
-    assert flake_baseline.check_baseline(tmp_path, baseline) == 0
+    base = flake_baseline.load_baseline(baseline)
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_baseline=base) == 0
     capsys.readouterr()
 
     # Pay waits down: still green, count decrease and removal reported as info.
     _write(tmp_path, rel, "import time\n\ntime.sleep(0.1)\n")
-    assert flake_baseline.check_baseline(tmp_path, baseline) == 0
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_baseline=base) == 0
     output = capsys.readouterr()
     assert "DECREASED" in output.out
     assert "REMOVED" in output.out
@@ -523,18 +526,19 @@ def test_check_fails_on_new_or_increased_entry(
     baseline = tmp_path / "flake_baseline.json"
     _write(tmp_path, rel, "import time\n\ntime.sleep(0.1)\n")
     assert flake_baseline.write_baseline(tmp_path, baseline) == 0
+    base = flake_baseline.load_baseline(baseline)
     capsys.readouterr()
 
     # A new tuple fails.
     _write(tmp_path, rel, "import time\n\ntime.sleep(0.1)\ntime.sleep(0.2)\n")
-    assert flake_baseline.check_baseline(tmp_path, baseline) == 1
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_baseline=base) == 1
     output = capsys.readouterr()
     assert "NEW" in output.err
     assert "0.2" in output.err
 
     # An increased count fails.
     _write(tmp_path, rel, "import time\n\ntime.sleep(0.1)\ntime.sleep(0.1)\n")
-    assert flake_baseline.check_baseline(tmp_path, baseline) == 1
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_baseline=base) == 1
     output = capsys.readouterr()
     assert "INCREASED" in output.err
     assert "1 -> 2" in output.err
@@ -545,3 +549,549 @@ def test_check_fails_when_baseline_is_missing(
 ) -> None:
     assert flake_baseline.check_baseline(tmp_path, tmp_path / "missing.json") == 1
     assert "unreadable" in capsys.readouterr().err
+
+
+# --- trusted base-ref comparison in temporary git repositories ----------------
+
+
+TEST_REL = "app/x/tests/test_a.py"
+BASE_REL = "scripts/flake_baseline.json"
+
+
+def _git(root: Path, *args: str) -> str:
+    completed = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
+        ["git", *args],  # noqa: S607  # git from PATH
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout
+
+
+def _init_git_repo(root: Path, files: dict[str, str]) -> str:
+    _git(root, "init", "--quiet")
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    _git(root, "config", "user.name", "Test User")
+    _git(root, "config", "user.email", "test@example.com")
+    _git(root, "config", "commit.gpgsign", "false")
+    for rel, text in files.items():
+        _write(root, rel, text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "--quiet", "-m", "base")
+    return _git(root, "rev-parse", "HEAD").strip()
+
+
+def _commit_git_files(root: Path, files: dict[str, str], message: str = "change") -> str:
+    for rel, text in files.items():
+        _write(root, rel, text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "--quiet", "-m", message)
+    return _git(root, "rev-parse", "HEAD").strip()
+
+
+def test_new_work_with_raised_pr_baseline_fails_against_base_ref(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    raised = {**base_counts, _key(TEST_REL, "time.sleep", "0.2"): 1}
+    _commit_git_files(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.2)\n",
+            BASE_REL: render_baseline(raised),
+        },
+    )
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 1
+    err = capsys.readouterr().err
+    assert "scan-vs-trusted-base" in err
+    assert "worktree-baseline-vs-trusted-base" in err
+    assert "time.sleep=0.2" in err
+
+
+def test_prefilled_future_baseline_entry_fails_against_base_ref(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    prefilled = {**base_counts, _key(TEST_REL, "time.sleep", "1.5"): 1}
+    _commit_git_files(tmp_path, {BASE_REL: render_baseline(prefilled)})
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 1
+    err = capsys.readouterr().err
+    assert "worktree-baseline-vs-trusted-base" in err
+    assert "time.sleep=1.5" in err
+    assert "scan-vs-trusted-base" not in err
+
+
+def test_pure_decrease_and_removal_against_base_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {
+        _key(TEST_REL, "time.sleep", "0.1"): 2,
+        _key(TEST_REL, "time.sleep", "0.2"): 1,
+    }
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.1)\ntime.sleep(0.2)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    reduced = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _commit_git_files(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(reduced),
+        },
+    )
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 0
+    captured = capsys.readouterr()
+    assert "DECREASED" in captured.out
+    assert "REMOVED" in captured.out
+    assert captured.err == ""
+
+
+def test_scan_violation_without_baseline_change_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    _commit_git_files(tmp_path, {TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.3)\n"})
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 1
+    err = capsys.readouterr().err
+    assert "worktree-baseline-vs-scan" in err
+    assert "scan-vs-trusted-base" in err
+    assert "time.sleep=0.3" in err
+    assert "worktree-baseline-vs-trusted-base" not in err
+
+
+def test_cli_remote_ref_and_explicit_base_ref(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    base_sha = _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    _commit_git_files(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\n",
+            BASE_REL: render_baseline({}),
+        },
+    )
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", base_sha)
+    _git(tmp_path, "branch", "-D", "main")
+    baseline = tmp_path / BASE_REL
+
+    # No local main: origin/main is the resolvable remote candidate.
+    assert flake_baseline.main([], root=tmp_path, path=baseline, env={}) == 0
+    captured = capsys.readouterr()
+    assert "REMOVED" in captured.out
+    assert captured.err == ""
+
+    # Explicit --base-ref works by commit sha, including in CI.
+    assert (
+        flake_baseline.main(
+            ["--base-ref", base_sha],
+            root=tmp_path,
+            path=baseline,
+            env={"CI": "true"},
+        )
+        == 0
+    )
+
+    # GITHUB_BASE_REF maps to origin/<ref> in CI.
+    _git(tmp_path, "update-ref", "refs/remotes/origin/release", base_sha)
+    _git(tmp_path, "update-ref", "-d", "refs/remotes/origin/main")
+    assert (
+        flake_baseline.main(
+            [],
+            root=tmp_path,
+            path=baseline,
+            env={"CI": "true", "GITHUB_ACTIONS": "true", "GITHUB_BASE_REF": "release"},
+        )
+        == 0
+    )
+
+    # An explicit broken ref fails with a clear message.
+    assert (
+        flake_baseline.main(["--base-ref", "does-not-exist"], root=tmp_path, path=baseline, env={})
+        == 1
+    )
+    assert "does not resolve" in capsys.readouterr().err
+
+
+def test_base_ref_candidates_order() -> None:
+    sha = "a" * 40
+    assert flake_baseline.base_ref_candidates(
+        {"GITHUB_BASE_REF": "main", "GITHUB_BASE_SHA": sha}
+    ) == ["origin/main", "main", sha, "narrare/main"]
+    assert flake_baseline.base_ref_candidates({}) == ["origin/main", "narrare/main", "main"]
+    assert flake_baseline.base_ref_candidates(
+        {"GITHUB_BASE_REF": "-evil", "GITHUB_BASE_SHA": "abc123"}
+    ) == ["origin/main", "narrare/main", "main"]
+
+
+def test_unchanged_baseline_matches_scan_and_trusted_base(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(counts),
+        },
+    )
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    # Local auto-resolution also finds the local main branch.
+    assert flake_baseline.main([], root=tmp_path, path=baseline, env={}) == 0
+
+
+def test_ci_without_resolvable_base_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _write(tmp_path, TEST_REL, "import time\n\ntime.sleep(0.1)\n")
+    baseline = tmp_path / BASE_REL
+    _write(tmp_path, BASE_REL, render_baseline(counts))
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, env={"CI": "true"}) == 1
+    assert "failing closed" in capsys.readouterr().err
+
+    # GITHUB_ACTIONS alone is enough to fail closed.
+    assert flake_baseline.check_baseline(tmp_path, baseline, env={"GITHUB_ACTIONS": "true"}) == 1
+    assert "failing closed" in capsys.readouterr().err
+
+    # Locally without a git ref the check warns and still checks the worktree baseline.
+    assert flake_baseline.check_baseline(tmp_path, baseline, env={}) == 0
+    assert "warning: cannot resolve a trusted base ref" in capsys.readouterr().err
+
+
+def test_unusable_base_baseline_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "missing-base-file"
+    root.mkdir()
+    _init_git_repo(root, {TEST_REL: "import time\n\n"})
+    _git(root, "checkout", "--quiet", "-b", "feature")
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _commit_git_files(
+        root,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(counts),
+        },
+    )
+    baseline = root / BASE_REL
+    assert flake_baseline.check_baseline(root, baseline, base_ref="main", env={}) == 1
+    assert "trusted base baseline unavailable" in capsys.readouterr().err
+
+    malformed = tmp_path / "malformed-base"
+    malformed.mkdir()
+    _init_git_repo(malformed, {TEST_REL: "import time\n\n", BASE_REL: "not json"})
+    _git(malformed, "checkout", "--quiet", "-b", "feature")
+    _commit_git_files(
+        malformed,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(counts),
+        },
+    )
+    assert flake_baseline.check_baseline(malformed, baseline, base_ref="main", env={}) == 1
+    err = capsys.readouterr().err
+    assert "is invalid" in err
+
+
+def test_write_still_regenerates_but_warns_above_trusted_base_and_check_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    _commit_git_files(tmp_path, {TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.2)\n"})
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.main(["--write"], root=tmp_path, path=baseline, env={}) == 0
+    captured = capsys.readouterr()
+    assert "wrote" in captured.out
+    assert "exceeds trusted base" in captured.err
+    assert "time.sleep=0.2" in captured.err
+    assert _key(TEST_REL, "time.sleep", "0.2") in flake_baseline.load_baseline(baseline)
+
+    # Writing regenerated the file, but check mode against the base still blocks it.
+    assert flake_baseline.main([], root=tmp_path, path=baseline, env={}) == 1
+    assert "scan-vs-trusted-base" in capsys.readouterr().err
+
+
+def test_github_base_sha_is_resolved_as_the_trusted_base(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    base_sha = _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    raised = {**base_counts, _key(TEST_REL, "time.sleep", "0.2"): 1}
+    _commit_git_files(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.2)\n",
+            BASE_REL: render_baseline(raised),
+        },
+    )
+    # Remove the only branch ref so resolution can only succeed via the sha.
+    _git(tmp_path, "branch", "-D", "main")
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, env={"GITHUB_BASE_SHA": base_sha}) == 1
+    err = capsys.readouterr().err
+    assert "scan-vs-trusted-base" in err
+    assert base_sha[:12] in err
+
+
+def test_explicit_base_ref_takes_precedence_over_github_base_ref(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    base_sha = _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(old_counts),
+        },
+    )
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", base_sha)
+    _git(tmp_path, "checkout", "--quiet", "-b", "newer")
+    newer_counts = {**old_counts, _key(TEST_REL, "time.sleep", "0.2"): 1}
+    _commit_git_files(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.2)\n",
+            BASE_REL: render_baseline(newer_counts),
+        },
+    )
+    baseline = tmp_path / BASE_REL
+
+    # GITHUB_BASE_REF points at the older origin/main, so the newer wait fails.
+    assert flake_baseline.check_baseline(tmp_path, baseline, env={"GITHUB_BASE_REF": "main"}) == 1
+    assert "scan-vs-trusted-base" in capsys.readouterr().err
+
+    # An explicit --base-ref overrides the environment hint.
+    assert (
+        flake_baseline.main(
+            ["--base-ref", "newer"],
+            root=tmp_path,
+            path=baseline,
+            env={"GITHUB_BASE_REF": "main"},
+        )
+        == 0
+    )
+    assert capsys.readouterr().err == ""
+
+
+def test_shrunk_worktree_baseline_with_remaining_wait_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 2}
+    _init_git_repo(
+        tmp_path,
+        {
+            TEST_REL: "import time\n\ntime.sleep(0.1)\ntime.sleep(0.1)\n",
+            BASE_REL: render_baseline(base_counts),
+        },
+    )
+    _git(tmp_path, "checkout", "--quiet", "-b", "feature")
+    _commit_git_files(
+        tmp_path,
+        {BASE_REL: render_baseline({_key(TEST_REL, "time.sleep", "0.1"): 1})},
+    )
+    baseline = tmp_path / BASE_REL
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref="main", env={}) == 1
+    err = capsys.readouterr().err
+    assert "worktree-baseline-vs-scan" in err
+    assert "INCREASED" in err
+    assert "scan-vs-trusted-base" not in err
+    assert "worktree-baseline-vs-trusted-base" not in err
+
+
+def test_empty_base_ref_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _write(tmp_path, TEST_REL, "import time\n\ntime.sleep(0.1)\n")
+    baseline = tmp_path / BASE_REL
+    _write(tmp_path, BASE_REL, render_baseline(counts))
+
+    with pytest.raises(flake_baseline.BaseRefError, match="must not be empty"):
+        flake_baseline.resolve_base_baseline(tmp_path, base_ref="", env={})
+
+    assert flake_baseline.main(["--base-ref", ""], root=tmp_path, path=baseline, env={}) == 1
+    assert "must not be empty" in capsys.readouterr().err
+
+
+# --- S8705: CLI/env values are validated before any git subprocess ------------
+
+
+@pytest.mark.parametrize(
+    "bad_ref",
+    [
+        "-evil",
+        "--upload-pack=evil",
+        "main;rm -rf /",
+        "main extra",
+        "main\n",
+        "../evil",
+        "main@{0}",
+    ],
+)
+def test_malicious_explicit_base_ref_is_rejected_before_git(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    bad_ref: str,
+) -> None:
+    calls: list[list[str]] = []
+
+    def record_git(root: Path, args: Sequence[str]) -> None:
+        calls.append(list(args))
+
+    monkeypatch.setattr(flake_baseline, "_git_command", record_git)
+    counts: flake_baseline.Counts = {_key(TEST_REL, "time.sleep", "0.1"): 1}
+    _write(tmp_path, TEST_REL, "import time\n\ntime.sleep(0.1)\n")
+    baseline = tmp_path / BASE_REL
+    _write(tmp_path, BASE_REL, render_baseline(counts))
+
+    assert flake_baseline.check_baseline(tmp_path, baseline, base_ref=bad_ref, env={}) == 1
+    assert calls == []
+    assert "invalid form" in capsys.readouterr().err
+
+    # The CLI path rejects the same value without reaching git.
+    assert flake_baseline.main([f"--base-ref={bad_ref}"], root=tmp_path, path=baseline, env={}) == 1
+    assert calls == []
+    assert "invalid form" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"GITHUB_BASE_REF": "-evil"},
+        {"GITHUB_BASE_REF": "main;rm -rf /"},
+        {"GITHUB_BASE_REF": "main extra"},
+        {"GITHUB_BASE_SHA": "abc123"},
+        {"GITHUB_BASE_SHA": "a" * 39 + "z"},
+        {"GITHUB_BASE_SHA": "--upload-pack=evil"},
+    ],
+)
+def test_malicious_env_candidates_are_skipped_before_git(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_git(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        return subprocess.CompletedProcess(["git", *args], 0, "", "")
+
+    monkeypatch.setattr(flake_baseline, "_git_command", fake_git)
+
+    assert flake_baseline.resolve_base_baseline(tmp_path, env=env) is None
+    # Only the fixed default candidates reached git; the malformed env hint did not.
+    assert [args[-1] for args in calls] == [
+        "origin/main^{commit}",
+        "narrare/main^{commit}",
+        "main^{commit}",
+    ]
+
+
+def test_non_hex_rev_parse_output_never_reaches_git_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_git(root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        if args[0] == "rev-parse":
+            return subprocess.CompletedProcess(["git", *args], 0, "z" * 40 + "\n", "")
+        return subprocess.CompletedProcess(["git", *args], 0, render_baseline({}), "")
+
+    monkeypatch.setattr(flake_baseline, "_git_command", fake_git)
+    with pytest.raises(flake_baseline.BaseRefError, match="does not resolve"):
+        flake_baseline.resolve_base_baseline(tmp_path, base_ref="main", env={})
+    assert [args[0] for args in calls] == ["rev-parse"]
+
+
+def test_unsupported_baseline_rel_and_bad_sha_are_rejected_before_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def record_git(root: Path, args: Sequence[str]) -> None:
+        calls.append(list(args))
+
+    monkeypatch.setattr(flake_baseline, "_git_command", record_git)
+
+    with pytest.raises(flake_baseline.BaseRefError, match="unsupported baseline path"):
+        flake_baseline.resolve_base_baseline(tmp_path, env={}, rel="../evil.json")
+    assert calls == []
+
+    def bad_resolve(root: Path, ref: str) -> str:
+        return "not-a-sha"
+
+    monkeypatch.setattr(flake_baseline, "_resolve_commit", bad_resolve)
+    with pytest.raises(flake_baseline.BaseRefError, match="40-hex"):
+        flake_baseline.resolve_base_baseline(tmp_path, base_ref="main", env={})
+    assert calls == []

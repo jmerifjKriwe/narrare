@@ -158,8 +158,9 @@ submission; the PR checks are required before merge.
   contrast, cover aliases and corpus call-site bans; `check-design-tokens`
   compares the portable `docs/design/system/tokens.css` with
   `web/globals.css`; `check-flake-baseline` ratchets test wall-clock
-  workarounds against `scripts/flake_baseline.json`, blocking new or increased
-  entries and allowing decreases.
+  workarounds against `scripts/flake_baseline.json` and the trusted target-branch
+  baseline, blocking new or increased entries and baseline growth over the target
+  branch while allowing decreases.
 - `just check-generated` — guards the generated paths (`app/generated`,
   `web/lib/generated`, `web/lib/api/openapi.json`, `web/lib/api/schema.d.ts`,
   `docs/user/INDEX.md`, `docs/user/help-coverage.md`). If any of them is
