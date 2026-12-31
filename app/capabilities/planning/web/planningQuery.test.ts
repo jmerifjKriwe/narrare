@@ -152,6 +152,19 @@ describe("the planning reads", () => {
       date_label: "2278",
       character_names: ["Maya Chen"],
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    expect(api.POST).toHaveBeenCalledWith("/api/planning/novels/{novel_id}/timeline-events", {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: {
+        title: "Der Große Bruch",
+        description: "",
+        chapter_id: null,
+        position: 1,
+        date_label: "2278",
+        character_names: ["Maya Chen"],
+      },
+    });
     expect(queryClient.getQueryState(["planning", "timeline", NOVEL_ID])?.isInvalidated).toBe(true);
   });
 
@@ -171,6 +184,8 @@ describe("the planning reads", () => {
     // The client's mirror of the server's model_fields_set contract: only
     // the carried fields reach the wire, so an absent description or
     // position leaves the stored row alone.
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       {
@@ -200,6 +215,13 @@ describe("the planning reads", () => {
     await waitFor(() => expect(edit.result.current.error).not.toBeNull());
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PUT).toHaveBeenCalledWith(
+      "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
+      {
+        params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
+        body: { title: "  " },
+      },
+    );
     const thrown = edit.result.current.error;
     expect(thrown).toBeInstanceOf(ApiError);
     expect((thrown as ApiError).code).toBeNull();
@@ -223,6 +245,8 @@ describe("the planning reads", () => {
 
     const remove = renderHook(() => useDeleteTimelineEvent(NOVEL_ID), { wrapper });
     await remove.result.current.mutateAsync("ev1");
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
     expect(api.DELETE).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       { params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } } },

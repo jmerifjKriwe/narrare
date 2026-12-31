@@ -394,6 +394,9 @@ describe("Task 8 pins: the goal setter's face (written pre-swap)", () => {
     const busy = await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.busy") });
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
     settle(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH.mock.results[0]?.type).toBe("return");
@@ -485,5 +488,11 @@ describe("the shared discipline", () => {
     expect(api.PATCH).toHaveBeenCalledTimes(2);
     expect(api.PATCH.mock.results[1]?.type).toBe("return");
     expect((api.PATCH.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
+    expect(api.PATCH).toHaveBeenNthCalledWith(1, "/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
+    expect(api.PATCH).toHaveBeenNthCalledWith(2, "/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
   });
 });

@@ -187,6 +187,14 @@ describe("the chapter rename dialog", () => {
     expect(api.PUT.mock.results[1]?.type).toBe("return");
     expect((api.PUT.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT).toHaveBeenCalledTimes(2);
+    expect(api.PUT).toHaveBeenNthCalledWith(1, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
+    expect(api.PUT).toHaveBeenNthCalledWith(2, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
   });
 
   it("Escape, Abbrechen and the cross close and return focus to the opener", () => {
@@ -228,6 +236,14 @@ describe("the chapter rename dialog", () => {
     release?.();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.PUT.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
   });
 });
 
@@ -593,6 +609,12 @@ describe("the delete confirm — the loss named before it happens", () => {
     });
     expect(api.DELETE.mock.results[1]?.type).toBe("return");
     expect((api.DELETE.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
+    expect(api.DELETE).toHaveBeenNthCalledWith(1, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+    });
+    expect(api.DELETE).toHaveBeenNthCalledWith(2, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+    });
   });
 
   it("the scrim does not discard the question — only the named answers leave", () => {
