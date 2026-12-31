@@ -34,6 +34,7 @@ import { EntityInterview } from "./EntityInterview";
 const api = apiMock();
 
 const expectReturnedStatus = async (index: number, status: number): Promise<void> => {
+  expect(api.POST.mock.results[index]?.type).toBe("return");
   const delivered = await ((api.POST.mock.results[index]?.value as Promise<{ response: Response }> | undefined) ?? Promise.reject(new Error("missing POST mock result")));
   expect(delivered.response.status).toBe(status);
 };
@@ -604,7 +605,6 @@ describe("a failed turn keeps the writer's text", () => {
     expect(composer().value).toBe("Es stammt aus dem Labor von Lin.");
     expect(screen.getByPlaceholderText(catalogText(de, "knowledge.interview.placeholder"))).toBeTruthy();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Es stammt aus dem Labor von Lin." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
 
     const retryAnswer = reply.post("/api/chat/sessions/{session_id}/turns", 200, readback());
@@ -616,7 +616,6 @@ describe("a failed turn keeps the writer's text", () => {
         body: { text: "Es stammt aus dem Labor von Lin." },
       }),
     );
-    expect(api.POST.mock.results[1]?.type).toBe("return");
     await expectReturnedStatus(1, 200);
     await waitFor(() => expect(screen.queryByTestId("entity-interview-retry")).toBeNull());
   });
@@ -640,7 +639,6 @@ describe("a chip's failed turn promises no text", () => {
     expect(composer().value).toBe("");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
 
     // «Erneut versuchen» re-sends the failed body exactly: the chip's label
@@ -654,7 +652,6 @@ describe("a chip's failed turn promises no text", () => {
         body: { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" },
       }),
     );
-    expect(api.POST.mock.results[1]?.type).toBe("return");
     await expectReturnedStatus(1, 200);
   });
 
@@ -670,7 +667,6 @@ describe("a chip's failed turn promises no text", () => {
     expect(failure.textContent).not.toContain("Dein Text ist noch im Eingabefeld.");
     expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedExtractionChip"))).toBeTruthy();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: catalogText(de, "knowledge.interview.fillAll"), act: "fill-all" } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 });
@@ -800,7 +796,6 @@ describe("the conversation outlives the panel's hide", () => {
         body: { text: "Es stammt aus dem Labor von Lin." },
       }),
     );
-    expect(api.POST.mock.results[1]?.type).toBe("return");
     await expectReturnedStatus(1, 200);
   });
 
@@ -830,7 +825,6 @@ describe("the conversation outlives the panel's hide", () => {
     await screen.findByTestId("entity-interview-failure");
     expect(composer().value).toBe("Bleibt hier.");
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Bleibt hier." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
 
     // The other interview starts clean: nothing of A's failure or text.
@@ -1176,7 +1170,6 @@ describe("a turn belongs to the session it was sent for", () => {
         body: { text: sent },
       }),
     );
-    expect(api.POST.mock.results[1]?.type).toBe("return");
     await expectReturnedStatus(1, 200);
   });
 
@@ -1308,7 +1301,6 @@ describe("the wire's refusals find their own face", () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByTestId("entity-interview-suggestion")).toBeNull());
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "", act: "accept-suggestion" } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 422);
   });
 
@@ -1329,7 +1321,6 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(screen.queryByTestId("entity-interview-prompt-door")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 
@@ -1349,7 +1340,6 @@ describe("the wire's refusals find their own face", () => {
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 409);
   });
 
@@ -1371,7 +1361,6 @@ describe("the wire's refusals find their own face", () => {
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 409);
   });
 
@@ -1392,7 +1381,6 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.queryByTestId("entity-interview-retry")).toBeNull();
     expect(screen.queryByTestId("entity-interview-settings-door")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 
@@ -1417,7 +1405,6 @@ describe("the wire's refusals find their own face", () => {
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(composer().value).toBe("Noch eine Antwort.");
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 
@@ -1799,7 +1786,6 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     expectFloor(screen.getByTestId("entity-interview-retry") as HTMLElement);
     expectFloor(screen.getByTestId("entity-interview-settings-door") as HTMLElement, true);
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 
@@ -1813,7 +1799,6 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     await screen.findByTestId("entity-interview-failure");
     expectFloor(screen.getByTestId("entity-interview-ai-setup") as HTMLElement, true);
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 409);
   });
 
@@ -1827,7 +1812,6 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     await screen.findByTestId("entity-interview-failure");
     expectFloor(screen.getByTestId("entity-interview-prompt-door") as HTMLElement, true);
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     await expectReturnedStatus(0, 502);
   });
 

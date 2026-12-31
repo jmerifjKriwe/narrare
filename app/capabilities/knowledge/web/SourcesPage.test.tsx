@@ -471,10 +471,17 @@ describe("the upload fires the real multipart", () => {
     });
     await renderSources();
     await screen.findAllByTestId("sources-document");
-    pickFile(textFile());
+    const selectedFile = textFile();
+    pickFile(selectedFile);
     const alert = await screen.findByTestId("sources-upload-error");
     expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadFailed"))).toBeTruthy();
     expect(api.POST.mock.calls[0]![1].body).toBeInstanceOf(FormData);
+    const firstFile = (api.POST.mock.calls[0]![1].body as FormData).get("file") as File;
+    expect(firstFile).toBe(selectedFile);
+    expect(firstFile).toBeInstanceOf(File);
+    expect(firstFile.name).toBe("Neue Quelle.txt");
+    expect(firstFile.size).toBe(selectedFile.size);
+    expect(await firstFile.text()).toBe(await selectedFile.text());
     expect(api.POST.mock.results[0]?.type).toBe("return");
     const refused = await (api.POST.mock.results[0]?.value as Promise<typeof failedAnswer>);
     expect(refused).toBe(failedAnswer);
@@ -495,8 +502,11 @@ describe("the upload fires the real multipart", () => {
     expect(retried.response.status).toBe(201);
     expect(api.POST.mock.calls[1]![1].body).toBeInstanceOf(FormData);
     const retriedFile = (api.POST.mock.calls[1]![1].body as FormData).get("file") as File;
+    expect(retriedFile).toBe(selectedFile);
     expect(retriedFile).toBeInstanceOf(File);
     expect(retriedFile.name).toBe("Neue Quelle.txt");
+    expect(retriedFile.size).toBe(selectedFile.size);
+    expect(await retriedFile.text()).toBe(await selectedFile.text());
   });
 });
 
