@@ -265,7 +265,19 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a chip draft the writer never confirmed still rides the save and is capped at 200", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "Nevada-Trümmerfeld",
+          type: "location",
+          aliases: [],
+          tags: ["Ruine"],
+          content: "",
+          relations: [],
+        },
+      })(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -280,6 +292,7 @@ describe("EntityCreateDialog — create by hand", () => {
     const call = api.POST.mock.calls[0];
     expect(call).toBeDefined();
     expect(call![1].body.tags).toEqual(["Ruine"]);
+    expect(call![1].body).toEqual({ novel_id: NOVEL_ID, name: "Nevada-Trümmerfeld", type: "location", aliases: [], tags: ["Ruine"], content: "", relations: [] });
   });
 
   it("a blank target with a typed label is counted, not dropped silently", () => {
@@ -776,7 +789,19 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("a target naming one row and aliasing another stays unresolved until the writer picks", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "LC-89",
+          type: "object",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [{ to_entity_id: "e5", relation_type: "related_to", note: null }],
+        },
+      })(path, init),
+    );
     // The browser leg's collision shape: «Kavic» names the location and is
     // Mira's alias, so the typed word resolves to both rows.
     const KAVIC = entityRow({ id: "e5", name: "Kavic", type: "location" });
@@ -815,6 +840,7 @@ describe("EntityCreateDialog — from the interview", () => {
     expect(call![1].body.relations).toEqual([
       { to_entity_id: "e5", relation_type: "related_to", note: null },
     ]);
+    expect(call![1].body).toEqual({ novel_id: NOVEL_ID, name: "LC-89", type: "object", aliases: [], tags: [], content: "", relations: [{ to_entity_id: "e5", relation_type: "related_to", note: null }] });
   });
 
   it("unresolved rows are counted and left out", async () => {
