@@ -33,7 +33,6 @@ import re
 import threading
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
@@ -46,7 +45,8 @@ from app.capabilities.knowledge.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -75,7 +75,7 @@ def _seed_canon() -> str:
 def _add_alias(entity_id: str, alias: str) -> None:
     """Give an existing row one alias through the real correction path — the
     ambiguous-target leg's second match."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.patch(f"/api/knowledge/entities/{entity_id}", json={"aliases": [alias]})
     response.raise_for_status()
 
@@ -96,7 +96,7 @@ def _accept_suggestion(session_id: str) -> None:
     """Settle the pending suggestion through the real turn endpoint — the
     pattern ``_add_alias`` uses — so the panel's own press meets a real
     refusal instead of one this test invented."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             f"/api/chat/sessions/{session_id}/turns",
             json={"text": "", "act": "accept-suggestion"},
@@ -856,7 +856,7 @@ def _seed_free_chat(novel_id: str) -> str:
     """One free conversation through the API with one streamed turn landed —
     this file's own httpx seeding pattern (_add_alias/_accept_suggestion):
     open chat.free, stream one turn to its done frame. Returns the id."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         opened = client.post("/api/chat/sessions", json={"mode": "chat.free", "novel_id": novel_id})
         opened.raise_for_status()
         session_id = str(opened.json()["id"])

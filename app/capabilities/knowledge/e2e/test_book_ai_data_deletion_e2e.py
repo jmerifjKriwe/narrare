@@ -13,7 +13,6 @@ provider is the one permitted boundary fake.
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -27,8 +26,9 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.jobs import wait_for_job
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -54,7 +54,7 @@ def _seed_book(title: str) -> tuple[str, str, str]:
     second = create_chapter(novel_id, "Später")
     write_scene(str(second["id"]), PROSE_TWO)
     job_id = enqueue_consistency(novel_id)
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         job = wait_for_job(client, job_id)
     assert job["status"] == "done", job
     run_id = str(job["result"]["run_id"])
@@ -187,7 +187,7 @@ def test_deleting_a_book_removes_its_ai_data_and_keeps_anonymous_totals(
     assert_accessible(page)
 
     # Book B's run still reads its snapshot and carries no per-call list.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         detail = client.get(f"/api/knowledge/runs/{run_b}")
         runs_b = client.get(f"/api/knowledge/novels/{novel_b}/runs")
     assert detail.status_code == 200 and runs_b.status_code == 200

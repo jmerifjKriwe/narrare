@@ -27,13 +27,11 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import httpx
 import pytest
 from playwright.sync_api import Page, Request, Response, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     DATABASE,
-    api_client,
     create_chapter,
     create_novel,
     seed_canon,
@@ -44,8 +42,9 @@ from app.capabilities.knowledge.e2e.helpers import (
 from app.capabilities.knowledge.prompts import BODY_LIMIT
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.jobs import wait_for_job
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -264,7 +263,7 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
 
     # Contract 2.1: the extraction run is readable like a check run — one
     # usage record, its outcome, and no findings (suggestions are its result).
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         listed = client.get(
             f"/api/knowledge/novels/{novel_id}/runs",
             params={"analysis": "knowledge.extract-entities"},
@@ -276,7 +275,7 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
     assert run["outcome"]["suggestions"] == 2
     assert run["usage"]["calls"] == 1 and run["usage"]["errors"] == 0
     assert run["sources_count"] == 1
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         detail = client.get(f"/api/knowledge/runs/{run['id']}")
     detail.raise_for_status()
     body = detail.json()
@@ -431,7 +430,7 @@ def test_a_long_chapter_confirms_and_runs_extraction(page: Page, installed: Stac
     ).to_be_visible()
     assert_accessible(page)
 
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         listed = client.get(
             f"/api/knowledge/novels/{novel_id}/runs",
             params={"analysis": "knowledge.extract-entities"},
