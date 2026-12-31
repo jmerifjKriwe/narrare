@@ -1,14 +1,16 @@
 """The shared E2E seams without a stack.
 
 Pins the client configuration, the adapters' wiring onto ``seed.py``, the
-reset → setup → delete order of ``install_empty``, the provider-less
-``acquire_bare_stack`` contract with its ATTACH skip, and the session-scoped
-model-directory and staged-files-vendor helpers.
+reset → setup → delete order of ``install_empty``, the shared theme setter
+and continuation stand-in assignment with their capability and shell
+re-exports, the provider-less ``acquire_bare_stack`` contract with its
+ATTACH skip, and the session-scoped model-directory and staged-files-vendor
+helpers.
 """
 
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -116,6 +118,131 @@ def test_install_empty_resets_setup_deletes_and_returns_its_stack(
 ) -> None:
     assert install_empty(stack) is stack
     assert events == ["reset", "setup", "delete:setup-book"]
+
+
+class _Response:
+    def __init__(self, status_code: int = 200, payload: Any = None) -> None:
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self) -> Any:
+        return self._payload
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+class _Recorder:
+    def __init__(self, *responses: _Response) -> None:
+        self.calls: list[tuple[str, str, Any]] = []
+        self.entered = self.exited = 0
+        self._responses = list(responses)
+
+    def __enter__(self) -> _Recorder:
+        self.entered += 1
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.exited += 1
+
+    def _call(self, method: str, path: str, json: Any = None) -> _Response:
+        self.calls.append((method, path, json))
+        return self._responses.pop(0) if self._responses else _Response()
+
+    def post(self, path: str, *, json: Any = None) -> _Response:
+        return self._call("POST", path, json)
+
+    def put(self, path: str, *, json: Any = None) -> _Response:
+        return self._call("PUT", path, json)
+
+    def patch(self, path: str, *, json: Any = None) -> _Response:
+        return self._call("PATCH", path, json)
+
+
+def test_set_theme_patches_theme_including_none_and_propagates_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _Recorder(_Response(), _Response(), _Response(500))
+    monkeypatch.setattr(testing_fixtures, "api_client", lambda: client)
+    testing_fixtures.set_theme("dark")
+    testing_fixtures.set_theme(None)
+    with pytest.raises(RuntimeError):
+        testing_fixtures.set_theme("light")
+    assert (client.entered, client.exited) == (3, 3)
+    assert client.calls == [
+        ("PATCH", "/api/settings/theme", {"theme": "dark"}),
+        ("PATCH", "/api/settings/theme", {"theme": None}),
+        ("PATCH", "/api/settings/theme", {"theme": "light"}),
+    ]
+
+
+def test_assign_continuation_to_standin_wires_providers_model_and_assignment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _Recorder(
+        _Response(201, {"id": "p-fake"}),
+        _Response(201, {"id": "m-fake"}),
+        _Response(201, {"id": "p-standin"}),
+        _Response(201, {"id": "m-standin"}),
+        _Response(200),
+    )
+    monkeypatch.setattr(testing_fixtures, "api_client", lambda: client)
+    testing_fixtures.assign_continuation_to_standin("http://127.0.0.1:9911")
+    assert (client.entered, client.exited) == (1, 1)
+    assert client.calls == [
+        ("POST", "/api/settings/providers", {"name": "E2E Fake", "kind": "fake"}),
+        (
+            "POST",
+            "/api/settings/models",
+            {"name": "E2E Fake Default", "provider_id": "p-fake", "model": "fake"},
+        ),
+        (
+            "POST",
+            "/api/settings/providers",
+            {
+                "name": "E2E Stand-in",
+                "kind": "openai-chat",
+                "base_url": "http://127.0.0.1:9911",
+                "api_key": "sk-e2e-standin",
+            },
+        ),
+        (
+            "POST",
+            "/api/settings/models",
+            {"name": "E2E Stand-in Model", "provider_id": "p-standin", "model": "vendor-max"},
+        ),
+        ("PUT", "/api/settings/assignments/writing.continuation", {"profile_id": "m-standin"}),
+    ]
+
+
+def test_capability_helpers_re_export_shared_helpers() -> None:
+    from app.capabilities.knowledge.e2e import helpers as knowledge
+    from app.capabilities.planning.e2e import helpers as planning
+    from app.capabilities.prompts.e2e import helpers as prompts
+    from app.capabilities.settings.e2e import helpers as settings
+    from app.capabilities.writing.e2e import helpers as writing
+
+    for helper in (knowledge, planning, prompts, settings, writing):
+        assert helper.set_theme is testing_fixtures.set_theme
+    shared = testing_fixtures.assign_continuation_to_standin
+    for helper in (knowledge, writing):
+        assert helper.assign_continuation_to_standin is shared
+
+
+def test_shell_helpers_use_the_shared_setup_seams_and_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from e2e.shell import helpers as shell_helpers
+
+    assert shell_helpers.SETUP_ANSWERS is testing_fixtures.SETUP_ANSWERS
+    assert shell_helpers.complete_setup is testing_fixtures.complete_setup
+    assert shell_helpers.delete_novel is testing_fixtures.delete_novel
+    client = _Recorder()
+    monkeypatch.setattr(shell_helpers, "_client", lambda: client)
+    shell_helpers.set_locale("de")
+    assert (client.entered, client.exited) == (1, 1)
+    assert client.calls == [("PATCH", "/api/settings", {"locale": "de"})]
 
 
 class _TempPathFactory:
