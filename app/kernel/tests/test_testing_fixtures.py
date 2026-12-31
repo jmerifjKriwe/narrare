@@ -6,18 +6,30 @@ reset → setup → delete order of ``install_empty``, the provider-less
 model-directory and staged-files-vendor helpers.
 """
 
+import asyncio
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
+from app.api.main import app
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import User
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.llm.models import LLMProvider, ProviderProfile, TaskAssignment
 from app.kernel.testing import fixtures as testing_fixtures
 from app.kernel.testing.fixtures import install_empty
 from app.kernel.testing.stack import API_URL, Stack
+from e2e.shell import helpers as shell_helpers
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
 
@@ -116,6 +128,106 @@ def test_install_empty_resets_setup_deletes_and_returns_its_stack(
 ) -> None:
     assert install_empty(stack) is stack
     assert events == ["reset", "setup", "delete:setup-book"]
+
+
+class _SyncASGIClient:
+    """Run the fixtures' sync requests on the test loop against the real ASGI app."""
+
+    def __init__(self, client: AsyncClient, loop: asyncio.AbstractEventLoop) -> None:
+        self._client, self._loop = client, loop
+
+    def __enter__(self) -> _SyncASGIClient:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        pass
+
+    def _send(self, method: str, url: str, json: object) -> httpx.Response:
+        request = self._client.request(method, url, json=json)
+        return asyncio.run_coroutine_threadsafe(request, self._loop).result()
+
+    def post(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("POST", url, json)
+
+    def put(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("PUT", url, json)
+
+    def patch(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("PATCH", url, json)
+
+
+@pytest.fixture
+async def bridge(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_SyncASGIClient]:
+    loop = asyncio.get_running_loop()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        sync = _SyncASGIClient(client, loop)
+        monkeypatch.setattr(testing_fixtures, "api_client", lambda: sync)
+        yield sync
+
+
+async def _stored_user() -> User:
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        return user
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_set_theme_persists_theme_none_and_refuses_invalid(
+    bridge: _SyncASGIClient,
+) -> None:
+    await seed_user(LOCAL_USER_ID)
+    await asyncio.to_thread(testing_fixtures.set_theme, "dark")
+    assert (await _stored_user()).theme == "dark"
+    await asyncio.to_thread(testing_fixtures.set_theme, None)
+    assert (await _stored_user()).theme is None
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await asyncio.to_thread(testing_fixtures.set_theme, "sepia")
+    assert error.value.response.status_code == 422
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_assign_continuation_to_standin_persists_provider_model_assignment(
+    monkeypatch: pytest.MonkeyPatch, bridge: _SyncASGIClient
+) -> None:
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    await seed_user(LOCAL_USER_ID)
+    standin_url = "http://127.0.0.1:9911"
+    await asyncio.to_thread(testing_fixtures.assign_continuation_to_standin, standin_url)
+    async with Session() as session:
+        providers = {p.name: p for p in (await session.scalars(select(LLMProvider))).all()}
+        fake, standin = providers["E2E Fake"], providers["E2E Stand-in"]
+        assert (fake.kind, standin.kind, standin.base_url) == ("fake", "openai-chat", standin_url)
+        assert standin.api_key != "sk-e2e-standin"
+        models = {m.name: m for m in (await session.scalars(select(ProviderProfile))).all()}
+        fm, sm = models["E2E Fake Default"], models["E2E Stand-in Model"]
+        assert (fm.model, fm.provider_id, fm.is_default) == ("fake", fake.id, True)
+        assert (sm.model, sm.provider_id, sm.is_default) == ("vendor-max", standin.id, False)
+        assignments = (await session.scalars(select(TaskAssignment))).all()
+        assert [(a.task_key, a.profile_id) for a in assignments] == [
+            ("writing.continuation", sm.id)
+        ]
+
+
+def test_shell_helpers_reexport_shared_setup_seams() -> None:
+    assert shell_helpers.api_client is testing_fixtures.api_client
+    assert shell_helpers.SETUP_ANSWERS is testing_fixtures.SETUP_ANSWERS
+    assert shell_helpers.complete_setup is testing_fixtures.complete_setup
+    assert shell_helpers.delete_novel is testing_fixtures.delete_novel
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_shell_set_locale_persists_locale_through_real_api(
+    monkeypatch: pytest.MonkeyPatch, bridge: _SyncASGIClient
+) -> None:
+    monkeypatch.setattr(shell_helpers, "api_client", lambda: bridge)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await asyncio.to_thread(shell_helpers.set_locale, "de")
+    assert error.value.response.status_code == 409
+    await seed_user(LOCAL_USER_ID)
+    await asyncio.to_thread(shell_helpers.set_locale, "de")
+    assert (await _stored_user()).locale == "de"
 
 
 class _TempPathFactory:
