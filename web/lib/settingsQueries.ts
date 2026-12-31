@@ -172,6 +172,17 @@ export function useTheme(): {
   const theme = settings.data?.theme ?? null;
   const setTheme = useCallback(async (next: Theme | null) => {
     const previous = theme;
+    // The choice stands in the settings caches at once, like a language
+    // choice: the boot effect re-runs off the row, and an in-flight read
+    // cannot replace the pending choice with the older server answer.
+    void queryClient.cancelQueries({ queryKey: ["settings"] });
+    const moved: Array<{ key: readonly unknown[]; priorTheme: string | null }> = [];
+    for (const key of [["settings", "read"], ["settings"]] as const) {
+      const cached = queryClient.getQueryData<{ theme: string | null }>(key);
+      if (cached === undefined) continue;
+      moved.push({ key, priorTheme: cached.theme });
+      queryClient.setQueryData(key, { ...cached, theme: next });
+    }
     applyTheme(next);
     try {
       const { error, response } = await client.PATCH("/api/settings/theme", {
@@ -180,6 +191,10 @@ export function useTheme(): {
       if (!response.ok) throw refused("refused", response, error);
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     } catch {
+      for (const entry of moved) {
+        const current = queryClient.getQueryData<{ theme: string | null }>(entry.key);
+        if (current !== undefined) queryClient.setQueryData(entry.key, { ...current, theme: entry.priorTheme });
+      }
       applyTheme(previous === "light" || previous === "dark" ? previous : null);
     }
   }, [theme]);

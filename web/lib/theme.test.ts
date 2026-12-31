@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { applyTheme, adoptServerTheme, THEME_HINT } from "./theme";
+import { applyTheme, adoptServerTheme, localThemeRevision, THEME_HINT } from "./theme";
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
@@ -28,5 +28,19 @@ describe("adoptServerTheme", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     adoptServerTheme("sepia");
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+
+  it("skips a stale server adoption after a local choice landed", () => {
+    const revision = localThemeRevision();
+    applyTheme("dark");
+    adoptServerTheme("light", revision);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem(THEME_HINT)).toBe("dark");
+  });
+
+  it("still adopts the server theme when no local choice landed since the snapshot", () => {
+    const revision = localThemeRevision();
+    adoptServerTheme("dark", revision);
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

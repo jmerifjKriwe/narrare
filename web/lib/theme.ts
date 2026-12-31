@@ -5,7 +5,7 @@
  * system's `prefers-color-scheme`, the light default. The row is the record; a
  * small `localStorage` mirror exists only so the first paint can know the
  * choice before the settings query answers — a cache, never a source, written
- * and overwritten by `applyTheme` alone.
+ * and overwritten by this module alone.
  *
  * Nothing here talks to the API: the shell's boot calls `adoptServerTheme`, the
  * appearance page persists its own answer.
@@ -17,8 +17,17 @@ export type Theme = "light" | "dark";
  *  two literals in step — the inline script cannot import this file. */
 export const THEME_HINT = "narrare.theme";
 
-/** Set or clear the document's theme and the pre-paint hint. */
-export function applyTheme(theme: Theme | null): void {
+// Local appearance changes, counted: the boot snapshots this before its
+// asynchronous locale hydration and hands it back to `adoptServerTheme`, so
+// a stale server row cannot overwrite a choice made while hydration was out.
+let localRevision = 0;
+
+/** The current local-change counter; the boot's stale-hydration guard. */
+export function localThemeRevision(): number {
+  return localRevision;
+}
+
+function writeTheme(theme: Theme | null): void {
   if (theme === null) {
     document.documentElement.removeAttribute("data-theme");
   } else {
@@ -32,7 +41,16 @@ export function applyTheme(theme: Theme | null): void {
   }
 }
 
-/** The boot's answer: the server row decides, anything unknown means "system". */
-export function adoptServerTheme(theme: string | null): void {
-  applyTheme(theme === "light" || theme === "dark" ? theme : null);
+/** Set or clear the document's theme and the pre-paint hint. */
+export function applyTheme(theme: Theme | null): void {
+  localRevision += 1;
+  writeTheme(theme);
+}
+
+/** The boot's answer: the server row decides, anything unknown means "system".
+ *  When `sinceRevision` is given, adoption is skipped if a local choice landed
+ *  after that snapshot — the server row read before it is already stale. */
+export function adoptServerTheme(theme: string | null, sinceRevision?: number): void {
+  if (sinceRevision !== undefined && sinceRevision !== localRevision) return;
+  writeTheme(theme === "light" || theme === "dark" ? theme : null);
 }
