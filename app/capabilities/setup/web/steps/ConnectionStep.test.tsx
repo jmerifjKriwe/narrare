@@ -710,6 +710,10 @@ describe("the connection step — the embedding face", () => {
     // The job runs on the gated entry; its face carries GEMMA's own bytes.
     await screen.findByTestId(`embed-downloading-${GEMMA}`);
     await screen.findByText(t("setup.connection.embed.progress", { done: 132, total: 330 }));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]!.value as { response: Response }).response.status,
+    ).toBe(202);
 
     // The selection moves while the job runs: the downloading face stays on
     // GEMMA with its own numbers, and GRANITE keeps its normal states — its
@@ -969,6 +973,10 @@ describe("the connection step — the embedding face", () => {
     releaseAsk?.();
     await screen.findByTestId(`embed-downloading-${GEMMA}`);
     expect(download.isConnected).toBe(false);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(202);
   });
 
   it("a hand-installed ready card owes no licence gate — the probe stays open", async () => {
@@ -1403,6 +1411,10 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
 
     release();
     expect(await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
   });
 
   it("the catalogue embed probe door: secondary md face, probe/probing pair, gated until ready", async () => {
@@ -1448,6 +1460,10 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
     expect(
       await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 })),
     ).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
   });
 
   it("the endpoint embed probe door: secondary md face, probe/probing pair, gated on empty URL/model", async () => {
@@ -1506,5 +1522,9 @@ describe("Task 7 pins — the three probe doors' faces, label pairs and gating",
     release();
     expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
       .toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
   });
 });
