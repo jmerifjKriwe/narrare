@@ -1,22 +1,27 @@
-"""Unit tests for the maintainer measurement tool (no browser, stack or database)."""
+"""Unit tests for the maintainer measurement tool (no browser or stack; the
+repository measurement runs against the per-run Postgres test database)."""
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.kernel.db import testsupport
 from scripts import measure_writing as mw
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
-    from uuid import UUID
+
+DATABASE = testsupport.test_database()
 
 
 def test_word_band_and_structured_body() -> None:
@@ -627,105 +632,160 @@ def test_dataset_snapshot_hashes_order_word_counts_and_version_details(
     }
 
 
-class FakeSyncEngine:
-    pass
+@pytest.fixture(scope="session")
+def measure_writing_schema() -> Iterator[None]:
+    """Ensure, rebuild and drop this run's Postgres test database.
+
+    ``scripts/tests`` has no conftest of its own. This module names the
+    per-run database with ``testsupport.test_database()`` and seeds it through
+    its own real engine; it neither reads ``app.kernel.db.session`` nor sets
+    ``NARRE_DATABASE_URL``. Attached runs refuse before touching the database,
+    because the live instance's one database is never reset. Teardown always
+    drops the run's recorded databases (idempotent under ``IF EXISTS``), so a
+    mixed selection that loaded app/conftest without its session fixture
+    cannot leave the database behind; app/conftest's own session finish may
+    drop it again harmlessly.
+    """
+    from asyncio import run
+
+    from app.kernel.db.init import reset_schema
+
+    testsupport.require_unattached("the measure writing repository test")
+    testsupport.ensure_database(DATABASE)
+    try:
+        run(reset_schema(testsupport.url_for(DATABASE)))
+        yield
+    finally:
+        testsupport.drop_run_databases()
 
 
-class FakeAsyncEngine:
-    def __init__(self) -> None:
-        self.sync_engine = FakeSyncEngine()
-        self.disposed = False
+@pytest.fixture
+async def seeded_scenes(measure_writing_schema: None) -> dict[str, str]:
+    """Real novels scenes and versions: two texts, an empty text, no versions."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    async def dispose(self) -> None:
-        self.disposed = True
+    from app.capabilities.writing.models import SceneVersion
+    from app.kernel.auth import LOCAL_USER_ID
+    from app.kernel.contracts.models import Chapter, Novel, Scene, User
 
-
-class FakeSQLRow:
-    def __init__(self, unloaded: set[str], text: str | None = None) -> None:
-        self.unloaded = unloaded
-        if text is not None:
-            self.__dict__["text"] = text
-
-
-class FakeSession:
-    async def __aenter__(self) -> FakeSession:
-        return self
-
-    async def __aexit__(self, *_args: Any) -> bool:
-        return False
-
-
-class FakeSQLRepository:
-    last: ClassVar[FakeSQLRepository | None] = None
-    rows: ClassVar[list[FakeSQLRow]] = []
-
-    def __init__(self, session: Any, user_id: Any) -> None:
-        self.session = session
-        self.user_id = user_id
-        FakeSQLRepository.last = self
-
-    async def list_for_scene(self, scene_id: UUID) -> list[FakeSQLRow]:
-        return FakeSQLRepository.rows
-
-
-def test_repo_version_measures_inspects_loaded_text_and_sql(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine = FakeAsyncEngine()
-    event_log: dict[str, Any] = {"listen": [], "remove": []}
-
-    class FakeEvent:
-        def listen(self, target: Any, name: str, callback: Any) -> None:
-            event_log["listen"].append((target, name, callback))
-            statement = (
-                "SELECT scene_versions.text FROM scene_versions"
-                if len(event_log["listen"]) == 1
-                else "SELECT id, kind FROM scene_versions"
+    engine = create_async_engine(testsupport.url_for(DATABASE))
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with maker() as session:
+            session.add(User(id=LOCAL_USER_ID))
+            await session.flush()
+            novel = Novel(user_id=LOCAL_USER_ID, title="Messbuch")
+            session.add(novel)
+            await session.flush()
+            chapter = Chapter(
+                user_id=LOCAL_USER_ID,
+                novel_id=novel.id,
+                title="Kapitel",
+                position=1,
             )
-            callback(None, None, statement, [], {})
+            session.add(chapter)
+            await session.flush()
+            scene_a = Scene(
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter.id,
+                position=1,
+                title="Mit Text",
+                body="héllo",
+            )
+            scene_b = Scene(
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter.id,
+                position=2,
+                title="Ohne Text",
+                body="",
+            )
+            session.add_all([scene_a, scene_b])
+            await session.flush()
+            session.add_all(
+                [
+                    SceneVersion(
+                        user_id=LOCAL_USER_ID,
+                        novel_id=novel.id,
+                        scene_id=scene_a.id,
+                        content_hash="a1",
+                        text="héllo",
+                        char_count=len("héllo"),
+                        kind="manual",
+                        label="Erste",
+                    ),
+                    SceneVersion(
+                        user_id=LOCAL_USER_ID,
+                        novel_id=novel.id,
+                        scene_id=scene_a.id,
+                        content_hash="a2",
+                        text="zweite Fassung",
+                        char_count=len("zweite Fassung"),
+                        kind="manual",
+                        label="Zweite",
+                    ),
+                    SceneVersion(
+                        user_id=LOCAL_USER_ID,
+                        novel_id=novel.id,
+                        scene_id=scene_b.id,
+                        content_hash="b1",
+                        text="",
+                        char_count=0,
+                        kind="manual",
+                        label=None,
+                    ),
+                ]
+            )
+            await session.commit()
+            ids = {
+                "a": str(scene_a.id),
+                "b": str(scene_b.id),
+                "missing": str(uuid4()),
+            }
+    finally:
+        await engine.dispose()
+    return ids
 
-        def remove(self, target: Any, name: str, callback: Any) -> None:
-            event_log["remove"].append((target, name, callback))
 
-    FakeSQLRepository.rows = [
-        FakeSQLRow(set(), "héllo"),
-        FakeSQLRow({"text"}),
-    ]
-    monkeypatch.setattr(mw, "event", FakeEvent())
+async def _open_database_backends() -> int:
+    checker = create_async_engine(testsupport.admin_url("postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        async with checker.connect() as connection:
+            count = await connection.scalar(
+                text("SELECT count(*) FROM pg_stat_activity WHERE datname = :name"),
+                {"name": DATABASE},
+            )
+            return int(count or 0)
+    finally:
+        await checker.dispose()
 
-    def fake_engine(_url: str) -> FakeAsyncEngine:
-        return engine
 
-    def fake_sessionmaker(*_args: Any, **_kwargs: Any) -> type[FakeSession]:
-        return FakeSession
+async def test_repo_version_measures_inspects_loaded_text_and_sql(
+    seeded_scenes: dict[str, str],
+) -> None:
+    before = await _open_database_backends()
+    result = await mw.repo_version_measures(DATABASE, seeded_scenes)
+    assert await _open_database_backends() == before
+    assert result["a"]["rows"] == 2
+    assert result["b"]["rows"] == 1
+    assert result["missing"]["rows"] == 0
+    for key in ("a", "b", "missing"):
+        assert result[key]["repository_loaded_text_fields"] == 0
+        assert result[key]["repository_loaded_text_bytes"] == 0
+        assert result[key]["sql_selects_text_column"] is False
+        assert len(result[key]["repository_sql"]) == 1
+        statement = result[key]["repository_sql"][0]
+        assert "FROM scene_versions" in statement
+        assert "scene_versions.id" in statement
+        assert "scene_versions.text" not in statement
 
-    def fake_inspect(row: FakeSQLRow) -> SimpleNamespace:
-        return SimpleNamespace(unloaded=row.unloaded)
-
-    def fake_url_for(database: str) -> str:
-        return f"db://{database}"
-
-    monkeypatch.setattr(mw, "create_async_engine", fake_engine)
-    monkeypatch.setattr(mw, "async_sessionmaker", fake_sessionmaker)
-    monkeypatch.setattr(mw, "SceneVersionRepository", FakeSQLRepository)
-    monkeypatch.setattr(mw, "sa_inspect", fake_inspect)
-    monkeypatch.setattr(mw.testsupport, "url_for", fake_url_for)
-    scene_a = "00000000-0000-0000-0000-000000000001"
-    scene_b = "00000000-0000-0000-0000-000000000002"
-    result = asyncio.run(mw.repo_version_measures("database", {"a": scene_a, "b": scene_b}))
-    assert result["a"] == {
-        "rows": 2,
-        "repository_loaded_text_fields": 1,
-        "repository_loaded_text_bytes": len("héllo".encode()),
-        "sql_selects_text_column": True,
-        "repository_sql": ["SELECT scene_versions.text FROM scene_versions"],
-    }
-    assert result["b"]["repository_loaded_text_fields"] == 1
-    assert result["b"]["sql_selects_text_column"] is False
-    assert result["b"]["repository_sql"] == ["SELECT id, kind FROM scene_versions"]
-    assert len(event_log["listen"]) == 2 and len(event_log["remove"]) == 2
-    assert engine.disposed is True
-    assert FakeSQLRepository.last is not None
+    engine = create_async_engine(testsupport.url_for(DATABASE))
+    try:
+        listeners = engine.sync_engine.dispatch.before_cursor_execute
+        assert len(listeners) == 0
+        assert await mw.repo_version_measures_on_engine(engine, seeded_scenes) == result
+        assert len(listeners) == 0
+    finally:
+        await engine.dispose()
 
 
 def test_environment_hashes_repository_script_and_test(
