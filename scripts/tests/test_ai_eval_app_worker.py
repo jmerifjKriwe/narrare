@@ -14,6 +14,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta
+from app.kernel.llm.structured import AuditedCall, ask_structured
 from scripts.ai_eval import contract as c
 from scripts.ai_eval.adapters import app_worker
 from scripts.ai_eval.runner import IsolationError
@@ -21,7 +23,11 @@ from scripts.ai_eval.runner import IsolationError
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
+    from app.kernel.llm.execution.policy import AttemptObserver
+
 pytestmark = pytest.mark.timeout(30)
+
+NO_SCHEMA: dict[str, object] = {}
 
 
 def test_worker_protocol_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,7 +92,9 @@ class _FakeProvider:
     def __init__(self, events: list[dict[str, object]]) -> None:
         self.events = events
 
-    async def stream(self, _request: object) -> AsyncIterator[dict[str, object]]:
+    async def stream(
+        self, _request: object, *, observer: object | None = None
+    ) -> AsyncIterator[dict[str, object]]:
         for event in self.events:
             yield event
 
@@ -113,6 +121,64 @@ async def test_bounded_provider_meters_and_enforces_the_bound() -> None:
     with pytest.raises(RuntimeError, match="synthetic_claim_failure"):
         async for _event in failing_bounded.stream(cast("Any", {})):
             pass
+
+
+class _RecordingTextProvider:
+    """A TextProvider double answering from a script, recording each call's observer."""
+
+    def __init__(self, *answers: str) -> None:
+        self.answers = list(answers)
+        self.observers: list[AttemptObserver | None] = []
+
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
+        self.observers.append(observer)
+        yield Delta(text=self.answers.pop(0))
+        yield DONE
+
+
+class _RecordingBounded(app_worker._BoundedProvider):  # pyright: ignore[reportPrivateUsage]
+    """The meter wrapper, remembering the observer each call gave it."""
+
+    def __init__(self, provider: object, product: Any) -> None:
+        super().__init__(cast("Any", provider), product)
+        self.given: list[AttemptObserver | None] = []
+
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
+        self.given.append(observer)
+        async for event in super().stream(request, observer=observer):
+            yield event
+
+
+async def test_the_bounded_wrapper_carries_the_kernel_observer_to_the_provider() -> None:
+    """Driven through the kernel's real ask_structured — the entry point of the
+    knowledge tasks and the interview — every call reaches the wrapped provider
+    with the very observer the wrapper was given, none without one, and the meter
+    counts each call once. A wrapper that dropped the observer would keep the
+    candidate's wire markers from the kernel: its dispatch evidence would read
+    unknown on the new side, a silent parity defect in the comparison."""
+    product = app_worker._Product(  # pyright: ignore[reportPrivateUsage]
+        c.EXTRACTION, {"provider": "stand-in", "fail_first_attempt": False}
+    )
+    wrapped = _RecordingTextProvider("kein JSON", '{"ok": true}')
+    bounded = _RecordingBounded(wrapped, product)
+    calls: list[AuditedCall] = []
+
+    async def audit(call: AuditedCall) -> None:
+        calls.append(call)
+
+    answer = await ask_structured(
+        cast("Any", bounded), "prompt", schema=NO_SCHEMA, parse=json.loads, audit=audit
+    )
+    assert answer == {"ok": True}
+    assert len(bounded.given) == len(wrapped.observers) == 2
+    assert all(observer is not None for observer in bounded.given)
+    assert all(given is seen for given, seen in zip(bounded.given, wrapped.observers, strict=True))
+    assert (product.started_calls, product.claim_calls) == (2, 2)
+    assert [call.dispatch for call in calls] == ["unknown", "unknown"]
 
 
 class _Response:

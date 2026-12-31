@@ -4,9 +4,14 @@ a turn (prompt, ask, write-back, call recording) over the shared base.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import suppress
 from dataclasses import dataclass
+from logging import getLogger
 from uuid import UUID  # noqa: TC003
+
+from anyio import CancelScope
 
 from app.capabilities.chat.errors import (
     ExtractionFailedError,
@@ -61,6 +66,8 @@ from app.kernel.llm import (
 from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import PromptRenderError, render
+
+logger = getLogger("narrare")
 
 
 @dataclass(frozen=True)
@@ -213,6 +220,22 @@ class TurnMixin(InterviewServiceBase):
                 audit=audit,
                 max_tokens=resolved.resolved_output_tokens,
             )
+        except asyncio.CancelledError:
+            # There will be no turn write. Finish the independent bookings
+            # even if the request is cancelled again during cleanup.
+            if calls:
+                with CancelScope(shield=True):
+                    booking = asyncio.create_task(self._write_calls(calls, resolved))
+                    try:
+                        while not booking.done():
+                            with suppress(asyncio.CancelledError):
+                                await asyncio.shield(booking)
+                        # A second disconnect may have interrupted the final await.
+                        booking.result()
+                    except asyncio.CancelledError, Exception:
+                        # Keep the original cancellation and no provider data.
+                        logger.error("%s audit failed", CHAT_KEY)
+            raise
         except MalformedAnswerError as error:
             reason = str(error) or "the answer is not the contracted JSON"
             # Each completed attempt's own read decides its row: both failed
@@ -412,6 +435,9 @@ class TurnMixin(InterviewServiceBase):
         the attempt UUID; no prompt, answer or error text is stored.
         """
         for call in calls:
+            if call.dispatch == "not_dispatched":
+                # A proven non-send: nothing left, so there is no attempt to book.
+                continue
             if call.failure is not None:
                 row_status = "error"
                 row_code: ErrorCode | None = ErrorCode.PROVIDER_ERROR

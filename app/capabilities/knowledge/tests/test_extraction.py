@@ -20,18 +20,30 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
 from app.capabilities.knowledge.audit_booking import book_audited_call
-from app.capabilities.knowledge.repository import EntityRepository
+from app.capabilities.knowledge.parsing import parse_entities
+from app.capabilities.knowledge.repository import EntityRepository, EntitySuggestionRepository
+from app.capabilities.knowledge.tests.attempts import bookings as bookings
+from app.capabilities.knowledge.tests.attempts import check_structured_attempts
 from app.capabilities.knowledge.usage_snapshot import RunUsageAccumulator
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
 from app.kernel.contracts.models import Chapter, Entity, EntitySuggestion, Novel, Scene, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, TextProvider
+from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.llm.contract import (
+    DONE,
+    CompletionEvent,
+    CompletionRequest,
+    Delta,
+    TextProvider,
+)
 from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.models import LLMProvider, ProviderProfile
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.structured import AuditedCall
+from app.kernel.testing.attempts import BookingSpy, ScriptedAnswers, account
+from app.kernel.testing.attempts import pinned_booking_day as pinned_booking_day
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -1517,7 +1529,6 @@ async def test_an_extraction_runner_without_a_provider_fails_the_job_by_name(
 ) -> None:
     """A provider removed between enqueue and run is the race guard: the job
     ends failed, and its recorded failure carries the code the lane renders."""
-    from app.kernel.errors import ErrorCode, NotConfiguredError
 
     async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
@@ -2149,7 +2160,6 @@ async def test_an_unverifiable_extraction_plan_fails_without_sending(
     change: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.kernel.errors import ErrorCode, NotConfiguredError
     from app.kernel.jobs import Job
 
     provider = _RecordingProvider()
@@ -2821,3 +2831,61 @@ async def test_a_cancelled_structured_attempt_books_provider_error_and_marks_pro
         assert profile.last_error_code == "provider-error"
         assert profile.last_error_at is not None
     assert rows("SELECT calls, errors FROM llm_usage_daily") == [(1, 1)]
+
+
+@pytest.mark.usefixtures("pinned_booking_day")
+async def test_structured_attempt_counts_only_proven_sends(bookings: BookingSpy) -> None:
+    """Check extraction attempts under the task's own parser and booking key."""
+    await check_structured_attempts(
+        task_key="knowledge.extract-entities",
+        parse=parse_entities,
+        resolve=_resolved,
+        malformed=ScriptedAnswers("kein JSON", '{"items": []}'),
+        spy=bookings,
+    )
+
+
+@pytest.mark.usefixtures("pinned_booking_day")
+async def test_four_attempts_with_a_domain_rollback_stay_four(
+    bookings: BookingSpy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real extraction worker on the database: each job attempt gets one
+    malformed and one corrective answer, and the first job attempt's transaction
+    rolls back after its bookings. Four requests, four distinct keys and a
+    four-call delta survive the rollback: a booking never rides on the domain
+    transaction."""
+
+    provider = ScriptedAnswers(*("kein JSON", '{"items": []}') * 2)
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    real_create_many = EntitySuggestionRepository.create_many
+    writes = 0
+
+    async def create_many_once(self: EntitySuggestionRepository, *args: Any, **kwargs: Any) -> int:
+        """The first job attempt's write fails after its bookings: its transaction rolls back."""
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            raise RuntimeError("synthetic write failure after the bookings")
+        return int(await real_create_many(self, *args, **kwargs))
+
+    monkeypatch.setattr(EntitySuggestionRepository, "create_many", create_many_once)
+    before = await account(LOCAL_USER_ID, task_key="knowledge.extract-entities")
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+
+        assert await _run_lane_once() is True  # job attempt 1: booked twice, then rolled back
+        assert await _run_lane_once() is True  # job attempt 2: booked twice, and it lands
+        assert await _run_lane_once() is False  # nothing queued anymore
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert done["status"] == "done"
+    assert writes == 2
+    assert len(provider.requests) == 4
+    after = await account(LOCAL_USER_ID, task_key="knowledge.extract-entities")
+    ids = bookings.ids
+    assert len(ids) == len(set(ids)) == 4
+    assert after.keys - before.keys == set(ids)
+    assert after.usage_since(before) == (4, 2, 0, 0, 4, 4)
