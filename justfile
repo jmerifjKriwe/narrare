@@ -128,6 +128,12 @@ embed-eval *args:
 ai-eval *args:
     uv run python -m scripts.ai_eval "$@"
 
+# First-attempt CI job flake rate by suite/shard from recent workflow runs (advisory, not a gate).
+[positional-arguments]
+[group("Tests")]
+flake-report *args:
+    uv run python -m scripts.flake_report "$@"
+
 # xdist by default: each worker mints its own per-run test database
 # (app/kernel/db/testsupport.py), so workers never truncate each other's
 # tables. Memory is read as test-e2e reads it (MemAvailable), with its own
