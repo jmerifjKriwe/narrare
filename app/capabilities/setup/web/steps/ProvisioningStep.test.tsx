@@ -452,6 +452,10 @@ describe("the provisioning step — the one POST", () => {
     );
     expect(router.state.location.pathname).toBe("/");
     expect(api.POST).toHaveBeenCalledTimes(1);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
     expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(true);
     const statusAsks = api.GET.mock.calls.filter(([path]) => path === "/api/setup/status");
     expect(statusAsks.length).toBeGreaterThanOrEqual(2);
@@ -515,11 +519,20 @@ describe("the provisioning step — the one POST", () => {
     expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(false);
     expect(peekSecrets()).toEqual({ llmKey, embedKey, ready: true });
     expect(api.POST).toHaveBeenCalledTimes(1);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
 
     // The retry posts the same body once the entry is ready, then binds.
     fireEvent.click(retryButton());
     expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     expect(api.POST).toHaveBeenCalledTimes(2);
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[1]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(201);
+    expect(api.POST.mock.calls[1]?.[1]?.body).toEqual(api.POST.mock.calls[0]?.[1]?.body);
     expect(router.state.location.pathname).toBe("/setup/provisioning");
     expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(true);
     expect(peekSecrets()).toEqual({ ready: false });
@@ -618,12 +631,16 @@ describe("the provisioning step — the checklist renders the response's facts",
 describe("the provisioning step — the loading state (states-reference panel 3)", () => {
   it("shows the binding checklist while the POST is in flight — no percentage, CTAs disabled", async () => {
     let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const gateAnswer = reply.post("/api/setup", 201, RESULT);
+    const strictGate = strictReply(gateAnswer, {
+      body: { novel_title: "Dead Signal", demo: "dead-signal", ai_disabled: true },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictGate(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     renderProvisioning(DEMO_ENTRY);
 
     // The active item spins with the drafted status; items four and five wait.
@@ -643,18 +660,26 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     expect(loreButton().hasAttribute("disabled")).toBe(true);
 
     await waitForThePost();
-    resolvePost(reply.post("/api/setup", 201, RESULT));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    resolvePost(gateAnswer);
     expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(201);
   });
 
   it("the blank path's pre-response chapter slot stays neutral", async () => {
     let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const gateAnswer = reply.post("/api/setup", 201, RESULT);
+    const strictGate = strictReply(gateAnswer, {
+      body: { novel_title: "Der Klang des Eises", ai_disabled: true },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictGate(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
     expect(await screen.findByText(catalogText(de, "setup.provisioning.loading.item3Status"))).toBeTruthy();
@@ -662,20 +687,28 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     expect(screen.getByText("—")).toBeTruthy();
 
     await waitForThePost();
-    resolvePost(reply.post("/api/setup", 201, RESULT));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    resolvePost(gateAnswer);
     await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(201);
   });
 });
 
 describe("the provisioning step — the header locks while the book binds", () => {
   it("in flight: the stepper offers no links, the done steps are disabled, the switcher stays live", async () => {
     let resolvePost!: (value: ReturnType<typeof reply.post<"/api/setup", 201>>) => void;
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const gateAnswer = reply.post("/api/setup", 201, RESULT);
+    const strictGate = strictReply(gateAnswer, {
+      body: { novel_title: "Dead Signal", demo: "dead-signal", ai_disabled: true },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictGate(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/setup", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     renderProvisioning(DEMO_ENTRY);
 
     expect(await screen.findByText(catalogText(de, "setup.provisioning.loading.item3Status"))).toBeTruthy();
@@ -697,8 +730,12 @@ describe("the provisioning step — the header locks while the book binds", () =
 
     // Once the POST lands, the done steps link again.
     await waitForThePost();
-    resolvePost(reply.post("/api/setup", 201, RESULT));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    resolvePost(gateAnswer);
     await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
+    expect(
+      (await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(201);
     const unlocked = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     expect(within(unlocked).getAllByRole("link")).toHaveLength(4);
   });
@@ -886,14 +923,17 @@ describe("the provisioning step — the timeout", () => {
 
   /** A POST that never answers but honours the abort signal — the wire the
    *  timeout exists for. */
-  function hangingPost(): void {
+  function hangingPost(body: Record<string, unknown>): void {
+    const strict = strictReply(reply.post("/api/setup", 201, RESULT), { body });
     api.POST.mockImplementation(
-      (_path: string, init?: { body?: unknown; signal?: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
+      (path: string, init?: { body?: unknown; signal?: AbortSignal }) => {
+        strict(path, init);
+        return new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("The operation was aborted.", "AbortError")),
           );
-        }),
+        });
+      },
     );
   }
 
@@ -903,7 +943,16 @@ describe("the provisioning step — the timeout", () => {
   it("abandons a POST that never answers and re-posts the same body on retry", async () => {
     vi.useFakeTimers();
     try {
-      hangingPost();
+      hangingPost({
+        novel_title: "Der Klang des Eises",
+        ai_disabled: true,
+        genre: "Science Fiction & Speculative, Mystery & Noir",
+        target_words: 80000,
+        author_typology: "plantser",
+        dramatic_form: "save-the-cat",
+        ai_role: "coautor",
+        canon_strictness: 5,
+      });
       renderProvisioning(BLANK_ENTRY);
       await tick(0);
       expect(api.POST).toHaveBeenCalledTimes(1);
@@ -919,13 +968,31 @@ describe("the provisioning step — the timeout", () => {
 
       // The retry carries the wizard's own body — nothing is re-asked, and the
       // parameters survive the abandoned attempt.
-      api.POST.mockImplementation(async () => {
+      const strictRetry = strictReply(reply.post("/api/setup", 201, RESULT), {
+        body: {
+          novel_title: "Der Klang des Eises",
+          ai_disabled: true,
+          genre: "Science Fiction & Speculative, Mystery & Noir",
+          target_words: 80000,
+          author_typology: "plantser",
+          dramatic_form: "save-the-cat",
+          ai_role: "coautor",
+          canon_strictness: 5,
+        },
+      });
+      api.POST.mockImplementation((path: string, init?: unknown) => {
+        const answer = strictRetry(path, init);
         instanceComplete = true;
-        return reply.post("/api/setup", 201, RESULT);
+        return answer;
       });
       fireEvent.click(retryButton());
       await tick(0);
       expect(api.POST).toHaveBeenCalledTimes(2);
+      expect(api.POST.mock.results[0]?.type).toBe("return");
+      expect(api.POST.mock.results[1]?.type).toBe("return");
+      expect(
+        (api.POST.mock.results[1]!.value as { response: Response }).response.status,
+      ).toBe(201);
       expect(postedBodies()[1]).toEqual(postedBodies()[0]);
       expect(screen.getByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     } finally {
@@ -936,7 +1003,16 @@ describe("the provisioning step — the timeout", () => {
   it("a retry that finds the instance complete routes to the shelf, never a second novel", async () => {
     vi.useFakeTimers();
     try {
-      hangingPost();
+      hangingPost({
+        novel_title: "Dead Signal",
+        demo: "dead-signal",
+        ai_disabled: true,
+        target_words: 65000,
+        author_typology: "plotter",
+        dramatic_form: "three-act",
+        ai_role: "lektor",
+        canon_strictness: 3,
+      });
       const { router } = renderProvisioning(DEMO_ENTRY);
       await tick(0);
       await tick(PROVISIONING_TIMEOUT_MS);
@@ -945,14 +1021,32 @@ describe("the provisioning step — the timeout", () => {
       // The first POST committed before its answer was lost: the instance is
       // complete, so the retry meets the 409 guard instead of binding again.
       instanceComplete = true;
-      api.POST.mockImplementation(async () =>
+      const strictComplete = strictReply(
         reply.post("/api/setup", 409, { detail: "setup already complete" }),
+        {
+          body: {
+            novel_title: "Dead Signal",
+            demo: "dead-signal",
+            ai_disabled: true,
+            target_words: 65000,
+            author_typology: "plotter",
+            dramatic_form: "three-act",
+            ai_role: "lektor",
+            canon_strictness: 3,
+          },
+        },
       );
+      api.POST.mockImplementation((path: string, init?: unknown) => strictComplete(path, init));
       fireEvent.click(retryButton());
       await tick(0);
       await tick(0);
 
       expect(api.POST).toHaveBeenCalledTimes(2);
+      expect(api.POST.mock.results[0]?.type).toBe("return");
+      expect(api.POST.mock.results[1]?.type).toBe("return");
+      expect(
+        (api.POST.mock.results[1]!.value as { response: Response }).response.status,
+      ).toBe(409);
       expect(router.state.location.pathname).toBe("/");
     } finally {
       vi.useRealTimers();
@@ -961,8 +1055,21 @@ describe("the provisioning step — the timeout", () => {
 
   it("a real unmount abandons the open POST — the signal aborts and its settlement is dropped", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const strict = strictReply(reply.post("/api/setup", 201, RESULT), {
+      body: {
+        novel_title: "Dead Signal",
+        demo: "dead-signal",
+        ai_disabled: true,
+        target_words: 65000,
+        author_typology: "plotter",
+        dramatic_form: "three-act",
+        ai_role: "lektor",
+        canon_strictness: 3,
+      },
+    });
     let signal: AbortSignal | null = null;
-    api.POST.mockImplementation((_path: string, init?: { signal?: AbortSignal }) => {
+    api.POST.mockImplementation((path: string, init?: { body?: unknown; signal?: AbortSignal }) => {
+      strict(path, init);
       signal = init?.signal ?? null;
       return new Promise((_resolve, reject) => {
         signal?.addEventListener("abort", () =>
@@ -972,6 +1079,7 @@ describe("the provisioning step — the timeout", () => {
     });
     const { unmount } = renderProvisioning(DEMO_ENTRY);
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(signal!.aborted).toBe(false);
 
     unmount();

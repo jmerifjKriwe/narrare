@@ -234,6 +234,10 @@ describe("the passage picker", () => {
     expect(cross.className.trim()).toBe(
       "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
+      params: { path: { scene_id: "s1" } },
+      body: { chunk_id: "chunk-1" },
+    });
 
     settleAttach();
     // A close that rides a settled mutation is not a sync commit: React
@@ -319,6 +323,10 @@ describe("the detach confirm", () => {
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     expect(onClose).not.toHaveBeenCalled();
+    expect(api.DELETE).toHaveBeenCalledWith(
+      "/api/writing/scenes/{scene_id}/passages/{passage_id}",
+      { params: { path: { scene_id: "s1", passage_id: "sp-1" } } },
+    );
 
     settleDetach();
     // A close that rides a settled mutation is not a sync commit: React
