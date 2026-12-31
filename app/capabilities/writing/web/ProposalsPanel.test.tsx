@@ -411,10 +411,14 @@ describe("regenerate — create first, discard the stale row on success only", (
     listsByStatus.stale = [proposalRow({ status: "stale" })];
     let discards = 0;
     const strictCreate = strictReply(reply.post(LIST_PATH, 409, { detail: "selection does not match the scene exactly once" }), { params: { path: { novel_id: "n1", scene_id: "s1" } }, body: { passage: "ein Schutzrelais, einmal", expected_version: "v1" } });
+    const strictDiscard = strictReply(
+      reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" })),
+      { params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1" } } },
+    );
     api.POST.mockImplementation((path: string, init?: unknown) => {
       if (path === DISCARD_PROPOSAL_PATH) {
         discards += 1;
-        return reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" }));
+        return strictDiscard(path, init);
       }
       return strictCreate(path, init);
     });
