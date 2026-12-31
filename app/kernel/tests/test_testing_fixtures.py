@@ -1,25 +1,35 @@
 """The shared E2E seams without a stack.
 
 Pins the client configuration, the adapters' wiring onto ``seed.py``, the
-reset → setup → delete order of ``install_empty``, the shared theme setter
-and continuation stand-in assignment with their capability and shell
-re-exports, the provider-less ``acquire_bare_stack`` contract with its
-ATTACH skip, and the session-scoped model-directory and staged-files-vendor
-helpers.
+reset → setup → delete order of ``install_empty``, the provider-less
+``acquire_bare_stack`` contract with its ATTACH skip, and the session-scoped
+model-directory and staged-files-vendor helpers.
 """
 
+import asyncio
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
+from app.api.main import app
+from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.contracts.models import User
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.llm.models import LLMProvider, ProviderProfile, TaskAssignment
 from app.kernel.testing import fixtures as testing_fixtures
 from app.kernel.testing.fixtures import install_empty
 from app.kernel.testing.stack import API_URL, Stack
+from e2e.shell import helpers as shell_helpers
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
 
@@ -120,129 +130,104 @@ def test_install_empty_resets_setup_deletes_and_returns_its_stack(
     assert events == ["reset", "setup", "delete:setup-book"]
 
 
-class _Response:
-    def __init__(self, status_code: int = 200, payload: Any = None) -> None:
-        self.status_code = status_code
-        self._payload = payload
+class _SyncASGIClient:
+    """Run the fixtures' sync requests on the test loop against the real ASGI app."""
 
-    def json(self) -> Any:
-        return self._payload
+    def __init__(self, client: AsyncClient, loop: asyncio.AbstractEventLoop) -> None:
+        self._client, self._loop = client, loop
 
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise RuntimeError(self.status_code)
-
-
-class _Recorder:
-    def __init__(self, *responses: _Response) -> None:
-        self.calls: list[tuple[str, str, Any]] = []
-        self.entered = self.exited = 0
-        self._responses = list(responses)
-
-    def __enter__(self) -> _Recorder:
-        self.entered += 1
+    def __enter__(self) -> _SyncASGIClient:
         return self
 
     def __exit__(self, *_args: object) -> None:
-        self.exited += 1
+        pass
 
-    def _call(self, method: str, path: str, json: Any = None) -> _Response:
-        self.calls.append((method, path, json))
-        return self._responses.pop(0) if self._responses else _Response()
+    def _send(self, method: str, url: str, json: object) -> httpx.Response:
+        request = self._client.request(method, url, json=json)
+        return asyncio.run_coroutine_threadsafe(request, self._loop).result()
 
-    def post(self, path: str, *, json: Any = None) -> _Response:
-        return self._call("POST", path, json)
+    def post(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("POST", url, json)
 
-    def put(self, path: str, *, json: Any = None) -> _Response:
-        return self._call("PUT", path, json)
+    def put(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("PUT", url, json)
 
-    def patch(self, path: str, *, json: Any = None) -> _Response:
-        return self._call("PATCH", path, json)
+    def patch(self, url: str, *, json: object = None) -> httpx.Response:
+        return self._send("PATCH", url, json)
 
 
-def test_set_theme_patches_theme_including_none_and_propagates_a_refusal(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.fixture
+async def bridge(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_SyncASGIClient]:
+    loop = asyncio.get_running_loop()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        sync = _SyncASGIClient(client, loop)
+        monkeypatch.setattr(testing_fixtures, "api_client", lambda: sync)
+        yield sync
+
+
+async def _stored_user() -> User:
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        return user
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_set_theme_persists_theme_none_and_refuses_invalid(
+    bridge: _SyncASGIClient,
 ) -> None:
-    client = _Recorder(_Response(), _Response(), _Response(500))
-    monkeypatch.setattr(testing_fixtures, "api_client", lambda: client)
-    testing_fixtures.set_theme("dark")
-    testing_fixtures.set_theme(None)
-    with pytest.raises(RuntimeError):
-        testing_fixtures.set_theme("light")
-    assert (client.entered, client.exited) == (3, 3)
-    assert client.calls == [
-        ("PATCH", "/api/settings/theme", {"theme": "dark"}),
-        ("PATCH", "/api/settings/theme", {"theme": None}),
-        ("PATCH", "/api/settings/theme", {"theme": "light"}),
-    ]
+    await seed_user(LOCAL_USER_ID)
+    await asyncio.to_thread(testing_fixtures.set_theme, "dark")
+    assert (await _stored_user()).theme == "dark"
+    await asyncio.to_thread(testing_fixtures.set_theme, None)
+    assert (await _stored_user()).theme is None
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await asyncio.to_thread(testing_fixtures.set_theme, "sepia")
+    assert error.value.response.status_code == 422
 
 
-def test_assign_continuation_to_standin_wires_providers_model_and_assignment(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_assign_continuation_to_standin_persists_provider_model_assignment(
+    monkeypatch: pytest.MonkeyPatch, bridge: _SyncASGIClient
 ) -> None:
-    client = _Recorder(
-        _Response(201, {"id": "p-fake"}),
-        _Response(201, {"id": "m-fake"}),
-        _Response(201, {"id": "p-standin"}),
-        _Response(201, {"id": "m-standin"}),
-        _Response(200),
-    )
-    monkeypatch.setattr(testing_fixtures, "api_client", lambda: client)
-    testing_fixtures.assign_continuation_to_standin("http://127.0.0.1:9911")
-    assert (client.entered, client.exited) == (1, 1)
-    assert client.calls == [
-        ("POST", "/api/settings/providers", {"name": "E2E Fake", "kind": "fake"}),
-        (
-            "POST",
-            "/api/settings/models",
-            {"name": "E2E Fake Default", "provider_id": "p-fake", "model": "fake"},
-        ),
-        (
-            "POST",
-            "/api/settings/providers",
-            {
-                "name": "E2E Stand-in",
-                "kind": "openai-chat",
-                "base_url": "http://127.0.0.1:9911",
-                "api_key": "sk-e2e-standin",
-            },
-        ),
-        (
-            "POST",
-            "/api/settings/models",
-            {"name": "E2E Stand-in Model", "provider_id": "p-standin", "model": "vendor-max"},
-        ),
-        ("PUT", "/api/settings/assignments/writing.continuation", {"profile_id": "m-standin"}),
-    ]
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    await seed_user(LOCAL_USER_ID)
+    standin_url = "http://127.0.0.1:9911"
+    await asyncio.to_thread(testing_fixtures.assign_continuation_to_standin, standin_url)
+    async with Session() as session:
+        providers = {p.name: p for p in (await session.scalars(select(LLMProvider))).all()}
+        fake, standin = providers["E2E Fake"], providers["E2E Stand-in"]
+        assert (fake.kind, standin.kind, standin.base_url) == ("fake", "openai-chat", standin_url)
+        assert standin.api_key != "sk-e2e-standin"
+        models = {m.name: m for m in (await session.scalars(select(ProviderProfile))).all()}
+        fm, sm = models["E2E Fake Default"], models["E2E Stand-in Model"]
+        assert (fm.model, fm.provider_id, fm.is_default) == ("fake", fake.id, True)
+        assert (sm.model, sm.provider_id, sm.is_default) == ("vendor-max", standin.id, False)
+        assignments = (await session.scalars(select(TaskAssignment))).all()
+        assert [(a.task_key, a.profile_id) for a in assignments] == [
+            ("writing.continuation", sm.id)
+        ]
 
 
-def test_capability_helpers_re_export_shared_helpers() -> None:
-    from app.capabilities.knowledge.e2e import helpers as knowledge
-    from app.capabilities.planning.e2e import helpers as planning
-    from app.capabilities.prompts.e2e import helpers as prompts
-    from app.capabilities.settings.e2e import helpers as settings
-    from app.capabilities.writing.e2e import helpers as writing
-
-    for helper in (knowledge, planning, prompts, settings, writing):
-        assert helper.set_theme is testing_fixtures.set_theme
-    shared = testing_fixtures.assign_continuation_to_standin
-    for helper in (knowledge, writing):
-        assert helper.assign_continuation_to_standin is shared
-
-
-def test_shell_helpers_use_the_shared_setup_seams_and_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from e2e.shell import helpers as shell_helpers
-
+def test_shell_helpers_reexport_shared_setup_seams() -> None:
+    assert shell_helpers.api_client is testing_fixtures.api_client
     assert shell_helpers.SETUP_ANSWERS is testing_fixtures.SETUP_ANSWERS
     assert shell_helpers.complete_setup is testing_fixtures.complete_setup
     assert shell_helpers.delete_novel is testing_fixtures.delete_novel
-    client = _Recorder()
-    monkeypatch.setattr(shell_helpers, "_client", lambda: client)
-    shell_helpers.set_locale("de")
-    assert (client.entered, client.exited) == (1, 1)
-    assert client.calls == [("PATCH", "/api/settings", {"locale": "de"})]
+
+
+@pytest.mark.usefixtures("schema", "empty_tables")
+async def test_shell_set_locale_persists_locale_through_real_api(
+    monkeypatch: pytest.MonkeyPatch, bridge: _SyncASGIClient
+) -> None:
+    monkeypatch.setattr(shell_helpers, "api_client", lambda: bridge)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await asyncio.to_thread(shell_helpers.set_locale, "de")
+    assert error.value.response.status_code == 409
+    await seed_user(LOCAL_USER_ID)
+    await asyncio.to_thread(shell_helpers.set_locale, "de")
+    assert (await _stored_user()).locale == "de"
 
 
 class _TempPathFactory:

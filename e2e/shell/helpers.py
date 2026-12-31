@@ -8,7 +8,7 @@ same seams every capability suite uses.
 """
 
 from app.kernel.db import testsupport
-from app.kernel.testing.fixtures import api_client as _client
+from app.kernel.testing.fixtures import api_client as api_client
 from app.kernel.testing.fixtures import complete_setup as complete_setup
 from app.kernel.testing.fixtures import delete_novel as delete_novel
 from app.kernel.testing.seed import SETUP_ANSWERS as SETUP_ANSWERS
@@ -19,6 +19,6 @@ DATABASE = testsupport.test_database("narrare_v2_shell_e2e")
 def set_locale(locale: str) -> None:
     """The stored language choice, written through the settings PATCH the
     language switcher uses — the shell adopts it at boot."""
-    with _client() as client:
+    with api_client() as client:
         response = client.patch("/api/settings", json={"locale": locale})
     response.raise_for_status()
