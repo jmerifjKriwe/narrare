@@ -89,7 +89,6 @@ def writing_reset(
     monkeypatch.setattr(stack_support, "_spawn_api", restart)
     monkeypatch.setattr(stack_support, "_wait_for", ready)
     monkeypatch.setattr(db_rows, "reset", reset)
-    monkeypatch.setattr(conftest, "ATTACH", False)
     # ``installed`` goes through the shared seam; ``installed_with_atelier`` stays
     # local and calls conftest's own binding.
     monkeypatch.setattr(fixtures_support, "complete_setup", setup)
@@ -198,7 +197,6 @@ def test_writing_keeps_the_attached_fixture_path(
 ) -> None:
     run, owned, events = writing_reset
     owned.api = None
-    monkeypatch.setattr(conftest, "ATTACH", True)
     monkeypatch.setattr(stack_support, "ATTACH", True)
     assert run("installed") is owned
     assert events == ["legacy reset", "setup", "delete"]
@@ -317,6 +315,10 @@ def test_refused_reset_cannot_rebuild_the_owned_db_even_after_a_cache_handover(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.capabilities.writing.e2e import helpers
+
+    assert helpers.set_theme is fixtures_support.set_theme
+    assert helpers.assign_continuation_to_standin is fixtures_support.assign_continuation_to_standin
     run, owned, _ = writing_reset
     assert owned.api is not None
     api = cast("Mock", owned.api)

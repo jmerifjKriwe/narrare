@@ -469,7 +469,11 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   });
 
   it("an entity delete folds the dossier and lands focus on the dossiers page", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     fireEvent.click(within(cards[0]!).getByRole("button"));
@@ -482,6 +486,8 @@ describe("a card opens the shared dossier — one component, two homes", () => {
       expect(screen.queryByTestId("entity-dossier")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("dossiers-page"));
     });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 });
 
@@ -497,7 +503,19 @@ describe("the new-dossier door and the honest gaps", () => {
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "Nebelhaus",
+          type: "location",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [],
+        },
+      })(path, init),
+    );
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.dossiers.newDossier") }));
@@ -513,6 +531,8 @@ describe("the new-dossier door and the honest gaps", () => {
     const toast = await screen.findByTestId("toast");
     expect(toast.textContent).toContain("Entität angelegt · 0 Beziehungen verknüpft");
     expect(toast.parentElement?.getAttribute("aria-live")).toBe("polite");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("a character dossier carries the editable voice profile — blank form, no gap areas", async () => {
@@ -877,13 +897,11 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
   });
 
   it("offers promote on a volume row only while the novel stands in a series", async () => {
-    api.POST.mockResolvedValue(
-      reply.post(
-        "/api/knowledge/entities/{entity_id}/promote",
-        200,
-        entityRow({ id: "e1", name: MAYA.name, novel_id: null, series_id: SERIES_ID, scope: "series" }),
-      ),
-    );
+    api.POST.mockImplementation(strictReply(
+      reply.post("/api/knowledge/entities/{entity_id}/promote", 200,
+        entityRow({ id: "e1", name: MAYA.name, novel_id: null, series_id: SERIES_ID, scope: "series" })),
+      { params: { path: { entity_id: "e1" } }, body: undefined },
+    ));
     novelSeriesId = SERIES_ID;
     await renderDossiers();
     await selectCard(0);
@@ -895,6 +913,9 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
         true,
       ),
     );
+    expect(api.POST.mock.calls[0]![1].body).toBeUndefined();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("hides promote on a standalone novel", async () => {
@@ -907,16 +928,10 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
     entities = [CANON, OVERLAY, MAYA];
     relations = [];
     novelSeriesId = SERIES_ID;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override") {
-        return reply.post(
-          "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
-          201,
-          OVERLAY,
-        );
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(strictReply(
+      reply.post("/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override", 201, OVERLAY),
+      { params: { path: { novel_id: NOVEL_ID, canon_entity_id: CANON.id } }, body: {} },
+    ));
     await renderDossiers();
     await selectCard(0);
     fireEvent.click(await screen.findByTestId("dossier-customize"));
@@ -927,6 +942,9 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
         ([p]) => p === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
       ),
     ).toBe(true);
+    expect(api.POST.mock.calls[0]![1].body).toEqual({});
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
   });
 
   it("surfaces the demote 409 conflict with its blocker count", async () => {

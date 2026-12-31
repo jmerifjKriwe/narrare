@@ -18,7 +18,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import type { SceneDraft } from "./planningQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { DiscardDraftDialog, LinkDialog, RemapDialog, RemoveSceneDialog, SceneEditDialog } from "./storyboardDialogs";
@@ -103,7 +103,22 @@ describe("the scene edit — a dirty form's Escape names its hold (#1024)", () =
 describe("the remap — a running write's Escape names its hold (#1024)", () => {
   it("stays open while the preview runs and speaks the busy sentence", async () => {
     // The preview never answers: the dialog is busy for the whole leg.
-    api.POST.mockImplementation(() => new Promise(() => {}));
+    const strictPreview = strictReply(
+      reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+        novel_id: NOVEL_ID,
+        structure_id: STRUCTURE_ID,
+        confirmed: false,
+        mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+      }),
+      {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { structure_id: STRUCTURE_ID, confirm: false },
+      },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictPreview(path, init);
+      return new Promise(() => {});
+    });
     const onClose = vi.fn();
     mount(
       <RemapDialog
@@ -280,7 +295,22 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
   });
 
   it("remap face (filmed): exact max-w-md panel/scrim strings, body id wired, cross held while the preview runs, landing on the cancel door", async () => {
-    api.POST.mockImplementation(() => new Promise(() => {}));
+    const strictPreview = strictReply(
+      reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+        novel_id: NOVEL_ID,
+        structure_id: STRUCTURE_ID,
+        confirmed: false,
+        mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+      }),
+      {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { structure_id: STRUCTURE_ID, confirm: false },
+      },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictPreview(path, init);
+      return new Promise(() => {});
+    });
     mount(
       <RemapDialog
         novelId={NOVEL_ID}
@@ -313,21 +343,39 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
   });
 
   it("remap busy label: confirming swaps the confirm door to the exact busy word", async () => {
-    api.POST.mockResolvedValueOnce(
+    api.POST.mockImplementationOnce(
+      strictReply(
+        reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+          novel_id: NOVEL_ID,
+          structure_id: STRUCTURE_ID,
+          confirmed: false,
+          mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+        }),
+        {
+          params: { path: { novel_id: NOVEL_ID } },
+          body: { structure_id: STRUCTURE_ID, confirm: false },
+        },
+      ),
+    );
+    const strictConfirm = strictReply(
       reply.post("/api/planning/novels/{novel_id}/remap", 200, {
         novel_id: NOVEL_ID,
         structure_id: STRUCTURE_ID,
-        confirmed: false,
+        confirmed: true,
         mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
       }),
+      {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { structure_id: STRUCTURE_ID, confirm: true },
+      },
     );
     let resolveConfirm!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/remap", 200>>) => void;
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/remap", 200>>>((resolve) => {
-          resolveConfirm = resolve;
-        }),
-    );
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictConfirm(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/remap", 200>>>((resolve) => {
+        resolveConfirm = resolve;
+      });
+    });
     mount(
       <RemapDialog
         novelId={NOVEL_ID}
@@ -483,15 +531,36 @@ describe("Task 4 fix round: only busy-labelled doors ride the shared Button at s
     expect(save.querySelector(".animate-spin")).toBeNull();
   });
   it("remap pair (filmed face): cancel secondary exact, confirm primary exact, busy-confirm gains aria-busy and the spinner", async () => {
-    api.POST.mockResolvedValueOnce(
+    api.POST.mockImplementationOnce(
+      strictReply(
+        reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+          novel_id: NOVEL_ID,
+          structure_id: STRUCTURE_ID,
+          confirmed: false,
+          mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+        }),
+        {
+          params: { path: { novel_id: NOVEL_ID } },
+          body: { structure_id: STRUCTURE_ID, confirm: false },
+        },
+      ),
+    );
+    const strictConfirmBusy = strictReply(
       reply.post("/api/planning/novels/{novel_id}/remap", 200, {
         novel_id: NOVEL_ID,
         structure_id: STRUCTURE_ID,
-        confirmed: false,
+        confirmed: true,
         mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
       }),
+      {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: { structure_id: STRUCTURE_ID, confirm: true },
+      },
     );
-    api.POST.mockImplementationOnce(() => new Promise(() => {}));
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictConfirmBusy(path, init);
+      return new Promise(() => {});
+    });
     mount(
       <RemapDialog
         novelId={NOVEL_ID}

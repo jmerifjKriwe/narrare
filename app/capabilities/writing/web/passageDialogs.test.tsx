@@ -25,7 +25,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chunk, KnowledgeDocument, ScenePassage } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { DetachPassageDialog, PassagePickerDialog } from "./passageDialogs";
@@ -122,8 +122,17 @@ beforeEach(() => {
     if (path === "/api/knowledge/documents/{document_id}/chunks") return reply.get(path, 200, [CHUNK]);
     throw new Error(`unexpected GET: ${path}`);
   });
-  api.POST.mockResolvedValue(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE));
-  api.DELETE.mockResolvedValue(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined));
+  api.POST.mockImplementation(
+    strictReply(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE), {
+      params: { path: { scene_id: "s1" } },
+      body: { chunk_id: "chunk-1" },
+    }),
+  );
+  api.DELETE.mockImplementation(
+    strictReply(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined), {
+      params: { path: { scene_id: "s1", passage_id: "sp-1" } },
+    }),
+  );
 });
 
 afterEach(() => {
@@ -190,13 +199,18 @@ describe("the passage picker", () => {
   });
 
   it("busy holds every close path — Escape speaks the refusal, the scrim waits, the cross is held", async () => {
-    let settleAttach: (answer: ReturnType<typeof reply.post>) => void = () => {};
-    api.POST.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          settleAttach = resolve;
-        }),
-    );
+    const attachAnswer = reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE);
+    const strictAttach = strictReply(attachAnswer, {
+      params: { path: { scene_id: "s1" } },
+      body: { chunk_id: "chunk-1" },
+    });
+    let settleAttach: () => void = () => {};
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      const answer = strictAttach(path, init);
+      return new Promise((resolve) => {
+        settleAttach = () => resolve(answer);
+      });
+    });
     const onClose = renderPicker();
     // Browse to the document and attach its chunk — the write runs.
     fireEvent.click(await screen.findByRole("button", { name: DOCUMENT.title }));
@@ -220,8 +234,12 @@ describe("the passage picker", () => {
     expect(cross.className.trim()).toBe(
       "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
+      params: { path: { scene_id: "s1" } },
+      body: { chunk_id: "chunk-1" },
+    });
 
-    settleAttach(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE));
+    settleAttach();
     // A close that rides a settled mutation is not a sync commit: React
     // removes the dialog in one task and runs the passive cleanup that
     // returns focus in the next.
@@ -229,6 +247,10 @@ describe("the passage picker", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const attachDelivered = await (api.POST.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(attachDelivered).toBe(attachAnswer);
+    expect(attachDelivered.response.status).toBe(201);
   });
 });
 
@@ -282,13 +304,17 @@ describe("the detach confirm", () => {
 
     // Run the detach and hold it: Escape now speaks the busy refusal,
     // the confirm door keeps its word (no label swap) beside its spinner.
-    let settleDetach: (answer: ReturnType<typeof reply.delete>) => void = () => {};
-    api.DELETE.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          settleDetach = resolve;
-        }),
-    );
+    const detachAnswer = reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined);
+    const strictDetach = strictReply(detachAnswer, {
+      params: { path: { scene_id: "s1", passage_id: "sp-1" } },
+    });
+    let settleDetach: () => void = () => {};
+    api.DELETE.mockImplementationOnce((path: string, init?: unknown) => {
+      const answer = strictDetach(path, init);
+      return new Promise((resolve) => {
+        settleDetach = () => resolve(answer);
+      });
+    });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.loreDock.passageDetachConfirm") }));
     const busyConfirm = await screen.findByRole("button", { name: catalogText(de, "writing.loreDock.passageDetachConfirm") });
     expect((busyConfirm as HTMLButtonElement).disabled).toBe(true);
@@ -297,8 +323,12 @@ describe("the detach confirm", () => {
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     expect(onClose).not.toHaveBeenCalled();
+    expect(api.DELETE).toHaveBeenCalledWith(
+      "/api/writing/scenes/{scene_id}/passages/{passage_id}",
+      { params: { path: { scene_id: "s1", passage_id: "sp-1" } } },
+    );
 
-    settleDetach(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined));
+    settleDetach();
     // A close that rides a settled mutation is not a sync commit: React
     // removes the dialog in one task and runs the passive cleanup that
     // returns focus in the next.
@@ -306,6 +336,10 @@ describe("the detach confirm", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
     });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    const detachDelivered = await (api.DELETE.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(detachDelivered).toBe(detachAnswer);
+    expect(detachDelivered.response.status).toBe(204);
   });
 
   it("Escape pristine cancels and returns focus to the opener", async () => {

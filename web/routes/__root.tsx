@@ -18,7 +18,7 @@ import {
 import { PageTitleProvider, applyBaseTitle, usePageTitle } from "../lib/pageTitle";
 import { readPreSetupLocale } from "../lib/preSetupLocale";
 import { useSettingsQuery } from "../lib/query";
-import { adoptServerTheme } from "../lib/theme";
+import { adoptServerTheme, localThemeRevision } from "../lib/theme";
 import { ToastProvider } from "../ui/toast";
 import "../globals.css";
 
@@ -64,10 +64,13 @@ function Shell() {
         : mirrored !== null
           ? targetLocale(mirrored)
           : targetLocale(null);
+    // The theme can change optimistically while the catalog is on its way;
+    // the snapshot keeps this row's adoption from overwriting that choice.
+    const themeRevision = localThemeRevision();
     void (async () => {
       await hydrateLocale(target);
       if (cancelled) return;
-      adoptServerTheme(settings.data.theme);
+      adoptServerTheme(settings.data.theme, themeRevision);
       setReady(true);
     })();
     return () => {

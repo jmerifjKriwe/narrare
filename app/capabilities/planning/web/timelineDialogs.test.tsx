@@ -26,7 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./timelineDialogs";
@@ -73,6 +73,7 @@ function eventRow(overrides: Partial<TimelineEvent> & { id: string }): TimelineE
 }
 
 const EVENT = eventRow({ id: "44444444-4444-4444-4444-444444444444" });
+const createBody = (title: string) => ({ title, description: "", date_label: "", character_names: [], chapter_id: null, position: null });
 
 /** An opener button plus the dialog it opens; closing unmounts the dialog so
  *  the focus-return contract can be read off the opener. */
@@ -110,9 +111,15 @@ function field(label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSele
 
 beforeEach(() => {
   applyLocale("de");
-  api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
-  api.PUT.mockResolvedValue(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT));
-  api.DELETE.mockResolvedValue(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined));
+  api.POST.mockImplementation((path: string) => {
+    throw new Error(`unexpected unscripted POST: ${path}`);
+  });
+  api.PUT.mockImplementation((path: string) => {
+    throw new Error(`unexpected unscripted PUT: ${path}`);
+  });
+  api.DELETE.mockImplementation((path: string) => {
+    throw new Error(`unexpected unscripted DELETE: ${path}`);
+  });
 });
 
 afterEach(() => {
@@ -166,6 +173,19 @@ describe("CreateEventDialog", () => {
   });
 
   it("POSTs the whole writer-facing row — chips as names, empty position as null", async () => {
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: {
+          title: "Empfang des Notfall-Signals",
+          description: "Das Signal moduliert auf 14.2 Hz.",
+          date_label: "Tag 03 (04:12 Uhr)",
+          character_names: ["Maya Chen", "ARIA"],
+          chapter_id: CHAPTER_ID,
+          position: 7,
+        },
+      }),
+    );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -186,6 +206,9 @@ describe("CreateEventDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST).toHaveBeenCalledWith("/api/planning/novels/{novel_id}/timeline-events", {
       params: { path: { novel_id: NOVEL_ID } },
       body: {
@@ -200,6 +223,19 @@ describe("CreateEventDialog", () => {
   });
 
   it("a fractional position is refused with its own words — the wire never sees it", async () => {
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: {
+          title: "Verlegung Transmitter L2",
+          description: "",
+          date_label: "",
+          character_names: [],
+          chapter_id: null,
+          position: 3,
+        },
+      }),
+    );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -215,10 +251,26 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST.mock.calls[0]![1].body).toMatchObject({ position: 3 });
   });
 
   it("an empty position and chapter POST as the honest nulls", async () => {
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: {
+          title: "Öffnung von Sektor D-4",
+          description: "",
+          date_label: "",
+          character_names: [],
+          chapter_id: null,
+          position: null,
+        },
+      }),
+    );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -226,6 +278,9 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Öffnung von Sektor D-4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST.mock.calls[0]![1].body).toMatchObject({
       chapter_id: null,
       position: null,
@@ -234,6 +289,19 @@ describe("CreateEventDialog", () => {
   });
 
   it("the save commits a pending name draft — a chip typed but not committed rides the payload", async () => {
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), {
+        params: { path: { novel_id: NOVEL_ID } },
+        body: {
+          title: "Notruf der Artemis",
+          description: "",
+          date_label: "",
+          character_names: ["ARIA"],
+          chapter_id: null,
+          position: null,
+        },
+      }),
+    );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -245,17 +313,25 @@ describe("CreateEventDialog", () => {
     // answer in progress and must cross the wire with the row.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST.mock.calls[0]![1].body).toMatchObject({ character_names: ["ARIA"] });
   });
 
   it("holds every close path while busy, then closes on the landing", async () => {
     let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
-    api.POST.mockImplementation(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const answer = reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT);
+    const strict = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { title: "Neues Ereignis" },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -263,6 +339,7 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busy = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(
       (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
@@ -272,13 +349,28 @@ describe("CreateEventDialog", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
 
-    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    resolvePost(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const settled = await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(settled.response.status).toBe(201);
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
   });
 
   it("a refusal keeps the answers, names the error, and the retry re-fires the ask", async () => {
-    api.POST.mockResolvedValueOnce(
-      reply.post("/api/planning/novels/{novel_id}/timeline-events", 422, { detail: "unknown chapter id: x" }),
+    const expected = {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { title: "Neues Ereignis" },
+    };
+    api.POST.mockImplementationOnce(
+      strictReply(
+        reply.post("/api/planning/novels/{novel_id}/timeline-events", 422, {
+          detail: "unknown chapter id: x",
+        }),
+        expected,
+      ),
+    ).mockImplementationOnce(
+      strictReply(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT), expected),
     );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
@@ -288,11 +380,18 @@ describe("CreateEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "planning.crud.error"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     // The answers stay on the fields.
     expect((field(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value).toBe("Neues Ereignis");
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.retry") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    expect((api.POST.mock.results[1]!.value as { response: Response }).response.status).toBe(201);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.calls[1]![1].body).toEqual(createBody("Neues Ereignis"));
   });
 
   it("pristine closes on Escape; a typed change holds the silent paths", () => {
@@ -364,6 +463,12 @@ describe("the modal viewport", () => {
 
 describe("EditEventDialog", () => {
   it("prefills every field from the row and PUTs nothing until dirtied", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT), {
+        params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+        body: {},
+      }),
+    );
     mount(harness((onClose) => (
       <EditEventDialog
         event={EVENT}
@@ -383,12 +488,28 @@ describe("EditEventDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     // Pristine in every field: the PUT carries an empty change set — the
     // server's exclude_unset leaves the row exactly as it stands.
     expect(api.PUT.mock.calls[0]![1].body).toEqual({});
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("carries ONLY the dirtied fields — a cleared chapter and position ride as null", async () => {
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT),
+        {
+          params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+          body: {
+            title: "Unglück auf Station 7 (überarbeitet)",
+            chapter_id: null,
+            position: null,
+          },
+        },
+      ),
+    );
     mount(harness((onClose) => (
       <EditEventDialog
         event={EVENT}
@@ -407,6 +528,9 @@ describe("EditEventDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PUT).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       {
@@ -421,6 +545,12 @@ describe("EditEventDialog", () => {
   });
 
   it("removing a name chip dirties the names alone", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT), {
+        params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+        body: { character_names: ["Maya Chen"] },
+      }),
+    );
     mount(harness((onClose) => (
       <EditEventDialog
         event={EVENT}
@@ -434,10 +564,19 @@ describe("EditEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.removeName").replace("{name}", "Lin Chen") }));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PUT.mock.calls[0]![1].body).toEqual({ character_names: ["Maya Chen"] });
   });
 
   it("the edit's save commits a pending name draft into the PUT", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT), {
+        params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+        body: { character_names: ["Maya Chen", "Lin Chen", "Rike"] },
+      }),
+    );
     mount(harness((onClose) => (
       <EditEventDialog
         event={EVENT}
@@ -454,6 +593,9 @@ describe("EditEventDialog", () => {
     // PUT with the draft committed — never silently dropped.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PUT.mock.calls[0]![1].body).toMatchObject({
       character_names: ["Maya Chen", "Lin Chen", "Rike"],
     });
@@ -481,12 +623,17 @@ describe("EditEventDialog", () => {
 
   it("the destructive remove hands off to the page, disabled while busy", async () => {
     let resolvePut!: (answer: ReturnType<typeof reply.put<"/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200>>) => void;
-    api.PUT.mockImplementation(
-      () =>
-        new Promise<ReturnType<typeof reply.put<"/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200>>>((resolve) => {
-          resolvePut = resolve;
-        }),
-    );
+    const answer = reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT);
+    const strict = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+      body: { title: "Geändert" },
+    });
+    api.PUT.mockImplementation((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise<ReturnType<typeof reply.put<"/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200>>>((resolve) => {
+        resolvePut = resolve;
+      });
+    });
     const onRemove = vi.fn();
     mount(harness((onClose) => (
       <EditEventDialog event={EVENT} chapters={CHAPTERS} openerId="opener" onClose={onClose} onRemove={onRemove} />
@@ -499,8 +646,11 @@ describe("EditEventDialog", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.busy") })).toBeTruthy());
     expect((remove as HTMLButtonElement).disabled).toBe(true);
 
-    resolvePut(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT));
+    resolvePut(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    const settled = await (api.PUT.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(settled.response.status).toBe(200);
     // Idle again on a later mount: the remove hands off.
     cleanup();
     mount(harness((onClose) => (
@@ -514,6 +664,11 @@ describe("EditEventDialog", () => {
 
 describe("DeleteEventDialog", () => {
   it("confirms the named loss; focus lands on the safe answer, the scrim does not dismiss", async () => {
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined), {
+        params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+      }),
+    );
     mount(harness((onClose) => (
       <DeleteEventDialog
         event={EVENT}
@@ -540,11 +695,23 @@ describe("DeleteEventDialog", () => {
       { params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } } },
     ));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("a refusal keeps the confirm standing and names the error with a retry", async () => {
-    api.DELETE.mockResolvedValueOnce(
-      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 409, { detail: "setup required" }),
+    const expected = {
+      params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+    };
+    api.DELETE.mockImplementationOnce(
+      strictReply(
+        reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 409, {
+          detail: "setup required",
+        }),
+        expected,
+      ),
+    ).mockImplementationOnce(
+      strictReply(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined), expected),
     );
     mount(harness((onClose) => (
       <DeleteEventDialog
@@ -559,9 +726,13 @@ describe("DeleteEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "planning.crud.deleteError"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.retry") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    expect(api.DELETE.mock.results[1]?.type).toBe("return");
+    expect((api.DELETE.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 });
@@ -683,12 +854,17 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
 
   it("busy face: the save door swaps to the exact busy word while cancel and cross are held", async () => {
     let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
-    api.POST.mockImplementation(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const answer = reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT);
+    const strict = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { title: "Neues Ereignis" },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -696,6 +872,7 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect((busySave as HTMLButtonElement).disabled).toBe(true);
     expect(
       (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
@@ -703,8 +880,11 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
     expect(
       (screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    resolvePost(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const settled = await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(settled.response.status).toBe(201);
   });
 
   it("suspended contract: inert/hidden/pointer-events stood down, trap off, no return-focus on suspend, re-focus on unsuspend", () => {
@@ -773,12 +953,17 @@ describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at th
 
   it("form pair: cancel secondary exact, save primary exact, busy gains aria-busy and the shared spinner", async () => {
     let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
-    api.POST.mockImplementation(
-      () =>
-        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
-          resolvePost = resolve;
-        }),
-    );
+    const answer = reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT);
+    const strict = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { title: "Neues Ereignis" },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
+        resolvePost = resolve;
+      });
+    });
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
@@ -792,15 +977,25 @@ describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at th
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(api.POST.mock.calls[0]![1].body).toEqual(createBody("Neues Ereignis"));
     expect(busySave.className.trim()).toBe(PRIMARY_SM_PIN);
     expect(busySave.getAttribute("aria-busy")).toBe("true");
     expect(busySave.querySelector(".animate-spin")).not.toBeNull();
-    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    resolvePost(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const settled = await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(settled.response.status).toBe(201);
   });
 
   it("confirm pair: the safe answer keeps its historic primary face exact (never repainted secondary), the destructive door exact with its consequence title, busy swaps the word", async () => {
-    api.DELETE.mockImplementation(() => new Promise(() => {}));
+    const strict = strictReply(reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined), {
+      params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+    });
+    api.DELETE.mockImplementation((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise(() => {});
+    });
     mount(harness((onClose) => (
       <DeleteEventDialog event={EVENT} novelId={NOVEL_ID} openerId="opener" onCancel={onClose} onDeleted={onClose} />
     )));
@@ -813,6 +1008,7 @@ describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at th
     expect(confirm.getAttribute("title")).toBe(catalogText(de, "planning.crud.deleteNote"));
     fireEvent.click(confirm);
     const busy = await screen.findByRole("button", { name: catalogText(de, "planning.crud.deleteBusy") });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.querySelector(".animate-spin")).not.toBeNull();

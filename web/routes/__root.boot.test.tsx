@@ -31,8 +31,8 @@ import { useTranslation } from "../lib/i18n";
 import { LanguageSwitcher, useLanguageChoice } from "../lib/language";
 import { activeLocale, applyLocale, chosenLocale, subscribeLocale } from "../lib/locale";
 import { readPreSetupLocale, storePreSetupLocale } from "../lib/preSetupLocale";
-import { queryClient, useSettings } from "../lib/query";
-import { apiMock, reply } from "../lib/test/api";
+import { queryClient, useSettings, useTheme } from "../lib/query";
+import { apiMock, reply, strictReply } from "../lib/test/api";
 import { catalogText, de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
 import { settings } from "../lib/test/fixtures";
 import { ToastProvider } from "../ui/toast";
@@ -108,6 +108,22 @@ const follow = createRoute({
   component: FollowProbe,
 });
 
+/** The appearance seam's optimistic choice, under the real boot. */
+function ThemeProbe() {
+  const { setTheme } = useTheme();
+  return (
+    <button type="button" onClick={() => void setTheme("dark")}>
+      make-dark
+    </button>
+  );
+}
+
+const themeProbe = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/theme",
+  component: ThemeProbe,
+});
+
 /** The switcher beside the settings page's strict read: the ruling's case
  *  needs both cache entries to hold the boot's row. */
 function StrictProbe() {
@@ -148,6 +164,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute("data-theme");
   queryClient.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
@@ -362,13 +379,14 @@ it("a settings change that changes nothing does not supersede a language choice 
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      storedLocale = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: storedLocale, theme }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme })), {
+    body: { locale: "fr" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    storedLocale = "fr";
+    return answer;
+  });
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -444,13 +462,14 @@ it("the click's patch does not let the boot's re-run supersede the choice", asyn
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      row = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme: null })), {
+    body: { locale: "fr" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    row = "fr";
+    return answer;
+  });
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -510,10 +529,8 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockResolvedValue(
-    reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    }),
+  api.PATCH.mockImplementation(
+    strictReply(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }), { body: { locale: "fr" } }),
   );
   const reads = () => api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
 
@@ -540,6 +557,8 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
   expect(document.documentElement.lang).toBe("de");
   expect(queryClient.getQueryData<{ locale: string | null }>(["settings", "read"])?.locale).toBe("de");
   expect(chosenLocale()).toBe("de");
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
   expect(screen.queryByTestId("toast")).toBeNull();
   unsubscribe();
 });
@@ -615,12 +634,14 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseB!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "en" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseB = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseB = () => resolve(answer);
     });
   });
   let releaseFr!: () => void;
@@ -679,6 +700,8 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
   expect(chosenLocale()).toBe("fr");
   expect(document.documentElement.lang).toBe("fr");
   expect(api.PATCH).toHaveBeenCalledTimes(1);
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
 });
 
 it("a lost write answer still reconciles the floor to the committed row", async () => {
@@ -698,7 +721,10 @@ it("a lost write answer still reconciles the floor to the committed row", async 
     throw new Error(`unexpected request: ${path}`);
   });
   // The server commits the write, then its answer is lost: a transport error.
-  api.PATCH.mockImplementation(async () => {
+  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
+    if (path !== "/api/settings" || init?.body?.locale !== "fr") {
+      throw new Error(`unexpected PATCH: ${path}`);
+    }
     row = "fr";
     throw new Error("response lost");
   });
@@ -861,12 +887,14 @@ it("a failed write after another client's row lands leaves the server's row", as
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strict = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseWrite = () => resolve(answer);
     });
   });
 
@@ -906,6 +934,8 @@ it("a failed write after another client's row lands leaves the server's row", as
   expect(document.documentElement.lang).toBe("de");
   expect(screen.queryByTestId("toast")).toBeNull();
   expect(api.PATCH).toHaveBeenCalledTimes(1);
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
 });
 
 it("a hydration that supersedes a click leaves the refetched row — no toast, no write", async () => {
@@ -985,14 +1015,20 @@ it("a superseded write's refetch does not bring the superseded language back", a
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(reply.patch("/api/settings", 200, settings({ locale: "fr", theme: null })), {
+    body: { locale: "fr" },
+  });
+  const strictEn = strictReply(reply.patch("/api/settings", 200, settings({ locale: "en", theme: null })), {
+    body: { locale: "en" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
     const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
       (resolve) => {
         const settle = () => {
           row = wanted;
-          resolve(reply.patch("/api/settings", 200, settings({ locale: row, theme: null })));
+          resolve(answer);
         };
         if (wanted === "fr") releaseFr = settle;
         else releaseEn = settle;
@@ -1054,13 +1090,19 @@ it("two failed writes leave the page on the state before the first click", async
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  const strictEn = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "en" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
     const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      const settle = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      const settle = () => resolve(answer);
       if (wanted === "fr") releaseFr = settle;
       else releaseDe = settle;
     });
@@ -1085,6 +1127,10 @@ it("two failed writes leave the page on the state before the first click", async
 
   // Both writes failed: neither row was written, so the page returns to the
   // state before the first click — never a row no write backs.
+  for (const result of api.PATCH.mock.results) {
+    expect(result.type).toBe("return");
+    expect(((await result.value) as { response: Response }).response.status).toBe(422);
+  }
   expect(activeLocale()).toBe("en");
   expect(document.documentElement.lang).toBe("en");
   expect(chosenLocale()).toBe("en");
@@ -1106,12 +1152,19 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
-  api.PATCH.mockImplementation(async (path: string) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const strictFr = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "fr" } },
+  );
+  const strictDe = strictReply(
+    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
+    { body: { locale: "de" } },
+  );
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
+    const wanted = init?.body?.locale ?? null;
+    const answer = (wanted === "fr" ? strictFr : strictDe)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
-      releaseWrite = () => resolve(reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }));
+      releaseWrite = () => resolve(answer);
     });
   });
   let releaseFr!: () => void;
@@ -1152,6 +1205,9 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
     releaseWrite();
   });
   await act(async () => {});
+  const refused = api.PATCH.mock.results.at(-1);
+  expect(refused?.type).toBe("return");
+  expect(((await refused?.value) as { response?: Response } | undefined)?.response?.status).toBe(422);
   unsubscribe();
 
   // The unwind returns to the floor's choice (`en`); no announcement after
@@ -1180,13 +1236,14 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(
-    async (path: string, init?: { body?: { locale?: string | null } }) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      row = init?.body?.locale ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: row, theme: null }));
-    },
-  );
+  const strict = strictReply(reply.patch("/api/settings", 200, settings({ locale: null, theme: null })), {
+    body: { locale: null },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    row = null;
+    return answer;
+  });
 
   renderTree([home, follow], "/follow");
   const button = await screen.findByRole("button", { name: "follow" });
@@ -1207,4 +1264,188 @@ it("a stored browser-follow choice does not revert to a leftover mirror on the r
   expect(activeLocale()).toBe("en");
   expect(document.documentElement.lang).toBe("en");
   expect(readPreSetupLocale()).toBeNull();
+});
+
+it("a normal boot adopts the server's stored theme once the catalog is ready", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: "dark" }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+
+  renderTree([home], "/nowhere");
+  expect(await screen.findByRole("heading", { name: catalogText(merged.de, "shell.notFound") })).toBeTruthy();
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+});
+
+it("an optimistic theme choice survives a stale boot hydration landing after it", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let localeRow: string | null = "de";
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: localeRow, theme: "light" }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  // The write stays open so the assertion sees the boot's stale hydration
+  // alone, not a landed refetch that would confirm the new row.
+  const strict = strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), {
+    body: { theme: "dark" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    strict(path, init);
+    return new Promise(() => {});
+  });
+
+  let releaseFr!: () => void;
+  let startedFr!: () => void;
+  const frGate = new Promise<void>((resolve) => {
+    releaseFr = resolve;
+  });
+  const frStarted = new Promise<void>((resolve) => {
+    startedFr = resolve;
+  });
+  const realFr = catalogLoaders.fr;
+  catalogLoaders.fr = async () => {
+    startedFr();
+    await frGate;
+    return realFr();
+  };
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+  // The row turns to French while its catalog is still out; the boot effect
+  // waits on that hydration with the old `light` row in its closure.
+  localeRow = "fr";
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: ["settings"] });
+  });
+  await act(async () => {
+    await frStarted;
+  });
+
+  // The reader chooses dark optimistically while the hydration is in flight.
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
+
+  // The delayed hydration settles; the stale row must not overwrite the
+  // choice that landed meanwhile.
+  await act(async () => {
+    releaseFr();
+  });
+  await waitFor(() => expect(document.documentElement.lang).toBe("fr"));
+  await act(async () => {});
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  // The optimistic cache patch in useTheme also keeps this scenario green on
+  // its own; the revision guard is pinned in isolation in theme.test.ts.
+});
+
+it("a settings refetch carrying the old theme during a pending write keeps the optimistic choice", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let serverTheme: string | null = "light";
+  let authorName: string | null = null;
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: serverTheme, author_name: authorName }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  const strict = strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), {
+    body: { theme: "dark" },
+  });
+  let settle!: () => void;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    return new Promise((resolve) => {
+      settle = () => resolve(answer);
+    });
+  });
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  // A write elsewhere refetches the row while the theme PATCH is still out:
+  // the server answers the old theme, while the unrelated author field updates.
+  authorName = "Fresh Author";
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["settings"] });
+  });
+  expect(
+    queryClient.getQueryData<{ author_name: string | null }>(["settings"])?.author_name,
+  ).toBe("Fresh Author");
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  serverTheme = "dark";
+  await act(async () => {
+    settle();
+  });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+});
+
+it("a refused pending theme write after a stale settings refetch restores the confirmed theme", async () => {
+  resetCatalogs();
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  applyLocale("de");
+  let authorName: string | null = null;
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/settings") {
+      return reply.get("/api/settings", 200, settings({ locale: "de", theme: "light", author_name: authorName }));
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  const strict = strictReply(
+    reply.patch("/api/settings/theme", 409, { detail: "refused" }),
+    { body: { theme: "dark" } },
+  );
+  let settle!: () => void;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strict(path, init);
+    return new Promise((resolve) => {
+      settle = () => resolve(answer);
+    });
+  });
+
+  renderTree([home, themeProbe], "/theme");
+  const button = await screen.findByRole("button", { name: "make-dark" });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  fireEvent.click(button);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  authorName = "Fresh Author";
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["settings"] });
+  });
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  await act(async () => {
+    settle();
+  });
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+  expect(api.PATCH.mock.results[0]?.type).toBe("return");
+  expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(409);
+  expect(
+    queryClient.getQueryData<{ author_name: string | null; theme: string | null }>(["settings"]),
+  ).toMatchObject({ author_name: "Fresh Author", theme: "light" });
 });

@@ -10,9 +10,10 @@ with the canon demoted into Volume 2. The character's voice survives
 deleting the original volume.
 """
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING, Any, cast
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -28,12 +29,15 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.jobs import wait_for_job
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import ChatVendor, chat_vendor
 
 if TYPE_CHECKING:
+    import httpx
+
     from app.kernel.testing.stack import Stack
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
@@ -49,7 +53,7 @@ SETTLE_TIMEOUT = 20_000
 
 
 def _api(method: str, path: str, **kwargs: Any) -> httpx.Response:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         return client.request(method, path, **kwargs)
 
 
@@ -271,7 +275,7 @@ def test_cross_volume_continuation_and_consistency_check_against_series_canon(
     ) as accepted:
         page.get_by_role("button", name=t("knowledge.check-consistency.title")).click()
     job_id = str(accepted.value.json()["job_id"])
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         job = wait_for_job(client, job_id)
     assert job["status"] == "done", job
 

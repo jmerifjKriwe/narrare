@@ -37,7 +37,7 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { adoptServerTheme } from "@shell/lib/theme";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 
 import { SettingsPage } from "./SettingsPage";
@@ -94,18 +94,20 @@ function scriptApi() {
     if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
-    if (path === "/api/settings") {
-      settingsRow = { ...settingsRow, ...(init?.body as Partial<typeof settingsRow>) };
-      return reply.patch("/api/settings", 200, { ...settingsRow });
-    }
-    if (path === "/api/settings/theme") {
-      settingsRow = { ...settingsRow, theme: (init?.body?.theme as string | null) ?? null };
-      return reply.patch("/api/settings/theme", 200, { theme: settingsRow.theme });
-    }
-    throw new Error(`unexpected request: ${path}`);
-  });
 }
+
+const strictSettingsPatch = (body: Record<string, unknown>) => (path: string, init?: unknown) => {
+  const merged = { ...settingsRow, ...(body as Partial<typeof settingsRow>) };
+  const validated = strictReply(reply.patch("/api/settings", 200, { ...merged }), { body })(path, init);
+  settingsRow = merged;
+  return validated;
+};
+
+const strictThemePatch = (theme: string | null) => (path: string, init?: unknown) => {
+  const validated = strictReply(reply.patch("/api/settings/theme", 200, { theme }), { body: { theme } })(path, init);
+  settingsRow = { ...settingsRow, theme };
+  return validated;
+};
 
 /** The boot's adoption, as the shell root performs it: the store follows the
  *  row, so the immediate controls' faces are the row's truth. */
@@ -345,6 +347,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
 
 describe("the immediate controls — the existing seams, no second mechanism", () => {
   it("a language choice applies at once and rides the language contract's one write", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "en" }));
     renderSettings();
     await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(settingsPatches().length).toBe(0);
@@ -362,6 +365,7 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   it("„Dem Browser folgen“ is the stored null — checking writes {locale: null} at once", async () => {
     settingsRow = row({ locale: null });
     adoptRow();
+    api.PATCH.mockImplementationOnce(strictSettingsPatch({ locale: "en" })).mockImplementationOnce(strictSettingsPatch({ locale: null }));
     renderSettings();
     await screen.findByLabelText(catalogText(de, "settings.author.label"));
     const checkbox = screen.getByLabelText(catalogText(de, "settings.language.followBrowser")) as HTMLInputElement;
@@ -388,26 +392,22 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   });
 
   it("a refused language choice restores the prior one — the contract's own honesty", async () => {
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
-      if (path === "/api/settings" && init?.body?.locale === "en") {
-        return reply.patch("/api/settings", 409, { detail: "refused" });
-      }
-      if (path === "/api/settings") {
-        settingsRow = { ...settingsRow, ...(init?.body as Partial<typeof settingsRow>) };
-        return reply.patch("/api/settings", 200, { ...settingsRow });
-      }
-      throw new Error(`unexpected request: ${path}`);
-    });
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), { body: { locale: "en" } }),
+    );
     renderSettings();
     await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
     fireEvent.click(localeRadio("English"));
     // The refusal restores — the heading returns to German.
     await waitFor(() => expect(screen.getByRole("heading", { name: catalogText(de, "settings.heading") })).toBeTruthy());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(localeRadio("Deutsch").checked).toBe(true);
   });
 
   it("a theme card applies at once and rides the theme write's one door", async () => {
+    api.PATCH.mockImplementationOnce(strictThemePatch("dark")).mockImplementationOnce(strictThemePatch(null));
     renderSettings();
     await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
@@ -428,17 +428,16 @@ describe("the immediate controls — the existing seams, no second mechanism", (
   });
 
   it("a refused theme choice restores the prior appearance", async () => {
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: { theme?: string | null } }) => {
-      if (path === "/api/settings/theme" && init?.body?.theme === "dark") {
-        return reply.patch("/api/settings/theme", 409, { detail: "refused" });
-      }
-      throw new Error(`unexpected request: ${path}`);
-    });
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings/theme", 409, { detail: "refused" }), { body: { theme: "dark" } }),
+    );
     renderSettings();
     await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
     fireEvent.click(themeRadio(catalogText(de, "settings.theme.dark")));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(themeRadio(catalogText(de, "settings.theme.light")).checked).toBe(true);
   });
 });
@@ -469,6 +468,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("the save emits only the dirtied field — absent keeps, on the wire", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", author_name: "Neuer Name" }));
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
@@ -482,6 +482,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("a carried null clears the name — the email keeps answering as the label", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", author_name: null }));
     await open();
     const readsBefore = api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
     fireEvent.change(authorInput(), { target: { value: "" } });
@@ -501,6 +502,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("a whitespace name is the honest unset — trimmed to the carried null", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", author_name: null }));
     await open();
     fireEvent.change(authorInput(), { target: { value: "   " } });
     fireEvent.click(saveButton());
@@ -531,6 +533,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("the goal clears with a carried null and the name stays absent", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", daily_goal_words: null }));
     await open();
     fireEvent.change(goalInput(), { target: { value: "" } });
     fireEvent.click(saveButton());
@@ -541,6 +544,9 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("both fields dirtied ride together in one body", async () => {
+    api.PATCH.mockImplementation(
+      strictSettingsPatch({ locale: "de", author_name: "Maya Chen", daily_goal_words: 1000 }),
+    );
     await open();
     fireEvent.change(authorInput(), { target: { value: "Maya Chen" } });
     fireEvent.change(goalInput(), { target: { value: "1.000" } });
@@ -555,6 +561,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("a reverted field is no change — only what still differs crosses", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", daily_goal_words: 750 }));
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.change(authorInput(), { target: { value: "H. Calder" } });
@@ -565,6 +572,7 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("the save reads the row's freshest cache answer at click time — the language race", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "en", author_name: "Neuer Name" }));
     await open();
     // A language choice landed between the render and this save: the row's
     // refetch answered the cache, the form still wears the pre-switch row.
@@ -608,6 +616,9 @@ describe("the profile form — its own dirty form", () => {
       if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
+    api.PATCH.mockImplementationOnce(strictSettingsPatch({ locale: "en" })).mockImplementationOnce(
+      strictSettingsPatch({ locale: "en", author_name: "Neuer Name" }),
+    );
     await open();
 
     fireEvent.click(localeRadio("English"));
@@ -661,19 +672,32 @@ describe("the profile form — its own dirty form", () => {
         // span before this write commits. The profile save (its body
         // names a field beside the locale) answers normally.
         if (body !== undefined && !("author_name" in body) && !("daily_goal_words" in body)) {
+          const strict = strictReply(reply.patch("/api/settings", 200, { ...settingsRow, locale: body.locale ?? null }), {
+            body: { locale: "en" },
+          });
+          const answer = strict(path, init);
           return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>((resolve) => {
             releaseChoiceWrite = () => {
               const written = { ...settingsRow, locale: body.locale ?? null };
-              resolve(reply.patch("/api/settings", 200, written));
+              resolve({ data: written, response: answer.response });
             };
           });
         }
+        const strict = strictReply(reply.patch("/api/settings", 200, {
+          ...settingsRow,
+          ...(body as Partial<typeof settingsRow>),
+        }), { body: { locale: "en", author_name: "Neuer Name" } });
+        const answer = strict(path, init);
         settingsRow = { ...settingsRow, ...(body as Partial<typeof settingsRow>) };
-        return reply.patch("/api/settings", 200, { ...settingsRow });
+        return answer;
       }
       if (path === "/api/settings/theme") {
-        settingsRow = { ...settingsRow, theme: (init?.body?.theme as string | null) ?? null };
-        return reply.patch("/api/settings/theme", 200, { theme: settingsRow.theme });
+        const theme = (init?.body?.theme as string | null) ?? null;
+        const answer = strictReply(reply.patch("/api/settings/theme", 200, { theme }), {
+          body: { theme },
+        })(path, init);
+        settingsRow = { ...settingsRow, theme };
+        return answer;
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -709,6 +733,8 @@ describe("the profile form — its own dirty form", () => {
       releaseChoiceWrite?.();
     });
     await waitFor(() => expect(settingsRow.locale).toBe("en"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>)).response.status).toBe(200);
   });
 
   it("an out-of-bounds goal answers on its field and writes nothing", async () => {
@@ -733,9 +759,11 @@ describe("the profile form — its own dirty form", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.PATCH.mockImplementationOnce(async () => {
+    const strict = strictSettingsPatch({ locale: "de", author_name: "Neuer Name" });
+    api.PATCH.mockImplementationOnce(async (path: string, init?: unknown) => {
+      const answer = strict(path, init);
       await gate;
-      return reply.patch("/api/settings", 200, { ...settingsRow });
+      return answer;
     });
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
@@ -757,6 +785,8 @@ describe("the profile form — its own dirty form", () => {
       ).toBe(false),
     );
     expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 
   it("Task 6 delta pins: the profile pair rides the shared Button at sm (33.04px -> 32px), gated on busy", async () => {
@@ -775,20 +805,20 @@ describe("the profile form — its own dirty form", () => {
 
   it("a 422 refusal names itself, keeps the answers, and the retry re-runs the ask", async () => {
     let refuse = true;
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      if (refuse) {
-        return reply.patch("/api/settings", 422, {
-          detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
-        });
-      }
-      settingsRow = { ...settingsRow, author_name: "Neuer Name" };
-      return reply.patch("/api/settings", 200, { ...settingsRow });
-    });
+    const refused = strictReply(
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
+      }),
+      { body: { locale: "de", author_name: "Neuer Name" } },
+    );
+    const accepted = strictSettingsPatch({ locale: "de", author_name: "Neuer Name" });
+    api.PATCH.mockImplementation((path: string, init?: unknown) => (refuse ? refused(path, init) : accepted(path, init)));
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     // The answers stay in the fields — a refusal never eats the writer's work.
     expect(authorInput().value).toBe("Neuer Name");
 
@@ -800,11 +830,17 @@ describe("the profile form — its own dirty form", () => {
   });
 
   it("any other refusal wears the family's loss-free line", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 409, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), {
+        body: { locale: "de", author_name: "Neuer Name" },
+      }),
+    );
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
     expect(await screen.findByText(catalogText(de, "settings.error"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(authorInput().value).toBe("Neuer Name");
   });
 });
@@ -856,6 +892,7 @@ describe("the two dirty forms — independent drafts", () => {
   });
 
   it("saving Atelier-Standard never discards the profile draft", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", author_typology: "plotter" }));
     await open();
     fireEvent.change(authorInput(), { target: { value: "Ungespeichert" } });
     fireEvent.click(
@@ -871,6 +908,7 @@ describe("the two dirty forms — independent drafts", () => {
   });
 
   it("saving the profile never discards the atelier draft", async () => {
+    api.PATCH.mockImplementation(strictSettingsPatch({ locale: "de", author_name: "Neuer Name" }));
     await open();
     fireEvent.click(
       screen.getByRole("radio", { name: catalogText(de, "settings.atelier.role.coautor.label") }),

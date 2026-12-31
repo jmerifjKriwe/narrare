@@ -25,7 +25,7 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
 });
 import { queryClient, useSettings } from "@shell/lib/query";
 import { useUpdateAuthorVoiceProfile, useUpdateSettings } from "./settingsQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 
 const SETTINGS_ROW = {
@@ -63,7 +63,11 @@ afterEach(() => {
 
 describe("useUpdateSettings — the preference write, the novel-update rule", () => {
   it("carries the locale always and only the dirtied profile fields", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 200, SETTINGS_WIRE), {
+        body: { locale: "de", author_name: "Neuer Name" },
+      }),
+    );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", authorName: "Neuer Name" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -75,7 +79,11 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("carries the update check's interval under its wire name", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 200, SETTINGS_WIRE), {
+        body: { locale: "de", update_check_interval_days: 3 },
+      }),
+    );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", update_check_interval_days: 3 });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -86,8 +94,10 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("a carried null clears — the name back to the email label, the goal to no goal", async () => {
-    api.PATCH.mockResolvedValueOnce(
-      reply.patch("/api/settings", 200, { ...SETTINGS_WIRE, author_name: null }),
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 200, { ...SETTINGS_WIRE, author_name: null }), {
+        body: { locale: null, author_name: null, daily_goal_words: null },
+      }),
     );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: null, authorName: null, dailyGoalWords: null });
@@ -113,7 +123,11 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
       }
       throw new Error(`unexpected request: ${path}`);
     });
-    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, SETTINGS_WIRE), {
+        body: { locale: "de", daily_goal_words: 750 },
+      }),
+    );
     const settings = renderHook(() => useSettings(), { wrapper });
     await waitFor(() => expect(settings.result.current.isSuccess).toBe(true));
     // The activity aggregate stands seeded under its public key (writing's
@@ -139,14 +153,22 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
   });
 
   it("a 422 refusal carries status and detail across the mutation boundary", async () => {
-    api.PATCH.mockResolvedValueOnce(
-      reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
-      }),
+    api.PATCH.mockImplementationOnce(
+      strictReply(
+        reply.patch("/api/settings", 422, {
+          detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
+        }),
+        { body: { locale: "de", daily_goal_words: 0 } },
+      ),
     );
     const { result } = renderHook(() => useUpdateSettings(), { wrapper });
     result.current.mutate({ locale: "de", dailyGoalWords: 0 });
     await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", daily_goal_words: 0 },
+    });
     expect((result.current.error as Error & { status?: number }).status).toBe(422);
     expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
       { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
@@ -186,8 +208,10 @@ const AUTHOR_VOICE_ROW = {
 
 describe("useUpdateAuthorVoiceProfile — the scope family's invalidation", () => {
   it("a default-tier write invalidates the whole family (every book scope resolves through it)", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/settings/voice-profile", 200, AUTHOR_VOICE_ROW),
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings/voice-profile", 200, AUTHOR_VOICE_ROW), {
+        body: { diction: "knapp" },
+      }),
     );
     queryClient.setQueryData(["author-voice-profile", "default"], AUTHOR_VOICE_ROW);
     queryClient.setQueryData(["author-voice-profile", "book-1"], AUTHOR_VOICE_ROW);
@@ -203,11 +227,17 @@ describe("useUpdateAuthorVoiceProfile — the scope family's invalidation", () =
   });
 
   it("a book write invalidates only its own scope key", async () => {
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/settings/voice-profile", 200, {
-        ...AUTHOR_VOICE_ROW,
-        novel_id: "book-1",
-      }),
+    api.PATCH.mockImplementation(
+      strictReply(
+        reply.patch("/api/settings/voice-profile", 200, {
+          ...AUTHOR_VOICE_ROW,
+          novel_id: "book-1",
+        }),
+        {
+          params: { query: { novel_id: "book-1" } },
+          body: { diction: "dieses Buch" },
+        },
+      ),
     );
     queryClient.setQueryData(["author-voice-profile", "default"], AUTHOR_VOICE_ROW);
     queryClient.setQueryData(["author-voice-profile", "book-1"], AUTHOR_VOICE_ROW);

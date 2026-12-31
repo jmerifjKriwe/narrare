@@ -22,7 +22,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import { useLanguageChoice } from "@shell/lib/language";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
@@ -60,20 +60,6 @@ beforeEach(() => {
     }
     throw new Error(`unexpected GET: ${path}`);
   });
-  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 })));
-  api.PUT.mockImplementation(async (_path: string, init?: { body?: Record<string, unknown> }) =>
-    reply.put("/api/writing/chapters/{chapter_id}", 200, {
-      id: "c1",
-      novel_id: "n1",
-      title: "Kapitel 1 — Der erste Schnee",
-      position: 0,
-      scene_count: 0,
-      target_words: (init?.body?.target_words as number | null | undefined) ?? null,
-      word_count: 0,
-      created_at: "2026-11-01T10:00:00Z",
-      updated_at: "2026-11-10T10:00:00Z",
-    }),
-  );
 });
 
 afterEach(() => {
@@ -84,6 +70,11 @@ afterEach(() => {
 
 describe("the daily goal setter", () => {
   it("opens on the stored goal and saves through the settings PATCH", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 750 })), {
+        body: { locale: "de", daily_goal_words: 750 },
+      }),
+    );
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -102,10 +93,17 @@ describe("the daily goal setter", () => {
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" })));
   });
 
   it("the empty input clears the goal — a carried null, never a zero", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: null })), {
+        body: { locale: "de", daily_goal_words: null },
+      }),
+    );
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -113,8 +111,11 @@ describe("the daily goal setter", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: null });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("an unset goal opens empty and stays unset on a pristine save", async () => {
@@ -132,6 +133,25 @@ describe("the daily goal setter", () => {
 
 describe("the chapter goal setter", () => {
   it("saves through the chapter PUT — the goal alone, the title untouched", async () => {
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/writing/chapters/{chapter_id}", 200, {
+          id: "c1",
+          novel_id: "n1",
+          title: "Kapitel 1 — Der erste Schnee",
+          position: 0,
+          scene_count: 0,
+          target_words: 1000,
+          word_count: 0,
+          created_at: "2026-11-01T10:00:00Z",
+          updated_at: "2026-11-10T10:00:00Z",
+        }),
+        {
+          params: { path: { chapter_id: "c1" } },
+          body: { target_words: 1000 },
+        },
+      ),
+    );
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog
         kind="chapter"
@@ -147,9 +167,12 @@ describe("the chapter goal setter", () => {
     expect(screen.getByText("Kapitel 1 — Der erste Schnee")).toBeTruthy();
     fireEvent.change(field, { target: { value: "1000" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
     expect(api.PUT.mock.calls[0]![1].body).toEqual({ target_words: 1000 });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -186,6 +209,11 @@ describe("the locale the daily save carries — #933", () => {
       }
       throw new Error(`unexpected GET: ${path}`);
     });
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings({ daily_goal_words: 750 })), {
+        body: { locale: null, daily_goal_words: 750 },
+      }),
+    );
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -193,11 +221,19 @@ describe("the locale the daily save carries — #933", () => {
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(saveButton());
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: null, daily_goal_words: 750 });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("the save carries the freshest cached locale, not the rendered answer", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings({ locale: "en", daily_goal_words: 750 })), {
+        body: { locale: "en", daily_goal_words: 750 },
+      }),
+    );
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -215,8 +251,11 @@ describe("the locale the daily save carries — #933", () => {
       locale: "en",
     });
     fireEvent.click(saveButton());
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).toHaveBeenCalledTimes(1);
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "en", daily_goal_words: 750 });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("a language choice made before the save rides it — the seam's optimistic patch", async () => {
@@ -233,11 +272,22 @@ describe("the locale the daily save carries — #933", () => {
       }
       throw new Error(`unexpected GET: ${path}`);
     });
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
+    const strictChoice = strictReply(
+      reply.patch("/api/settings", 200, settings({ locale: "en", daily_goal_words: 500 })),
+      { body: { locale: "en" } },
+    );
+    const strictSave = strictReply(
+      reply.patch("/api/settings", 200, settings({ locale: "en", daily_goal_words: 750 })),
+      { body: { locale: "en", daily_goal_words: 750 } },
+    );
+    api.PATCH.mockImplementation((path: string, init?: { body?: Record<string, unknown> }) => {
       if (path !== "/api/settings") throw new Error(`unexpected PATCH: ${path}`);
-      if (init?.body && "daily_goal_words" in init.body) return reply.patch("/api/settings", 200, settings({ locale: storedLocale, daily_goal_words: 500 }));
+      if (init?.body && "daily_goal_words" in init.body) {
+        storedLocale = "en";
+        return strictSave(path, init);
+      }
       storedLocale = (init?.body?.locale as string | null) ?? null;
-      return reply.patch("/api/settings", 200, settings({ locale: storedLocale, daily_goal_words: 500 }));
+      return strictChoice(path, init);
     });
     function ChoiceProbe() {
       const { choose } = useLanguageChoice();
@@ -278,7 +328,14 @@ describe("the locale the daily save carries — #933", () => {
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(englishSave);
 
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH).toHaveBeenCalledTimes(2);
+    expect(api.PATCH.mock.results.every((result) => result.type === "return")).toBe(true);
+    expect(
+      api.PATCH.mock.results.every(
+        (result) => (result.value as { response: Response }).response.status === 200,
+      ),
+    ).toBe(true);
     const savePatch = api.PATCH.mock.calls.find(([, init]) => "daily_goal_words" in (init?.body ?? {}));
     expect(savePatch?.[1].body).toEqual({ locale: "en", daily_goal_words: 750 });
   });
@@ -319,12 +376,14 @@ describe("Task 8 pins: the goal setter's face (written pre-swap)", () => {
 
   it("the busy save swaps to the busy word with aria-busy and the spinner leading", async () => {
     let settle: (answer: ReturnType<typeof reply.patch>) => void = () => {};
-    api.PATCH.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          settle = resolve;
-        }),
-    );
+    const answer = reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 600 }));
+    const strict = strictReply(answer, { body: { locale: "de", daily_goal_words: 600 } });
+    api.PATCH.mockImplementationOnce((path: string, init?: unknown) => {
+      strict(path, init);
+      return new Promise((resolve) => {
+        settle = resolve;
+      });
+    });
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -335,8 +394,15 @@ describe("Task 8 pins: the goal setter's face (written pre-swap)", () => {
     const busy = await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.busy") });
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.querySelector(".animate-spin")).not.toBeNull();
-    settle(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 600 })));
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
+    settle(answer);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
   });
 });
 
@@ -391,7 +457,21 @@ describe("the shared discipline", () => {
   });
 
   it("a refused save keeps the answer and offers the retry", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "daily_goal_words"], msg: "refused", type: "value_error" }] }));
+    let attempt = 0;
+    const strictRefused = strictReply(
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "daily_goal_words"], msg: "refused", type: "value_error" }],
+      }),
+      { body: { locale: "de", daily_goal_words: 600 } },
+    );
+    const strictAccepted = strictReply(
+      reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 600 })),
+      { body: { locale: "de", daily_goal_words: 600 } },
+    );
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      attempt += 1;
+      return attempt === 1 ? strictRefused(path, init) : strictAccepted(path, init);
+    });
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
@@ -400,9 +480,19 @@ describe("the shared discipline", () => {
     fireEvent.change(field, { target: { value: "600" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect(inputValue(field)).toBe("600");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    expect((api.PATCH.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
+    expect(api.PATCH).toHaveBeenNthCalledWith(1, "/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
+    expect(api.PATCH).toHaveBeenNthCalledWith(2, "/api/settings", {
+      body: { locale: "de", daily_goal_words: 600 },
+    });
   });
 });

@@ -34,7 +34,7 @@ import { t } from "@shell/lib/i18n";
 import { activeLocale, applyLocale, chosenLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { rootRoute } from "@shell/routes/__root";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
@@ -78,14 +78,29 @@ function scriptApi() {
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string | null } }) => {
-    if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
+  const refusedDe = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+    body: { locale: "de" },
+  });
+  const refusedEn = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+    body: { locale: "en" },
+  });
+  const refusedFr = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+    body: { locale: "fr" },
+  });
+  const landedEn = strictReply(reply.patch("/api/settings", 200, settings({ locale: "en" })), {
+    body: { locale: "en" },
+  });
+  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
+    const locale = init?.body?.locale;
     if (!setUp) {
       // The row does not exist yet: the write refuses, the row stays empty.
-      return reply.patch("/api/settings", 409, { detail: "setup required" });
+      if (locale === "de") return refusedDe(path, init);
+      if (locale === "fr") return refusedFr(path, init);
+      return refusedEn(path, init);
     }
-    storedLocale = init?.body?.locale ?? null;
-    return reply.patch("/api/settings", 200, settings({ locale: storedLocale }));
+    const answer = landedEn(path, init);
+    storedLocale = locale ?? null;
+    return answer;
   });
 }
 
@@ -293,6 +308,8 @@ describe("the language switcher", () => {
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
     // The 409 settled and the choice stands — no snap-back, the mirror holds.
     await waitFor(() => expect(readPreSetupLocale()).toBe("en"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(activeLocale()).toBe("en");
     expect(chosenLocale()).toBe("en");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
@@ -344,15 +361,20 @@ describe("the language switcher", () => {
     renderWelcome();
     await screen.findByRole("heading", { level: 1 });
 
-    api.PATCH.mockResolvedValueOnce(
-      reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-      }),
+    api.PATCH.mockImplementationOnce(
+      strictReply(
+        reply.patch("/api/settings", 422, {
+          detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
+        }),
+        { body: { locale: "en" } },
+      ),
     );
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
 
     // The write did not happen, so neither the store nor the page pretends.
     await waitFor(() => expect(activeLocale()).toBe("de"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect(chosenLocale()).toBe("de");
     expect(readPreSetupLocale()).toBe("de");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(

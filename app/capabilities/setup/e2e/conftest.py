@@ -26,16 +26,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.capabilities.setup.e2e.helpers import DATABASE
-from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
+from app.kernel.testing.catalog import TEST_CATALOG
+from app.kernel.testing.fixtures import session_model_dir, staged_catalog_vendor
 from app.kernel.testing.stack import ATTACH, acquire_stack
 from app.kernel.testing.vendor import (
     chat_vendor as chat_vendor_server,
 )
 from app.kernel.testing.vendor import (
     embeddings_vendor as embeddings_vendor_server,
-)
-from app.kernel.testing.vendor import (
-    files_vendor as files_vendor_server,
 )
 
 if TYPE_CHECKING:
@@ -67,7 +65,7 @@ def model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     module fixture empties and recreates it, so the download's start state is
     the licensed entry's own: ``absent``.
     """
-    return tmp_path_factory.mktemp("connection-models")
+    return session_model_dir(tmp_path_factory, prefix="connection-models")
 
 
 @pytest.fixture(scope="session")
@@ -81,9 +79,7 @@ def files_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVend
     builds its URLs from. Session scope: the process tears the server down
     with itself, the download job's whole lifetime included.
     """
-    root = tmp_path_factory.mktemp("connection-hub")
-    stage_catalog_repos(root)
-    with files_vendor_server(root) as vendor:
+    with staged_catalog_vendor(tmp_path_factory, prefix="connection-hub") as vendor:
         yield vendor
 
 

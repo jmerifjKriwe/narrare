@@ -26,7 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
@@ -85,16 +85,6 @@ function renderWithOpener(makeUi: (openerId: string, onClose: () => void) => Rea
 
 beforeEach(() => {
   applyLocale("de");
-  api.PUT.mockImplementation(async (path: string) =>
-    path === "/api/writing/chapters/{chapter_id}"
-      ? reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER)
-      : reply.put("/api/writing/scenes/{scene_id}", 200, SCENE),
-  );
-  api.DELETE.mockImplementation(async (path: string) =>
-    path === "/api/writing/chapters/{chapter_id}"
-      ? reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined)
-      : reply.delete("/api/writing/scenes/{scene_id}", 204, undefined),
-  );
 });
 
 afterEach(() => {
@@ -134,11 +124,20 @@ describe("the chapter rename dialog", () => {
   });
 
   it("saves the trimmed title and closes", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER), {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "Neuer Name" },
+      }),
+    );
     const onClose = renderDialog();
     const input = screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
     fireEvent.change(input, { target: { value: "  Neuer Name  " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
       body: { title: "Neuer Name" },
@@ -146,25 +145,56 @@ describe("the chapter rename dialog", () => {
   });
 
   it("an empty title is the honest unnamed — the placeholder a rendering", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER), {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "" },
+      }),
+    );
     renderDialog();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT.mock.calls[0]![1].body).toEqual({ title: "" });
   });
 
   it("a refusal keeps the dialog and the answer, names the loss-free error, retries", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 422, { detail: "refused" }));
+    api.PUT.mockImplementationOnce(
+      strictReply(reply.put("/api/writing/chapters/{chapter_id}", 422, { detail: "refused" }), {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "Ghost in the Machine" },
+      }),
+    );
     const onClose = renderDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.workspace.crud.error"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect(onClose).not.toHaveBeenCalled();
     // The retry re-runs the very ask.
-    api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER));
+    api.PUT.mockImplementationOnce(
+      strictReply(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER), {
+        params: { path: { chapter_id: "c1" } },
+        body: { title: "Ghost in the Machine" },
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.PUT.mock.results[1]?.type).toBe("return");
+    expect((api.PUT.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT).toHaveBeenCalledTimes(2);
+    expect(api.PUT).toHaveBeenNthCalledWith(1, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
+    expect(api.PUT).toHaveBeenNthCalledWith(2, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
   });
 
   it("Escape, Abbrechen and the cross close and return focus to the opener", () => {
@@ -184,12 +214,16 @@ describe("the chapter rename dialog", () => {
 
   it("a busy dialog holds against Escape and the cancel", async () => {
     let release: (() => void) | undefined;
-    api.PUT.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER));
-        }),
-    );
+    const strict = strictReply(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER), {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
+    api.PUT.mockImplementation((path: string, init?: unknown) => {
+      const answer = strict(path, init);
+      return new Promise((resolve) => {
+        release = () => resolve(answer);
+      });
+    });
     const onClose = renderDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() =>
@@ -200,7 +234,16 @@ describe("the chapter rename dialog", () => {
     // The hold is spoken, not swallowed (#1024).
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     release?.();
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.PUT.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+      body: { title: "Ghost in the Machine" },
+    });
   });
 });
 
@@ -235,6 +278,12 @@ describe("the scene edit dialog — title, setting, story_time", () => {
   });
 
   it("saves the three fields — an empty label clears to null (present-and-nullable)", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/writing/scenes/{scene_id}", 200, SCENE), {
+        params: { path: { scene_id: "s1" } },
+        body: { title: "Neuer Titel", setting: null, story_time: "Dritte Stunde" },
+      }),
+    );
     const onClose = renderDialog();
     fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }), {
       target: { value: "Neuer Titel" },
@@ -246,7 +295,10 @@ describe("the scene edit dialog — title, setting, story_time", () => {
       target: { value: " Dritte Stunde " },
     });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
       params: { path: { scene_id: "s1" } },
       body: { title: "Neuer Titel", setting: null, story_time: "Dritte Stunde" },
@@ -254,9 +306,21 @@ describe("the scene edit dialog — title, setting, story_time", () => {
   });
 
   it("never carries the body — the autosave owns the prose", async () => {
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/writing/scenes/{scene_id}", 200, SCENE), {
+        params: { path: { scene_id: "s1" } },
+        body: {
+          title: "Das Signal im Permafrost",
+          setting: "Forschungsstation 7",
+          story_time: "27. Oktober 2094, 03:14 UTC",
+        },
+      }),
+    );
     renderDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PUT.mock.calls[0]![1].body).not.toHaveProperty("body");
   });
 });
@@ -501,9 +565,19 @@ describe("the delete confirm — the loss named before it happens", () => {
   });
 
   it("confirming deletes, tells the page and closes", async () => {
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined), {
+        params: { path: { chapter_id: "c1" } },
+      }),
+    );
     const { onClose, onDeleted } = renderChapterDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
     });
@@ -511,15 +585,36 @@ describe("the delete confirm — the loss named before it happens", () => {
   });
 
   it("a refusal keeps the confirm open with the loss-free error and a retry", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 404, { detail: "not found" }));
+    api.DELETE.mockImplementationOnce(
+      strictReply(reply.delete("/api/writing/chapters/{chapter_id}", 404, { detail: "not found" }), {
+        params: { path: { chapter_id: "c1" } },
+      }),
+    );
     const { onClose, onDeleted } = renderChapterDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     expect(await screen.findByText(catalogText(de, "writing.workspace.crud.deleteError"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
     expect(onClose).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();
-    api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined));
+    api.DELETE.mockImplementationOnce(
+      strictReply(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined), {
+        params: { path: { chapter_id: "c1" } },
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(onDeleted).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(api.DELETE.mock.results[1]?.type).toBe("return");
+    expect((api.DELETE.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
+    expect(api.DELETE).toHaveBeenNthCalledWith(1, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+    });
+    expect(api.DELETE).toHaveBeenNthCalledWith(2, "/api/writing/chapters/{chapter_id}", {
+      params: { path: { chapter_id: "c1" } },
+    });
   });
 
   it("the scrim does not discard the question — only the named answers leave", () => {
@@ -550,10 +645,20 @@ describe("the delete confirm — the loss named before it happens", () => {
     expect(
       screen.getByText("«Das Signal im Permafrost» wird endgültig gelöscht. Das Kapitel bleibt bestehen."),
     ).toBeTruthy();
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/scenes/{scene_id}", 204, undefined), {
+        params: { path: { scene_id: "s1" } },
+      }),
+    );
     const confirm = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") });
     expect(confirm.getAttribute("title")).toBe(catalogText(de, "writing.workspace.crud.deleteSceneNote"));
     fireEvent.click(confirm);
-    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(onDeleted).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
       params: { path: { scene_id: "s1" } },
     });

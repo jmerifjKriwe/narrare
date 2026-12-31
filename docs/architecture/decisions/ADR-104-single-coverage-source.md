@@ -42,6 +42,9 @@ the implementation is
   goal, and the Sonar quality-gate check stays non-required.
 - The monthly tool-pin check and the live GitHub map must stay truthful.
 
+> **Amendment (2026-12-31):** the Sonar quality gate became required through
+> `ci-required`, superseding this ADR's non-required statements.
+
 ---
 
 ## Options Considered

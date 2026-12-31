@@ -6,13 +6,13 @@ import io
 import json
 import os
 import sys
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, suppress
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta
 from app.kernel.llm.structured import AuditedCall, ask_structured
@@ -577,6 +577,108 @@ class _ProxyConnection:
         return await self.connection.scalar(statement, *args, **kwargs)
 
 
+async def test_drop_drains_superuser_backends_before_dropping_as_owner() -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.kernel.db import testsupport
+
+    prefix, database, marker, oid = await _owned_database_fixture()
+    engine = create_async_engine(testsupport.admin_url(database))
+    connection = await engine.connect()
+    try:
+        identity = (await connection.execute(text("SELECT current_database(), current_user"))).one()
+        assert tuple(identity) == (database, "narrare")
+        assert await app_worker._drop(database, prefix, marker, oid) is True  # pyright: ignore[reportPrivateUsage]
+        async with app_worker._admin() as admin:  # pyright: ignore[reportPrivateUsage]
+            assert await app_worker._database_row(admin, database) is None  # pyright: ignore[reportPrivateUsage]
+            assert not await app_worker._role_is_owned(admin, database, marker)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        try:
+            with suppress(SQLAlchemyError):
+                await connection.close()
+        finally:
+            await engine.dispose()
+        await _force_cleanup(database)
+
+
+async def test_drop_redrains_when_a_superuser_backend_appears_before_drop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.kernel.db import testsupport
+
+    prefix, database, marker, oid = await _owned_database_fixture()
+    real_admin = app_worker._admin  # pyright: ignore[reportPrivateUsage]
+    intruder_engine = create_async_engine(testsupport.admin_url(database))
+    intruder: Any = None
+    opened = False
+    real_sqlstate = app_worker._sqlstate  # pyright: ignore[reportPrivateUsage]
+    seen_states: list[object] = []
+
+    def spy_sqlstate(error: DBAPIError) -> object:
+        state = real_sqlstate(error)
+        seen_states.append(state)
+        return state
+
+    async def sneak_in(statement: str) -> None:
+        nonlocal intruder, opened
+        if "SET ROLE" in statement and not opened:
+            opened = True
+            intruder = await intruder_engine.connect()
+            assert await intruder.scalar(text("SELECT current_database()")) == database
+
+    @asynccontextmanager
+    async def racing_admin(*, autocommit: bool = False) -> AsyncGenerator[Any]:
+        async with real_admin(autocommit=autocommit) as connection:
+            yield _ProxyConnection(connection, before_execute=sneak_in)
+
+    monkeypatch.setattr(app_worker, "_sqlstate", spy_sqlstate)
+    monkeypatch.setattr(app_worker, "_admin", racing_admin)
+    try:
+        assert await app_worker._drop(database, prefix, marker, oid) is True  # pyright: ignore[reportPrivateUsage]
+        assert opened
+        assert intruder is not None
+        assert seen_states.count("42501") == 1
+    finally:
+        monkeypatch.setattr(app_worker, "_admin", real_admin)
+        try:
+            if intruder is not None:
+                with suppress(SQLAlchemyError):
+                    await intruder.close()
+        finally:
+            await intruder_engine.dispose()
+        await _force_cleanup(database)
+
+
+async def test_drain_gives_up_after_bounded_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleared = 0
+    terminated = 0
+
+    class _StuckConnection:
+        async def execute(self, statement: Any, *args: Any, **kwargs: Any) -> None:
+            nonlocal cleared, terminated
+            label = str(statement)
+            if "pg_stat_clear_snapshot" in label:
+                cleared += 1
+            if "pg_terminate_backend" in label:
+                terminated += 1
+
+        async def scalar(self, statement: Any, *args: Any, **kwargs: Any) -> int:
+            return 1
+
+    monkeypatch.setattr(app_worker, "_DRAIN_MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(app_worker, "_DRAIN_POLL_SECONDS", 0)
+    with pytest.raises(IsolationError, match="cleanup_unverified"):
+        await app_worker._drain_database_backends(  # pyright: ignore[reportPrivateUsage]
+            cast("Any", _StuckConnection()), "database"
+        )
+    assert cleared == 2
+    assert terminated == 2
+
+
 async def test_drop_is_idempotent_when_the_owned_database_vanishes_after_precheck(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -756,6 +858,35 @@ async def test_drop_propagates_non_race_dbapi_errors(
             )
         assert role_present
         assert database_present is (statement != "DROP ROLE")
+    finally:
+        monkeypatch.setattr(app_worker, "_admin", real_admin)
+        await _force_cleanup(database)
+
+
+async def test_drop_retries_once_then_raises_when_42501_persists_with_empty_drain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prefix, database, marker, oid = await _owned_database_fixture()
+    real_admin = app_worker._admin  # pyright: ignore[reportPrivateUsage]
+    drop_attempts = 0
+
+    async def fail_drop(executed: str) -> None:
+        nonlocal drop_attempts
+        if "DROP DATABASE" in executed:
+            drop_attempts += 1
+            raise _dbapi_error("42501")
+
+    @asynccontextmanager
+    async def failing_admin(*, autocommit: bool = False) -> AsyncGenerator[Any]:
+        async with real_admin(autocommit=autocommit) as connection:
+            yield _ProxyConnection(connection, before_execute=fail_drop)
+
+    monkeypatch.setattr(app_worker, "_admin", failing_admin)
+    try:
+        with pytest.raises(DBAPIError) as caught:
+            await app_worker._drop(database, prefix, marker, oid)  # pyright: ignore[reportPrivateUsage]
+        assert getattr(caught.value.orig, "sqlstate", None) == "42501"
+        assert drop_attempts == 2
     finally:
         monkeypatch.setattr(app_worker, "_admin", real_admin)
         await _force_cleanup(database)

@@ -34,7 +34,6 @@ import json
 import re
 from typing import TYPE_CHECKING, cast
 
-import httpx
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
@@ -56,7 +55,8 @@ from app.kernel.llm.fake import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
 from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import ChatVendor, chat_vendor
@@ -80,7 +80,7 @@ def _deltas(body: str) -> list[str]:
 
 def _save_continuation_override(novel_id: str, content: str) -> None:
     """One novel-scoped continuation override through the prompts save door."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.put(
             "/api/prompts/writing.continuation",
             json={"content": content, "novel_id": novel_id},
@@ -94,7 +94,7 @@ def _attach_passage(scene_id: str, text: str) -> None:
     The writing API reads the same knowledge and attach doors the lore dock
     drives."""
     document = upload_passage("Logbuch.md", text)
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         chunks = client.get(f"/api/knowledge/documents/{document['id']}/chunks")
         chunks.raise_for_status()
         attached = client.post(

@@ -15,7 +15,6 @@ else is the real browser, API and Postgres. Faces clear the axe floor.
 import re
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -26,7 +25,8 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ def _open(page: Page, novel_id: str) -> None:
 
 
 def _stored_body(scene_id: str) -> str:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return str(response.json()["body"])
@@ -148,7 +148,7 @@ def test_rewrite_accept_per_hunk_then_stale_refusal(page: Page, installed: Stack
     page.get_by_test_id("proposal-hunk-card").nth(2).get_by_test_id("proposal-hunk-discard").click()
     expect(panel.get_by_text(EMPTY_HINT)).to_be_visible(timeout=15_000)
     expect(page.get_by_test_id("proposal-hunk-card")).to_have_count(0)
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         applied_response = client.get(
             f"/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals",
             params={"status": "applied"},

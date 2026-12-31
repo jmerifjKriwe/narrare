@@ -19,7 +19,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -40,7 +39,7 @@ from app.capabilities.writing.e2e.test_editor_e2e import (
     _start_hash_split,  # pyright: ignore[reportPrivateUsage]  the editor leg's own split door
 )
 from app.kernel.llm.fake import FakeProvider
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -88,14 +87,14 @@ def _select_bravo(page: Page) -> None:
 
 
 def _comments(scene_id: str) -> list[dict[str, Any]]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}/comments")
     response.raise_for_status()
     return response.json()
 
 
 def _create_comment_api(scene_id: str) -> dict[str, Any]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             f"/api/writing/scenes/{scene_id}/comments",
             json={
@@ -231,7 +230,7 @@ def _await_body_without(scene_id: str, needle: str) -> None:
     own bounded-poll shape, for the deletion half of the drift leg)."""
     deadline = time.monotonic() + 20.0
     body = ""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         while time.monotonic() < deadline:
             body = client.get(f"/api/writing/scenes/{scene_id}").json()["body"]
             if needle not in body:
@@ -241,7 +240,7 @@ def _await_body_without(scene_id: str, needle: str) -> None:
 
 
 def _version_rows(scene_id: str) -> list[dict[str, Any]]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}/versions")
     response.raise_for_status()
     return response.json()
@@ -328,7 +327,7 @@ type Step = tuple[str, Action, Anchors, list[str]]
 
 def _comment_api(scene_id: str, quote: str) -> dict[str, Any]:
     """One passage comment through the API door: the set-up of later steps."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             f"/api/writing/scenes/{scene_id}/comments",
             json={"body": "witness note", "quote": quote},
@@ -338,7 +337,7 @@ def _comment_api(scene_id: str, quote: str) -> dict[str, Any]:
 
 
 def _scene_read(scene_id: str) -> dict[str, Any]:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return response.json()
@@ -493,7 +492,7 @@ def _import_revision(page: Page, book: dict[str, str]) -> None:
         f"---\ntitle: Erstes Kapitel\nposition: 1\nid: {chapter_id}\n---\n\n"
         "## Erste Szene\n\nGamma bravo hotel.\n\n## Zweite Szene\n\nDelta hotel india.\n"
     )
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             "/api/writing/novels/import",
             files={

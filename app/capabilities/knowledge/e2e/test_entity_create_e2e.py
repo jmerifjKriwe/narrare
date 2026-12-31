@@ -14,7 +14,6 @@ and a saved row is selected at once in the graph or the dossiers.
 
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -27,7 +26,8 @@ from app.capabilities.knowledge.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -46,13 +46,13 @@ STATION_NAME = "Forschungsstation 7"
 
 
 def _rename_entity(entity_id: str, name: str) -> None:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.patch(f"/api/knowledge/entities/{entity_id}", json={"name": name})
     response.raise_for_status()
 
 
 def _delete_entity(entity_id: str) -> None:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.delete(f"/api/knowledge/entities/{entity_id}")
     response.raise_for_status()
 

@@ -24,7 +24,6 @@ clears the axe WCAG A/AA floor, light and dark.
 import re
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -39,7 +38,8 @@ from app.capabilities.prompts.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -537,7 +537,7 @@ def test_a_member_volume_inherits_the_series_face_in_the_editor(
     series tier in the prompts editor — the catalog mark says it inherits
     the series and the editor's state card names the series override in
     force, instead of claiming the global tier or no deviation."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         series = client.post("/api/writing/series", json={"title": "Reihenname"})
         assert series.status_code == 201, series.text
         series_id = str(series.json()["id"])
@@ -547,7 +547,7 @@ def test_a_member_volume_inherits_the_series_face_in_the_editor(
         )
         assert saved.status_code == 200, saved.text
     novel_id = create_novel("Serienband")
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         linked = client.patch(
             f"/api/writing/novels/{novel_id}",
             json={"series_id": series_id, "series_volume": 1},

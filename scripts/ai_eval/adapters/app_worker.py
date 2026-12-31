@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import sys
+import traceback
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import replace
 from hashlib import sha256
@@ -153,6 +154,48 @@ def _sqlstate(error: DBAPIError) -> object:
     return getattr(error.orig, "sqlstate", None)
 
 
+# Cleanup is bounded: a stuck backend drain or a destructive statement that
+# keeps being refused must surface instead of looping forever.
+_DRAIN_MAX_ATTEMPTS = 100
+_DRAIN_POLL_SECONDS = 0.01
+_DROP_MAX_ATTEMPTS = 4
+
+
+async def _drain_database_backends(connection: AsyncConnection, database: str) -> bool:
+    """Terminate every remaining backend of the target database as admin.
+
+    DROP DATABASE ... WITH (FORCE) under SET ROLE runs as the non-superuser
+    database role, which may not terminate a lingering superuser backend
+    (SQLSTATE 42501). Drain as the admin role first and wait until the
+    catalog reports no backend left. Give up after _DRAIN_MAX_ATTEMPTS
+    refresh/terminate cycles without masking the failure.
+    """
+
+    saw_backend = False
+    for attempt in range(_DRAIN_MAX_ATTEMPTS):
+        await connection.execute(text("SELECT pg_stat_clear_snapshot()"))
+        remaining = await connection.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE datname = :name AND pid <> pg_backend_pid()"
+            ),
+            {"name": database},
+        )
+        if not remaining:
+            return saw_backend
+        saw_backend = True
+        await connection.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                " WHERE datname = :name AND pid <> pg_backend_pid()"
+            ),
+            {"name": database},
+        )
+        if attempt + 1 < _DRAIN_MAX_ATTEMPTS:
+            await asyncio.sleep(_DRAIN_POLL_SECONDS)
+    raise IsolationError("cleanup_unverified")
+
+
 async def _drop(database: str, prefix: str, marker: str, database_oid: int | None) -> bool:
     checked_database(database, prefix)
     async with _admin(autocommit=True) as connection:
@@ -170,20 +213,44 @@ async def _drop(database: str, prefix: str, marker: str, database_oid: int | Non
             # role or database first; tolerate only that race, and verify the
             # final state against any replacement afterwards.
             # SET ROLE reports a vanished role as 22023 on PostgreSQL.
-            try:
-                await connection.execute(text(f'SET ROLE "{database}"'))
-            except DBAPIError as error:
-                if _sqlstate(error) not in ("22023", "42704"):
-                    raise
-            else:
+            last_42501: DBAPIError | None = None
+            retried_empty_drain = False
+            for _ in range(_DROP_MAX_ATTEMPTS):
+                drained = await _drain_database_backends(connection, database)
+                if last_42501 is not None and not drained:
+                    if retried_empty_drain:
+                        raise last_42501
+                    retried_empty_drain = True
+                elif drained:
+                    last_42501 = None
+                    retried_empty_drain = False
+                try:
+                    await connection.execute(text(f'SET ROLE "{database}"'))
+                except DBAPIError as error:
+                    if _sqlstate(error) not in ("22023", "42704"):
+                        raise
+                    break
                 try:
                     try:
                         await connection.execute(text(f'DROP DATABASE "{database}" WITH (FORCE)'))
                     except DBAPIError as error:
-                        if _sqlstate(error) != "3D000":
+                        state = _sqlstate(error)
+                        if state == "3D000":
+                            break
+                        if state != "42501":
                             raise
+                        # A superuser backend appeared after the drain; drop
+                        # the role and drain again as admin before retrying,
+                        # up to _DROP_MAX_ATTEMPTS total attempts.
+                        last_42501 = error
+                        continue
                 finally:
                     await connection.execute(text("RESET ROLE"))
+                break
+            else:
+                if last_42501 is None:
+                    raise IsolationError("cleanup_unverified")
+                raise last_42501
         if owned:
             try:
                 await connection.execute(text(f'DROP ROLE "{database}"'))
@@ -1024,6 +1091,7 @@ def main() -> int:
             _write(out, "error", code=str(error))
             return 1
         except Exception:
+            traceback.print_exc(file=sys.stderr)
             _write(out, "error", code="worker_failed")
             return 1
     return 0

@@ -30,7 +30,6 @@ prose alone steers the finding.
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -48,8 +47,8 @@ from app.capabilities.knowledge.e2e.test_knowledge_flow_e2e import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.jobs import wait_for_job
-from app.kernel.testing.stack import API_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -62,13 +61,13 @@ CHAPTER_TITLES = ("Ankunft", "Später")
 
 def _settle(job_id: str) -> None:
     """Wait for the enqueued check through the suite's own poll."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         wait_for_job(client, job_id)
 
 
 def _job_result(job_id: str) -> dict[str, Any]:
     """The settled check's outcome — the same settle, with the result back."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         job = wait_for_job(client, job_id)
     assert job["status"] == "done", job
     result: dict[str, Any] = job["result"]
@@ -77,7 +76,7 @@ def _job_result(job_id: str) -> dict[str, Any]:
 
 def _findings(novel_id: str) -> list[dict[str, Any]]:
     """The dock's own findings read, through the API: each with its evidence."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/knowledge/novels/{novel_id}/findings")
     response.raise_for_status()
     findings: list[dict[str, Any]] = response.json()
@@ -292,7 +291,7 @@ def test_a_deleted_scene_reads_stale(page: Page, installed: Stack) -> None:
 
 def _run_detail(run_id: str) -> dict[str, Any]:
     """One run through the runs read (contract 2.1), over HTTP."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/knowledge/runs/{run_id}")
     response.raise_for_status()
     detail: dict[str, Any] = response.json()
@@ -301,7 +300,7 @@ def _run_detail(run_id: str) -> dict[str, Any]:
 
 def _runs_of(novel_id: str) -> list[dict[str, Any]]:
     """The novel's runs list (contract 2.1), over HTTP."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/knowledge/novels/{novel_id}/runs")
     response.raise_for_status()
     runs: list[dict[str, Any]] = response.json()
