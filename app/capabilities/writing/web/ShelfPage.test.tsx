@@ -44,7 +44,7 @@ import { formatDate } from "@shell/lib/format";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
@@ -674,7 +674,10 @@ describe("the shelf — the language switcher writes the row", () => {
   });
 
   it("a refused switch restores the prior language", async () => {
-    api.PATCH.mockImplementation(async () => reply.patch("/api/settings", 409, { detail: "refused" }));
+    const answer = reply.patch("/api/settings", 409, { detail: "refused" });
+    api.PATCH.mockImplementation(
+      strictReply(answer, { body: { locale: "fr" } }),
+    );
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -688,6 +691,10 @@ describe("the shelf — the language switcher writes the row", () => {
       expect(screen.getByRole("link", { name: catalogText(de, "writing.shelf.hero.write") })).toBeTruthy(),
     );
     expect(screen.getByRole("button", { name: /Sprache/ }).textContent).toContain("DE (Deutsch)");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PATCH.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(409);
   });
 });
 
@@ -1615,11 +1622,17 @@ describe("the shelf — the menu's meta line answers the row's own truth", () =>
 
 describe("the shelf — duplicate acts for real", () => {
   it("duplicate runs busy, then the copy joins the shelf with its own figures", async () => {
-    let resolveDup!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 201>>) => void;
-    duplicateAnswer = () =>
-      new Promise((resolve) => {
-        resolveDup = resolve;
+    const answer = reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY);
+    const strictDuplicate = strictReply(answer, {
+      params: { path: { novel_id: SECOND.id } },
+    });
+    let resolveDup!: () => void;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const delivered = strictDuplicate(path, init);
+      return new Promise((resolve) => {
+        resolveDup = () => resolve(delivered);
       });
+    });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
@@ -1639,12 +1652,16 @@ describe("the shelf — duplicate acts for real", () => {
     // The mutation's ask runs in a microtask — yield until it lands so the
     // controlled promise's resolve handle is assigned.
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    resolveDup(reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY));
+    resolveDup();
     expect(await screen.findByRole("heading", { level: 3, name: "Winterhaus (Kopie)" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/duplicate", {
       params: { path: { novel_id: SECOND.id } },
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(201);
   });
 
   it("a refused duplicate closes the menu and names the loss-free error with a working retry", async () => {
@@ -1676,11 +1693,14 @@ describe("the shelf — duplicate acts for real", () => {
 describe("the shelf — export lands the artifact and refreshes the meta line", () => {
   it("export downloads the ZIP the server names and keeps the menu open on the fresh date", async () => {
     const blob = new Blob(["zip-bytes"], { type: "application/zip" });
-    exportAnswer = async () => {
-      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
-      answer.response.headers.set("Content-Disposition", 'attachment; filename="winterhaus.zip"');
-      return answer;
-    };
+    const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+    answer.response.headers.set("Content-Disposition", 'attachment; filename="winterhaus.zip"');
+    api.POST.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: SECOND.id } },
+        body: { mode: "zip" },
+      }),
+    );
     let downloadedName = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       downloadedName = this.download;
@@ -1704,6 +1724,10 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
       body: { mode: "zip" },
       parseAs: "blob",
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    const delivered = api.POST.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(200);
   });
 
   it("a refused export names the loss-free error with a retry", async () => {
@@ -1866,7 +1890,13 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
 
 describe("the shelf — the archived book restores without a confirm", () => {
   it("the archived menu offers Wiederherstellen and restores on one click", async () => {
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...ARCHIVED, archived_at: body.archived_at ?? null });
+    const answer = reply.patch("/api/writing/novels/{novel_id}", 200, { ...ARCHIVED, archived_at: null });
+    api.PATCH.mockImplementation(
+      strictReply(answer, {
+        params: { path: { novel_id: ARCHIVED.id } },
+        body: { archived_at: null },
+      }),
+    );
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     fireEvent.click(within(openPopover()).getByRole("switch", { name: catalogText(de, "writing.shelf.filter.archive") }));
@@ -1887,6 +1917,10 @@ describe("the shelf — the archived book restores without a confirm", () => {
       params: { path: { novel_id: ARCHIVED.id } },
       body: { archived_at: null },
     });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PATCH.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(200);
     // The restored book's menu now offers the forward action again.
     const reopened = openMenu("Das stille Archiv");
     expect(within(reopened).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") })).toBeTruthy();
@@ -2511,7 +2545,24 @@ describe("the shelf — the new-book dialog is the drafted modal", () => {
 
 describe("the shelf — the dialog creates for real and closes honestly", () => {
   it("Anlegen posts exactly the three answers; the refetch grows the shelf", async () => {
-    scriptCreate();
+    const answer = reply.post("/api/writing/novels", 201, {
+      ...CREATED,
+      title: "Die Winterchronik von Station Sieben",
+      genre: "Science Fiction & Speculative, Mystery & Noir",
+      target_words: 80000,
+    });
+    const strictCreate = strictReply(answer, {
+      body: {
+        title: "Die Winterchronik von Station Sieben",
+        genre: "Science Fiction & Speculative, Mystery & Noir",
+        target_words: 80000,
+      },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const delivered = strictCreate(path, init);
+      novelsAnswer = async () => reply.get("/api/writing/novels", 200, [CREATED, ...SHELF_ROWS]);
+      return delivered;
+    });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2540,6 +2591,10 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(await screen.findByRole("heading", { level: 2, name: CREATED.title })).toBeTruthy();
     expect(screen.getByText(t("writing.shelf.metrics.books", { count: 5 }))).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(4);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    const delivered = api.POST.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(201);
   });
 
   it("the CTA names its busy state and holds the dialog while the ask runs", async () => {

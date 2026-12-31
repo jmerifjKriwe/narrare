@@ -168,6 +168,13 @@ describe("the Updates section", () => {
     expect(busy.querySelector(".animate-spin")).not.toBeNull();
     release();
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.update.saving"))).toBeNull());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>)).response.status,
+    ).toBe(200);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
   });
 
   it("a refused save keeps the answer and the retry re-runs the ask", async () => {
@@ -188,11 +195,22 @@ describe("the Updates section", () => {
 
     expect(await screen.findByText(catalogText(de, "settings.update.error"))).toBeTruthy();
     expect(intervalInput().value).toBe("3");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
 
     refuse = false;
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.update.error"))).toBeNull());
     expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    expect((api.PATCH.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
+    expect(api.PATCH).toHaveBeenCalledTimes(2);
+    expect(api.PATCH).toHaveBeenLastCalledWith("/api/settings", {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
   });
 
   it("a language switch re-renders the refusal in the reader's language", async () => {
@@ -206,6 +224,11 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
     expect(await screen.findByText(catalogText(de, "settings.update.error"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", update_check_interval_days: 3 },
+    });
 
     act(() => applyLocale("en"));
     expect(await screen.findByText(en["settings.update.error"])).toBeTruthy();
