@@ -137,6 +137,123 @@ def test_classify_attempt_rejects_duplicate_job_names_in_either_attempt() -> Non
         classify_attempt(unique, duplicate)
 
 
+@pytest.mark.parametrize(
+    "aggregate_name",
+    ["ci-required", "release-gates-required", "nightly-result"],
+)
+def test_aggregate_jobs_are_filtered_before_duplicate_check_and_counting(
+    aggregate_name: str,
+) -> None:
+    first = [
+        JobAttempt("tests / tests (1)", "failure"),
+        JobAttempt(aggregate_name, "failure"),
+        JobAttempt(aggregate_name, "failure"),
+    ]
+    final = [
+        JobAttempt("tests / tests (1)", "success"),
+        JobAttempt(aggregate_name, "success"),
+        JobAttempt(aggregate_name, "success"),
+    ]
+
+    results = classify_attempt(first, final)
+
+    assert results == (JobResult("tests / tests (1)", "recovered", None),)
+
+
+@pytest.mark.parametrize(
+    "aggregate_name",
+    ["ci-required", "release-gates-required", "nightly-result"],
+)
+def test_test_failure_plus_aggregate_failure_counts_only_the_test_job(
+    aggregate_name: str,
+) -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint == "repos/owner/repo/actions/runs/30":
+            return _response_run_detail(2)
+        if endpoint.endswith("/runs/30/attempts/1/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("tests / tests (1)", "failure"),
+                    _response_job(aggregate_name, "failure"),
+                ]
+            }
+        if endpoint.endswith("/runs/30/attempts/2/jobs?per_page=100&page=1"):
+            return {
+                "jobs": [
+                    _response_job("tests / tests (1)", "success"),
+                    _response_job(aggregate_name, "success"),
+                ]
+            }
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    report = aggregate(
+        [evaluate_run("owner/repo", 30, fake_api)],
+        repo="owner/repo",
+        workflow="ci.yml",
+        runs_requested=1,
+        runs_cancelled=0,
+        runs_in_progress=0,
+    )
+
+    assert [(job.name, job.attempts, job.first_attempt_fail_recovered) for job in report.jobs] == [
+        ("tests / tests (1)", 1, 1)
+    ]
+    assert report.cancelled_jobs == 0
+    assert report.skipped_jobs == 0
+    assert report_totals(report).attempts == 1
+    assert report_totals(report).first_attempt_failures == 1
+
+
+def test_ci_required_only_failure_and_recovery_produces_no_job() -> None:
+    def fake_api(endpoint: str) -> object:
+        if endpoint == "repos/owner/repo/actions/runs/31":
+            return _response_run_detail(2)
+        if endpoint.endswith("/runs/31/attempts/1/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("ci-required", "failure")]}
+        if endpoint.endswith("/runs/31/attempts/2/jobs?per_page=100&page=1"):
+            return {"jobs": [_response_job("ci-required", "success")]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    evaluation = evaluate_run("owner/repo", 31, fake_api)
+
+    assert evaluation.results == ()
+    report = aggregate(
+        [evaluation],
+        repo="owner/repo",
+        workflow="ci.yml",
+        runs_requested=1,
+        runs_cancelled=0,
+        runs_in_progress=0,
+    )
+    assert report.runs_analyzed == 1
+    assert report.jobs == ()
+    assert report.cancelled_jobs == 0
+    assert report.skipped_jobs == 0
+    assert report_totals(report).attempts == 0
+
+
+def test_aggregate_ignores_injected_aggregate_job_results() -> None:
+    report = aggregate(
+        [
+            _evaluation(
+                1,
+                ("tests / tests (1)", "pass", None),
+                ("ci-required", "fail_final", None),
+                ("release-gates-required", "excluded", "skipped"),
+            )
+        ],
+        repo="owner/repo",
+        workflow="nightly.yml",
+        runs_requested=1,
+        runs_cancelled=0,
+        runs_in_progress=0,
+    )
+
+    assert [job.name for job in report.jobs] == ["tests / tests (1)"]
+    assert report.skipped_jobs == 0
+    assert report_totals(report).attempts == 1
+
+
 def test_cancelled_or_skipped_first_attempt_is_excluded_even_if_final_succeeds() -> None:
     results = classify_attempt(
         [
@@ -587,18 +704,21 @@ def test_aggregate_rates_denominators_and_excluded_counts() -> None:
     assert tests1.first_attempt_fail_recovered == 1
     assert tests1.first_attempt_fail_final == 0
     assert tests1.first_attempt_failures == 1
-    assert tests1.first_attempt_flake_rate == pytest.approx(0.5)
+    assert tests1.first_attempt_failure_rate == pytest.approx(0.5)
+    assert tests1.first_attempt_recovered_rate == pytest.approx(0.5)
     assert tests1.excluded == 0
 
     build = by_name["build"]
     assert build.attempts == 2
     assert build.first_attempt_fail_final == 2
-    assert build.first_attempt_flake_rate == pytest.approx(1.0)
+    assert build.first_attempt_failure_rate == pytest.approx(1.0)
+    assert build.first_attempt_recovered_rate == pytest.approx(0.0)
 
     merge_coverage = by_name["merge-coverage"]
     assert merge_coverage.attempts == 0
     assert merge_coverage.excluded == 2
-    assert merge_coverage.first_attempt_flake_rate is None
+    assert merge_coverage.first_attempt_failure_rate is None
+    assert merge_coverage.first_attempt_recovered_rate is None
 
     assert report.runs_analyzed == 2
     assert report.runs_cancelled == 2
@@ -680,7 +800,7 @@ def test_collect_report_records_per_run_fetch_failures_and_continues() -> None:
     assert by_name["tests / tests (1)"].first_attempt_pass == 1
     assert by_name["tests / tests (1)"].first_attempt_fail_final == 1
     assert by_name["tests / tests (2)"].first_attempt_fail_recovered == 1
-    assert by_name["tests / tests (2)"].first_attempt_flake_rate == 1.0
+    assert by_name["tests / tests (2)"].first_attempt_failure_rate == 1.0
 
 
 @pytest.mark.parametrize(
@@ -821,7 +941,8 @@ def test_report_payload_json_shape_and_rates() -> None:
         "first_attempt_fail_recovered": 1,
         "first_attempt_fail_final": 0,
         "first_attempt_failures": 1,
-        "first_attempt_flake_rate": 0.5,
+        "first_attempt_failure_rate": 0.5,
+        "first_attempt_recovered_rate": 0.5,
         "excluded": 1,
     }
     assert payload["jobs"] == [
@@ -832,7 +953,8 @@ def test_report_payload_json_shape_and_rates() -> None:
             "first_attempt_fail_recovered": 0,
             "first_attempt_fail_final": 0,
             "first_attempt_failures": 0,
-            "first_attempt_flake_rate": None,
+            "first_attempt_failure_rate": None,
+            "first_attempt_recovered_rate": None,
             "excluded": 1,
         },
         {
@@ -842,7 +964,8 @@ def test_report_payload_json_shape_and_rates() -> None:
             "first_attempt_fail_recovered": 0,
             "first_attempt_fail_final": 0,
             "first_attempt_failures": 0,
-            "first_attempt_flake_rate": 0.0,
+            "first_attempt_failure_rate": 0.0,
+            "first_attempt_recovered_rate": 0.0,
             "excluded": 0,
         },
         {
@@ -852,7 +975,8 @@ def test_report_payload_json_shape_and_rates() -> None:
             "first_attempt_fail_recovered": 1,
             "first_attempt_fail_final": 0,
             "first_attempt_failures": 1,
-            "first_attempt_flake_rate": 1.0,
+            "first_attempt_failure_rate": 1.0,
+            "first_attempt_recovered_rate": 1.0,
             "excluded": 0,
         },
     ]
@@ -876,27 +1000,30 @@ def test_report_payload_zero_attempt_total_rate_is_null() -> None:
         "first_attempt_fail_recovered": 0,
         "first_attempt_fail_final": 0,
         "first_attempt_failures": 0,
-        "first_attempt_flake_rate": None,
+        "first_attempt_failure_rate": None,
+        "first_attempt_recovered_rate": None,
         "excluded": 0,
     }
-    assert '"first_attempt_flake_rate": null' in json.dumps(payload)
+    assert '"first_attempt_failure_rate": null' in json.dumps(payload)
+    assert '"first_attempt_recovered_rate": null' in json.dumps(payload)
 
 
 def test_format_report_renders_table_totals_and_errors() -> None:
     text = format_report(_synthetic_report())
 
-    assert "CI first-attempt job flake report — owner/repo (nightly.yml)" in text
+    assert "CI first-attempt job failure report — owner/repo (nightly.yml)" in text
     assert (
         "Runs: 1 analyzed (requested 3); 1 cancelled excluded; 1 incomplete skipped; 1 errored"
         in text
     )
     assert "Excluded jobs: 0 cancelled, 1 skipped" in text
     assert (
-        "| Job | Attempts | Pass | Recovered | Fail-final | Excluded | First-attempt flake rate |"
-        in text
+        "| Job | Attempts | Pass | Recovered | Fail-final | Excluded | "
+        "Recovered rate | First-attempt failure rate |" in text
     )
-    assert "| tests / tests (2) | 1 | 0 | 1 | 0 | 0 | 100.00% |" in text
-    assert "| **total** | 2 | 1 | 1 | 0 | 1 | 50.00% |" in text
+    assert "| tests / tests (1) | 1 | 1 | 0 | 0 | 0 | 0.00% | 0.00% |" in text
+    assert "| tests / tests (2) | 1 | 0 | 1 | 0 | 0 | 100.00% | 100.00% |" in text
+    assert "| **total** | 2 | 1 | 1 | 0 | 1 | 50.00% | 50.00% |" in text
     assert "Fetch errors (1):" in text
     assert "- run 99: boom" in text
 
@@ -964,8 +1091,9 @@ def test_main_default_human_output(
     assert flake_report.main(["--repo", "owner/repo"]) == 0
     output = capsys.readouterr()
     assert output.err == ""
-    assert "First-attempt flake rate" in output.out
-    assert "| **total** | 2 | 1 | 1 | 0 | 1 | 50.00% |" in output.out
+    assert "First-attempt failure rate" in output.out
+    assert "Recovered rate" in output.out
+    assert "| **total** | 2 | 1 | 1 | 0 | 1 | 50.00% | 50.00% |" in output.out
 
 
 def test_main_rejects_invalid_runs_and_workflow(
