@@ -1323,6 +1323,7 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.click(screen.getByTestId("entity-interview-end"));
     await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
+    await expectReturnedStatus(0, 500);
 
     // A's failed close is A's; B's footer owes no explanation for it.
     show(SECOND_ID);
@@ -1332,6 +1333,7 @@ describe("a turn belongs to the session it was sent for", () => {
     // B's own failed close still names itself.
     fireEvent.click(screen.getByTestId("entity-interview-end"));
     await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
+    await expectReturnedStatus(1, 500);
   });
 });
 

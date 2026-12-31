@@ -73,6 +73,17 @@ function expectReturned(results: Array<{ type: string; value: unknown }>, status
   ).toBe(status);
 }
 
+async function expectReturnedAsync(
+  results: Array<{ type: string; value: unknown }>,
+  status: number,
+  index = 0,
+): Promise<void> {
+  expect(results[index]?.type).toBe("return");
+  expect(
+    ((await results[index]?.value) as { response?: Response } | undefined)?.response?.status,
+  ).toBe(status);
+}
+
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
@@ -2025,10 +2036,12 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseFr();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     await act(async () => {
       releaseDe();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 1);
     await act(async () => {});
 
     expect(strictLocale()).toBe("en");
@@ -2071,6 +2084,7 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseA();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     await act(async () => {
       releaseDe();
@@ -2125,6 +2139,7 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseA();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await act(async () => {});
     expect(strictLocale()).toBe("en");
     expect(tolerantLocale()).toBe("en");
@@ -2167,10 +2182,12 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseFollow();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     await act(async () => {
       releaseFr();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 1);
     await act(async () => {});
 
     expect(strictLocale()).toBe("en");
@@ -2286,10 +2303,12 @@ describe("round 3 — the layers of two quick choices", () => {
     await act(async () => {
       releaseA();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     await act(async () => {
       releaseB();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 200, 1);
     await waitFor(() => expect(storedLocale).toBe("en"));
     expect(settingsReads()).toBe(readsBefore); // B's invalidation is skipped
 
@@ -2362,6 +2381,7 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     await act(async () => {
       releaseV();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
 
@@ -2413,6 +2433,7 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     await act(async () => {
       releaseV();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 0);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
 
     // X applies from the store (English) and its write will be refused.
@@ -2424,6 +2445,7 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     await act(async () => {
       releaseX();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 1);
     await act(async () => {});
 
     expect(strictLocale()).toBe("en");
@@ -3558,12 +3580,14 @@ describe("the setup boundary", () => {
     await act(async () => {
       releaseDe();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 409, 0);
     await act(async () => {});
 
     // The newer choice is refused: the older accepted choice returns.
     await act(async () => {
       releaseFr();
     });
+    await expectReturnedAsync(api.PATCH.mock.results, 422, 1);
     await act(async () => {});
 
     expect(activeLocale()).toBe("de");
