@@ -8,6 +8,7 @@ import json
 import os
 import re
 import stat
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -149,29 +150,31 @@ def product(tmp_path_factory: pytest.TempPathFactory) -> tuple[Run, Run, Run, Ru
     data = load_dataset(FIXTURES, "rewrite-v1", task=c.REWRITE, split="all")
     first = cast("str", data.units[0].payload["passage"])
     second = cast("str", data.units[1].payload["passage"])
-    return (
-        asyncio.run(sample(parent, "changed", c.REWRITE, answers=(ANSWER, second), budget=2)),
-        asyncio.run(sample(parent, "unchanged", c.REWRITE, answers=(first,), budget=1)),
-        asyncio.run(
-            sample(
-                parent,
-                "consistency",
-                c.CONSISTENCY,
-                answers=(json.dumps({"items": [FINDING]}),),
-                budget=4,
-            )
-        ),
-        asyncio.run(
-            sample(
-                parent,
-                "failed",
-                c.REWRITE,
-                answers=(ANSWER,),
-                budget=1,
-                omit_done=True,
-            )
-        ),
-    )
+
+    def build(spec: tuple[str, str, dict[str, Any]]) -> Run:
+        name, task, options = spec
+        return asyncio.run(sample(parent, name, task, **options))
+
+    # The four evaluations are independent — each its own worker process, stand-in
+    # server on an ephemeral port and database — so they run side by side: about one
+    # evaluation's wall-clock instead of four. One after another the setup took 19 s
+    # alone and more than the suite's 30 s under load (2026-12-30: pytest-timeout
+    # then ended each worker silently with "node down").
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        changed, unchanged, consistency, failed = pool.map(
+            build,
+            (
+                ("changed", c.REWRITE, {"answers": (ANSWER, second), "budget": 2}),
+                ("unchanged", c.REWRITE, {"answers": (first,), "budget": 1}),
+                (
+                    "consistency",
+                    c.CONSISTENCY,
+                    {"answers": (json.dumps({"items": [FINDING]}),), "budget": 4},
+                ),
+                ("failed", c.REWRITE, {"answers": (ANSWER,), "budget": 1, "omit_done": True}),
+            ),
+        )
+    return changed, unchanged, consistency, failed
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@ FinalizingStreamingResponse audit. These tests mirror the chapter oracle on scen
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
 from logging import Formatter
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
@@ -57,9 +58,12 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.streaming import FinalizingStreamingResponse
+from app.kernel.llm.streaming import DONE_FRAME, FinalizingStreamingResponse
 from app.kernel.prompts.registry import PromptRenderError
 from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -237,6 +241,32 @@ async def test_the_continuation_streams_the_provider_chunks() -> None:
     assert "done" in event_names(response.text)
 
 
+async def test_the_continuation_booking_commits_before_the_terminal_frame() -> None:
+    """The done frame is the response barrier: the usage row is already
+    committed when it is framed.
+
+    The next test's guarded reset runs right after the stream answers; booking
+    before the terminal frame means no booking transaction can still be open
+    when the reset truncates the tables.
+    """
+    events = _continuation_events(_resolved(FakeProvider()), "Der Nebel.", LOCAL_USER_ID)
+    seen_terminal = False
+    async for frame in events:
+        if frame == DONE_FRAME:
+            seen_terminal = True
+            async with Session() as session:
+                row = (
+                    await session.execute(
+                        text("SELECT task_key, calls, errors FROM llm_usage_daily")
+                    )
+                ).one()
+            assert (row.task_key, row.calls, row.errors) == ("writing.continuation", 1, 0)
+    assert seen_terminal
+    await events.aclose()
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 1
+
+
 async def test_the_continuation_records_its_anonymous_usage_bucket() -> None:
     """Verify a successful continuation books its anonymous bucket with tokens and free fake."""
     async with _client() as client:
@@ -280,7 +310,9 @@ class _DyingProvider:
         """Report that this deterministic provider needs no configuration."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Yield one partial text delta, then raise the scripted failure."""
         yield Delta(text="Halb")
         raise self.failure
@@ -486,7 +518,9 @@ class _RequestProbe:
         """Report that this deterministic provider needs no configuration."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Keep the request, then answer a fixed prose piece with the done event."""
         self.request = request
         yield Delta(text="Antwort.")

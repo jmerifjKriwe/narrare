@@ -39,10 +39,9 @@ import pytest
 from playwright.sync_api import Browser, Error, Page, Route, expect
 
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
-from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
+from e2e.shell.helpers import complete_setup, delete_novel
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -99,7 +98,7 @@ def _statistics_chunk_warmed(browser: Browser, stack: Stack) -> None:
     module fixture cannot depend on it): ``installed`` re-installs
     before every test anyway, so this reset is overwritten losslessly.
     """
-    reset(DATABASE)
+    stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     warm_context = browser.new_context(locale="de-DE")

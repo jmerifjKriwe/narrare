@@ -44,6 +44,7 @@ from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.jobs import JobFailed
 from app.kernel.jobs.worker import MAX_ATTEMPTS
 from app.kernel.llm.catalog import compute_cost
+from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import (
     CORRECTION_MESSAGE_ALLOWANCE,
@@ -177,10 +178,13 @@ class PlanSegment:
 class AnalysisPlan:
     """The computed scope of one extraction or consistency job.
 
-    ``planned_calls`` is the number of provider passes; ``max_calls`` is
-    the retry frame (``planned_calls * 2 * 2``: one answer retry inside
-    ``ask_structured``, ``MAX_ATTEMPTS`` worker attempts). The digest
-    binds the preview/confirmation to every fact that changes the scope.
+    ``planned_calls`` is the number of provider passes — the planned work.
+    ``max_calls`` is the retry ceiling,
+    ``planned_calls * (1 + output_retries) * job_attempts * sdk_dispatches_per_call``
+    under ``RETRY_POLICY`` (4 for one pass, 8 for two): the most attempts the
+    planned passes can cost with their retries, distinct from the authorized
+    maximum a budget grants. The digest binds the preview/confirmation to
+    every fact that changes the scope; no policy input enters it.
     """
 
     analysis: str
@@ -191,6 +195,18 @@ class AnalysisPlan:
     job_attempts: int
     estimated_cost_usd: float | None
     plan_digest: str
+
+
+def saved_plan_binding(payload: Mapping[str, object]) -> tuple[str, int] | None:
+    """Read the stored digest and count without trusting mutable plan inputs."""
+    digest = payload.get("plan_digest")
+    calls = payload.get("planned_calls")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        return None
+    # JSON booleans and floats can compare equal to integers in Python.
+    if type(calls) is not int or calls < 0:
+        return None
+    return digest, calls
 
 
 def analysis_plan_digest(payload: Mapping[str, object]) -> str:
@@ -345,9 +361,12 @@ async def build_extraction_plan(
         analysis=EXTRACTION_KEY,
         segments=segments,
         planned_calls=planned_calls,
-        max_calls=planned_calls * 2 * 2,
-        answer_retries=1,
-        job_attempts=MAX_ATTEMPTS,
+        max_calls=planned_calls
+        * (1 + RETRY_POLICY.output_retries)
+        * RETRY_POLICY.job_attempts
+        * RETRY_POLICY.sdk_dispatches_per_call,
+        answer_retries=RETRY_POLICY.output_retries,
+        job_attempts=RETRY_POLICY.job_attempts,
         estimated_cost_usd=estimate_plan_cost(prompt_chars, resolved),
         plan_digest=analysis_plan_digest(digest_payload),
     )
@@ -361,8 +380,8 @@ async def extract_entities(
     The chapter is read scoped to the job's owner — a job row is user-owned
     and the work must stay inside that owner's rows. The provider call happens
     here, in the worker, never in a request (D14). The plan is recomputed
-    before any provider call; a multi-call plan whose payload digest is
-    missing or different fails deterministically (no retry, zero calls). The
+    before any provider call; a missing, invalid or different saved binding
+    fails deterministically (no retry, zero calls). The
     whole chapter is covered by the plan's spans; entities from all calls are
     collected in order and filed once in the terminal commit.
 
@@ -391,6 +410,10 @@ async def extract_entities(
                 "the previous analysis attempt only partially completed; start the analysis again"
             )
         return stored
+    binding = saved_plan_binding(job.payload)
+    if binding is None:
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
+
     try:
         chapter_id = UUID(str(job.payload["chapter_id"]))
     except KeyError as error:
@@ -460,8 +483,11 @@ async def extract_entities(
         # The preview refuses this with budget-refused; a race that reaches
         # the worker is deterministic and spends no retry.
         raise JobFailed(f"the chapter does not fit the model's context window: {error}") from None
-    if plan.planned_calls >= 2 and job.payload.get("plan_digest") != plan.plan_digest:
-        raise JobFailed("the analysis scope changed after confirmation; confirm the plan again")
+    # The binding is checked before any provider call, at any pass count: a
+    # different digest or call count ends the job without a re-run. A
+    # matching one runs under its original ceiling.
+    if binding != (plan.plan_digest, plan.planned_calls):
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
 
     versions = await materialise_scenes(session, owner(job), scene_sources)
     run = await start_run(

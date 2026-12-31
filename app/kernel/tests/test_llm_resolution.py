@@ -15,6 +15,7 @@ produce refuses by name before any call runs.
 """
 
 from collections.abc import AsyncIterator  # noqa: TC003
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
@@ -61,6 +62,9 @@ from app.kernel.llm.resolution import (
     resolve_provider,
 )
 from app.kernel.secrets import KeyUnavailableError, save_key
+
+if TYPE_CHECKING:
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 OWNER = uuid4()
 OTHER = uuid4()
@@ -1160,7 +1164,9 @@ class _ScriptedProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Yield every scripted event."""
         for event in self.events:
             yield event

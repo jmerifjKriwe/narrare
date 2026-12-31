@@ -34,6 +34,7 @@ from app.capabilities.knowledge.extraction import (
     PlanSegment,
     analysis_plan_digest,
     estimate_plan_cost,
+    saved_plan_binding,
     segment_text,
 )
 from app.capabilities.knowledge.models import (  # noqa: TC001  the NamedTuples' field types evaluate
@@ -59,6 +60,7 @@ from app.kernel.evidence import Resolved, resolve_quote
 from app.kernel.jobs import JobFailed
 from app.kernel.jobs.worker import MAX_ATTEMPTS
 from app.kernel.llm.contract import SOURCE_PREFIX
+from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.resolution import require_provider
 from app.kernel.llm.structured import (
     CORRECTION_MESSAGE_ALLOWANCE,
@@ -324,9 +326,12 @@ async def build_consistency_plan(
         analysis=CONSISTENCY_KEY,
         segments=segments,
         planned_calls=planned_calls,
-        max_calls=planned_calls * 2 * 2,
-        answer_retries=1,
-        job_attempts=MAX_ATTEMPTS,
+        max_calls=planned_calls
+        * (1 + RETRY_POLICY.output_retries)
+        * RETRY_POLICY.job_attempts
+        * RETRY_POLICY.sdk_dispatches_per_call,
+        answer_retries=RETRY_POLICY.output_retries,
+        job_attempts=RETRY_POLICY.job_attempts,
         estimated_cost_usd=estimate_plan_cost(prompt_chars, resolved),
         plan_digest=analysis_plan_digest(digest_payload),
     )
@@ -480,6 +485,10 @@ async def check_consistency(
                 "the previous analysis attempt only partially completed; start the analysis again"
             )
         return stored
+    binding = saved_plan_binding(job.payload)
+    if binding is None:
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
+
     try:
         novel_id = UUID(str(job.payload["novel_id"]))
     except KeyError as error:
@@ -572,8 +581,8 @@ async def check_consistency(
         )
     except BudgetImpossibleError as error:
         raise JobFailed(f"the novel does not fit the model's context window: {error}") from None
-    if plan.planned_calls >= 2 and job.payload.get("plan_digest") != plan.plan_digest:
-        raise JobFailed("the analysis scope changed after confirmation; confirm the plan again")
+    if binding != (plan.plan_digest, plan.planned_calls):
+        raise JobFailed(ErrorCode.PROPOSAL_STALE)
 
     versions = await materialise_scenes(session, owner(job), scene_sources)
     # The scene a finding's quote resolved in: versions and sources share the

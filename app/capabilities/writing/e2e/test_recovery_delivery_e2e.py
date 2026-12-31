@@ -653,7 +653,8 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
                 try:
                     novel = create_novel("Das LAN-Buch")
                     chapter = create_chapter(str(novel["id"]), "Kapitel")
-                    write_scene(str(chapter["id"]), "", title="Szene")
+                    scene = write_scene(str(chapter["id"]), "", title="Szene")
+                    scene_id = str(scene["id"])
                     page_b.goto(
                         "https://" + LAN_HOST + "/novels/" + str(novel["id"]),
                         wait_until="load",
@@ -674,10 +675,47 @@ def test_recovery_lan_https_trust_boundary(tmp_path: Path) -> None:
                             break
                         page_b.wait_for_timeout(100)
                     assert activated, "the recovery worker never activated over trusted LAN HTTPS"
+                    # Offline first: a landed server save acknowledges and
+                    # deletes the local draft, while the recovery reader only
+                    # shows drafts the server never acknowledged. Then wait
+                    # for the capture's own commit into the draft store, not
+                    # a wall-clock window around its 500 ms write bound.
+                    context_b.set_offline(True)
                     page_b.get_by_role("textbox").first.click()
                     page_b.keyboard.insert_text("Der LAN-Entwurf.")
-                    page_b.wait_for_timeout(700)
-                    context_b.set_offline(True)
+                    page_b.wait_for_function(
+                        """async ([sceneId, text]) => {
+                          for (;;) {
+                            const databases = await indexedDB.databases();
+                            if (databases.some(
+                              database => database.name === 'narrare-writing-drafts'
+                            )) {
+                              const db = await new Promise((resolve, reject) => {
+                                const request = indexedDB.open('narrare-writing-drafts');
+                                request.onsuccess = () => resolve(request.result);
+                                request.onerror = () => reject(request.error);
+                              });
+                              try {
+                                if (db.objectStoreNames.contains('drafts')) {
+                                  const drafts = await new Promise((resolve, reject) => {
+                                    const request = db.transaction('drafts')
+                                      .objectStore('drafts').getAll();
+                                    request.onsuccess = () => resolve(request.result);
+                                    request.onerror = () => reject(request.error);
+                                  });
+                                  if (drafts.some(
+                                    draft => draft.sceneId === sceneId && draft.text === text
+                                  )) return true;
+                                }
+                              } finally {
+                                db.close();
+                              }
+                            }
+                            await new Promise(resolve => requestAnimationFrame(resolve));
+                          }
+                        }""",
+                        arg=[scene_id, "Der LAN-Entwurf."],
+                    )
                     page_b.goto(
                         "https://" + LAN_HOST + "/recovery/", wait_until="load", timeout=20000
                     )

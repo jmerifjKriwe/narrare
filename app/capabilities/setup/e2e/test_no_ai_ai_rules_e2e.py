@@ -35,7 +35,6 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, acquire_stack
 from app.kernel.testing.texts import t
@@ -101,7 +100,7 @@ def ai_rules_stack() -> Iterator[Stack]:
 def ai_rules_instance(ai_rules_stack: Stack) -> Stack:
     """A fresh database on the fake-floor-off stack, so the driver read's
     word for a bound, unconfigured instance is ``unconfigured``."""
-    reset(DATABASE)
+    ai_rules_stack.reset_database()
     return ai_rules_stack
 
 

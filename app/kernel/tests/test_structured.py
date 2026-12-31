@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 SCHEMA: dict[str, object] = {"type": "array", "items": {"type": "string"}}
 
@@ -66,7 +67,9 @@ class StubProvider:
         """Ready by construction."""
         return []
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         """Record the request and answer with the next scripted line."""
         self.requests.append(request)
         yield Delta(self.answers.pop(0))
@@ -275,7 +278,9 @@ async def test_a_long_parse_reason_is_bounded_in_the_retry_correction() -> None:
 
 
 class _RaisingProvider(StubProvider):
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.requests.append(request)
         raise RuntimeError("the provider died")
         yield Delta("")  # pragma: no cover — the raise above makes this unreachable
@@ -304,7 +309,9 @@ async def test_a_raising_attempt_is_audited_with_its_attempt_identifier() -> Non
 class _IncompleteProvider(StubProvider):
     """Reports an input count from a markerless stream, then raises incomplete."""
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.requests.append(request)
         yield Delta("partial")
         yield Usage(input_tokens=7, output_tokens=None)
@@ -340,7 +347,9 @@ class _CancellingProvider(StubProvider):
         super().__init__(answers)
         self.cancel_on = cancel_on
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.requests.append(request)
         if len(self.requests) == self.cancel_on:
             raise asyncio.CancelledError()
@@ -402,7 +411,9 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
     started = asyncio.Event()
 
     class _HangingProvider(StubProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             self.requests.append(request)
             started.set()
             await asyncio.Event().wait()
@@ -462,7 +473,9 @@ async def test_a_cancelled_attempt_books_its_error_row() -> None:
 class _PartialUsageProvider(StubProvider):
     """Reports input usage, then dies before any output count arrives."""
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         self.requests.append(request)
         yield Delta("partial")
         yield Usage(input_tokens=7, output_tokens=None)

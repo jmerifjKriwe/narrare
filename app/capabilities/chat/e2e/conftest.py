@@ -24,5 +24,5 @@ def installed(stack: Stack) -> Stack:
     """Give both modes an installed instance without resetting an attached image."""
     if ATTACH:
         return stack
-    install_instance()
+    install_instance(stack)
     return stack

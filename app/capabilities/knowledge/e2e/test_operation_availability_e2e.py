@@ -25,7 +25,7 @@ from app.capabilities.knowledge.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.db_rows import reset, rows
+from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, acquire_stack
 from app.kernel.testing.texts import t
 
@@ -55,7 +55,7 @@ def installed() -> Stack:
     handing it over from a module-scoped neighbour.
     """
     running = acquire_stack("knowledge", database=DATABASE, seed_user=False)
-    reset(DATABASE)
+    running.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return running
@@ -172,7 +172,7 @@ def test_the_check_control_is_disabled_with_the_setup_notice_on_a_bare_instance(
 ) -> None:
     """A bare instance has no model: the control is disabled with the
     persistent no-model sentence and link, and the notice is not an alert."""
-    reset(DATABASE)
+    bare_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     novel = create_novel("Ohne Modell")

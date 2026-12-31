@@ -541,6 +541,21 @@ def attached_interchange_roots(environment: Mapping[str, str]) -> tuple[Path, Pa
     return Path(host), Path(container)
 
 
+_FAST_RESET_LOCK_TIMEOUT = "500ms"
+"""Keep the live-API reset below Postgres's deadlock timeout (1s by default):
+a conflicting request makes the bounded attempt fail cleanly instead of the
+deadlock detector choosing a victim, and the stack falls back to stop/drain."""
+
+_LOCK_CONFLICT_SQLSTATES = frozenset({"55P03", "40P01"})
+"""lock_not_available and deadlock_detected: the fast reset could not proceed."""
+
+
+def _is_lock_conflict(error: Exception) -> bool:
+    orig = getattr(error, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return sqlstate in _LOCK_CONFLICT_SQLSTATES
+
+
 # Only an opt-in guarded fixture reset can quarantine a database. Keep this
 # independent of the cache so handing the port to another key cannot clear it.
 _REFUSED_RESET_DATABASES: set[str] = set()
@@ -647,15 +662,34 @@ class Stack:
                 raise
 
     def reset_database(self) -> None:
-        """Empty the spawned stack between API processes, then wait for readiness."""
+        """Empty the stack database without losing the API guard.
+
+        Attached mode cannot stop its API, so it resets directly as before.
+        For a spawned stack the common case is a lock-bounded TRUNCATE while
+        the API stays up: the API's pooled connections are idle and hold no
+        table lock, so the reset does not need a stop/start cycle. If an
+        in-flight request or transaction still holds a conflicting lock (or
+        the attempt deadlocks), the bounded attempt fails and falls back to
+        the full guard: stop the API, drain its clients, reset and restart it.
+        """
+        if ATTACH:
+            db_rows.reset(self.database)
+            return
+        api = self.api
         if (
-            ATTACH
-            or self.api is None
+            api is None
             or not self.database
             or self.environment.get("NARRE_DATABASE_URL") != url_for(self.database)
         ):
             raise RuntimeError("this spawned stack does not own the reset database")
         _require_reset_database_available(self.database)
+        if api.poll() is None:
+            try:
+                db_rows.reset(self.database, lock_timeout=_FAST_RESET_LOCK_TIMEOUT)
+                return
+            except Exception as error:
+                if not _is_lock_conflict(error):
+                    raise
         self.stop_api()
         _wait_for_free_port(API_PORT)
         # If the drain or reset fails, leave the API stopped; never serve a

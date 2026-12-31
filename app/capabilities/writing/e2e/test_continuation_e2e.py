@@ -602,11 +602,24 @@ def test_an_overlong_instruction_is_refused_before_the_wire(page: Page, installe
     # Back within the bound, the same field sends — the refusal was honest.
     field.fill("Kurze Anweisung.")
     expect(page.get_by_role("alert")).to_have_count(0)
-    with page.expect_request(
-        lambda r: f"/api/writing/scenes/{scene_id}/continue" in r.url and r.method == "POST"
-    ) as asked:
+    with (
+        page.expect_response(
+            lambda r: (
+                f"/api/writing/scenes/{scene_id}/continue" in r.url and r.request.method == "POST"
+            )
+        ) as streamed,
+        page.expect_request(
+            lambda r: f"/api/writing/scenes/{scene_id}/continue" in r.url and r.method == "POST"
+        ) as asked,
+    ):
         page.get_by_role("button", name=t("writing.workspace.promptBar.continue")).click()
     assert asked.value.post_data_json == {"prompt": "Kurze Anweisung."}
+    assert streamed.value.ok
+    streamed.value.finished()
+    # The booking commits before the terminal done frame: the row is already
+    # there when the response finishes, with no poll before the next reset.
+    audit = rows(DATABASE, "SELECT task_key, calls, errors FROM llm_usage_daily")
+    assert audit == [("writing.continuation", 1, 0)]
 
 
 def test_the_error_face_names_the_failure_and_retry_lands(page: Page, installed: Stack) -> None:
