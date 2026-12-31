@@ -297,6 +297,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     api.DELETE.mockImplementation(
       strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
         params: { path: { profile_id: "prof-1" } },
+        body: undefined,
       }),
     );
     await renderSection();
@@ -318,7 +319,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: { detail: "2 documents still embed with this profile", count: 2 },
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -338,7 +339,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: "the profile is active; activate another profile before deleting it",
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -369,7 +370,7 @@ describe("the profile rows — the delete question and its refusals", () => {
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: { detail: "2 documents still embed with this profile", count: 2 },
         }),
-        { params: { path: { profile_id: "prof-1" } } },
+        { params: { path: { profile_id: "prof-1" } }, body: undefined },
       ),
     );
     await renderSection();
@@ -394,6 +395,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     api.DELETE.mockImplementation(
       strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
         params: { path: { profile_id: "prof-1" } },
+        body: undefined,
       }),
     );
     await renderSection();
@@ -433,7 +435,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     await renderSection();
     for (const [answer, expected] of families) {
       api.DELETE.mockImplementation(
-        strictReply(answer, { params: { path: { profile_id: "prof-1" } } }),
+        strictReply(answer, { params: { path: { profile_id: "prof-1" } }, body: undefined }),
       );
       fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
       confirmDelete();
@@ -618,12 +620,14 @@ describe("the endpoint form — probe by value, create once", () => {
     const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/probe") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null }), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
         await probeGate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null }), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
+        return answer;
       }
       if (path === "/api/settings/embedding-profiles") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles", 201, created), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
         await createGate;
-        return strictReply(reply.post("/api/settings/embedding-profiles", 201, created), { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1249,8 +1253,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
+        const answer = strictReply(reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 }), { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 }), { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1283,8 +1288,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1317,8 +1323,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.PATCH.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}") {
+        const answer = strictReply(reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true })), { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } })(path, init);
         await gate;
-        return strictReply(reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true })), { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } })(path, init);
+        return answer;
       }
       throw new Error(`unexpected PATCH: ${path}`);
     });
@@ -1351,8 +1358,9 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     });
     api.POST.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        const answer = strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
         await gate;
-        return strictReply(reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null }), { params: { path: { profile_id: "prof-1" } }, body: undefined })(path, init);
+        return answer;
       }
       throw new Error(`unexpected POST: ${path}`);
     });
