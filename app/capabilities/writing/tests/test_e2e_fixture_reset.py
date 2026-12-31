@@ -1,5 +1,6 @@
-"""Writing's reset prefers the live-API fast path and falls back to
-stop/drain/restart on lock conflict; attached mode resets raw."""
+"""Writing's reset uses a lock-bounded truncate while the API stays up, and
+falls back to stop/drain/restart on a lock conflict or a dead API; a non-lock
+reset error propagates without stopping it, and attached mode resets directly."""
 
 import socket
 from collections.abc import Callable  # noqa: TC003

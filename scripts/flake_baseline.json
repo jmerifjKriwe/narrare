@@ -872,12 +872,6 @@
       "count": 1
     },
     {
-      "file": "app/capabilities/writing/e2e/test_continuation_e2e.py",
-      "kind": "time.sleep",
-      "value": "0.05",
-      "count": 1
-    },
-    {
       "file": "app/capabilities/writing/e2e/test_crud_e2e.py",
       "kind": "pytest.mark.timeout",
       "value": "240",

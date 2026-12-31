@@ -34,7 +34,7 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.models import LlmAttemptKey, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.streaming import answer_events
+from app.kernel.llm.streaming import DONE_FRAME, answer_events
 from app.kernel.testing.vendor import chat_vendor
 
 BUCKET_COLUMNS = {
@@ -566,6 +566,56 @@ async def test_audited_stream_books_a_drained_call_as_ok_without_texts(
     assert "SECRET PROMPT" not in await _stored_usage_text()
     assert "part " not in await _stored_usage_text()
     assert "test.stream: stream attempt ended (marker)" in caplog.messages
+
+
+@pytest.mark.usefixtures("a_user")
+@pytest.mark.parametrize("failure", [False, True], ids=["done", "error"])
+async def test_the_terminal_frame_is_yielded_only_after_the_booking_committed(
+    failure: bool,
+) -> None:
+    """The terminal frame is the barrier: when it is framed, the usage booking
+    is already committed, so a reset after the stream cannot race a booking.
+
+    Both endings are pinned: a clean provider done frame and the mid-stream
+    failure frame. A regression that moved the booking behind the terminal
+    frame (or into the response finalizer) would leave the bucket empty here.
+    """
+
+    class _FailingAfterDelta(_ScriptedProvider):
+        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+            yield Delta(text="part ")
+            raise RuntimeError("provider died mid-stream")
+
+    provider = (
+        _FailingAfterDelta((), fail=None)
+        if failure
+        else _ScriptedProvider((Delta(text="part "), Usage(3, 2), DONE))
+    )
+    framed = answer_events(
+        audited_stream(
+            _resolved(provider),
+            CompletionRequest.user("SECRET PROMPT"),
+            user_id=OWNER,
+            task_key="test.stream",
+        ),
+        log="probe stream failed",
+    )
+    terminal = ""
+    async for frame in framed:
+        if frame == DONE_FRAME or frame.startswith("event: error\n"):
+            terminal = frame
+            bucket = await _bucket(task_key="test.stream")
+            if failure:
+                assert (bucket.calls, bucket.errors) == (1, 1)
+            else:
+                assert (bucket.calls, bucket.errors) == (1, 0)
+                assert (bucket.input_tokens, bucket.output_tokens) == (3, 2)
+            break
+    if failure:
+        assert terminal.startswith("event: error\n")
+    else:
+        assert terminal == DONE_FRAME
+    await framed.aclose()
 
 
 @pytest.mark.usefixtures("a_user")

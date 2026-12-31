@@ -32,7 +32,6 @@ and owe no write. Every face clears the axe WCAG A/AA floor, light and dark.
 
 import json
 import re
-import time
 from typing import TYPE_CHECKING, cast
 
 import httpx
@@ -77,23 +76,6 @@ def _deltas(body: str) -> list[str]:
             if "delta" in payload:
                 deltas.append(payload["delta"])
     return deltas
-
-
-def _await_continuation_booking() -> None:
-    """Wait for the continuation's shielded finalizer to book its usage row.
-
-    The route releases its DB session before streaming, so a browser response
-    that has finished still has a separate booking transaction to commit.
-    Poll until the row is visible so the next test's reset cannot race it.
-    """
-    deadline = time.monotonic() + 10.0
-    audit: list[tuple[object, ...]] = []
-    while time.monotonic() < deadline:
-        audit = rows(DATABASE, "SELECT task_key, calls, errors FROM llm_usage_daily")
-        if audit == [("writing.continuation", 1, 0)]:
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"continuation usage booking did not land: {audit!r}")
 
 
 def _save_continuation_override(novel_id: str, content: str) -> None:
@@ -634,7 +616,10 @@ def test_an_overlong_instruction_is_refused_before_the_wire(page: Page, installe
     assert asked.value.post_data_json == {"prompt": "Kurze Anweisung."}
     assert streamed.value.ok
     streamed.value.finished()
-    _await_continuation_booking()
+    # The booking commits before the terminal done frame: the row is already
+    # there when the response finishes, with no poll before the next reset.
+    audit = rows(DATABASE, "SELECT task_key, calls, errors FROM llm_usage_daily")
+    assert audit == [("writing.continuation", 1, 0)]
 
 
 def test_the_error_face_names_the_failure_and_retry_lands(page: Page, installed: Stack) -> None:
