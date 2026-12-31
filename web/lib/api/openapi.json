@@ -3669,6 +3669,42 @@
         "title": "FindingRefRead",
         "type": "object"
       },
+      "FreeChatRefusalBody": {
+        "description": "The free-chat refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/FreeChatRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "FreeChatRefusalBody",
+        "type": "object"
+      },
+      "FreeChatRefusalDetail": {
+        "description": "The free-chat lane's refusal facts: the code naming the refused state\nand its sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "mode-unknown",
+              "no-context"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "FreeChatRefusalDetail",
+        "type": "object"
+      },
       "FreeTurnCreate": {
         "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
         "properties": {
@@ -12972,7 +13008,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterviewValidationBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FreeChatRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Stream Free Turn Api Chat Sessions  Session Id  Turns Stream Post"
                 }
               }
             },
