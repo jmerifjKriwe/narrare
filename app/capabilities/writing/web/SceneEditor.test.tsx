@@ -38,7 +38,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import {
@@ -1695,20 +1695,26 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
   }
 
   it("the accepted body rides the debounce into the scene's PUT", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/writing/scenes/{scene_id}", 200, {
-        id: "s1",
-        chapter_id: "c1",
-        title: "Szene",
-        body: BODY,
-        setting: null,
-        story_time: null,
-        position: 1,
-        word_count: 1,
-        body_version: "v-landed",
-        created_at: "2026-11-01T10:00:00Z",
-        updated_at: "2026-11-10T10:00:00Z",
-      }),
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/writing/scenes/{scene_id}", 200, {
+          id: "s1",
+          chapter_id: "c1",
+          title: "Szene",
+          body: BODY,
+          setting: null,
+          story_time: null,
+          position: 1,
+          word_count: 1,
+          body_version: "v-landed",
+          created_at: "2026-11-01T10:00:00Z",
+          updated_at: "2026-11-10T10:00:00Z",
+        }),
+        {
+          params: { path: { scene_id: "s1" } },
+          body: { body: `${BODY}\n\n${GHOST_TEXT}` },
+        },
+      ),
     );
     let instance: Editor | null = null;
     render(
@@ -1736,6 +1742,10 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
         params: { path: { scene_id: "s1" } },
         body: { body: `${BODY}\n\n${GHOST_TEXT}` },
       });
+      expect(api.PUT.mock.results[0]?.type).toBe("return");
+      expect(
+        ((await api.PUT.mock.results[0]!.value) as { response: Response }).response.status,
+      ).toBe(200);
     } finally {
       vi.useRealTimers();
     }
