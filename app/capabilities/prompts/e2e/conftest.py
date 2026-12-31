@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.capabilities.prompts.e2e.helpers import DATABASE, complete_setup, delete_novel
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import Stack, acquire_stack
 
 if TYPE_CHECKING:
@@ -34,7 +33,7 @@ def stack() -> Iterator[Stack]:
 @pytest.fixture
 def installed(stack: Stack) -> Stack:
     """Every prompts test starts on a freshly installed, empty instance."""
-    reset(DATABASE)
+    stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack

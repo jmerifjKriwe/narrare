@@ -58,7 +58,7 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.streaming import FinalizingStreamingResponse
+from app.kernel.llm.streaming import DONE_FRAME, FinalizingStreamingResponse
 from app.kernel.prompts.registry import PromptRenderError
 from app.kernel.testing.streams import StreamProbeProvider, event_names, interrupt_response
 
@@ -239,6 +239,32 @@ async def test_the_continuation_streams_the_provider_chunks() -> None:
     assert len(deltas) > 1
     assert "".join(deltas) == "".join(FakeProvider.CHUNKS)
     assert "done" in event_names(response.text)
+
+
+async def test_the_continuation_booking_commits_before_the_terminal_frame() -> None:
+    """The done frame is the response barrier: the usage row is already
+    committed when it is framed.
+
+    The next test's guarded reset runs right after the stream answers; booking
+    before the terminal frame means no booking transaction can still be open
+    when the reset truncates the tables.
+    """
+    events = _continuation_events(_resolved(FakeProvider()), "Der Nebel.", LOCAL_USER_ID)
+    seen_terminal = False
+    async for frame in events:
+        if frame == DONE_FRAME:
+            seen_terminal = True
+            async with Session() as session:
+                row = (
+                    await session.execute(
+                        text("SELECT task_key, calls, errors FROM llm_usage_daily")
+                    )
+                ).one()
+            assert (row.task_key, row.calls, row.errors) == ("writing.continuation", 1, 0)
+    assert seen_terminal
+    await events.aclose()
+    async with Session() as session:
+        assert await session.scalar(text("SELECT count(*) FROM llm_usage_daily")) == 1
 
 
 async def test_the_continuation_records_its_anonymous_usage_bucket() -> None:

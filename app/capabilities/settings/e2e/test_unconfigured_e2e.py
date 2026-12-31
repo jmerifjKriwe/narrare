@@ -12,13 +12,11 @@ import httpx
 import pytest
 
 from app.capabilities.settings.e2e.helpers import (
-    DATABASE,
     complete_setup,
     delete_novel,
     goto_ai_rules,
     read_driver,
 )
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import API_URL
 from app.kernel.testing.texts import t
 
@@ -36,7 +34,7 @@ UNCONFIGURED_TITLE = t("settings.ai.diag.unconfiguredTitle")
 
 def test_the_ai_rules_say_the_instance_is_unconfigured(bare_stack: Stack, page: Page) -> None:
     """The read and the card agree: no driver, and the link to the fix."""
-    reset(DATABASE)
+    bare_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
 
@@ -51,7 +49,7 @@ def test_the_ai_rules_say_the_instance_is_unconfigured(bare_stack: Stack, page: 
 
 def test_a_fake_provider_is_refused_on_a_bare_instance(bare_stack: Stack) -> None:
     """The create names the switch; nothing lands behind the refusal."""
-    reset(DATABASE)
+    bare_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
 
