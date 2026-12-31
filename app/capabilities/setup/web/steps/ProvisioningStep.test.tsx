@@ -84,6 +84,8 @@ let instanceComplete = false;
  *  PATCH lands, the written choice from then on — so the refetch after the
  *  invalidation answers what the row truly holds, never a stale null. */
 let rowLocale: string | null = null;
+let setupPostBody: Record<string, unknown>;
+const DEMO_POST_BODY = { novel_title: "Dead Signal", demo: "dead-signal", ai_disabled: true, target_words: 65000, author_typology: "plotter", dramatic_form: "three-act", ai_role: "lektor", canon_strictness: 3 };
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
@@ -98,17 +100,22 @@ function scriptApi() {
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  api.POST.mockImplementation(async (path: string) => {
+  api.POST.mockImplementation(async (path: string, init?: unknown) => {
     if (path !== "/api/setup") throw new Error(`unexpected request: ${path}`);
+    const answer = strictReply(reply.post("/api/setup", 201, RESULT), { body: setupPostBody })(path, init);
     instanceComplete = true;
-    return reply.post("/api/setup", 201, RESULT);
+    return answer;
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     // The row exists once setup has run: the seam's PATCH succeeds and the
     // choice becomes the row's own.
-    rowLocale = init?.body?.locale ?? null;
-    return reply.patch("/api/settings", 200, settings({ locale: rowLocale }));
+    const locale = init?.body?.locale ?? null;
+    const answer = strictReply(reply.patch("/api/settings", 200, settings({ locale })), {
+      body: { locale },
+    })(path, init);
+    rowLocale = locale;
+    return answer;
   });
 }
 
@@ -158,6 +165,7 @@ beforeEach(() => {
   instanceComplete = false;
   rowLocale = null;
   resetSecrets();
+  setupPostBody = DEMO_POST_BODY;
   scriptApi();
   localStorage.clear();
   // The German visitor: the mirror is the pre-setup record; the seam must
@@ -176,6 +184,7 @@ afterEach(() => {
 
 describe("the provisioning step — the one POST", () => {
   it("posts the wizard's answers once on arrival — trimmed title, joined genre, every setting", async () => {
+    setupPostBody = { novel_title: "Der Klang des Eises", ai_disabled: true, genre: "Science Fiction & Speculative, Mystery & Noir", target_words: 80000, author_typology: "plantser", dramatic_form: "save-the-cat", ai_role: "coautor", canon_strictness: 5 };
     renderProvisioning(BLANK_ENTRY);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
@@ -205,6 +214,7 @@ describe("the provisioning step — the one POST", () => {
     // The gate's ready mark plus the keys in the store: the address carries
     // the non-secret answers, the store the keys, the body the connection.
     setSecrets({ llmKey: "sk-llm-test", embedKey: "sk-embed-test", ready: true });
+    setupPostBody = { novel_title: "Der Klang des Eises", ai_disabled: false, connection: { llm: { preset_id: "openai", kind: "openai-chat", base_url: "https://api.openai.com/v1", api_key: "sk-llm-test", model: "gpt-5.4" }, embedding: { catalog_id: "embeddinggemma-300m" } } };
     renderProvisioning(KEYED);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
@@ -240,6 +250,7 @@ describe("the provisioning step — the one POST", () => {
 
   it("the endpoint branch posts the form by value — the key from the store", async () => {
     setSecrets({ llmKey: "sk-llm-test", embedKey: "sk-embed-test", ready: true });
+    setupPostBody = { novel_title: "Der Klang des Eises", ai_disabled: false, connection: { llm: { kind: "openai-chat", base_url: "https://api.openai.com/v1", api_key: "sk-llm-test", model: "gpt-5.4" }, embedding: { base_url: "http://127.0.0.1:11434/v1", api_key: "sk-embed-test", model: "nomic-embed-text", dimensions: 1024 } } };
     renderProvisioning(KEYED_ENDPOINT);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
@@ -757,6 +768,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
     api.POST.mockImplementationOnce(async () => {
       throw new Error("offline");
     });
+    setupPostBody = { novel_title: "Der Klang des Eises", ai_disabled: true, ai_role: "lektor" };
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&role=lektor&ohne-ki=1`);
 
     const alert = await screen.findByRole("alert");
