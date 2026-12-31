@@ -34,7 +34,7 @@ import type { components } from "@shell/lib/api/schema";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 
 import { AiRulesPage } from "./AiRulesPage";
@@ -497,12 +497,18 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("the create lands and the key shows EXACTLY ONCE — the mask answers after", async () => {
     const created = provider({ id: "prov-2", name: "Neu" });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, created);
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/settings/providers", 201, created), {
+        body: {
+          name: "Neu",
+          kind: "openai-chat",
+          base_url: "https://api.openai.com/v1",
+          models_url: null,
+          vendor: "openai",
+          api_key: "sk-test-keyonce-abc123",
+        },
+      }),
+    );
     // The list's next ask answers the created row, so the invalidation's
     // refetch lands the mask card beside the face.
     providers = [created];
@@ -531,12 +537,18 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   });
 
   it("a create without a key shows the honest no-key face, nothing invented", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Lokal", api_key_mask: null }));
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Lokal", api_key_mask: null })), {
+        body: {
+          name: "Lokal",
+          kind: "openai-chat",
+          base_url: "https://api.openai.com/v1",
+          models_url: null,
+          vendor: "openai",
+          api_key: null,
+        },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.create.name")} *`), { target: { value: "Lokal" } });
@@ -548,26 +560,35 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   });
 
   it("a refused create (422) wears the refusal family and keeps the answers", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 422, {
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/settings/providers", 422, {
           detail: [{ loc: ["body", "api_key"], msg: "missing", type: "value_error" }],
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+        }),
+        { body: {
+          name: "Neu",
+          kind: "openai-chat",
+          base_url: "https://api.openai.com/v1",
+          models_url: null,
+          vendor: "openai",
+          api_key: null,
+        } },
+      ),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.create.name")} *`), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect((screen.getByLabelText(`${catalogText(de, "settings.ai.create.name")} *`) as HTMLInputElement).value).toBe("Neu");
   });
 
   it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 422, {
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/settings/providers", 422, {
           // The real keyless public-http refusal, in its wire order: the
           // missing key first, the cleartext endpoint second. The face must
           // find the typed entry wherever it sits, not trust detail[0].
@@ -583,15 +604,24 @@ describe("the provider section — masks, the key-once moment, the guards", () =
               type: "value_error.cleartext_refused",
             },
           ],
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+        }),
+        { body: {
+          name: "Neu",
+          kind: "openai-chat",
+          base_url: "https://api.openai.com/v1",
+          models_url: null,
+          vendor: "openai",
+          api_key: null,
+        } },
+      ),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.create.name")} *`), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.cleartext"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     // The generic sentence no longer speaks for this refusal, and the wire's
     // English msg never reaches the face.
     expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
@@ -600,7 +630,11 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("the provider remove asks first — the dialog names it and no DELETE rides the click", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () => reply.delete("/api/settings/providers/{provider_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/providers/{provider_id}", 204, undefined), {
+        params: { path: { provider_id: "prov-1" } },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!;
@@ -636,16 +670,21 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a cancelled confirm keeps the last refusal on the card — no retry, no erased cause", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () =>
-      reply.delete("/api/settings/providers/{provider_id}", 409, {
-        detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+        }),
+        { params: { path: { provider_id: "prov-1" } } },
+      ),
     );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
 
     // A second visit to the question, answered with Abbrechen: no retry
     // happened, so the guard's cause must stay on the card.
@@ -658,16 +697,21 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a refused delete keeps exactly one cause across a retry", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async () =>
-      reply.delete("/api/settings/providers/{provider_id}", 409, {
-        detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/settings/providers/{provider_id}", 409, {
+          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
+        }),
+        { params: { path: { provider_id: "prov-1" } } },
+      ),
     );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
 
     // The retry fails again: the cause is replaced, never duplicated.
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
@@ -820,28 +864,29 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a key-store refusal (503) wears its own family, not the wire's sentence", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.delete("/api/settings/providers/{provider_id}", 503, { detail: "the key store refused" });
-      }
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/providers/{provider_id}", 503, { detail: "the key store refused" }), {
+        params: { path: { provider_id: "prov-1" } },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.keystore"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(503);
     expect(screen.queryByText("the key store refused")).toBeNull();
   });
 
   it("the inline edit patches only what it carries; an empty key field keeps the stored one", async () => {
     providers = [provider()];
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.patch("/api/settings/providers/{provider_id}", 200, provider());
-      }
-      throw new Error(`unexpected PATCH: ${path}`);
-    });
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings/providers/{provider_id}", 200, provider()), {
+        params: { path: { provider_id: "prov-1" } },
+        body: { name: "Umbenannt", base_url: "https://llm.example.com/v1" },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.provider.edit") }));
@@ -860,9 +905,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("the inline edit wears the cleartext reason too", async () => {
     providers = [provider()];
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.patch("/api/settings/providers/{provider_id}", 422, {
+    api.PATCH.mockImplementation(
+      strictReply(
+        reply.patch("/api/settings/providers/{provider_id}", 422, {
           detail: [
             {
               loc: ["body", "base_url"],
@@ -870,10 +915,13 @@ describe("the provider section — masks, the key-once moment, the guards", () =
               type: "value_error.cleartext_refused",
             },
           ],
-        });
-      }
-      throw new Error(`unexpected PATCH: ${path}`);
-    });
+        }),
+        {
+          params: { path: { provider_id: "prov-1" } },
+          body: { name: "Cloud", base_url: "http://api.vendor.example/v1" },
+        },
+      ),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.provider.edit") }));
@@ -887,6 +935,8 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.save") }));
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.cleartext"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
   });
 });
@@ -920,10 +970,12 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // The default card owns no remove button; the freed one does.
     expect(cards[0]?.textContent).not.toContain(catalogText(de, "settings.ai.models.remove"));
     expect(cards[1]?.textContent).toContain(catalogText(de, "settings.ai.models.remove"));
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return reply.patch("/api/settings/models/{model_id}", 200, model());
-      throw new Error(`unexpected PATCH: ${path}`);
-    });
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings/models/{model_id}", 200, model()), {
+        params: { path: { model_id: "m-2" } },
+        body: { is_default: true },
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") }));
     await waitFor(() => expect(patches().length).toBe(1));
     const [path, init] = patches()[0]!;
@@ -932,21 +984,26 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   });
 
   it("a coded default-profile refusal says the model is the default — not the provider guard", async () => {
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") {
-        return reply.patch("/api/settings/models/{model_id}", 409, {
+    api.PATCH.mockImplementation(
+      strictReply(
+        reply.patch("/api/settings/models/{model_id}", 409, {
           detail: {
             code: "default-profile",
             detail: "another swap made its model the default at the same moment",
           },
-        });
-      }
-      throw new Error(`unexpected PATCH: ${path}`);
-    });
+        }),
+        {
+          params: { path: { model_id: "m-2" } },
+          body: { is_default: true },
+        },
+      ),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") }));
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.defaultModel"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull();
   });
 
@@ -1065,10 +1122,11 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   });
 
   it("a registered model rides POST /models and the cascade family re-asks", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" })), {
+        body: { name: "Neu", provider_id: "prov-1", model: "gpt-5.4" },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
@@ -1084,12 +1142,12 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   });
 
   it("a refused registration (422) keeps the form's answers", async () => {
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") {
-        return reply.post("/api/settings/models", 422, { detail: [{ loc: ["body", "provider_id"], msg: "not yours", type: "value_error" }] });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/settings/models", 422, { detail: [{ loc: ["body", "provider_id"], msg: "not yours", type: "value_error" }] }),
+        { body: { name: "Neu", provider_id: "prov-1", model: "gpt-5.4" } },
+      ),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
@@ -1097,6 +1155,8 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     fireEvent.change(within(registerForm()).getByLabelText(`${catalogText(de, "settings.ai.models.registerModel")} *`), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect((screen.getByLabelText(`${catalogText(de, "settings.ai.models.registerName")} *`) as HTMLInputElement).value).toBe("Neu");
   });
 
@@ -1196,10 +1256,11 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
 
   it("the model remove asks first — the dialog names the model and its consequence", async () => {
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/models/{model_id}", 204, undefined), {
+        params: { path: { model_id: "m-2" } },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
@@ -1257,10 +1318,11 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       ...freshTasks().slice(1),
     ];
     models = [model(), model({ id: "m-2", name: "Bound", is_default: false })];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/models/{model_id}", 204, undefined), {
+        params: { path: { model_id: "m-2" } },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1303,10 +1365,11 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       }
       throw new Error(`unexpected PUT: ${path}`);
     });
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}") return reply.delete("/api/settings/models/{model_id}", 204, undefined);
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/models/{model_id}", 204, undefined), {
+        params: { path: { model_id: "m-2" } },
+      }),
+    );
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
