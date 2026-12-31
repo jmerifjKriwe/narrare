@@ -253,6 +253,7 @@ async def test_timestamps_are_server_owned() -> None:
     async with _client() as client:
         novel_id, _ = await _novel_and_chapter(client)
 
+        before_create = datetime.now(UTC)
         created = (
             await client.post(
                 _path(novel_id),
@@ -263,8 +264,15 @@ async def test_timestamps_are_server_owned() -> None:
                 },
             )
         ).json()
-        assert "2000" not in created["created_at"]
+        after_create = datetime.now(UTC)
+        # Compare instants, not substrings: a real server stamp whose
+        # microseconds read .200082 must not look like the forged year 2000.
+        created_at = datetime.fromisoformat(created["created_at"])
+        created_updated_at = datetime.fromisoformat(created["updated_at"])
+        assert before_create <= created_at <= after_create
+        assert before_create <= created_updated_at <= after_create
 
+        before_update = datetime.now(UTC)
         forged = await client.put(
             f"{_path(novel_id)}/{created['id']}",
             json={
@@ -273,9 +281,11 @@ async def test_timestamps_are_server_owned() -> None:
                 "updated_at": "2000-01-01T00:00:00+00:00",
             },
         )
+        after_update = datetime.now(UTC)
         assert forged.status_code == 200
         assert forged.json()["created_at"] == created["created_at"]
-        assert "2000" not in forged.json()["updated_at"]
+        forged_updated_at = datetime.fromisoformat(forged.json()["updated_at"])
+        assert before_update <= forged_updated_at <= after_update
 
 
 async def test_write_before_setup_is_409() -> None:

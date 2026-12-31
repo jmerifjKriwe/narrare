@@ -8,7 +8,7 @@ oracle, and the timestamps are the server's own.
 """
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -304,13 +304,20 @@ async def test_timestamps_are_server_owned() -> None:
         novel_id, chapter_id = await _novel_and_chapter(client)
         scene_id = uuid4()
 
+        before_create = datetime.now(UTC)
         created = (
             await client.put(
                 _path(novel_id, chapter_id), json={"scenes": [_scene(scene_id, "Anfang")]}
             )
         ).json()["scenes"][0]
+        after_create = datetime.now(UTC)
         first_version = (await client.get(_path(novel_id, chapter_id))).json()["version_updated_at"]
+        # Compare instants, not substrings: a real server stamp whose
+        # microseconds read .200082 must not look like the forged year 2000.
+        assert before_create <= datetime.fromisoformat(created["created_at"]) <= after_create
+        assert before_create <= datetime.fromisoformat(created["updated_at"]) <= after_create
 
+        before_forge = datetime.now(UTC)
         forged = await client.put(
             _path(novel_id, chapter_id),
             json={
@@ -324,14 +331,14 @@ async def test_timestamps_are_server_owned() -> None:
                 ]
             },
         )
+        after_forge = datetime.now(UTC)
 
         assert forged.status_code == 200
         row = forged.json()["scenes"][0]
         assert row["created_at"] == created["created_at"]
-        assert "2000" not in row["updated_at"]
-        assert datetime.fromisoformat(row["updated_at"]) > datetime.fromisoformat(
-            created["updated_at"]
-        )
+        forged_updated_at = datetime.fromisoformat(row["updated_at"])
+        assert before_forge <= forged_updated_at <= after_forge
+        assert forged_updated_at > datetime.fromisoformat(created["updated_at"])
         second_version = forged.json()["version_updated_at"]
         assert datetime.fromisoformat(second_version) > datetime.fromisoformat(first_version)
 
