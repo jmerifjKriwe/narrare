@@ -692,6 +692,10 @@ describe("the CRUD mutations", () => {
     await result.current.mutateAsync({ title: "Neu" });
     expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(api.PATCH.mock.results[0]?.value).toBe(answer);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", {
+      params: { path: { novel_id: "n1" } },
+      body: { title: "Neu" },
+    });
     expect(invalidated).toContainEqual(["novels"]);
     expect(invalidated).not.toContainEqual(["series"]);
   });
@@ -761,6 +765,10 @@ describe("the CRUD mutations", () => {
     await result.current.mutateAsync({ body: "this rushes" });
     expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(api.POST.mock.results[0]?.value).toBe(answer);
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/comments", {
+      params: { path: { scene_id: "s11" } },
+      body: { body: "this rushes" },
+    });
     expect(invalidated).toContainEqual(["writing", "scene-comments", "s11"]);
     expect(invalidated).toContainEqual(["writing", "scene-versions", "s11"]);
     expect(invalidated).toContainEqual(["writing", "scene-diff", "s11"]);
@@ -778,6 +786,10 @@ describe("the CRUD mutations", () => {
     await expect(result.current.mutateAsync()).rejects.toMatchObject({ status: 409 });
     expect(api.POST.mock.results[0]?.type).toBe("return");
     expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapters", {
+      params: { path: { novel_id: "n1" } },
+      body: { title: "" },
+    });
     expect(invalidated).toEqual([]);
   });
 
@@ -790,6 +802,9 @@ describe("the CRUD mutations", () => {
     });
     expect(api.DELETE.mock.results[0]?.type).toBe("return");
     expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
+    expect(api.DELETE).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
+      params: { path: { scene_id: "s11" } },
+    });
     expect(invalidated).toEqual([]);
     expect(removed).toEqual([]);
   });
@@ -880,6 +895,10 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
     });
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapter-order", {
+      params: { path: { novel_id: "n1" } },
+      body: { chapter_ids: ["c2", "c1"] },
+    });
     expect(invalidated).toEqual([]);
   });
 
@@ -900,6 +919,10 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
     });
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}/scene-order", {
+      params: { path: { chapter_id: "c1" } },
+      body: { ids: ["s12", "s11"] },
+    });
   });
 
   it("another refusal keeps its status and no stored ids — nothing to revert to", async () => {
@@ -917,6 +940,10 @@ describe("the reorder mutations — the whole set or a 409 naming the stored ids
     });
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
+    expect(api.PUT).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/chapter-order", {
+      params: { path: { novel_id: "n1" } },
+      body: { chapter_ids: ["c2", "c1"] },
+    });
     expect(invalidated).toEqual([]);
   });
 });

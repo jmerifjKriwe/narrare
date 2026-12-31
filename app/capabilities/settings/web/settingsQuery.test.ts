@@ -166,6 +166,9 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", {
+      body: { locale: "de", daily_goal_words: 0 },
+    });
     expect((result.current.error as Error & { status?: number }).status).toBe(422);
     expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
       { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
