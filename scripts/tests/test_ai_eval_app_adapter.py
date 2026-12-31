@@ -761,6 +761,43 @@ def test_worker_failed_reports_diagnostics(monkeypatch: pytest.MonkeyPatch, tmp_
     assert "ValueError" in caught.value.diagnostics
 
 
+def test_worker_failed_diagnostics_ignore_earlier_stderr_from_the_same_log(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("NARRE_TEST_DATABASE_URL", raising=False)
+    monkeypatch.setenv("NARRE_TEST_DB_PORT", "not-a-port")
+    stderr_path = tmp_path / "worker.stderr"
+    stderr_path.write_text(
+        "Traceback (most recent call last):\nValueError: earlier worker sentinel\n",
+        encoding="utf-8",
+    )
+    adapter = AppAdapter(
+        c.EXTRACTION,
+        provider="fake",
+        worker_stderr_path=stderr_path,
+    )
+    with pytest.raises(runner.IsolationError, match="worker_failed") as caught, adapter:
+        pass
+    assert str(caught.value) == "worker_failed"
+    assert caught.value.diagnostics is not None
+    assert "worker exit code: 1" in caught.value.diagnostics
+    assert "Traceback (most recent call last)" in caught.value.diagnostics
+    assert "ValueError" in caught.value.diagnostics
+    assert "earlier worker sentinel" not in caught.value.diagnostics
+
+
+def test_stderr_tail_without_new_bytes_is_empty(tmp_path: Path) -> None:
+    from scripts.ai_eval.adapters.app import _Pipe  # pyright: ignore[reportPrivateUsage]
+
+    stderr_path = tmp_path / "worker.stderr"
+    stderr_path.write_text("earlier worker sentinel\n", encoding="utf-8")
+    pipe = _Pipe(stderr_path=stderr_path)
+    try:
+        assert pipe._stderr_tail() == "(empty)"  # pyright: ignore[reportPrivateUsage]
+    finally:
+        pipe.close()
+
+
 def test_an_early_worker_exit_leaves_no_database_behind(tmp_path: Path) -> None:
     stderr_path = tmp_path / "worker.stderr"
     adapter = AppAdapter(

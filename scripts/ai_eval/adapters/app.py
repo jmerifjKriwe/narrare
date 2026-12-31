@@ -106,7 +106,10 @@ class _Pipe:
     def __init__(self, *, stderr_path: Path | None = None) -> None:
         self._stderr_path = stderr_path
         self._stderr_file = stderr_path.open("ab") if stderr_path is not None else None
+        self._stderr_start = 0
         try:
+            if self._stderr_file is not None:
+                self._stderr_start = os.fstat(self._stderr_file.fileno()).st_size
             process = subprocess.Popen(
                 [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
                 cwd=repository_root(),
@@ -147,8 +150,8 @@ class _Pipe:
         try:
             with self._stderr_path.open("rb") as file:
                 file.seek(0, os.SEEK_END)
-                size = file.tell()
-                file.seek(max(0, size - 4096 * 4))
+                size = max(self._stderr_start, file.tell())
+                file.seek(max(self._stderr_start, size - 4096 * 4))
                 data = file.read()
         except OSError:
             return "(empty)"
