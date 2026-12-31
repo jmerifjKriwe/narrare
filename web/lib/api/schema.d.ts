@@ -4758,6 +4758,28 @@ export interface components {
             summary: string;
         };
         /**
+         * FreeChatRefusalBody
+         * @description The free-chat refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        FreeChatRefusalBody: {
+            detail: components["schemas"]["FreeChatRefusalDetail"];
+        };
+        /**
+         * FreeChatRefusalDetail
+         * @description The free-chat lane's refusal facts: the code naming the refused state
+         *     and its sentence.
+         */
+        FreeChatRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "mode-unknown" | "no-context";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * FreeTurnCreate
          * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
          *
@@ -9055,7 +9077,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InterviewValidationBody"];
+                    "application/json": components["schemas"]["InterviewValidationBody"] | components["schemas"]["FreeChatRefusalBody"];
                 };
             };
         };
