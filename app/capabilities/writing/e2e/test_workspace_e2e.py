@@ -18,7 +18,6 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from playwright.sync_api import Page, Route, expect
 
@@ -39,7 +38,8 @@ from app.capabilities.writing.e2e.helpers import (
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -363,7 +363,7 @@ def _create_canon_entity(novel_id: str, name: str, entity_type: str) -> dict[str
     """One canon row through the knowledge API — the HTTP composition the
     dock face reads (the storyboard read's own precedent: no capability
     import across the e2e seam)."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             "/api/knowledge/entities",
             json={"novel_id": novel_id, "name": name, "type": entity_type, "content": ""},
@@ -375,7 +375,7 @@ def _create_canon_entity(novel_id: str, name: str, entity_type: str) -> dict[str
 
 def _link_canon(entity_id: str, to_entity_id: str, relation_type: str) -> None:
     """One directed edge through the entity's own relations door."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             f"/api/knowledge/entities/{entity_id}/relations",
             json={"to_entity_id": to_entity_id, "relation_type": relation_type},
@@ -386,7 +386,7 @@ def _link_canon(entity_id: str, to_entity_id: str, relation_type: str) -> None:
 def _seed_document(title: str, text: str) -> dict[str, Any]:
     """One library document through the knowledge API multipart door —
     the same file field the sources page picker sends."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post(
             "/api/knowledge/documents",
             files={"file": (title, text.encode("utf-8"), "text/plain")},
@@ -896,7 +896,7 @@ def test_drafts_survive_a_delete_from_elsewhere(page: Page, installed: Stack) ->
     assert call("writeDraft", draft)
 
     # The delete happens outside this profile: the API door, no UI event.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+    with api_client() as api:
         removed = api.delete(f"/api/writing/novels/{novel['id']}")
         removed.raise_for_status()
         gone = api.get(f"/api/writing/scenes/{scene['id']}")
@@ -911,5 +911,5 @@ def test_drafts_survive_a_delete_from_elsewhere(page: Page, installed: Stack) ->
     card.get_by_role("button", name="Mit dem Server vergleichen").click()
     expect(page.locator("#reader-note")).to_contain_text("Das Buch wurde auf dem Server gelöscht")
     expect(card).to_have_count(1)
-    with httpx.Client(base_url=API_URL, timeout=30.0) as api:
+    with api_client() as api:
         assert api.get(f"/api/writing/scenes/{scene['id']}").status_code == 404

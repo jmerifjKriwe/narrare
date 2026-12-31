@@ -28,14 +28,14 @@ floor the app's conftest allows cannot reach these answers.
 import re
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -101,11 +101,6 @@ def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple
     return _shared_rows(DATABASE, statement, params)
 
 
-def _api() -> httpx.Client:
-    """One client per call against this worker's stack — nothing to leak."""
-    return httpx.Client(base_url=API_URL, timeout=30.0)
-
-
 def _bind_without_ai(title: str) -> str:
     """The one POST the wizard's acknowledged „Weiter" leads to: the answers
     ride with ``ai_disabled`` and no connection — and return the novel's id.
@@ -115,7 +110,7 @@ def _bind_without_ai(title: str) -> str:
     state it binds, so they ride the same POST directly instead of
     re-walking the wizard.
     """
-    with _api() as client:
+    with api_client() as client:
         response = client.post("/api/setup", json={"novel_title": title, "ai_disabled": True})
         assert response.status_code == 201, response.text
         result = response.json()
@@ -209,7 +204,7 @@ def test_the_red_probe_yields_only_to_the_acknowledged_confirmation(
     assert _rows("SELECT ai_disabled FROM users") == [(True,)]
     assert _rows("SELECT count(*) FROM llm_providers") == [(0,)]
     assert _rows("SELECT count(*) FROM embedding_profiles") == [(0,)]
-    with _api() as client:
+    with api_client() as client:
         driver = client.get("/api/settings/driver")
         assert driver.status_code == 200, driver.text
         assert driver.json()["kind"] == DRIVER_DISABLED
@@ -223,7 +218,7 @@ def test_every_door_answers_ai_disabled(no_ai_instance: Stack) -> None:
     streaming doors byte-exactly. The prompts preview is provider-free and
     stays out of the door list: it answers while AI is off."""
     novel_id = _bind_without_ai("Der Zweitanker")
-    with _api() as client:
+    with api_client() as client:
         # The chapter and scene the two writing doors ride — none of it AI.
         chapter = client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ankunft"})
         assert chapter.status_code == 201, chapter.text

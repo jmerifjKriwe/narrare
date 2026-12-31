@@ -31,7 +31,6 @@ import threading
 from collections.abc import Generator  # noqa: TC003  the generator's own return type
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import FloatRect, Locator, Page, Route, expect
 
@@ -39,7 +38,8 @@ from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.llm.presets import PRESETS
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -89,11 +89,6 @@ def fresh_instance(connection_stack: Stack) -> None:
 def _rows(statement: str, params: dict[str, object] | None = None) -> list[tuple[object, ...]]:
     """Thin wrapper over the shared reader (app/kernel/testing/db_rows)."""
     return _shared_rows(DATABASE, statement, params)
-
-
-def _api() -> httpx.Client:
-    """One client per call against this worker's stack — nothing to leak."""
-    return httpx.Client(base_url=API_URL, timeout=30.0)
 
 
 def _walk_to_connection(page: Page, title: str) -> None:
@@ -396,7 +391,7 @@ def test_the_wizard_connects_a_provider_and_a_downloaded_model_end_to_end(
     # the resolution's word for "a real provider answers", the provider and
     # its default model are the LLM half's rows, the embedding profile the
     # catalogue branch's — active, licensed, dimension 8.
-    with _api() as client:
+    with api_client() as client:
         driver = client.get("/api/settings/driver")
         assert driver.status_code == 200, driver.text
         assert driver.json()["kind"] == "configured"

@@ -8,7 +8,6 @@ fake with the switch's name — the development tool is not a user-facing kind.
 
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 
 from app.capabilities.settings.e2e.helpers import (
@@ -17,7 +16,7 @@ from app.capabilities.settings.e2e.helpers import (
     goto_ai_rules,
     read_driver,
 )
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.fixtures import api_client
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -53,10 +52,10 @@ def test_a_fake_provider_is_refused_on_a_bare_instance(bare_stack: Stack) -> Non
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
 
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.post("/api/settings/providers", json={"name": "Lokal", "kind": "fake"})
     assert response.status_code == 422
     assert "NARRE_ALLOW_FAKE" in response.text
 
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         assert client.get("/api/settings/providers").json() == []

@@ -14,7 +14,6 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, Request, Response, Route, expect
 
@@ -31,7 +30,8 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, ATTACH
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import ATTACH
 from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import chat_vendor
 
@@ -81,7 +81,7 @@ def _assign_chat_to_standin(
     base_url: str, *, request_timeout: float | None = None
 ) -> tuple[str, str]:
     """Point chat.ask at the local stand-in; a fake default keeps other tasks answering."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         fake_provider = client.post(
             "/api/settings/providers", json={"name": "E2E Fake", "kind": "fake"}
         )
@@ -139,7 +139,7 @@ def _standin_rows(
 
 def _stored_free_chat_turns(novel_id: str) -> list[Any]:
     """Read every free-chat session's turns through the public chat detail API."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         listed = client.get("/api/chat/sessions", params={"novel_id": novel_id})
         listed.raise_for_status()
         sessions = [
@@ -444,7 +444,7 @@ def test_the_list_is_lazy_labelled_and_ends_mid_stream(page: Page, installed: St
     upload_passage(f"Quelle-{token}.md", passage)
     question = _question(token)
 
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         interview = client.post(
             "/api/chat/sessions",
             json={"mode": "knowledge.entity", "novel_id": novel_id, "entity_type": "character"},
@@ -678,7 +678,7 @@ def _seeded_scene(body: str) -> tuple[str, str]:
 
 
 def _scene_body(scene_id: str) -> str:
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return str(response.json()["body"])
