@@ -363,6 +363,111 @@ async def test_import_zip_as_new_novel() -> None:
         assert [entity["name"] for entity in entities.json()] == ["Vega"]
 
 
+async def test_export_and_import_never_carry_stored_prompt_overrides() -> None:
+    """A novel's prompt override is user configuration, not novel content.
+
+    The archive's closed file set has no slot for overrides: exporting a novel
+    with a stored novel-scoped override leaves the marker out of every file,
+    and importing the archive as a new novel gives the copy no override row
+    while the source keeps its own.
+    """
+    marker = "ARCHIV-OVERRIDE-MARKER-7f3c9a"
+    override_content = "Weiter: {{ tail }} — " + marker
+    async with _client() as client:
+        source_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        entity = await client.post(
+            "/api/knowledge/entities",
+            json={
+                "novel_id": str(source_id),
+                "name": "Vega",
+                "type": "location",
+                "aliases": [],
+                "tags": [],
+                "content": "Station am Rand.",
+            },
+        )
+        assert entity.status_code == 201, entity.text
+
+        saved = await client.put(
+            "/api/prompts/writing.continuation",
+            json={"content": override_content, "novel_id": str(source_id)},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["override"] == {"scope": "novel", "content": override_content}
+
+        exported = await client.post(
+            f"/api/writing/novels/{source_id}/export", json={"mode": "zip"}
+        )
+        assert exported.status_code == 200, exported.text
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as bundle:
+            names = bundle.namelist()
+            assert set(names) == {
+                "metadata.json",
+                "chapters/00-erstes-kapitel.md",
+                "kb/vega.md",
+            }
+            for name in names:
+                assert marker.encode() not in bundle.read(name)
+
+        imported = await client.post(
+            "/api/writing/novels/import", files={"archive": ("der-nebel.zip", exported.content)}
+        )
+        assert imported.status_code == 201, imported.text
+        report = imported.json()
+        copy_id = UUID(report["novel_id"])
+        assert copy_id != source_id
+        assert report["chapters_new"] == 1
+        assert report["entities_new"] == 1
+
+        async def _chapter_titles(novel_id: UUID) -> list[str]:
+            response = await client.get(f"/api/writing/novels/{novel_id}/chapters")
+            assert response.status_code == 200, response.text
+            return [chapter["title"] for chapter in response.json()]
+
+        async def _entity_facts(novel_id: UUID) -> list[tuple[str, str, str]]:
+            response = await client.get(f"/api/knowledge/novels/{novel_id}/entities")
+            assert response.status_code == 200, response.text
+            return [(row["name"], row["type"], row["content"]) for row in response.json()]
+
+        assert await _chapter_titles(copy_id) == await _chapter_titles(source_id)
+        assert await _chapter_titles(copy_id) == ["Erstes Kapitel"]
+        assert await _entity_facts(copy_id) == await _entity_facts(source_id)
+        assert await _entity_facts(copy_id) == [("Vega", "location", "Station am Rand.")]
+
+        async with Session() as session:
+            source_rows = (
+                await session.execute(
+                    text(
+                        "SELECT prompt_key, novel_id, content FROM prompt_templates "
+                        "WHERE prompt_key = 'writing.continuation' AND novel_id = :novel_id"
+                    ),
+                    {"novel_id": source_id},
+                )
+            ).all()
+            copy_count = (
+                await session.execute(
+                    text(
+                        "SELECT count(*) FROM prompt_templates "
+                        "WHERE prompt_key = 'writing.continuation' AND novel_id = :novel_id"
+                    ),
+                    {"novel_id": copy_id},
+                )
+            ).scalar_one()
+        assert len(source_rows) == 1
+        assert source_rows[0][0] == "writing.continuation"
+        assert source_rows[0][1] == source_id
+        assert source_rows[0][2] == override_content
+        assert marker in source_rows[0][2]
+        assert copy_count == 0
+
+        detail = await client.get(
+            "/api/prompts/writing.continuation", params={"novel_id": str(copy_id)}
+        )
+        assert detail.status_code == 200
+        assert detail.json()["override"] is None
+        assert marker not in detail.json()["effective_content"]
+
+
 async def test_import_path_merge_into_existing(interchange_root: Path) -> None:
     """A path import into an existing novel merges; report counts match the DB."""
     export = interchange_root / "export"
