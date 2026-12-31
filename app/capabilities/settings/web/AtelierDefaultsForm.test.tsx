@@ -76,7 +76,9 @@ function clearButton(field: string): HTMLButtonElement {
 
 beforeEach(() => {
   api.PATCH.mockReset();
-  api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings()));
+  api.PATCH.mockImplementation(() => {
+    throw new Error("unexpected unscripted PATCH /api/settings");
+  });
   queryClient.clear();
   applyLocale("de");
 });
@@ -161,6 +163,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("a dirty author type shows the badge; the save carries only that field", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", author_typology: "pantser" },
+      }),
+    );
     renderForm();
     expect(screen.queryByText(catalogText(de, "settings.atelier.dirty"))).toBeNull();
     fireEvent.click(radio(catalogText(de, "settings.atelier.typology.pantser.label")));
@@ -172,6 +179,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("the dramatic form select rides its own wire name", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", dramatic_form: "five-act" },
+      }),
+    );
     renderForm();
     fireEvent.change(formSelect(), { target: { value: "five-act" } });
     fireEvent.click(saveButton());
@@ -180,6 +192,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", dramatic_form: null },
+      }),
+    );
     renderForm(row({ dramatic_form: "opera-cycle" }));
     expect(formSelect().value).toBe("opera-cycle");
     expect(
@@ -195,6 +212,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("the AI role cards ride their own wire name", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", ai_role: "coautor" },
+      }),
+    );
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.role.coautor.label")));
     fireEvent.click(saveButton());
@@ -203,6 +225,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("the canon slider carries the chosen level", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", canon_strictness: 5 },
+      }),
+    );
     renderForm();
     fireEvent.change(canonInput(), { target: { value: "5" } });
     fireEvent.click(saveButton());
@@ -218,6 +245,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("a pointerdown at the resting position chooses level 3 in one gesture", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", canon_strictness: 3 },
+      }),
+    );
     renderForm();
     fireEvent.pointerDown(canonInput());
     expect(saveButton().disabled).toBe(false);
@@ -248,6 +280,11 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("both cards dirtied ride together in one body", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: { locale: "de", author_typology: "plantser", ai_role: "sparring" },
+      }),
+    );
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plantser.label")));
     fireEvent.click(radio(catalogText(de, "settings.atelier.role.sparring.label")));
@@ -261,6 +298,17 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("a carried null clears each stored answer", async () => {
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/settings", 200, settings()), {
+        body: {
+          locale: "de",
+          author_typology: null,
+          dramatic_form: null,
+          ai_role: null,
+          canon_strictness: null,
+        },
+      }),
+    );
     renderForm(
       row({
         author_typology: "plotter",
@@ -315,26 +363,32 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("a 422 refusal names itself, keeps the answers, and the retry re-runs the ask", async () => {
-    let refuse = true;
-    api.PATCH.mockImplementation(async (path: string) => {
-      if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
-      if (refuse) {
-        return reply.patch("/api/settings", 422, {
+    const expected = {
+      body: { locale: "de", author_typology: "plotter" },
+    };
+    api.PATCH.mockImplementationOnce(
+      strictReply(
+        reply.patch("/api/settings", 422, {
           detail: [{ loc: ["body", "author_typology"], msg: "unknown", type: "value_error" }],
-        });
-      }
-      return reply.patch("/api/settings", 200, settings());
-    });
+        }),
+        expected,
+      ),
+    ).mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 200, settings()), expected),
+    );
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
     fireEvent.click(saveButton());
     expect(await screen.findByText(catalogText(de, "settings.atelier.refused"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
 
-    refuse = false;
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.retry") }));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.atelier.refused"))).toBeNull());
     expect(patches().length).toBe(2);
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    expect((api.PATCH.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
   });
 
@@ -382,6 +436,9 @@ describe("the Atelier-Standard section", () => {
 
     release();
     await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const answer = await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(answer.response.status).toBe(200);
   });
 
   it("Task 6 delta pins: the atelier pair rides the shared Button at sm (33.04px -> 32px), save gated !dirty, discard on busy", () => {
@@ -431,6 +488,9 @@ describe("the Atelier-Standard section", () => {
 
     release();
     await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const answer = await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>);
+    expect(answer.response.status).toBe(200);
     expect(patches().length).toBe(1);
     expect(patches()[0]![1].body).toEqual({ locale: "de", author_typology: "plotter" });
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);

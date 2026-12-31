@@ -27,7 +27,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, useDocumentsQuery } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { useEmbeddingActivateEntry, useEmbeddingState } from "../embeddingQuery";
@@ -294,6 +294,11 @@ describe("the profile rows — the delete question and its refusals", () => {
   });
 
   it("the delete asks first — the dialog names it and no DELETE rides the click", async () => {
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
+        params: { path: { profile_id: "prof-1" } },
+      }),
+    );
     await renderSection();
     await screen.findByTestId("embedding-section");
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
@@ -303,13 +308,18 @@ describe("the profile rows — the delete question and its refusals", () => {
     expect(api.DELETE).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("a count-guard 409 wears the refusal family with the number", async () => {
-    api.DELETE.mockImplementation(async () =>
-      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
-        detail: { detail: "2 documents still embed with this profile", count: 2 },
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+          detail: { detail: "2 documents still embed with this profile", count: 2 },
+        }),
+        { params: { path: { profile_id: "prof-1" } } },
+      ),
     );
     await renderSection();
     await screen.findByTestId("embedding-section");
@@ -318,19 +328,26 @@ describe("the profile rows — the delete question and its refusals", () => {
     const expected = catalogText(de, "settings.ai.embedding.profiles.deleteRefused")
       .replace("{count, plural, one {# eingebettetes Dokument} other {# eingebettete Dokumente}}", "2 eingebettete Dokumente");
     expect(await screen.findByText(expected)).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("the active guard 409 names the fixed sentence (owner decision 3)", async () => {
-    api.DELETE.mockImplementation(async () =>
-      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
-        detail: "the profile is active; activate another profile before deleting it",
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+          detail: "the profile is active; activate another profile before deleting it",
+        }),
+        { params: { path: { profile_id: "prof-1" } } },
+      ),
     );
     await renderSection();
     await screen.findByTestId("embedding-section");
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.embedding.profiles.deleteActive"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("a non-active row carries „Aktivieren“; the environment row never does", async () => {
@@ -347,10 +364,13 @@ describe("the profile rows — the delete question and its refusals", () => {
       profile({ id: "prof-1", name: "Erstes", embedded_documents: 2, is_active: false }),
       profile({ id: "prof-2", name: "Zweites", embedded_documents: 0, is_active: false }),
     ];
-    api.DELETE.mockImplementation(async () =>
-      reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
-        detail: { detail: "2 documents still embed with this profile", count: 2 },
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
+          detail: { detail: "2 documents still embed with this profile", count: 2 },
+        }),
+        { params: { path: { profile_id: "prof-1" } } },
+      ),
     );
     await renderSection();
     const first = screen.getByTestId("embedding-profile-prof-1");
@@ -362,6 +382,8 @@ describe("the profile rows — the delete question and its refusals", () => {
     // The asking row carries the refusal; the neighbour renders neither the
     // sentence nor any alert of its own.
     expect(await within(first).findByText(expected)).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(within(second).queryByText(expected)).toBeNull();
     expect(within(second).queryByRole("alert")).toBeNull();
   });
@@ -369,7 +391,11 @@ describe("the profile rows — the delete question and its refusals", () => {
   it("a landed delete removes the row and re-asks the family", async () => {
     profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
     embeddingState = freshState({ source: "none" });
-    api.DELETE.mockImplementation(async () => reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined), {
+        params: { path: { profile_id: "prof-1" } },
+      }),
+    );
     await renderSection();
     fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     // The read's next answer is pre-scripted: the write's invalidation
@@ -378,6 +404,8 @@ describe("the profile rows — the delete question and its refusals", () => {
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByTestId("embedding-profile-prof-1")).toBeNull());
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("the other delete families wear their localized names — never the active sentence", async () => {
@@ -399,15 +427,22 @@ describe("the profile rows — the delete question and its refusals", () => {
         }),
         catalogText(de, "errors.refused"),
       ],
-    ];
+    ] as const;
     profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
     embeddingState = freshState({ source: "none" });
     await renderSection();
     for (const [answer, expected] of families) {
-      api.DELETE.mockImplementation(async () => answer);
+      api.DELETE.mockImplementation(
+        strictReply(answer, { params: { path: { profile_id: "prof-1" } } }),
+      );
       fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
       confirmDelete();
       await waitFor(() => expect(screen.getByTestId("embedding-delete-refusal").textContent).toBe(expected));
+      const result = api.DELETE.mock.results[api.DELETE.mock.results.length - 1];
+      expect(result?.type).toBe("return");
+      expect((result!.value as { response: Response }).response.status).toBe(
+        (answer as { response: Response }).response.status,
+      );
       expect(screen.getByTestId("embedding-delete-refusal").textContent).not.toContain(
         catalogText(de, "settings.ai.embedding.profiles.deleteActive"),
       );
