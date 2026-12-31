@@ -31,14 +31,20 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.capabilities.settings.e2e.helpers import DATABASE
-from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
-from app.kernel.testing.fixtures import install_empty
+from app.kernel.testing.catalog import TEST_CATALOG
+from app.kernel.testing.fixtures import (
+    acquire_bare_stack,
+    install_empty,
+    session_model_dir,
+    staged_catalog_vendor,
+)
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
-from app.kernel.testing.vendor import FilesVendor, files_vendor
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from app.kernel.testing.vendor import FilesVendor
 
 
 @pytest.fixture(scope="session")
@@ -79,20 +85,11 @@ def bare_stack() -> Iterator[Stack]:
     own environment and was already spawned with it, so a bare instance
     cannot be produced here.
     """
-    if ATTACH:
-        pytest.skip("a bare instance needs a spawned stack")
-    running = acquire_stack(
+    yield acquire_bare_stack(
         "settings",
         database=DATABASE,
-        seed_user=False,
-        env={
-            "NARRE_ALLOW_FAKE": "",
-            "NARRE_EMBEDDING_PROVIDER": "",
-            "NARRE_LLM_PROVIDER": "",
-            "NARRE_UPDATE_CHECK_URL": "off",
-        },
+        env={"NARRE_UPDATE_CHECK_URL": "off"},
     )
-    yield running
 
 
 @pytest.fixture
@@ -122,7 +119,7 @@ def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     module fixture empties and recreates it, so the download's start state is
     the catalog's own word: ``absent``.
     """
-    return tmp_path_factory.mktemp("catalog-models")
+    return session_model_dir(tmp_path_factory, prefix="catalog-models")
 
 
 @pytest.fixture(scope="session")
@@ -138,9 +135,7 @@ def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVe
     downloader builds its URLs from. Session scope: the process tears the
     server down with itself, the download job's whole lifetime included.
     """
-    root = tmp_path_factory.mktemp("catalog-hub")
-    stage_catalog_repos(root)
-    with files_vendor(root) as vendor:
+    with staged_catalog_vendor(tmp_path_factory, prefix="catalog-hub") as vendor:
         yield vendor
 
 

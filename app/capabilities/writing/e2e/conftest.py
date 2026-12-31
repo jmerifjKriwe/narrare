@@ -25,8 +25,8 @@ import pytest
 
 from app.capabilities.writing.e2e.helpers import DATABASE
 from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
-from app.kernel.testing.fixtures import complete_setup, install_empty
-from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
+from app.kernel.testing.fixtures import acquire_bare_stack, complete_setup, install_empty
+from app.kernel.testing.stack import Stack, acquire_stack
 
 
 @pytest.fixture(scope="module")
@@ -54,19 +54,7 @@ def bare_stack() -> Iterator[Stack]:
     own environment and was already spawned with it, so a bare instance
     cannot be produced here.
     """
-    if ATTACH:
-        pytest.skip("a bare instance needs a spawned stack")
-    running = acquire_stack(
-        "writing",
-        database=DATABASE,
-        seed_user=False,
-        env={
-            "NARRE_ALLOW_FAKE": "",
-            "NARRE_EMBEDDING_PROVIDER": "",
-            "NARRE_LLM_PROVIDER": "",
-        },
-    )
-    yield running
+    yield acquire_bare_stack("writing", database=DATABASE)
 
 
 @pytest.fixture

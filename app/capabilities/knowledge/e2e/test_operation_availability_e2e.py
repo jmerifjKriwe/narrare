@@ -26,7 +26,8 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, acquire_stack
+from app.kernel.testing.fixtures import acquire_bare_stack
+from app.kernel.testing.stack import API_URL, WEB_URL, Stack, acquire_stack
 from app.kernel.testing.texts import t
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
@@ -36,14 +37,6 @@ SETTLE_TIMEOUT = 20_000
 AVAILABILITY_ROUTE = "**/api/operations/*/availability*"
 CHECK_TITLE = t("knowledge.check-consistency.title")
 AI_SETUP = t("errors.aiSetup")
-
-
-def _bare_env() -> dict[str, str]:
-    return {
-        "NARRE_ALLOW_FAKE": "",
-        "NARRE_EMBEDDING_PROVIDER": "",
-        "NARRE_LLM_PROVIDER": "",
-    }
 
 
 @pytest.fixture
@@ -63,9 +56,7 @@ def installed() -> Stack:
 
 @pytest.fixture
 def bare_stack() -> Stack:
-    if ATTACH:
-        pytest.skip("a bare instance needs a spawned stack")
-    return acquire_stack("knowledge", database=DATABASE, seed_user=False, env=_bare_env())
+    return acquire_bare_stack("knowledge", database=DATABASE)
 
 
 def _open_dock(page: Page, novel_id: str) -> None:

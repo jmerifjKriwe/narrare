@@ -31,13 +31,19 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.capabilities.knowledge.e2e.helpers import DATABASE
-from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
-from app.kernel.testing.fixtures import install_empty
+from app.kernel.testing.catalog import TEST_CATALOG
+from app.kernel.testing.fixtures import (
+    acquire_bare_stack,
+    install_empty,
+    session_model_dir,
+    staged_catalog_vendor,
+)
 from app.kernel.testing.stack import ATTACH, Stack, acquire_stack
-from app.kernel.testing.vendor import FilesVendor, files_vendor
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from app.kernel.testing.vendor import FilesVendor
 
 
 @pytest.fixture(scope="module")
@@ -57,19 +63,7 @@ def bare_stack() -> Iterator[Stack]:
     own environment and was already spawned with it, so a bare instance
     cannot be produced here.
     """
-    if ATTACH:
-        pytest.skip("a bare instance needs a spawned stack")
-    running = acquire_stack(
-        "knowledge",
-        database=DATABASE,
-        seed_user=False,
-        env={
-            "NARRE_ALLOW_FAKE": "",
-            "NARRE_EMBEDDING_PROVIDER": "",
-            "NARRE_LLM_PROVIDER": "",
-        },
-    )
-    yield running
+    yield acquire_bare_stack("knowledge", database=DATABASE)
 
 
 @pytest.fixture
@@ -91,7 +85,7 @@ def catalog_model_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     ``NARRE_MODEL_DIR`` from the environment it was spawned with, so a path
     that moved per test could not reach a stack the cache keeps alive.
     """
-    return tmp_path_factory.mktemp("catalog-models")
+    return session_model_dir(tmp_path_factory, prefix="catalog-models")
 
 
 @pytest.fixture(scope="session")
@@ -103,9 +97,7 @@ def catalog_vendor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FilesVe
     names. Session scope: the process tears the server down with itself, the
     download job's whole lifetime included.
     """
-    root = tmp_path_factory.mktemp("catalog-hub")
-    stage_catalog_repos(root)
-    with files_vendor(root) as vendor:
+    with staged_catalog_vendor(tmp_path_factory, prefix="catalog-hub") as vendor:
         yield vendor
 
 
