@@ -8,7 +8,7 @@ old data has them (plans without a link), runs the SQL once, and reads back.
 """
 
 import importlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -27,6 +27,7 @@ from app.kernel.db.testsupport import seed_user
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
+    from sqlalchemy.engine import CursorResult
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -148,6 +149,130 @@ async def test_trimmed_titles_match() -> None:
 
         assert plans[0].scene_id == scene_id
         assert plans[0].link_source == "backfill"
+
+
+async def test_running_the_backfill_twice_changes_nothing() -> None:
+    async with _client() as client:
+        chapter_id = await _chapter_id(client)
+        async with Session() as session:
+            scene = Scene(
+                id=uuid4(),
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=1,
+                title="Der Ruf",
+            )
+            plan = ScenePlan(
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=1,
+                title="Der Ruf",
+                scene_id=None,
+                link_source="user",
+            )
+            session.add_all([scene, plan])
+            await session.commit()
+
+            await session.execute(BACKFILL_SCENE_LINKS)
+            await session.commit()
+            await session.refresh(plan)
+            first_state = (plan.id, plan.scene_id, plan.link_source)
+            assert plan.scene_id == scene.id
+            assert plan.link_source == "backfill"
+
+            replay = cast("CursorResult[Any]", await session.execute(BACKFILL_SCENE_LINKS))
+            await session.commit()
+            await session.refresh(plan)
+
+            assert replay.rowcount == 0
+            assert (plan.id, plan.scene_id, plan.link_source) == first_state
+
+
+async def test_an_existing_user_link_is_never_overwritten() -> None:
+    async with _client() as client:
+        chapter_id = await _chapter_id(client)
+        async with Session() as session:
+            linked_scene_id = uuid4()
+            linked_scene = Scene(
+                id=linked_scene_id,
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=2,
+                title="Schon verlinkt",
+            )
+            matching_scene = Scene(
+                id=uuid4(),
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=1,
+                title="Der Ruf",
+            )
+            plan = ScenePlan(
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=1,
+                title="Der Ruf",
+                scene_id=linked_scene_id,
+                link_source="user",
+            )
+            session.add_all([linked_scene, matching_scene])
+            await session.commit()
+            session.add(plan)
+            await session.commit()
+
+            result = cast("CursorResult[Any]", await session.execute(BACKFILL_SCENE_LINKS))
+            await session.commit()
+            await session.refresh(plan)
+
+            assert result.rowcount == 0
+            assert plan.scene_id == linked_scene_id
+            assert plan.link_source == "user"
+
+
+async def test_two_scenes_matching_the_same_plan_link_nothing() -> None:
+    async with _client() as client:
+        chapter_id = await _chapter_id(client)
+        async with Session() as session:
+            plan = ScenePlan(
+                user_id=LOCAL_USER_ID,
+                chapter_id=chapter_id,
+                position=1,
+                title="Der Ruf",
+                scene_id=None,
+                link_source="user",
+            )
+            session.add_all(
+                [
+                    Scene(
+                        id=uuid4(),
+                        user_id=LOCAL_USER_ID,
+                        chapter_id=chapter_id,
+                        position=1,
+                        title="Der Ruf",
+                    ),
+                    Scene(
+                        id=uuid4(),
+                        user_id=LOCAL_USER_ID,
+                        chapter_id=chapter_id,
+                        position=1,
+                        title="Der Ruf",
+                    ),
+                    plan,
+                ]
+            )
+            # scenes' (chapter_id, position) uniqueness is DEFERRABLE INITIALLY
+            # DEFERRED, so both matching scenes can exist inside this open
+            # transaction while the update runs. Never commit the duplicate;
+            # the transaction ends in a rollback.
+            await session.flush()
+
+            result = cast("CursorResult[Any]", await session.execute(BACKFILL_SCENE_LINKS))
+            await session.refresh(plan)
+
+            assert result.rowcount == 0
+            assert plan.scene_id is None
+            assert plan.link_source == "user"
+            await session.rollback()
 
 
 def test_the_revision_runs_the_statement_this_module_tests() -> None:
