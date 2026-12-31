@@ -1665,12 +1665,17 @@ describe("the shelf — duplicate acts for real", () => {
   });
 
   it("a refused duplicate closes the menu and names the loss-free error with a working retry", async () => {
+    const basePost = api.POST.getMockImplementation();
+    const refusedAnswer = reply.post("/api/writing/novels/{novel_id}/duplicate", 409, { detail: "setup required" });
+    const acceptedAnswer = reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY);
+    const strictRefused = strictReply(refusedAnswer, { params: { path: { novel_id: SECOND.id } }, body: undefined });
+    const strictAccepted = strictReply(acceptedAnswer, { params: { path: { novel_id: SECOND.id } }, body: undefined });
     let attempts = 0;
-    duplicateAnswer = async () => {
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/duplicate") return basePost!(path, init);
       attempts += 1;
-      if (attempts === 1) return reply.post("/api/writing/novels/{novel_id}/duplicate", 409, { detail: "setup required" });
-      return reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY);
-    };
+      return Promise.resolve(attempts === 1 ? strictRefused(path, init) : strictAccepted(path, init));
+    });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
@@ -1687,6 +1692,15 @@ describe("the shelf — duplicate acts for real", () => {
     expect(await screen.findByRole("heading", { level: 3, name: "Winterhaus (Kopie)" })).toBeTruthy();
     expect(within(cardOf("Winterhaus")).queryByRole("alert")).toBeNull();
     expect(attempts).toBe(2);
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/duplicate", { params: { path: { novel_id: SECOND.id } } });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const refused = await (api.POST.mock.results[0]?.value as Promise<typeof refusedAnswer>);
+    expect(refused).toBe(refusedAnswer);
+    expect(refused.response.status).toBe(409);
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    const accepted = await (api.POST.mock.results[1]?.value as Promise<typeof acceptedAnswer>);
+    expect(accepted).toBe(acceptedAnswer);
+    expect(accepted.response.status).toBe(201);
   });
 });
 
@@ -1731,7 +1745,16 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
   });
 
   it("a refused export names the loss-free error with a retry", async () => {
-    exportAnswer = async () => reply.post("/api/writing/novels/{novel_id}/export", 404, { detail: "novel not found" });
+    const basePost = api.POST.getMockImplementation();
+    const answer = reply.post("/api/writing/novels/{novel_id}/export", 404, { detail: "novel not found" });
+    const strictExport = strictReply(answer, {
+      params: { path: { novel_id: SECOND.id } },
+      body: { mode: "zip" },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/export") return basePost!(path, init);
+      return Promise.resolve(strictExport(path, init));
+    });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1743,6 +1766,15 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     expect(retry).toBeTruthy();
     // D3: the notice's retry door keeps the 24px floor.
     expect(retry.className).toContain("min-h-6");
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/export", {
+      params: { path: { novel_id: SECOND.id } },
+      body: { mode: "zip" },
+      parseAs: "blob",
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(404);
   });
 });
 
@@ -2155,11 +2187,17 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("duplicate from the hero runs busy, then the copy joins the grid", async () => {
-    let resolveDup!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/duplicate", 201>>) => void;
-    duplicateAnswer = () =>
-      new Promise((resolve) => {
-        resolveDup = resolve;
+    const basePost = api.POST.getMockImplementation();
+    const answer = reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY);
+    const strictDuplicate = strictReply(answer, { params: { path: { novel_id: HERO.id } }, body: undefined });
+    let resolveDup!: () => void;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/writing/novels/{novel_id}/duplicate") return basePost!(path, init);
+      const delivered = strictDuplicate(path, init);
+      return new Promise((resolve) => {
+        resolveDup = () => resolve(delivered);
       });
+    });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, COPY]);
@@ -2173,12 +2211,16 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     ).toBe(true);
 
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    resolveDup(reply.post("/api/writing/novels/{novel_id}/duplicate", 201, COPY));
+    resolveDup();
     expect(await screen.findByRole("heading", { level: 3, name: "Winterhaus (Kopie)" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/duplicate", {
       params: { path: { novel_id: HERO.id } },
     });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(201);
   });
 
   it("export from the hero downloads the ZIP and keeps the menu open on the fresh date", async () => {
