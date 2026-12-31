@@ -2,13 +2,15 @@
 /**
  * The wizard's fourth step — the one real POST — driven through the real
  * router over the real root route with the generated capability table (the
- * 409 routes home to writing's `/` shelf, so the real composition is mounted).
- * The answers ride search params, so the POST body is asserted against the
- * address a refresh would land on. Only the API client is mocked at its
- * module boundary; the mock keeps the backend's contract: 201 carries the
- * SetupResult facts, 409 means the instance is already complete (the shelf,
- * never a re-post), and the settings row exists once setup has run, so the
- * locale mirror's carry-over PATCH succeeds.
+ * string-detail 409 routes home to writing's `/` shelf, so the real
+ * composition is mounted). The answers ride search params, so the POST body
+ * is asserted against the address a refresh would land on. Only the API client
+ * is mocked at its module boundary; the mock keeps the backend's contract:
+ * 201 carries the SetupResult facts, a string 409 means the instance is
+ * already complete (the shelf, never a re-post), an object 409 is the
+ * not-ready entry (state/problems on the failure card, retry with keys kept),
+ * and the settings row exists once setup has run, so the locale mirror's
+ * carry-over PATCH succeeds.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -38,7 +40,8 @@ import { rootRoute } from "@shell/routes/__root";
 import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { setupStatusQueryKey } from "@shell/lib/setupStatus";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 import { novel, settings } from "@shell/lib/test/fixtures";
 
@@ -72,8 +75,9 @@ const NOVEL_ROW = novel({
   updated_at: "2026-11-14T10:00:00Z",
 });
 
-/** The instance flips complete on a successful POST or a 409 — the status
- *  the `/` gate re-reads after the invalidation. */
+/** The instance flips complete on a successful POST or a string 409 —
+ *  never on an object (not-ready) 409. The status the `/` gate re-reads after
+ *  the invalidation. */
 let instanceComplete = false;
 
 /** The settings row's locale, as the backend holds it: null until the seam's
@@ -388,10 +392,25 @@ describe("the provisioning step — the one POST", () => {
     expect(api.POST).not.toHaveBeenCalled();
   });
 
-  it("409 routes to the shelf and never re-posts", async () => {
-    api.POST.mockImplementation(async () => {
+  it("a string 409 means already complete — routes to the shelf and never re-posts", async () => {
+    const completeReply = strictReply(
+      reply.post("/api/setup", 409, { detail: "setup already complete" }),
+      {
+        body: {
+          novel_title: "Dead Signal",
+          demo: "dead-signal",
+          ai_disabled: true,
+          target_words: 65000,
+          author_typology: "plotter",
+          dramatic_form: "three-act",
+          ai_role: "lektor",
+          canon_strictness: 3,
+        },
+      },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       instanceComplete = true;
-      return reply.post("/api/setup", 409, { detail: "setup already complete" });
+      return completeReply(path, init);
     });
     const { router } = renderProvisioning(DEMO_ENTRY);
 
@@ -404,8 +423,77 @@ describe("the provisioning step — the one POST", () => {
     );
     expect(router.state.location.pathname).toBe("/");
     expect(api.POST).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(true);
     const statusAsks = api.GET.mock.calls.filter(([path]) => path === "/api/setup/status");
     expect(statusAsks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("an object 409 (entry not ready) stays on the step, names state and problems, and retries with the keys", async () => {
+    const llmKey = "sk-llm-retry-secret";
+    const embedKey = "sk-embed-retry-secret";
+    const notReady = {
+      detail: {
+        detail: "entry embeddinggemma-300m is partial, not ready: onnx/model_quantized.onnx missing",
+        state: "partial",
+        problems: ["onnx/model_quantized.onnx missing", "tokenizer.json missing"],
+      },
+    };
+    const expectedBody = {
+      novel_title: "Der Klang des Eises",
+      ai_disabled: false,
+      connection: {
+        llm: {
+          preset_id: "openai",
+          kind: "openai-chat",
+          base_url: "https://api.openai.com/v1",
+          api_key: llmKey,
+          model: "gpt-5.4",
+        },
+        embedding: { catalog_id: "embeddinggemma-300m" },
+      },
+    };
+    const notReadyReply = strictReply(reply.post("/api/setup", 409, notReady), {
+      body: expectedBody,
+    });
+    const successReply = strictReply(reply.post("/api/setup", 201, RESULT), {
+      body: expectedBody,
+    });
+    let attempt = 0;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      attempt += 1;
+      if (attempt === 1) return notReadyReply(path, init);
+      instanceComplete = true;
+      return successReply(path, init);
+    });
+    setSecrets({ llmKey, embedKey, ready: true });
+    const { router } = renderProvisioning(KEYED);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      t("setup.provisioning.cause.notReady", { state: "partial" }),
+    );
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.notReady.problems"));
+    expect(alert.textContent).toContain("onnx/model_quantized.onnx missing");
+    expect(alert.textContent).toContain("tokenizer.json missing");
+    // The wire's English sentence is not the face's copy, and no key leaks.
+    expect(alert.textContent).not.toContain("is partial, not ready");
+    expect(alert.textContent).not.toContain(llmKey);
+    expect(alert.textContent).not.toContain(embedKey);
+    // Not complete: the step stays put, the status cache is not flipped, and
+    // the keys stay for the retry.
+    expect(router.state.location.pathname).toBe("/setup/provisioning");
+    expect(screen.queryByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeNull();
+    expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(false);
+    expect(peekSecrets()).toEqual({ llmKey, embedKey, ready: true });
+    expect(api.POST).toHaveBeenCalledTimes(1);
+
+    // The retry posts the same body once the entry is ready, then binds.
+    fireEvent.click(retryButton());
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
+    expect(api.POST).toHaveBeenCalledTimes(2);
+    expect(router.state.location.pathname).toBe("/setup/provisioning");
+    expect(queryClient.getQueryData(setupStatusQueryKey)).toBe(true);
+    expect(peekSecrets()).toEqual({ ready: false });
   });
 });
 
