@@ -21,7 +21,6 @@ fidelity pass (the PR4 ghost-ink discipline, gap ledger).
 import re
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -34,7 +33,8 @@ from app.capabilities.writing.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.fixtures import api_client
+from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def _enter_zen(page: Page, novel_id: str) -> None:
 
 def _stored_body(scene_id: str) -> str:
     """The scene's row as the server holds it — the race's truth, not the room."""
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         response = client.get(f"/api/writing/scenes/{scene_id}")
     response.raise_for_status()
     return response.json()["body"]
@@ -422,7 +422,7 @@ def test_a_conflict_in_zen_is_named_and_the_overwrite_lands_in_place(
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
 
     # The other tab saves behind the room's back: the prose stamp moves.
-    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+    with api_client() as client:
         other = client.put(
             f"/api/writing/scenes/{scene['id']}", json={"body": "Aus dem anderen Tab."}
         )
