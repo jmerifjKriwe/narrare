@@ -453,7 +453,12 @@ describe("the preview", () => {
   }
 
   it("the pristine draft previews the saved effective: POST without a body", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()), {
+        params: { path: { key: "writing.continuation" }, query: {} },
+        body: undefined,
+      }),
+    );
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
@@ -472,7 +477,12 @@ describe("the preview", () => {
   });
 
   it("a dirty draft rides the POST body and the novel query", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/prompts/{key}/preview", 200, previewAnswer()), {
+        params: { path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } },
+        body: { content: "# Mein Entwurf\n{{tail}}" },
+      }),
+    );
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -506,13 +516,20 @@ describe("the preview", () => {
   });
 
   it("a refused draft shows the refusal family without the wire's sentence", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/prompts/{key}/preview", 422, { detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" } }));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/prompts/{key}/preview", 422, { detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" } }), {
+        params: { path: { key: "writing.continuation" }, query: {} },
+        body: undefined,
+      }),
+    );
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
     const face = await screen.findByTestId("refusal-face");
     expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, "prompts.refusal.reason.syntax")));
     expect(face.textContent).not.toContain("unexpected 'endif' at line 3");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
   });
 
   it("names its busy face while the render stands", async () => {
@@ -600,7 +617,12 @@ describe("the save gate's refusal family", () => {
   });
 
   it("the novel scope rides the novel id", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail()));
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/prompts/{key}", 200, detail()), {
+        params: { path: { key: "writing.continuation" } },
+        body: { content: "# Roman-Override\n{{tail}}", novel_id: "novel-1" },
+      }),
+    );
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -612,6 +634,8 @@ describe("the save gate's refusal family", () => {
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       body: { content: "# Roman-Override\n{{tail}}", novel_id: "novel-1" },
     })));
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it.each([
@@ -642,13 +666,20 @@ describe("the save gate's refusal family", () => {
   });
 
   it("the framework's own 422 and every other failure answer generically, the draft kept", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: [{ loc: ["body"], msg: "bad", type: "value_error" }] }));
+    api.PUT.mockImplementation(
+      strictReply(reply.put("/api/prompts/{key}", 422, { detail: [{ loc: ["body"], msg: "bad", type: "value_error" }] }), {
+        params: { path: { key: "writing.continuation" } },
+        body: { content: "# Umgestimmt\n{{tail}}", novel_id: null },
+      }),
+    );
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
     expect(face.textContent).toContain(catalogText(de, "prompts.errors.generic"));
     const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
     expect(textarea.value).toBe("# Umgestimmt\n{{tail}}");
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
   });
 
   it("a syntax refusal renders the place sentence with the engine's line", async () => {
@@ -704,7 +735,11 @@ describe("the reset", () => {
   });
 
   it("the global tier's reset is the override delete", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/prompts/{key}", 204, undefined), {
+        params: { path: { key: "writing.continuation" }, query: {} },
+      }),
+    );
     renderPage();
     const editor = await readyEditor();
     expect(within(editor).getByTestId("reset-button").textContent).toContain(catalogText(de, "prompts.editor.deleteOverride"));
@@ -713,6 +748,8 @@ describe("the reset", () => {
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       params: expect.objectContaining({ path: { key: "writing.continuation" }, query: {} }),
     })));
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("locks editing and navigation until reset lands the inherited baseline", async () => {
@@ -939,7 +976,11 @@ describe("the reset", () => {
       effective_content: "# Geschwister-Roman\n{{tail}}",
     });
     queryClient.setQueryData(["prompts", "detail", "writing.continuation", "novel-2"], sibling);
-    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/prompts/{key}", 204, undefined), {
+        params: { path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } },
+      }),
+    );
 
     renderPage();
     await readyEditor();
@@ -951,6 +992,8 @@ describe("the reset", () => {
     await waitFor(() => expect((screen.getByTestId("reset-button") as HTMLButtonElement).disabled).toBe(false));
 
     expect(queryClient.getQueryData(["prompts", "detail", "writing.continuation", "novel-2"])).toBe(sibling);
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("a successful save retires an earlier reset refusal", async () => {
@@ -1781,14 +1824,20 @@ describe("the revision history", () => {
 
   it("restores through the confirmation and lands the older text in the draft", async () => {
     revisionRows = historyRows();
-    api.POST.mockResolvedValue(
-      reply.post(
-        "/api/prompts/{key}/revisions/{revision_id}/restore",
-        200,
-        detail({
-          override: { scope: "global", content: TEXTS["rev-1"]! },
-          effective_content: TEXTS["rev-1"]!,
-        }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post(
+          "/api/prompts/{key}/revisions/{revision_id}/restore",
+          200,
+          detail({
+            override: { scope: "global", content: TEXTS["rev-1"]! },
+            effective_content: TEXTS["rev-1"]!,
+          }),
+        ),
+        {
+          params: { path: { key: "writing.continuation", revision_id: "rev-1" } },
+          body: undefined,
+        },
       ),
     );
     renderPage();
@@ -1935,10 +1984,16 @@ describe("the revision history", () => {
 
   it("keeps only the latest write's refusal: a landed restore clears a failed save's face", async () => {
     revisionRows = historyRows();
-    api.PUT.mockResolvedValue(
-      reply.put("/api/prompts/{key}", 422, {
-        detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" },
-      }),
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/prompts/{key}", 422, {
+          detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" },
+        }),
+        {
+          params: { path: { key: "writing.continuation" } },
+          body: { content: "{% if entities %}", novel_id: null },
+        },
+      ),
     );
     renderPage();
     const editor = await readyEditor();
@@ -1947,6 +2002,8 @@ describe("the revision history", () => {
     });
     fireEvent.click(within(editor).getByTestId("save-button"));
     expect(await screen.findByTestId("refusal-face")).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
 
     api.POST.mockResolvedValue(
       reply.post(
