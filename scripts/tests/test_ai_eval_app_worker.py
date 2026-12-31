@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from scripts.ai_eval import contract as c
 from scripts.ai_eval.adapters import app_worker
@@ -632,3 +633,72 @@ async def test_drop_still_refuses_unproven_ownership(presented: str) -> None:
         assert await app_worker._drop(database, prefix, marker, oid) is True  # pyright: ignore[reportPrivateUsage]
     finally:
         await _force_cleanup(database)
+
+
+class _SyntheticDBAPIError(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(f"synthetic {sqlstate}")
+        self.sqlstate = sqlstate
+
+
+def _dbapi_error(sqlstate: str) -> DBAPIError:
+    return DBAPIError("synthetic", {}, _SyntheticDBAPIError(sqlstate))
+
+
+@pytest.mark.parametrize(
+    ("statement", "sqlstate"),
+    [
+        ("SET ROLE", "42501"),
+        ("DROP DATABASE", "55006"),
+        ("DROP ROLE", "42501"),
+    ],
+)
+async def test_drop_propagates_non_race_dbapi_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    statement: str,
+    sqlstate: str,
+) -> None:
+    prefix, database, marker, oid = await _owned_database_fixture()
+    real_admin = app_worker._admin  # pyright: ignore[reportPrivateUsage]
+
+    async def fail_statement(executed: str) -> None:
+        if statement in executed:
+            raise _dbapi_error(sqlstate)
+
+    @asynccontextmanager
+    async def racing_admin(*, autocommit: bool = False) -> AsyncGenerator[Any]:
+        async with real_admin(autocommit=autocommit) as connection:
+            yield _ProxyConnection(connection, before_execute=fail_statement)
+
+    monkeypatch.setattr(app_worker, "_admin", racing_admin)
+    try:
+        with pytest.raises(DBAPIError) as caught:
+            await app_worker._drop(database, prefix, marker, oid)  # pyright: ignore[reportPrivateUsage]
+        assert getattr(caught.value.orig, "sqlstate", None) == sqlstate
+        async with real_admin(autocommit=True) as connection:
+            role_present = (
+                await connection.scalar(
+                    text("SELECT 1 FROM pg_roles WHERE rolname = :name"), {"name": database}
+                )
+                == 1
+            )
+            database_present = (
+                await connection.scalar(
+                    text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": database}
+                )
+                == 1
+            )
+        assert role_present
+        assert database_present is (statement != "DROP ROLE")
+    finally:
+        monkeypatch.setattr(app_worker, "_admin", real_admin)
+        await _force_cleanup(database)
+
+
+async def test_drop_is_idempotent_when_database_and_role_are_already_absent() -> None:
+    prefix = f"narrare_ai_eval_{token_hex(8)}"
+    database = f"{prefix}_{token_hex(8)}"
+    marker = app_worker._lease_marker(token_hex(16))  # pyright: ignore[reportPrivateUsage]
+    assert (
+        await app_worker._drop(database, prefix, marker, None) is True  # pyright: ignore[reportPrivateUsage]
+    )
