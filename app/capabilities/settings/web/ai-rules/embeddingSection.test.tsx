@@ -122,6 +122,13 @@ function scriptReads() {
 
 const posts = () => api.POST.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>;
 
+/** The status a write mock answered at `index`, asserting it returned (not threw). */
+async function returnedStatus(mock: typeof api.POST, index = 0): Promise<number> {
+  const result = mock.mock.results[index];
+  expect(result?.type).toBe("return");
+  return ((await result!.value) as { response: Response }).response.status;
+}
+
 /** Renders and waits for the section's body: the three reads answered,
  *  the loading line retired — the cards stand before any query runs. */
 async function renderSection() {
@@ -651,6 +658,7 @@ describe("the endpoint form — probe by value, create once", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/probe", { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } });
     releaseProbe();
     await screen.findByTestId("endpoint-probe-result");
+    expect(await returnedStatus(api.POST, 0)).toBe(200);
     fireEvent.click(submitDoor);
     const busySubmit = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
     expect((busySubmit as HTMLButtonElement).disabled).toBe(true);
@@ -659,6 +667,7 @@ describe("the endpoint form — probe by value, create once", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles", { body: { name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", api_key: "", model: "nomic-embed-text", dimensions: null } });
     releaseCreate();
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull());
+    expect(await returnedStatus(api.POST, 1)).toBe(201);
   });
 });
 
@@ -1276,6 +1285,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-catalog/{entry_id}/activate", { params: { path: { entry_id: "gemma-test" } }, body: { name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") } });
     release();
     await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the profile-row test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
@@ -1311,6 +1321,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}/test", { params: { path: { profile_id: "prof-1" } } });
     release();
     await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the profile-row activate door: idle word, xs rung; busy carries the catalogue activating word, spinner, aria-busy and disabled", async () => {
@@ -1346,6 +1357,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}", { params: { path: { profile_id: "prof-1" } }, body: { is_active: true } });
     release();
     await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+    expect(await returnedStatus(api.PATCH)).toBe(200);
   });
 
   it("the active-card test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
@@ -1381,6 +1393,7 @@ describe("the busy-label doors ride the shared Button at xs (issue #1425)", () =
     expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-profiles/{profile_id}/test", { params: { path: { profile_id: "prof-1" } } });
     release();
     await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+    expect(await returnedStatus(api.POST)).toBe(200);
   });
 
   it("the test doors keep the retest idle word after a failed check", async () => {
