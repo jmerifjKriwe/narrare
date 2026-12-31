@@ -3215,12 +3215,15 @@ describe("scene version restores", () => {
     answerVersionHistory();
     const decline = Promise.withResolvers<void>();
     const basePost = api.POST.getMockImplementation();
-    api.POST.mockImplementation(async (path, init) => {
+    const answer = reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    const strictRestore = strictReply(answer, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    api.POST.mockImplementation((path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      await decline.promise;
-      // The endpoint's declared not-found refusal (WritingErrorRead): no
-      // stored scene, so the face shows the plain restore-failed notice.
-      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      const delivered = strictRestore(path, init);
+      return decline.promise.then(() => delivered);
     });
 
     await renderWorkspace();
@@ -3236,16 +3239,27 @@ describe("scene version restores", () => {
     );
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
     expect(proseBox().textContent).toBe(before);
+    expect(api.POST).toHaveBeenCalledWith(restorePath, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(404);
   });
 
   it("keeps a refused restore's notice with its scene across scene switches", async () => {
     answerVersionHistory();
     const basePost = api.POST.getMockImplementation();
-    api.POST.mockImplementation(async (path, init) => {
+    const answer = reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    const strictRestore = strictReply(answer, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    api.POST.mockImplementation((path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      // The endpoint's declared not-found refusal (WritingErrorRead): no
-      // stored scene, so the face shows the plain restore-failed notice.
-      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      return Promise.resolve(strictRestore(path, init));
     });
 
     await renderWorkspace();
@@ -3275,17 +3289,29 @@ describe("scene version restores", () => {
     // The editor stays unlocked and the prose untouched.
     expect(proseBox().getAttribute("contenteditable")).toBe("true");
     expect(proseBox().textContent).toBe(before);
+    expect(api.POST).toHaveBeenCalledWith(restorePath, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(404);
   });
 
   it("records a mid-flight refusal under its own scene while the writer sits elsewhere", async () => {
     answerVersionHistory();
     const decline = Promise.withResolvers<void>();
     const basePost = api.POST.getMockImplementation();
-    api.POST.mockImplementation(async (path, init) => {
+    const answer = reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    const strictRestore = strictReply(answer, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    api.POST.mockImplementation((path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      await decline.promise;
-      // The refusal lands only after the writer has left the scene.
-      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      const delivered = strictRestore(path, init);
+      return decline.promise.then(() => delivered);
     });
 
     await renderWorkspace();
@@ -3312,6 +3338,14 @@ describe("scene version restores", () => {
       ),
     ).toBeTruthy();
     expect(proseBox().getAttribute("contenteditable")).toBe("true");
+    expect(api.POST).toHaveBeenCalledWith(restorePath, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+    expect(delivered).toBe(answer);
+    expect(delivered.response.status).toBe(404);
   });
 
   it("drops a superseded snapshot's late failure beside a newer restore", async () => {
