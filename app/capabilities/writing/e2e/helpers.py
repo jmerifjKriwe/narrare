@@ -8,8 +8,6 @@ real API, real Postgres, never a database insert.
 import time
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from app.kernel.db import testsupport
 from app.kernel.testing.fixtures import api_client as _client
 from app.kernel.testing.fixtures import (
@@ -22,10 +20,12 @@ from app.kernel.testing.seed import SETUP_ANSWERS as SETUP_ANSWERS
 from app.kernel.testing.seed import create_chapter as _create_chapter
 from app.kernel.testing.seed import create_novel as _create_novel
 from app.kernel.testing.seed import write_scene as _write_scene
-from app.kernel.testing.stack import API_URL, WEB_URL
+from app.kernel.testing.stack import WEB_URL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import httpx
 
 DATABASE = testsupport.test_database("narrare_v2_writing_e2e")
 
@@ -34,7 +34,7 @@ def _await_stored_body(scene_id: str, predicate: Callable[[str], bool], timeout:
     deadline = time.monotonic() + timeout
     body = ""
     while time.monotonic() < deadline:
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        with _client() as client:
             response = client.get(f"/api/writing/scenes/{scene_id}")
         response.raise_for_status()
         body = str(response.json()["body"])
