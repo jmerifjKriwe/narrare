@@ -47,7 +47,7 @@ import {
   usePassageSearch,
   useScenePassagesQuery,
 } from "./writingQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { novel } from "@shell/lib/test/fixtures";
 
 const api = apiMock();
@@ -152,11 +152,15 @@ describe("the shelf's invalidation family — the list and the aggregate move to
     novels.unmount();
 
     // A shelf write through the family's door: the archive PATCH succeeds.
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, archived_at: "2026-11-16T08:00:00Z" }),
+    api.PATCH.mockImplementation(
+      strictReply(
+        reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, archived_at: "2026-11-16T08:00:00Z" }),
+        { params: { path: { novel_id: NOVEL_ID } } },
+      ),
     );
     const archive = renderHook(() => useArchiveNovel(), { wrapper });
     await archive.result.current.mutateAsync({ novelId: NOVEL_ID, archived: true });
+    expect(api.PATCH.mock.calls[0]?.[1]).toEqual({ params: { path: { novel_id: NOVEL_ID } }, body: { archived_at: expect.any(String) } });
 
     // The banner's aggregate is asked again — a chapter write moves it the
     // same way, through the same door (the workspace wave's save hook).
@@ -174,7 +178,7 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
   }
 
   it("the dock's door throws the enriched refusal — a cached 409 is the mismatch, never an outage", async () => {
-    api.POST.mockResolvedValue(mismatch());
+    api.POST.mockImplementation(strictReply(mismatch(), { body: { query: "Echo", limit: 5 } }));
     const dock = renderHook(() => usePassageSearch("Echo"), { wrapper });
 
     await waitFor(() => expect(dock.result.current.isError).toBe(true));
@@ -184,6 +188,7 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
     expect((dock.result.current.error as ApiError).code).toBe("embedding-mismatch");
     expect(isModelChange(dock.result.current.error)).toBe(true);
     expect((dock.result.current.error as { status?: number }).status).toBe(409);
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     // The failure is cached under the family key both doors read.
     expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.status).toBe("error");
 
@@ -215,8 +220,10 @@ describe("useDeleteNovel — the local purge boundary", () => {
   }
 
   it("a confirmed delete purges this book's drafts only once the server confirms it is gone", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/novels/{novel_id}", 204, undefined), {
+        params: { path: { novel_id: NOVEL_ID } },
+      }),
     );
     api.GET.mockResolvedValue(reply.get(novelUrl, 404, { detail: "novel not found" }));
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
@@ -226,8 +233,10 @@ describe("useDeleteNovel — the local purge boundary", () => {
   });
 
   it("a book that exists again retires the cleanup task without purging", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/novels/{novel_id}", 204, undefined), {
+        params: { path: { novel_id: NOVEL_ID } },
+      }),
     );
     api.GET.mockResolvedValue(reply.get(novelUrl, 200, NOVEL));
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
@@ -240,8 +249,10 @@ describe("useDeleteNovel — the local purge boundary", () => {
   });
 
   it("a network failure keeps the task for retry; a later 404 purges", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/novels/{novel_id}", 204, undefined), {
+        params: { path: { novel_id: NOVEL_ID } },
+      }),
     );
     api.GET.mockRejectedValueOnce(new Error("offline"));
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
@@ -256,8 +267,10 @@ describe("useDeleteNovel — the local purge boundary", () => {
   });
 
   it("a 5xx answer cannot tell: the task stays for retry without purging", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/writing/novels/{novel_id}", 204, undefined),
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/writing/novels/{novel_id}", 204, undefined), {
+        params: { path: { novel_id: NOVEL_ID } },
+      }),
     );
     api.GET.mockResolvedValue(reply.get(novelUrl, 500, undefined));
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
@@ -268,13 +281,17 @@ describe("useDeleteNovel — the local purge boundary", () => {
   });
 
   it("a refused delete purges nothing — a refusal never fences local copies", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/writing/novels/{novel_id}", 404, {
-        detail: "the book is not there",
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/writing/novels/{novel_id}", 404, {
+          detail: "the book is not there",
+        }),
+        { params: { path: { novel_id: NOVEL_ID } } },
+      ),
     );
     const deletion = renderHook(() => useDeleteNovel(), { wrapper });
     await expect(deletion.result.current.mutateAsync(NOVEL_ID)).rejects.toThrow("404");
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(404);
     expect(draftsStore.purgeBookDrafts).not.toHaveBeenCalled();
   });
 });

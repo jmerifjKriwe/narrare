@@ -356,10 +356,15 @@ jobs:
   #           `success`; on any other event, anything but `skipped` or
   #           `success`. Its skip on a push or dispatch is the second
   #           owed skip, beside e2e-suites' skip when nothing was owed.
+  #   red   — `sonar` ended anything but `success`, unless its own `if`
+  #           skipped it (a release PR, a Dependabot-authored PR or a fork
+  #           PR) or the change was docs-only: the quality gate is judged
+  #           here now, not advisory.
   #   green — a docs-only pull request: `lint-types` ran only its docs gate
   #           and succeeded, every heavy job (`tests`, `frontend`, `build`,
   #           `video-check`, `workflow-lint`, `dependency-review`,
-  #           `e2e-suites`) is skipped, and the handoff named no capability.
+  #           `e2e-suites`, `sonar`) is skipped, and the handoff named no
+  #           capability.
   #           Any of those that ran, a skipped `lint-types`, or a non-empty
   #           capability list reddens this job.
   # `always()`: the hole this closes is a skipped job — a failed `needs`
@@ -369,7 +374,7 @@ jobs:
   # and `release-gates-required`, and this job is the PR/push half.
   ci-required:
     name: ci-required
-    needs: [changes, lint-types, tests, frontend, build, video-check, workflow-lint, dependency-review, e2e-suites]
+    needs: [changes, lint-types, tests, frontend, build, video-check, workflow-lint, dependency-review, e2e-suites, sonar]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -392,6 +397,11 @@ jobs:
           # whether its result is owed or legitimately skipped.
           EVENT: ${{ github.event_name }}
           DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+          # Sonar's result is judged here. The author and fork fields mirror
+          # the `sonar` job's own `if`, the only cases where its skip is owed.
+          SONAR: ${{ needs.sonar.result }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_FORK: ${{ github.event.pull_request.head.repo.fork }}
         run: |
           red=""
           note() { red="${red:+$red; }$1"; return 0; }
@@ -429,10 +439,10 @@ jobs:
           # A docs-only pull request skips the heavy jobs by design: the lint
           # job still runs, but only its docs gate, so the static checks are
           # green while `tests`, `frontend`, `build`, `video-check`,
-          # `workflow-lint`, `dependency-review` and the e2e matrix are
-          # skipped. Each of those skips is owed; anything that ran instead,
-          # a skipped lint job, or a capability the handoff should not have
-          # named is a broken handoff and reddens this job.
+          # `workflow-lint`, `dependency-review`, the e2e matrix and
+          # `sonar` are skipped. Each of those skips is owed; anything that ran
+          # instead, a skipped lint job, or a capability the handoff should
+          # not have named is a broken handoff and reddens this job.
           if [ "$DOCS_ONLY" = true ]; then
             if [ "$LINT_TYPES" != success ]; then
               echo "::error::lint-types ended $LINT_TYPES; docs-only owes the static checks"
@@ -491,6 +501,24 @@ jobs:
             echo "::error::dependency-review ended $DEPENDENCY_REVIEW; only a pull request runs it, so only success or skipped is legitimate"
             note "dependency-review=$DEPENDENCY_REVIEW"
           fi
+          # The Sonar quality gate is blocking and judged here. The scan is
+          # owed except where the `sonar` job's own `if` skips it — a release
+          # PR, a Dependabot-authored PR or a fork PR — and docs-only passes
+          # above. Any result other than success, `skipped` included, is red:
+          # there is no other legitimate skip.
+          if [ "$DOCS_ONLY" != true ] &&
+            [ "$RELEASE_PR" != true ] &&
+            [ "$PR_AUTHOR" != 'dependabot[bot]' ] &&
+            [ "$PR_FORK" != true ] &&
+            [ "$SONAR" != success ]; then
+            if [ "$SONAR" = skipped ]; then
+              echo "::error::sonar ended skipped; the scan is red when owed, including when a needed job failed or was skipped"
+              note "sonar=$SONAR (skipped is red unless its if skips it)"
+            else
+              echo "::error::sonar ended $SONAR; the quality gate must pass"
+              note "sonar=$SONAR"
+            fi
+          fi
           if [ -n "$red" ]; then
             echo "::error::ci-required red; not at success: $red"
             exit 1
@@ -536,9 +564,8 @@ jobs:
           retention-days: 1
 
   # SonarCloud analysis: single scan combining backend, frontend and video coverage.
-  # Advisory by design (ADR-104): this job is deliberately not in
-  # `ci-required`'s needs, so a failed quality gate never blocks a merge on
-  # its own — `ci-required` is the merge gate.
+  # The quality gate is blocking: `sonar.qualitygate.wait=true` makes this
+  # job fail on a red gate, and `ci-required` judges this job's result.
   # Runs on pull requests, pushes and manual dispatches — never on the
   # release PR, on a pull request authored by Dependabot, or on a pull
   # request whose head is a fork: GitHub withholds repository Actions secrets

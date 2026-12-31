@@ -39,7 +39,7 @@ import { structures } from "@shell/lib/generated/structures";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { useSaveChapterScenes } from "./planningQuery";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 import { novel } from "@shell/lib/test/fixtures";
 
@@ -2264,7 +2264,16 @@ describe("the scene save's 409 guard", () => {
       );
       // The malformed body is the subject: reply builds the typed 409
       // answer, then its error is replaced by the proxy's non-object body.
-      api.PUT.mockResolvedValueOnce({ ...reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 409, { detail: "the chapter changed since it was read" }), error: body });
+      const refusal = reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 409, {
+        detail: "the chapter changed since it was read",
+      });
+      (refusal as { error: unknown }).error = body;
+      api.PUT.mockImplementationOnce(
+        strictReply(refusal, {
+          params: { path: { novel_id: NOVEL_ID, chapter_id: "c2" } },
+          body: { scenes: [], expected_version: "2026-11-19T10:00:00Z" },
+        }),
+      );
 
       const error: unknown = await result.current
         .mutateAsync({ chapterId: "c2", scenes: [], expectedVersion: "2026-11-19T10:00:00Z" })
@@ -2274,6 +2283,7 @@ describe("the scene save's 409 guard", () => {
       // its HTTP status and detail instead of dying as a TypeError.
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).status).toBe(409);
+      expect(api.PUT.mock.results.at(-1)?.type).toBe("return"); expect((api.PUT.mock.results.at(-1)!.value as { response: Response }).response.status).toBe(409);
     }
   });
 });
