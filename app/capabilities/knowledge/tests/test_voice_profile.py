@@ -6,11 +6,15 @@ subject-kind fields never cross (narrative fields on a character -> 400,
 non-character entities refused -> 400, D9), meta sent by the client never
 changes (origin stays user), two characters in one novel both save (the
 author partial indexes carry their subject predicate, review B1), a
-second novel's character never cross-reads, and list fields normalise
-(trim, drop blanks, dedupe keep-first).
+second novel's character never cross-reads, a second signed-in user
+sees another user's profile as absent (404, no existence oracle) and cannot
+read or change it, and list fields normalise (trim, drop blanks, dedupe
+keep-first).
 """
 
 import asyncio
+from collections.abc import Generator  # noqa: TC003 -- contextmanager annotation evaluates at import
+from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,15 +24,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.main import app
+from app.capabilities.knowledge.errors import NotFoundError
 from app.capabilities.knowledge.schemas import EntityUpdate, VoiceProfileUpdate
 from app.capabilities.knowledge.service import KnowledgeService
-from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Entity, Novel
+from app.kernel.auth import LOCAL_USER_ID, current_user_id
+from app.kernel.contracts.models import Entity, Novel, Series
 from app.kernel.contracts.voice_profile import VoiceProfile, VoiceProfileRepository
 from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider
 
 pytestmark = pytest.mark.timeout(60)
+
+OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 
 def _client() -> AsyncClient:
@@ -36,13 +44,17 @@ def _client() -> AsyncClient:
 
 
 async def _character(
-    novel_title: str = "Die Stimme", name: str = "Mira", type_: str = "character"
+    novel_title: str = "Die Stimme",
+    name: str = "Mira",
+    type_: str = "character",
+    *,
+    user_id: UUID = LOCAL_USER_ID,
 ) -> Entity:
     async with Session() as session:
-        novel = Novel(user_id=LOCAL_USER_ID, title=novel_title)
+        novel = Novel(user_id=user_id, title=novel_title)
         session.add(novel)
         await session.flush()
-        entity = Entity(user_id=LOCAL_USER_ID, novel_id=novel.id, name=name, type=type_, content="")
+        entity = Entity(user_id=user_id, novel_id=novel.id, name=name, type=type_, content="")
         session.add(entity)
         await session.commit()
         return entity
@@ -66,6 +78,20 @@ async def _two_characters_one_novel() -> tuple[Entity, Entity]:
 
 def _path(entity_id: UUID) -> str:
     return f"/api/knowledge/entities/{entity_id}/voice-profile"
+
+
+@contextmanager
+def _acting_as(user_id: UUID) -> Generator[None]:
+    """Route requests as another signed-in user for the block's duration."""
+    previous = app.dependency_overrides.get(current_user_id)
+    app.dependency_overrides[current_user_id] = lambda: user_id
+    try:
+        yield
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(current_user_id, None)
+        else:
+            app.dependency_overrides[current_user_id] = previous
 
 
 async def test_get_answers_404_until_a_row_exists() -> None:
@@ -183,6 +209,192 @@ async def test_a_second_novel_character_does_not_cross_read() -> None:
         assert patched.status_code == 200, patched.text
         other = await client.get(_path(second.id))
         assert other.status_code == 404
+
+
+async def test_a_second_user_sees_a_foreign_voice_profile_as_absent() -> None:
+    mira = await _character(novel_title="Buch A", name="Mira")
+    ort = await _character(novel_title="Buch A", name="Kavic, Ort", type_="location")
+    unvoiced = await _character(novel_title="Buch A", name="Ohne Stimme")
+    await seed_user(OTHER_USER)
+
+    async with _client() as client:
+        saved = await client.patch(
+            _path(mira.id),
+            json={"want": "Heim", "diction": "knapp", "catchphrases": ["Hör zu."]},
+        )
+        assert saved.status_code == 200, saved.text
+        before = saved.json()
+
+        unknown = uuid4()
+        with _acting_as(OTHER_USER):
+            # Another user's existing entity and an unknown id answer the same
+            # 404 body: no existence oracle, not even for a non-character.
+            foreign_get = await client.get(_path(mira.id))
+            unknown_get = await client.get(_path(unknown))
+            assert foreign_get.status_code == 404
+            assert unknown_get.status_code == 404
+            assert foreign_get.json() == unknown_get.json() == {"detail": "entity not found"}
+
+            foreign_patch = await client.patch(_path(mira.id), json={"want": "Fremd"})
+            foreign_clear = await client.patch(_path(mira.id), json={"want": None})
+            unknown_patch = await client.patch(_path(unknown), json={"want": "Fremd"})
+            assert foreign_patch.status_code == 404
+            assert foreign_clear.status_code == 404
+            assert unknown_patch.status_code == 404
+            assert foreign_patch.json() == unknown_patch.json() == {"detail": "entity not found"}
+
+            location_get = await client.get(_path(ort.id))
+            location_patch = await client.patch(_path(ort.id), json={"want": "Ruhe"})
+            assert location_get.status_code == location_patch.status_code == 404
+            assert location_get.json() == location_patch.json() == {"detail": "entity not found"}
+
+            # A foreign entity without a profile cannot be given one either.
+            unvoiced_get = await client.get(_path(unvoiced.id))
+            unvoiced_patch = await client.patch(_path(unvoiced.id), json={"want": "Fremd"})
+            assert unvoiced_get.status_code == unvoiced_patch.status_code == 404
+            assert unvoiced_get.json() == unvoiced_patch.json() == {"detail": "entity not found"}
+
+            # The voice-profile seam declares no DELETE route, so the router's
+            # method check answers 405; the entity's two destructive doors
+            # refuse the foreign caller as absent too.
+            assert (await client.delete(_path(mira.id))).status_code == 405
+            retyped = await client.patch(
+                f"/api/knowledge/entities/{mira.id}", json={"type": "location"}
+            )
+            assert retyped.status_code == 404
+            assert (await client.delete(f"/api/knowledge/entities/{mira.id}")).status_code == 404
+
+        unchanged = await client.get(_path(mira.id))
+        assert unchanged.status_code == 200, unchanged.text
+        assert unchanged.json() == before
+        assert (await client.get(_path(unvoiced.id))).status_code == 404
+
+    async with Session() as session:
+        rows = (
+            await session.scalars(
+                select(VoiceProfile).where(VoiceProfile.entity_id.in_([mira.id, unvoiced.id]))
+            )
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].entity_id == mira.id
+        assert rows[0].user_id == LOCAL_USER_ID
+        assert rows[0].want == "Heim"
+        assert rows[0].diction == "knapp"
+        assert rows[0].catchphrases == ["Hör zu."]
+
+
+async def test_a_second_users_voice_profile_never_crosses_to_the_local_user() -> None:
+    await seed_user(OTHER_USER)
+    theirs = await _character(user_id=OTHER_USER, novel_title="Fremdes Buch", name="Fremde Mira")
+
+    async with _client() as client:
+        with _acting_as(OTHER_USER):
+            created = await client.patch(
+                _path(theirs.id), json={"want": "Fremdes Heim", "diction": "fremd"}
+            )
+            assert created.status_code == 200, created.text
+            before = created.json()
+
+        unknown = uuid4()
+        local_get = await client.get(_path(theirs.id))
+        local_patch = await client.patch(_path(theirs.id), json={"want": "Übernommen"})
+        local_unknown = await client.get(_path(unknown))
+        assert local_get.status_code == 404
+        assert local_patch.status_code == 404
+        assert local_get.json() == local_patch.json() == local_unknown.json()
+        assert (await client.delete(_path(theirs.id))).status_code == 405
+        assert (await client.delete(f"/api/knowledge/entities/{theirs.id}")).status_code == 404
+
+        with _acting_as(OTHER_USER):
+            still_there = await client.get(_path(theirs.id))
+            assert still_there.status_code == 200, still_there.text
+            assert still_there.json() == before
+
+    async with Session() as session:
+        row = await session.scalar(select(VoiceProfile).where(VoiceProfile.entity_id == theirs.id))
+        assert row is not None
+        assert row.user_id == OTHER_USER
+        assert row.want == "Fremdes Heim"
+        assert row.diction == "fremd"
+
+
+async def test_a_second_user_cannot_read_or_change_a_canon_characters_voice_profile() -> None:
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Kanonserie")
+        session.add(series)
+        await session.flush()
+        canon = Entity(
+            user_id=LOCAL_USER_ID,
+            series_id=series.id,
+            name="Kanon-Mira",
+            type="character",
+            content="",
+        )
+        session.add(canon)
+        await session.commit()
+        canon_id = canon.id
+
+    async with _client() as client:
+        created = await client.patch(_path(canon_id), json={"want": "Kanonisch"})
+        assert created.status_code == 200, created.text
+        assert created.json()["novel_id"] is None
+        before = created.json()
+
+        with _acting_as(OTHER_USER):
+            foreign_get = await client.get(_path(canon_id))
+            foreign_patch = await client.patch(_path(canon_id), json={"want": "Fremd"})
+            assert foreign_get.status_code == 404
+            assert foreign_patch.status_code == 404
+            assert foreign_get.json() == foreign_patch.json() == {"detail": "entity not found"}
+            assert (await client.delete(_path(canon_id))).status_code == 405
+
+        after = await client.get(_path(canon_id))
+        assert after.status_code == 200, after.text
+        assert after.json() == before
+
+
+async def test_voice_profile_service_and_repository_scope_by_user() -> None:
+    mira = await _character(novel_title="Buch A", name="Mira")
+    await seed_user(OTHER_USER)
+    async with _client() as client:
+        created = await client.patch(_path(mira.id), json={"want": "Heim"})
+        assert created.status_code == 200, created.text
+
+    async with Session() as session:
+        repository = VoiceProfileRepository(session, OTHER_USER)
+        assert await repository.by_entity(mira.id) is None
+        await repository.move_character_profiles([mira.id], None)
+        # Read back in the same transaction before rolling back: an unscoped
+        # UPDATE would have moved A's row to novel_id NULL right now.
+        after_move = (
+            await session.execute(
+                text("SELECT user_id, novel_id, want FROM voice_profiles WHERE entity_id = :id"),
+                {"id": mira.id},
+            )
+        ).one()
+        assert after_move.user_id == LOCAL_USER_ID
+        assert after_move.novel_id == mira.novel_id
+        assert after_move.want == "Heim"
+        await session.rollback()
+
+        service = KnowledgeService(session, OTHER_USER, None)
+        with pytest.raises(NotFoundError, match="entity not found"):
+            await service.get_voice_profile(mira.id)
+        with pytest.raises(NotFoundError, match="entity not found"):
+            await service.upsert_voice_profile(mira.id, VoiceProfileUpdate(want="Fremd"))
+        await session.rollback()
+
+    async with Session() as session:
+        row = await session.scalar(select(VoiceProfile).where(VoiceProfile.entity_id == mira.id))
+        assert row is not None
+        assert row.user_id == LOCAL_USER_ID
+        assert row.novel_id == mira.novel_id
+        assert row.want == "Heim"
+    async with _client() as client:
+        fetched = await client.get(_path(mira.id))
+        assert fetched.status_code == 200
+        assert fetched.json()["want"] == "Heim"
 
 
 async def test_list_fields_are_normalised() -> None:

@@ -328,6 +328,102 @@ async def test_reimport_same_archive_is_already_current(a_user: None) -> None:
     assert (await _novel_row(novel_id)).updated_at == novel_before
 
 
+async def test_duplicate_entity_id_is_refused_without_touching_stock(a_user: None) -> None:
+    """Two entity files claiming one stock id refuse the whole archive at
+    parse — no row is revised, no timestamp moves, nothing is created."""
+    novel_id = await _seed_novel()
+    before = {
+        entity.id: (
+            entity.name,
+            entity.content,
+            tuple(entity.aliases),
+            tuple(entity.tags),
+            entity.updated_at,
+        )
+        for entity in await _entities(novel_id)
+    }
+    novel_before = (await _novel_row(novel_id)).updated_at
+    _, files = await _export(novel_id)
+    archive = parse_archive(ArchiveTree(files))
+    mira = next(entity for entity in archive.entities if entity.name == "Mira")
+    newer = datetime.now(UTC) + timedelta(days=1)
+    mira.body = "Von der ersten Datei.\n"
+    mira.updated = newer
+    archive.entities.append(
+        EntityFile(
+            name="Zweite Mira",
+            type="character",
+            aliases=[],
+            tags=[],
+            body="Von der zweiten Datei.\n",
+            id=mira.id,
+            updated=newer,
+        )
+    )
+
+    with pytest.raises(ArchiveError) as raised:
+        await _import(ArchiveTree(serialize_archive(archive)), novel_id)
+
+    assert raised.value.path == "kb/zweite-mira.md"
+    assert "duplicate entity 'id'" in raised.value.reason
+    assert str(mira.id) in raised.value.reason
+    assert "kb/mira.md" in raised.value.reason
+    after = {
+        entity.id: (
+            entity.name,
+            entity.content,
+            tuple(entity.aliases),
+            tuple(entity.tags),
+            entity.updated_at,
+        )
+        for entity in await _entities(novel_id)
+    }
+    assert after == before
+    assert (await _novel_row(novel_id)).updated_at == novel_before
+
+
+async def test_duplicate_chapter_id_is_refused_without_touching_stock(a_user: None) -> None:
+    """Two chapter files claiming one stock id refuse the whole archive at
+    parse — the chapter's title, prose and timestamp stay byte-unchanged."""
+    novel_id = await _seed_novel()
+    chapters_before = await _chapters(novel_id)
+    prose_before = await _prose(novel_id)
+    novel_before = (await _novel_row(novel_id)).updated_at
+    _, files = await _export(novel_id)
+    archive = parse_archive(ArchiveTree(files))
+    ankunft = archive.chapters[0]
+    newer = datetime.now(UTC) + timedelta(days=1)
+    ankunft.title = "Ankunft Geändert"
+    ankunft.body = "Von der ersten Datei.\n"
+    ankunft.updated = newer
+    archive.chapters.append(
+        ChapterFile(
+            title="Ankunft Zweit",
+            position=99,
+            body="Von der zweiten Datei.\n",
+            id=ankunft.id,
+            updated=newer,
+        )
+    )
+
+    with pytest.raises(ArchiveError) as raised:
+        await _import(ArchiveTree(serialize_archive(archive)), novel_id)
+
+    assert raised.value.path == "chapters/99-ankunft-zweit.md"
+    assert "duplicate chapter 'id'" in raised.value.reason
+    assert str(ankunft.id) in raised.value.reason
+    assert "chapters/00-ankunft-geandert.md" in raised.value.reason
+    assert [
+        (chapter.id, chapter.title, chapter.position, chapter.updated_at)
+        for chapter in await _chapters(novel_id)
+    ] == [
+        (chapter.id, chapter.title, chapter.position, chapter.updated_at)
+        for chapter in chapters_before
+    ]
+    assert await _prose(novel_id) == prose_before
+    assert (await _novel_row(novel_id)).updated_at == novel_before
+
+
 async def test_merge_with_writes_moves_the_novel_timestamp(a_user: None) -> None:
     """A merge that writes leaves the novel the most recently touched one.
 

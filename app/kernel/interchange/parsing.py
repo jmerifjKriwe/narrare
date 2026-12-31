@@ -198,6 +198,29 @@ def _fm_str_list(frontmatter: dict[str, Any], key: str, relpath: str) -> list[st
     return items
 
 
+def _check_unique_id(
+    seen: dict[UUID, str], identifier: UUID | None, relpath: str, kind: str
+) -> None:
+    """Refuse a non-null id another file of the same kind already claimed.
+
+    Chapter and entity ids are match keys against separate stock tables, so
+    the two kinds keep separate id spaces; within one kind two files naming
+    one id would fold onto the same stock row (last write wins, or a revision
+    counted twice). A duplicate is an ambiguous archive, refused at parse
+    before any merge can touch a standing row. Id-less files never collide:
+    a bare hand-written archive may carry as many of them as it likes.
+    """
+    if identifier is None:
+        return
+    first = seen.get(identifier)
+    if first is not None:
+        raise ArchiveError(
+            relpath,
+            f"duplicate {kind} 'id' {identifier} — already used by {first}",
+        )
+    seen[identifier] = relpath
+
+
 def parse_archive(tree: ArchiveTree) -> NovelArchive:
     """Read the abstract tree into a `NovelArchive`; malformed files refuse by name."""
     metadata = _read_metadata(tree)
@@ -265,8 +288,10 @@ def _parse_chapters(tree: ArchiveTree, metadata: dict[str, Any]) -> list[Chapter
     """
     indexed = _chapter_index(metadata)
     parsed: list[tuple[int, int, ChapterFile]] = []
+    seen_ids: dict[UUID, str] = {}
     for order, name in enumerate(tree.chapter_names()):
         chapter = _parse_chapter(tree, name, indexed, order + 1)
+        _check_unique_id(seen_ids, chapter.id, name, "chapter")
         parsed.append((chapter.position, order, chapter))
     parsed.sort(key=lambda item: (item[0], item[1]))
     return [item[2] for item in parsed]
@@ -335,6 +360,7 @@ def _parse_chapter(
 def _parse_entities(tree: ArchiveTree) -> list[EntityFile]:
     """Every `kb/*.md`, in sorted file-name order."""
     entities: list[EntityFile] = []
+    seen_ids: dict[UUID, str] = {}
     for name in tree.kb_names():
         text = _decode(tree.read_bytes(name), name)
         frontmatter, body = _split_frontmatter(text, name)
@@ -351,18 +377,18 @@ def _parse_entities(tree: ArchiveTree) -> list[EntityFile]:
             _check_non_blank(entity_type, name, "type")
         effective_name = entity_name if entity_name is not None else _deslug(_stem(name))
         _check_length(effective_name, name, "name", _MAX_LENGTHS["name"])
-        entities.append(
-            EntityFile(
-                name=effective_name,
-                type=entity_type if entity_type is not None else "generic",
-                aliases=_fm_str_list(frontmatter, "aliases", name),
-                tags=_fm_str_list(frontmatter, "tags", name),
-                body=body,
-                id=_fm_uuid(frontmatter, "id", name),
-                updated=_fm_datetime(frontmatter, "updated", name),
-                file=name,
-            )
+        entity = EntityFile(
+            name=effective_name,
+            type=entity_type if entity_type is not None else "generic",
+            aliases=_fm_str_list(frontmatter, "aliases", name),
+            tags=_fm_str_list(frontmatter, "tags", name),
+            body=body,
+            id=_fm_uuid(frontmatter, "id", name),
+            updated=_fm_datetime(frontmatter, "updated", name),
+            file=name,
         )
+        _check_unique_id(seen_ids, entity.id, name, "entity")
+        entities.append(entity)
     return entities
 
 
