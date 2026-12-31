@@ -930,12 +930,7 @@ describe("the reset", () => {
     expect(freshDetailReads).toBe(1);
 
     // Save now carries the inherited baseline, never the deleted override.
-    api.PUT.mockImplementation(
-      strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), {
-        params: { path: { key: "writing.continuation" } },
-        body: { content: INHERITED, novel_id: null },
-      }),
-    );
+    api.PUT.mockImplementation(strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), { params: { path: { key: "writing.continuation" } }, body: { content: INHERITED, novel_id: null } }));
     fireEvent.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       body: { content: INHERITED, novel_id: null },
@@ -994,12 +989,7 @@ describe("the reset", () => {
     await waitFor(() => expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(INHERITED));
     expect(novelDetailReads).toBe(2);
 
-    api.PUT.mockImplementation(
-      strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), {
-        params: { path: { key: "writing.continuation" } },
-        body: { content: INHERITED, novel_id: "novel-1" },
-      }),
-    );
+    api.PUT.mockImplementation(strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), { params: { path: { key: "writing.continuation" } }, body: { content: INHERITED, novel_id: "novel-1" } }));
     fireEvent.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       body: { content: INHERITED, novel_id: "novel-1" },
@@ -1085,12 +1075,16 @@ describe("the reset", () => {
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(within(editor).getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT).toHaveBeenNthCalledWith(1, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" } }, body: { content: SAVED, novel_id: null } });
 
     // Reset stays available while Save is in flight. This newer mutation
     // must keep its observer when the older Save lands first.
     fireEvent.click(within(editor).getByTestId("reset-button"));
     fireEvent.click(within(editor).getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(api.DELETE).toHaveBeenNthCalledWith(1, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" }, query: {} } });
 
     saved.resolve(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
@@ -1127,6 +1121,8 @@ describe("the reset", () => {
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(screen.getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT).toHaveBeenNthCalledWith(1, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" } }, body: { content: SAVED, novel_id: null } });
 
     // Save captured the old error state. A newer reset replaces it with a
     // pending mutation before Save lands; completion must read the latest
@@ -1134,6 +1130,8 @@ describe("the reset", () => {
     fireEvent.click(screen.getByTestId("reset-button"));
     fireEvent.click(screen.getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
+    expect(api.DELETE.mock.results[1]?.type).toBe("return");
+    expect(api.DELETE).toHaveBeenNthCalledWith(2, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" }, query: {} } });
 
     saved.resolve(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: SAVED }, effective_content: SAVED })));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
@@ -1158,10 +1156,14 @@ describe("the reset", () => {
     fireEvent.change(textarea, { target: { value: SAVED } });
     fireEvent.click(within(editor).getByTestId("save-button"));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT).toHaveBeenNthCalledWith(1, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" } }, body: { content: SAVED, novel_id: null } });
 
     fireEvent.click(within(editor).getByTestId("reset-button"));
     fireEvent.click(within(editor).getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(api.DELETE).toHaveBeenNthCalledWith(1, "/api/prompts/{key}", { params: { path: { key: "writing.continuation" }, query: {} } });
 
     // The newer reset settles as an error before the older Save lands. Save
     // completion must not retire a reset operation that began after it.
