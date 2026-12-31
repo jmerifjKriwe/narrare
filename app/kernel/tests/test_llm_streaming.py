@@ -30,6 +30,8 @@ from app.kernel.llm.contract import (
 )
 from app.kernel.llm.streaming import (
     DONE_FRAME,
+    EVENTS_HEADER,
+    FinalizingStreamingResponse,
     answer_events,
     attempt_budget,
     error_events,
@@ -317,3 +319,25 @@ def test_event_names_counts_frames_not_substrings() -> None:
     """A delta that echoes the marker is still a data frame, not a failure."""
     body = 'data: {"delta": "event: error"}\n\nevent: error\ndata: {"code": "unknown"}\n\n'
     assert event_names(body) == ["message", "error"]
+
+
+def test_the_response_names_its_event_version() -> None:
+    # Like every route: the response takes framed text, not provider events.
+    frames = answer_events(streamed(Delta("Ä"), DONE), log="version probe")
+    response = FinalizingStreamingResponse(
+        frames, media_type="text/event-stream", headers={"x-route": "kept"}
+    )
+    assert response.headers[EVENTS_HEADER] == "1"
+    assert response.headers["x-route"] == "kept"
+
+
+async def test_version_one_frames_are_byte_identical() -> None:
+    body = "".join(
+        [
+            frame
+            async for frame in answer_events(streamed(Delta("Ä"), Usage(1, 2), DONE), log="test")
+        ]
+    )
+    # json.dumps escapes the non-ASCII letter, so the frame carries the escape.
+    assert body == 'data: {"delta": "\\u00c4"}\n\n' + DONE_FRAME
+    assert event_names(body) == ["message", "done"]

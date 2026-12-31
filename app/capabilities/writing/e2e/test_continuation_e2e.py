@@ -132,6 +132,7 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-narrare-events"] == "1"
     assert response.headers["cache-control"] == "no-cache"
     deltas = _deltas(response.text)
     assert len(deltas) > 1  # framed per chunk, not one data frame
