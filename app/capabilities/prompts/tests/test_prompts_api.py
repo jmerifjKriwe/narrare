@@ -1184,6 +1184,10 @@ async def test_editor_reads_resolve_the_series_tier_per_key_for_an_opted_out_vol
     knowledge key reads its series override (list mark, detail scope,
     diff content, preview render) while the gated continuation key
     reads straight past the series tier on all four."""
+    from app.capabilities.prompts.e2e import helpers
+    from app.kernel.testing import fixtures
+
+    assert helpers.set_theme is fixtures.set_theme
     series_id = await _series()
     async with Session() as session:
         volume = Novel(

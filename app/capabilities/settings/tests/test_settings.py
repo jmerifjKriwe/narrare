@@ -718,6 +718,10 @@ async def test_a_user_who_never_chose_a_theme_follows_the_system() -> None:
 
 
 async def test_a_chosen_theme_is_stored_on_the_user_row() -> None:
+    from app.capabilities.settings.e2e import helpers
+    from app.kernel.testing import fixtures
+
+    assert helpers.set_theme is fixtures.set_theme
     async with _client() as client:
         written = await client.patch("/api/settings/theme", json={"theme": "dark"})
         assert written.status_code == 200

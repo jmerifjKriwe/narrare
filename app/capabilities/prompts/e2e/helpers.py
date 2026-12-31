@@ -18,6 +18,7 @@ from app.kernel.db import testsupport
 from app.kernel.testing.fixtures import api_client as _client
 from app.kernel.testing.fixtures import complete_setup as complete_setup
 from app.kernel.testing.fixtures import delete_novel as delete_novel
+from app.kernel.testing.fixtures import set_theme as set_theme
 from app.kernel.testing.seed import create_chapter as _create_chapter
 from app.kernel.testing.seed import create_novel as _create_novel
 from app.kernel.testing.seed import write_scene as _write_scene
@@ -71,13 +72,6 @@ def create_model(
     assert response.status_code == 201, response.text
     model: dict[str, Any] = response.json()
     return str(model["id"])
-
-
-def set_theme(theme: str | None) -> None:
-    """The settings row's theme — the shell adopts it at boot (dark face)."""
-    with _client() as client:
-        response = client.patch("/api/settings/theme", json={"theme": theme})
-    response.raise_for_status()
 
 
 def save_override(key: str, content: str, novel_id: str | None = None) -> httpx.Response:

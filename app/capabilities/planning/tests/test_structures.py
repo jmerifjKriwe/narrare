@@ -57,5 +57,9 @@ def test_suggestion_bounds_land_in_first_and_last_stage(structure_id: str) -> No
 
 
 def test_unknown_structure_is_refused_by_name() -> None:
+    from app.capabilities.planning.e2e import helpers
+    from app.kernel.testing import fixtures
+
+    assert helpers.set_theme is fixtures.set_theme
     with pytest.raises(UnknownStructureError, match="unknown structure"):
         require_structure("three-moods")
