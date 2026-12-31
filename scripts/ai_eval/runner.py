@@ -82,6 +82,14 @@ def _count(value: int) -> int:
 class IsolationError(RuntimeError):
     """The offline proof crossed a forbidden runtime boundary."""
 
+    def __init__(self, code: str | None = None, *, diagnostics: str | None = None) -> None:
+        if code is None:
+            super().__init__()
+            self.diagnostics: str | None = None
+        else:
+            super().__init__(code)
+            self.diagnostics = diagnostics
+
 
 class CallBudget:
     """One outstanding reservation at a time; missing evidence never earns a refund."""

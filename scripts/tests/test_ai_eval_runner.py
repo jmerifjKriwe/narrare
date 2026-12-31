@@ -589,6 +589,23 @@ def test_the_core_imports_nothing_from_app():
                 assert all(a.name.split(".")[0] != "app" for a in node.names)
 
 
+def test_isolation_error_preserves_code_and_diagnostics_arguments() -> None:
+    omitted = runner.IsolationError()
+    assert omitted.args == ()
+    assert str(omitted) == ""
+    assert omitted.diagnostics is None
+
+    plain = runner.IsolationError("worker_exited")
+    assert plain.args == ("worker_exited",)
+    assert str(plain) == "worker_exited"
+    assert plain.diagnostics is None
+
+    coded = runner.IsolationError("worker_failed", diagnostics="worker exit code: 1")
+    assert coded.args == ("worker_failed",)
+    assert str(coded) == "worker_failed"
+    assert coded.diagnostics == "worker exit code: 1"
+
+
 async def test_filename_uses_the_run_variant_and_never_overwrites(tree: Path, tmp_path: Path):
     record = await execute(dataset(tree), FakeAdapter("empty"))
     path = runner.write_record(record, tmp_path)
