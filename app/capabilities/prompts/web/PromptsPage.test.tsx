@@ -36,7 +36,7 @@ import type { Catalog } from "@shell/lib/generated/catalogs";
 import { formatDate } from "@shell/lib/format";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { novel } from "@shell/lib/test/fixtures";
 
@@ -533,7 +533,19 @@ describe("the save gate's refusal family", () => {
   }
 
   it("saves the draft to the editor's scope and flips the page to the saved face", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 200, detail({ override: { scope: "global", content: "# Umgestimmt\n{{tail}}" } })));
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put(
+          "/api/prompts/{key}",
+          200,
+          detail({ override: { scope: "global", content: "# Umgestimmt\n{{tail}}" } }),
+        ),
+        {
+          params: { path: { key: "writing.continuation" } },
+          body: { content: "# Umgestimmt\n{{tail}}", novel_id: null },
+        },
+      ),
+    );
     renderPage();
     await saveDraft();
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
@@ -610,7 +622,17 @@ describe("the save gate's refusal family", () => {
     ["dynamic-include", "Dynamisches Include"],
     ["novel-scope", "Scope-Regel"],
   ])("the %s refusal carries its exact copy family", async (reason, label) => {
-    api.PUT.mockResolvedValue(reply.put("/api/prompts/{key}", 422, { detail: { reason, detail: "die ehrliche Detail-Sentence des Backends" } }));
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/prompts/{key}", 422, {
+          detail: { reason, detail: "die ehrliche Detail-Sentence des Backends" },
+        }),
+        {
+          params: { path: { key: "writing.continuation" } },
+          body: { content: "# Umgestimmt\n{{tail}}", novel_id: null },
+        },
+      ),
+    );
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
@@ -658,7 +680,11 @@ describe("the save gate's refusal family", () => {
 
 describe("the reset", () => {
   it("asks once, then deletes the novel override and re-asks the family", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/prompts/{key}", 204, undefined), {
+        params: { path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } },
+      }),
+    );
     renderPage();
     await readyEditor();
     const select = screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement;
@@ -672,6 +698,8 @@ describe("the reset", () => {
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
       params: expect.objectContaining({ path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } }),
     })));
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
     await waitFor(() => expect(api.GET).toHaveBeenCalledWith("/api/prompts", expect.anything()));
   });
 
