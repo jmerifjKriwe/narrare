@@ -238,13 +238,21 @@ describe("EditEntityDialog", () => {
   });
 
   it("busy holds every close path; Escape and the scrim wait", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.busy") })).toBeTruthy());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     // Escape does not close while busy — and says why instead of going
     // silent (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
@@ -252,8 +260,10 @@ describe("EditEntityDialog", () => {
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     // The cross is unavailable while busy.
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 
   it("the dirty rule: Escape closes pristine, holds while edits stand; focus returns to the opener", () => {
@@ -789,17 +799,27 @@ describe("MergeDialog — source → target, the confirm family", () => {
   });
 
   it("Escape cancels unless busy", async () => {
-    let resolve: (value: ReturnType<typeof reply.post<"/api/knowledge/entities/{entity_id}/merge", 200>>) => void = () => {};
-    api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictMerge = strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA), {
+      params: { path: { entity_id: "e1" } },
+      body: { target_id: "e2" },
+    });
+    let resolveMerge: () => void = () => {};
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictMerge(path, init);
+      return new Promise((resolve) => { resolveMerge = () => resolve(answer); });
+    });
     mount(harnessMerge);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }));
     await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeBusy") })).toBeTruthy());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    resolve(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
+    resolveMerge();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_id: "e2" });
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -1104,20 +1124,30 @@ describe("Task 3 pins: the shared-Dialog face contract (panel, heading, cross, b
   });
 
   it("busy face: the save label swaps to the busy word, cancel and cross are held", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
     mount(Harness);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(busySave.textContent?.trim()).toBe(catalogText(de, "knowledge.crud.busy"));
     expect((busySave as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -1129,8 +1159,15 @@ describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at th
   // GoalSetter rides sm. Labels and gating are unchanged (pinned above
   // and in the family suites); only the door face is the shared one.
   it("form pair: cancel secondary, save primary busy-labelled, both h-8", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
     mount(Harness);
     openDialog();
@@ -1147,10 +1184,13 @@ describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at th
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(save);
     const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(busySave.getAttribute("aria-busy")).toBe("true");
     expect(busySave.querySelector(".animate-spin")).not.toBeNull();
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 
   it("confirm pair: safe answer primary, destructive answer destructive, both h-8, consequence title kept", () => {
