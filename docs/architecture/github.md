@@ -187,8 +187,10 @@ Three named, deliberate shapes a reader should not "fix":
 
 ## `ci-required` and `release-gates-required` — the required-check aggregators
 
-The ruleset requires `ci-required` and `release-gates-required`, with
-Sonar judged inside `ci-required`, so moving a gate between workflows edits
+The ruleset currently still requires `ci-required`, `release-gates-required`
+and the `SonarCloud Code Analysis` App check; a pending ruleset update will
+drop the App check and leave `ci-required` and `release-gates-required`,
+with Sonar judged inside `ci-required`, so moving a gate between workflows edits
 the ruleset once and then stays put. `ci-required`
 covers the PR/push/dispatch work; a release PR still owes the dependency
 review there, while every other heavy gate is a skip and the release gates
@@ -254,7 +256,7 @@ exits 2; an unknown changed file path still fails open to every suite.
 
 | Element | State |
 | --- | --- |
-| Required status checks | `ci-required` and `release-gates-required`, strict (branches must be up to date). The required Sonar signal is the `sonar` job judged by `ci-required`; the former `SonarCloud Code Analysis` App check was removed on 2026-12-31 because it never reports on docs-only PRs |
+| Required status checks | `ci-required`, `release-gates-required` and `SonarCloud Code Analysis` (added 2026-12-21), strict (branches must be up to date). A pending ruleset update (2026-12-31) will drop the App check because it never reports on docs-only PRs and leave the required Sonar signal as the `sonar` job judged by `ci-required`; until it lands, the App check remains required and PRs it skips still need the admin bypass |
 | Merge methods | `merge` only — squash and rebase are off |
 | `pull_request` | 0 approvals (1 until 2026-12-20); `require_last_push_approval: false` (true until 2026-12-21); `dismiss_stale_reviews_on_push: true`; `require_extra_approval_for_unattributed_changes: true`; review-thread resolution required |
 | `copilot_code_review`, `code_quality` | kept |
@@ -271,11 +273,12 @@ an ordinary PR merge on the required checks and the review-thread
 resolution instead; stale dismissal closes the rewrite-plus-stale-approval gap
 if a second developer ever arrives, so a force-push invalidates earlier
 approvals rather than carrying them past the gates. An owner edit on
-2026-12-21 then turned `require_last_push_approval` off; on 2026-12-31 the
-`SonarCloud Code Analysis` App check was removed, leaving `ci-required` and
-`release-gates-required` as the required checks with Sonar judged inside
-`ci-required`; `require_extra_approval_for_unattributed_changes` stays as
-it was.
+2026-12-21 then turned `require_last_push_approval` off; a ruleset update
+scheduled for 2026-12-31 will remove the `SonarCloud Code Analysis` App
+check, leaving `ci-required` and `release-gates-required` as the required
+checks with Sonar judged inside `ci-required` — until it lands, the App check
+remains required and PRs it skips still need the admin bypass;
+`require_extra_approval_for_unattributed_changes` stays as it was.
 
 ## Repository settings
 
