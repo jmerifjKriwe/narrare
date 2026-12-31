@@ -3196,8 +3196,10 @@ describe("scene version restores", () => {
     expect(proseBox().getAttribute("contenteditable")).toBe("false");
 
     await selectScene(S12);
-    expect(proseBox().textContent).toBe("Restored Alpha.");
-    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    await waitFor(() => {
+      expect(proseBox().textContent).toBe("Restored Alpha.");
+      expect(proseBox().getAttribute("contenteditable")).toBe("true");
+    });
     await selectScene(S11);
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
     await act(async () => restores.get(S11.id)!({
