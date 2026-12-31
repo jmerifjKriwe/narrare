@@ -587,7 +587,9 @@ async def test_the_terminal_frame_is_yielded_only_after_the_booking_committed(
     """
 
     class _FailingAfterDelta(_ScriptedProvider):
-        async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
             yield Delta(text="part ")
             raise RuntimeError("provider died mid-stream")
 
