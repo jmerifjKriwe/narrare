@@ -36,7 +36,7 @@ import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, useSettings, useSettingsQuery, useTheme } from "./query";
 import { adoptServerTheme, localThemeRevision } from "./theme";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
-import { apiMock, reply } from "./test/api";
+import { apiMock, reply, strictReply } from "./test/api";
 import { catalogText, de, merged, preloadCatalogs } from "./test/catalogs";
 import { settings } from "./test/fixtures";
 import { FOCUS } from "../ui/card";
@@ -527,14 +527,19 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     applyLocale("de");
     render(<LanguageChip />);
 
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }), { body: { locale: "en" } }),
+    );
     fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
     const menu = await screen.findByRole("menu");
     fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
 
     await waitFor(() => expect(activeLocale()).toBe("de"));
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     expect(screen.getByRole("button", { name: /Sprache/ }).textContent).toContain("DE (Deutsch)");
     expect(localStorage.getItem("narrare.locale.preSetup")).toBeNull();
   });
@@ -1609,9 +1614,9 @@ describe("the mirror after a post-setup write", () => {
     setUp = true;
     applyLocale("de");
     storePreSetupLocale("fr");
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 422, {
-      detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
-    }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }), { body: { locale: "en" } }),
+    );
     render(
       <QueryClientProvider client={queryClient}>
         <LanguageSwitcher variant="welcome" />
@@ -1620,6 +1625,11 @@ describe("the mirror after a post-setup write", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await waitFor(() => expect(activeLocale()).toBe("de"));
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(422);
     expect(readPreSetupLocale()).toBe("fr");
   });
 
