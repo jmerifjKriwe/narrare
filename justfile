@@ -128,7 +128,7 @@ embed-eval *args:
 ai-eval *args:
     uv run python -m scripts.ai_eval "$@"
 
-# First-attempt CI job flake rate by suite/shard from recent workflow runs (advisory, not a gate).
+# First-attempt CI job failure rate per job from recent workflow runs (advisory, not a gate).
 [positional-arguments]
 [group("Tests")]
 flake-report *args:

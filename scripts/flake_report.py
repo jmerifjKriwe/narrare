@@ -1,22 +1,35 @@
-"""Measure first-attempt CI job flake rates from recent workflow runs.
+"""Measure first-attempt CI job failure rates from recent workflow runs.
 
 The flake baseline (scripts/flake_baseline.py) freezes workarounds already in
-the tree. This report answers the second question: is the first-attempt flake
-rate actually sinking? A rerun hides a flake behind a green final check, so
-each sampled run is inspected at attempt 1 and, for first-attempt failures,
-across later attempts as needed. Jobs are classified by name (the check name
-GitHub reports, e.g. `tests / tests (1)` or
+the tree. This report answers the second question: how often does a job fail
+on its first attempt? A rerun can hide a failure behind a green final check,
+so each sampled run is inspected at attempt 1 and, for first-attempt
+failures, across later attempts as needed. Jobs are classified by name (the
+check name GitHub reports, e.g. `tests / tests (1)` or
 `e2e-suites (writing, 1, 4) / e2e`):
 
 - first-attempt-pass — attempt 1 succeeded;
 - first-attempt-fail-recovered — attempt 1 failed and the job's LATEST
-  available result across later attempts (2..final) is `success` (a rerun hid
-  the failure, so it is NOT counted as a pass);
+  available result across later attempts (2..final) is `success` (a rerun
+  resolved the failure, so it is NOT counted as a pass);
 - first-attempt-fail-final — attempt 1 failed and its latest available later
   result is not `success` (including an intermediate `cancelled`/`skipped`
-  conclusion) or the job never reappears in any later attempt;
+  conclusion) or the job never reappears in any later attempt. This is a
+  persistent failure, NOT a proven flake: it can be a real product, test or
+  contract failure, and job-level data cannot tell the two apart;
 - excluded — attempt 1 was cancelled or skipped (these never enter the
   denominator; counts are shown separately).
+
+Aggregate/mirror jobs are not test jobs and are excluded from classification
+entirely: `AGGREGATE_JOBS` names the ruleset aggregators
+(`ci-required`, `release-gates-required`) and the nightly result collector
+(`nightly-result`), whose conclusions only repeat the jobs in their `needs`.
+A failed test job makes the aggregator fail in the same attempt and pass
+again after a rerun, which would double-count one failure and invent a rate
+for a job that runs no checks. They are filtered out of every attempt source
+before duplicate-name validation and bucket counting, and are never counted
+as `excluded`. Domain jobs such as `tests / merge-coverage`, `sonar` or
+`lint-types` run real checks and stay in.
 
 Latest-available semantics: for each job, the result at the highest-numbered
 later attempt in which that job appears wins. A partial (failed-jobs-only)
@@ -24,10 +37,14 @@ rerun can omit a job that already succeeded, so an attempt-2 success absent
 from attempt 3 stays `recovered`; a full rerun that includes the job again
 and fails it supersedes that success and yields `fail-final`.
 
-Per job the denominator is `attempts = pass + recovered + fail-final` and the
-first-attempt flake rate is `(recovered + fail-final) / attempts`. v1 is
-job-level granularity: the Actions jobs API has no per-test results, which
-would require downloading and parsing job logs.
+Per job the denominator is `attempts = pass + recovered + fail-final`. The
+honest headline is the first-attempt failure rate,
+`(recovered + fail_final) / attempts`, which deliberately includes
+persistent failures and is not a flake rate. The recovered rate,
+`recovered / attempts`, isolates the failures a rerun resolved; there is no
+"confirmed flake" rate because job-level results cannot prove a failure was
+flaky. v1 is job-level granularity: the Actions jobs API has no per-test
+results, which would require downloading and parsing job logs.
 
 REST recipe (gh api, read-only):
 - workflow runs list: `repos/{owner}/{repo}/actions/workflows/<workflow>/runs`;
@@ -105,6 +122,15 @@ OUTCOME_EXCLUDED = "excluded"
 
 EXCLUDED_CONCLUSIONS = frozenset({"cancelled", "skipped"})
 
+# Jobs that only mirror the conclusions of other jobs through `needs` rather
+# than running a check of their own. Excluded from the report altogether: a
+# failed job makes its aggregator fail in the same attempt and pass again
+# after a rerun, so counting them would double-count one failure and invent a
+# flake rate for a job that never runs tests. `ci-required` and
+# `release-gates-required` are the ruleset's two required checks;
+# `nightly-result` collects the nightly gate results.
+AGGREGATE_JOBS = frozenset({"ci-required", "release-gates-required", "nightly-result"})
+
 
 class ReportError(Exception):
     """The flake report could not read or interpret CI data."""
@@ -165,11 +191,11 @@ class RunError:
     message: str
 
 
-def _flake_rate(failures: int, attempts: int) -> float | None:
-    """The failure rate, or None when there were no attempts to measure."""
+def _rate(count: int, attempts: int) -> float | None:
+    """A count per attempt (failure or recovered), or None when attempts are zero."""
     if attempts == 0:
         return None
-    return failures / attempts
+    return count / attempts
 
 
 @dataclass(frozen=True)
@@ -186,8 +212,12 @@ class JobStats:
         return self.first_attempt_fail_recovered + self.first_attempt_fail_final
 
     @property
-    def first_attempt_flake_rate(self) -> float | None:
-        return _flake_rate(self.first_attempt_failures, self.attempts)
+    def first_attempt_failure_rate(self) -> float | None:
+        return _rate(self.first_attempt_failures, self.attempts)
+
+    @property
+    def first_attempt_recovered_rate(self) -> float | None:
+        return _rate(self.first_attempt_fail_recovered, self.attempts)
 
 
 @dataclass(frozen=True)
@@ -218,8 +248,12 @@ class ReportTotals:
         return self.first_attempt_fail_recovered + self.first_attempt_fail_final
 
     @property
-    def first_attempt_flake_rate(self) -> float | None:
-        return _flake_rate(self.first_attempt_failures, self.attempts)
+    def first_attempt_failure_rate(self) -> float | None:
+        return _rate(self.first_attempt_failures, self.attempts)
+
+    @property
+    def first_attempt_recovered_rate(self) -> float | None:
+        return _rate(self.first_attempt_fail_recovered, self.attempts)
 
 
 def report_totals(report: FlakeReport) -> ReportTotals:
@@ -296,6 +330,15 @@ def parse_job_attempt(raw: object) -> JobAttempt:
     )
 
 
+def is_aggregate_job(name: str) -> bool:
+    """Whether a job only mirrors other jobs' results and is not measured."""
+    return name.strip() in AGGREGATE_JOBS
+
+
+def _without_aggregate_jobs(jobs: Sequence[JobAttempt]) -> list[JobAttempt]:
+    return [job for job in jobs if not is_aggregate_job(job.name)]
+
+
 def _is_first_attempt_failure(conclusion: str) -> bool:
     normalized = conclusion.strip().lower()
     return normalized != "success" and normalized not in EXCLUDED_CONCLUSIONS
@@ -340,11 +383,13 @@ def classify_attempt(
     by name would otherwise be order-dependent. Jobs that exist only in later
     attempts have no first attempt to measure and are ignored.
     """
-    first_by_name = _unique_job_names(first_jobs, "attempt 1")
+    first_by_name = _unique_job_names(_without_aggregate_jobs(first_jobs), "attempt 1")
     latest_by_name: dict[str, str] = {}
     for attempt_number, jobs in enumerate(intermediate_attempts, start=2):
-        latest_by_name.update(_unique_job_names(jobs, f"attempt {attempt_number}"))
-    latest_by_name.update(_unique_job_names(final_jobs, "final attempt"))
+        latest_by_name.update(
+            _unique_job_names(_without_aggregate_jobs(jobs), f"attempt {attempt_number}")
+        )
+    latest_by_name.update(_unique_job_names(_without_aggregate_jobs(final_jobs), "final attempt"))
     return tuple(
         classify_job(name, conclusion, latest_by_name.get(name))
         for name, conclusion in first_by_name.items()
@@ -367,6 +412,8 @@ def aggregate(
     skipped_jobs = 0
     for evaluation in evaluations:
         for result in evaluation.results:
+            if is_aggregate_job(result.name):
+                continue
             bucket = counts.setdefault(result.name, _JobCounts())
             if result.outcome == OUTCOME_PASS:
                 bucket.first_attempt_pass += 1
@@ -562,8 +609,8 @@ def evaluate_run(
         intermediate_attempts: list[list[JobAttempt]] = []
     else:
         final_jobs = fetch_attempt_jobs(repo, run_id, final_attempt, call)
-        first_by_name = _unique_job_names(first_jobs, "attempt 1")
-        final_by_name = _unique_job_names(final_jobs, "final attempt")
+        first_by_name = _unique_job_names(_without_aggregate_jobs(first_jobs), "attempt 1")
+        final_by_name = _unique_job_names(_without_aggregate_jobs(final_jobs), "final attempt")
         needs_intermediates = any(
             _is_first_attempt_failure(conclusion) and name not in final_by_name
             for name, conclusion in first_by_name.items()
@@ -691,7 +738,8 @@ def report_payload(report: FlakeReport) -> dict[str, object]:
             "first_attempt_fail_recovered": total.first_attempt_fail_recovered,
             "first_attempt_fail_final": total.first_attempt_fail_final,
             "first_attempt_failures": total.first_attempt_failures,
-            "first_attempt_flake_rate": total.first_attempt_flake_rate,
+            "first_attempt_failure_rate": total.first_attempt_failure_rate,
+            "first_attempt_recovered_rate": total.first_attempt_recovered_rate,
             "excluded": total.excluded,
         },
         "jobs": [
@@ -702,7 +750,8 @@ def report_payload(report: FlakeReport) -> dict[str, object]:
                 "first_attempt_fail_recovered": job.first_attempt_fail_recovered,
                 "first_attempt_fail_final": job.first_attempt_fail_final,
                 "first_attempt_failures": job.first_attempt_failures,
-                "first_attempt_flake_rate": job.first_attempt_flake_rate,
+                "first_attempt_failure_rate": job.first_attempt_failure_rate,
+                "first_attempt_recovered_rate": job.first_attempt_recovered_rate,
                 "excluded": job.excluded,
             }
             for job in report.jobs
@@ -711,16 +760,16 @@ def report_payload(report: FlakeReport) -> dict[str, object]:
     }
 
 
-def _format_rate(failures: int, attempts: int) -> str:
+def _format_rate(count: int, attempts: int) -> str:
     if attempts == 0:
         return "n/a"
-    return f"{failures / attempts * 100:.2f}%"
+    return f"{count / attempts * 100:.2f}%"
 
 
 def format_report(report: FlakeReport) -> str:
     """Render the human-readable report table."""
     lines = [
-        f"CI first-attempt job flake report — {report.repo} ({report.workflow})",
+        f"CI first-attempt job failure report — {report.repo} ({report.workflow})",
         "",
         (
             f"Runs: {report.runs_analyzed} analyzed (requested {report.runs_requested}); "
@@ -736,9 +785,9 @@ def format_report(report: FlakeReport) -> str:
                 "",
                 (
                     "| Job | Attempts | Pass | Recovered | Fail-final | Excluded | "
-                    "First-attempt flake rate |"
+                    "Recovered rate | First-attempt failure rate |"
                 ),
-                "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         for job in report.jobs:
@@ -746,6 +795,7 @@ def format_report(report: FlakeReport) -> str:
                 f"| {job.name} | {job.attempts} | {job.first_attempt_pass} | "
                 f"{job.first_attempt_fail_recovered} | {job.first_attempt_fail_final} | "
                 f"{job.excluded} | "
+                f"{_format_rate(job.first_attempt_fail_recovered, job.attempts)} | "
                 f"{_format_rate(job.first_attempt_failures, job.attempts)} |"
             )
         total = report_totals(report)
@@ -753,6 +803,7 @@ def format_report(report: FlakeReport) -> str:
             f"| **total** | {total.attempts} | {total.first_attempt_pass} | "
             f"{total.first_attempt_fail_recovered} | {total.first_attempt_fail_final} | "
             f"{total.excluded} | "
+            f"{_format_rate(total.first_attempt_fail_recovered, total.attempts)} | "
             f"{_format_rate(total.first_attempt_failures, total.attempts)} |"
         )
     else:
@@ -766,7 +817,7 @@ def format_report(report: FlakeReport) -> str:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="flake_report.py",
-        description="Measure first-attempt CI job flake rates from recent workflow runs.",
+        description=("Measure first-attempt CI job failure rates from recent workflow runs."),
     )
     parser.add_argument(
         "--repo",
