@@ -35,7 +35,7 @@ import type { Hit, KnowledgeDocument } from "@shell/lib/api/client";
 import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { SourcesPage } from "./SourcesPage";
@@ -300,14 +300,14 @@ describe("the upload fires the real multipart", () => {
   });
 
   it("the busy face holds the door while the ask is in flight", async () => {
-    let resolveUpload: (value: ReturnType<typeof reply.post<"/api/knowledge/documents", 201>>) => void = () => {};
-    api.POST.mockImplementation((path: string) => {
-      if (path === "/api/knowledge/documents") {
-        return new Promise((resolve) => {
-          resolveUpload = resolve;
-        });
-      }
-      return basePost(path);
+    const uploadAnswer = reply.post("/api/knowledge/documents", 201, docRow({ id: "d4", title: "Neue Quelle.txt" }));
+    const strictUpload = strictReply(uploadAnswer, {});
+    let resolveUpload: () => void = () => {};
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const delivered = strictUpload(path, init);
+      return new Promise((resolve) => {
+        resolveUpload = () => resolve(delivered);
+      });
     });
     await renderSources();
     await screen.findAllByTestId("sources-document");
@@ -316,8 +316,12 @@ describe("the upload fires the real multipart", () => {
     await waitFor(() => expect(door.getAttribute("aria-busy")).toBe("true"));
     expect((door as HTMLButtonElement).disabled).toBe(true);
     expect(door.textContent).toContain(catalogText(de, "knowledge.sources.uploadBusy"));
-    resolveUpload(reply.post("/api/knowledge/documents", 201, docRow({ id: "d4", title: "Neue Quelle.txt" })));
+    resolveUpload();
     await waitFor(() => expect((screen.getByTestId("sources-upload") as HTMLButtonElement).disabled).toBe(false));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof uploadAnswer>);
+    expect(delivered).toBe(uploadAnswer);
+    expect(delivered.response.status).toBe(201);
   });
 
   it("an oversized file is refused before the wire — no POST, the limit named", async () => {
@@ -508,7 +512,10 @@ describe("the delete confirms in the destructive family and refetches", () => {
   });
 
   it("a refused delete names the error inside the dialog and keeps it open", async () => {
-    api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 500, undefined)));
+    const answer = reply.delete("/api/knowledge/documents/{document_id}", 500, undefined);
+    api.DELETE.mockImplementation(
+      strictReply(answer, { params: { path: { document_id: SURVEY.id } } }),
+    );
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
@@ -518,6 +525,10 @@ describe("the delete confirms in the destructive family and refetches", () => {
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getAllByTestId("sources-document")).toHaveLength(3);
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(api.DELETE.mock.results[0]?.value).toBe(answer);
+    const delivered = api.DELETE.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(500);
   });
 
   it("a FAILED delete still refetches the archive — the family settles first, a 404 means the row is already gone", async () => {
@@ -540,6 +551,10 @@ describe("the delete confirms in the destructive family and refetches", () => {
 
 describe("the semantic search round-trips the real query", () => {
   it("the submit POSTs the real query and renders the hits' rank, title and excerpt", async () => {
+    const answer = reply.post("/api/knowledge/search", 200, hits);
+    api.POST.mockImplementation(
+      strictReply(answer, { body: { query: "seismische Echos", limit: 5 } }),
+    );
     await renderSources();
     await screen.findAllByTestId("sources-document");
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "seismische Echos" } });
@@ -557,6 +572,10 @@ describe("the semantic search round-trips the real query", () => {
     expect(within(cards[1]!).getByText(H2.document_title)).toBeTruthy();
     // The count is the real number, in the locale's own plural.
     expect(screen.getByTestId("sources-hit-count").textContent).toContain("2 Treffer gefunden");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    const delivered = api.POST.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(200);
   });
 
   it("the hits carry no invented score, percentage or chunk/page meta", async () => {
@@ -822,12 +841,8 @@ describe("the mismatch alert counts the stale corpus", () => {
       docRow({ id: "d2", title: "Zweites.md", stale: true }),
     ];
     profileState(2, 2);
-    api.POST.mockImplementation((path: string) => {
-      if (path === "/api/knowledge/reembed") {
-        return Promise.resolve(reply.post("/api/knowledge/reembed", 202, { job_id: "j-9" }));
-      }
-      return basePost(path);
-    });
+    const answer = reply.post("/api/knowledge/reembed", 202, { job_id: "j-9" });
+    api.POST.mockImplementation(strictReply(answer, {}));
     await renderSources();
     await screen.findByTestId("sources-reembed-alert");
     const documentsReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length;
@@ -842,6 +857,10 @@ describe("the mismatch alert counts the stale corpus", () => {
     // ride the rows' stale flags, the search answers from the passages.
     await waitFor(() => expect(documentsReads()).toBeGreaterThan(listBefore));
     await waitFor(() => expect(stateReads()).toBeGreaterThan(stateBefore));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(api.POST.mock.results[0]?.value).toBe(answer);
+    const delivered = api.POST.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(202);
   });
 
   it("a refused reembed names the wire's own refusal, not an outage", async () => {

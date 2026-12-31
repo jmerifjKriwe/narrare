@@ -90,7 +90,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { takeNovelDeletedElsewhere } from "./writingQuery";
 import { rootRoute } from "@shell/routes/__root";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 import { catalogText, de, en } from "@shell/lib/test/catalogs";
 
@@ -908,7 +908,13 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save raises the guard on a switch — Bleiben stays, Verwerfen goes", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { scene_id: S12.id } },
+        body: { expected_version: S12.body_version },
+      }),
+    );
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
@@ -917,6 +923,10 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.workspace.guard.title"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PUT.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(500);
 
     // Bleiben stays on the same scene, the failed body intact.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
@@ -933,7 +943,13 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   });
 
   it("a failed save blocks a route leave — the resolver holds navigation until the answer", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { scene_id: S12.id } },
+        body: { expected_version: S12.body_version },
+      }),
+    );
     const router = await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
@@ -944,6 +960,10 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     void router.navigate({ to: "/" });
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}`);
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PUT.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(500);
 
     // Bleiben resets the leave — still on the workspace.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
@@ -1557,7 +1577,13 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   }, 15000);
 
   it("the leave guard is part of the editor's overlay state (#1012)", async () => {
-    api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
+    const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
+    api.PUT.mockImplementation(
+      strictReply(answer, {
+        params: { path: { scene_id: S12.id } },
+        body: { expected_version: S12.body_version },
+      }),
+    );
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
@@ -1565,6 +1591,10 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(api.PUT.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PUT.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(500);
     // The page names the guard to the editor's keyboard contract; the
     // ghost's capture listener reads exactly this flag.
     await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
@@ -2172,12 +2202,15 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
   }, 15000);
 
   it("a settings save rides the novel PATCH and the shelf family refetches", async () => {
-    api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
-      if (path === "/api/writing/novels/{novel_id}") {
-        novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, { ...NOVEL, ...(init?.body ?? {}) });
-        return reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, ...(init?.body ?? {}) });
-      }
-      throw new Error(`unexpected PATCH: ${path}`);
+    const answer = reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, title: "Dead Signal II" });
+    const strictPatch = strictReply(answer, {
+      params: { path: { novel_id: NOVEL_ID } },
+      body: { title: "Dead Signal II" },
+    });
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const delivered = strictPatch(path, init);
+      novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, { ...NOVEL, title: "Dead Signal II" });
+      return delivered;
     });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2190,10 +2223,17 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     // The dialog closes; the refetched row speaks the new title.
     await waitFor(() => expect(screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeNull());
     expect((await screen.findAllByText("Dead Signal II")).length).toBeGreaterThan(0);
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PATCH.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(200);
   }, 15000);
 
   it("the ring's setter opens the daily goal dialog — the save rides the settings PATCH", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 })));
+    const answer = reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 }));
+    api.PATCH.mockImplementation(
+      strictReply(answer, { body: { locale: "de", daily_goal_words: 750 } }),
+    );
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     const ring = screen.getByTestId("explorer-ring");
@@ -2206,6 +2246,10 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(api.PATCH.mock.results[0]?.value).toBe(answer);
+    const delivered = api.PATCH.mock.results[0]?.value as { response: Response };
+    expect(delivered.response.status).toBe(200);
   }, 15000);
 
   it("the daily setter opens on the stored goal while the aggregate is pending", async () => {
@@ -3416,11 +3460,17 @@ describe("scene version restores", () => {
   it("lands a restore even when cancelling stale scene reads fails", async () => {
     answerVersionHistory();
     const basePost = api.POST.getMockImplementation();
+    const restored = { ...S12, body: "Restored under a failed cancel.", body_version: "restored-s12" };
+    const answer = reply.post(restorePath, 200, restored);
+    const strictRestore = strictReply(answer, {
+      params: { path: { scene_id: S12.id, version_id: "old-s12" } },
+      body: { expected_version: S12.body_version },
+    });
     api.POST.mockImplementation(async (path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      const restored = { ...S12, body: "Restored under a failed cancel.", body_version: "restored-s12" };
+      const delivered = strictRestore(path, init);
       liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
-      return reply.post(restorePath, 200, restored);
+      return delivered;
     });
     // The cancel is only belt to the restore's braces: the server already
     // restored, so its refusal must not turn the landing into a failure.
@@ -3443,6 +3493,10 @@ describe("scene version restores", () => {
         screen.queryByText(catalogText(de, "writing.versions.restoreFailed")),
       ).toBeNull();
       expect(cancel).toHaveBeenCalled();
+      expect(api.POST.mock.results[0]?.type).toBe("return");
+      const delivered = await (api.POST.mock.results[0]?.value as Promise<typeof answer>);
+      expect(delivered).toBe(answer);
+      expect(delivered.response.status).toBe(200);
     } finally {
       cancel.mockRestore();
     }
