@@ -18,7 +18,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Entity } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { EntityCreateDialog } from "./EntityCreateDialog";
@@ -296,7 +296,11 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("an HTTP failure without a coded detail speaks the catalog, not the raw message", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 500, undefined));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 500, undefined), {
+        body: { novel_id: NOVEL_ID, name: "Nevada-Trümmerfeld", type: "location" },
+      })(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -332,7 +336,25 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a coded refusal speaks the catalog and keeps the code chip", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 422, { detail: { code: "relation-target-invalid", detail: "relation row 0 names an entity outside the novel", row: 0 } }));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(
+        reply.post("/api/knowledge/entities", 422, {
+          detail: {
+            code: "relation-target-invalid",
+            detail: "relation row 0 names an entity outside the novel",
+            row: 0,
+          },
+        }),
+        {
+          body: {
+            novel_id: NOVEL_ID,
+            name: "Nevada-Trümmerfeld",
+            type: "location",
+            relations: [{ to_entity_id: "e3", relation_type: "located_in" }],
+          },
+        },
+      )(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -654,7 +676,26 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("save sends the locked type and the suggested parts", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Resonanz-Transponder LC-89", type: "object" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(
+        reply.post(
+          "/api/knowledge/entities",
+          201,
+          entityRow({ id: "e9", name: "Resonanz-Transponder LC-89", type: "object" }),
+        ),
+        {
+          body: {
+            novel_id: NOVEL_ID,
+            name: "Resonanz-Transponder LC-89",
+            type: "object",
+            aliases: ["LC-89", "Transponder"],
+            tags: ["Technologie", "Relikt"],
+            content: "Verschlossenes Prototyp-Subraumrelais.",
+            relations: [{ to_entity_id: "e3", relation_type: "related_to", note: "dort gefunden" }],
+          },
+        },
+      )(path, init),
+    );
     openInterview(INTERVIEW_PREFILL);
     expect(screen.getByTestId("entity-create-save").textContent).toContain(
       catalogText(de, "knowledge.create.save"),

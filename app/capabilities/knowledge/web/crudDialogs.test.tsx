@@ -174,7 +174,12 @@ describe("EditEntityDialog", () => {
   });
 
   it("save fires the real PATCH with the carried fields and closes on success", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, { ...MAYA, name: "Maya" }));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, { ...MAYA, name: "Maya" }), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Maya", type: "location", content: "Leitende Bio-Physikerin." },
+      }),
+    );
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
@@ -188,17 +193,29 @@ describe("EditEntityDialog", () => {
   });
 
   it("an empty description clears the body to null", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Dr. Maya Chen", type: "character", content: null },
+      }),
+    );
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.descriptionLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
-    await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(api.PATCH.mock.calls[0]![1].body.content).toBeNull();
   });
 
   it("a refusal keeps the answers and names the loss-free error with a retry", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+      }),
+    );
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
@@ -209,7 +226,12 @@ describe("EditEntityDialog", () => {
     expect((screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")) as HTMLInputElement).value).toBe("Maya");
     expect(screen.getByRole("dialog")).toBeTruthy();
     // The retry re-runs the very ask.
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+      }),
+    );
     fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.crud.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);

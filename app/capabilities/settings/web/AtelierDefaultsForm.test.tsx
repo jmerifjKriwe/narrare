@@ -21,7 +21,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
@@ -339,11 +339,17 @@ describe("the Atelier-Standard section", () => {
   });
 
   it("any other refusal wears the family's loss-free line", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 409, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings", 409, { detail: "refused" }), {
+        body: { locale: "de", ai_role: "archivar" },
+      }),
+    );
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.role.archivar.label")));
     fireEvent.click(saveButton());
     expect(await screen.findByText(catalogText(de, "settings.atelier.error"))).toBeTruthy();
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(radio(catalogText(de, "settings.atelier.role.archivar.label")).checked).toBe(true);
   });
 
@@ -352,9 +358,13 @@ describe("the Atelier-Standard section", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.PATCH.mockImplementationOnce(async () => {
+    const strict = strictReply(reply.patch("/api/settings", 200, settings()), {
+      body: { locale: "de", author_typology: "plotter" },
+    });
+    api.PATCH.mockImplementationOnce(async (path: string, init?: unknown) => {
+      const answer = strict(path, init);
       await gate;
-      return reply.patch("/api/settings", 200, settings());
+      return answer;
     });
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
@@ -395,9 +405,13 @@ describe("the Atelier-Standard section", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.PATCH.mockImplementationOnce(async () => {
+    const strict = strictReply(reply.patch("/api/settings", 200, settings()), {
+      body: { locale: "de", author_typology: "plotter" },
+    });
+    api.PATCH.mockImplementationOnce(async (path: string, init?: unknown) => {
+      const answer = strict(path, init);
       await gate;
-      return reply.patch("/api/settings", 200, settings());
+      return answer;
     });
     renderForm();
     fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));

@@ -26,7 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./timelineDialogs";
@@ -277,8 +277,16 @@ describe("CreateEventDialog", () => {
   });
 
   it("a refusal keeps the answers, names the error, and the retry re-fires the ask", async () => {
-    api.POST.mockResolvedValueOnce(
-      reply.post("/api/planning/novels/{novel_id}/timeline-events", 422, { detail: "unknown chapter id: x" }),
+    api.POST.mockImplementationOnce(
+      strictReply(
+        reply.post("/api/planning/novels/{novel_id}/timeline-events", 422, {
+          detail: "unknown chapter id: x",
+        }),
+        {
+          params: { path: { novel_id: NOVEL_ID } },
+          body: { title: "Neues Ereignis" },
+        },
+      ),
     );
     mount(harness((onClose) => (
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
@@ -288,6 +296,8 @@ describe("CreateEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "planning.crud.error"))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
     // The answers stay on the fields.
     expect((field(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value).toBe("Neues Ereignis");
 
@@ -389,6 +399,19 @@ describe("EditEventDialog", () => {
   });
 
   it("carries ONLY the dirtied fields — a cleared chapter and position ride as null", async () => {
+    api.PUT.mockImplementation(
+      strictReply(
+        reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT),
+        {
+          params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+          body: {
+            title: "Unglück auf Station 7 (überarbeitet)",
+            chapter_id: null,
+            position: null,
+          },
+        },
+      ),
+    );
     mount(harness((onClose) => (
       <EditEventDialog
         event={EVENT}
@@ -543,8 +566,15 @@ describe("DeleteEventDialog", () => {
   });
 
   it("a refusal keeps the confirm standing and names the error with a retry", async () => {
-    api.DELETE.mockResolvedValueOnce(
-      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 409, { detail: "setup required" }),
+    api.DELETE.mockImplementationOnce(
+      strictReply(
+        reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 409, {
+          detail: "setup required",
+        }),
+        {
+          params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } },
+        },
+      ),
     );
     mount(harness((onClose) => (
       <DeleteEventDialog
@@ -559,6 +589,8 @@ describe("DeleteEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "planning.crud.deleteError"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.retry") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
