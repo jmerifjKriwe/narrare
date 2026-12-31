@@ -33,6 +33,23 @@ import { NotesPage } from "./NotesPage";
 const api = apiMock();
 configure({ asyncUtilTimeout: 5000 });
 
+/** Notes routes declare no 5xx in the schema, but a local service can still
+ *  answer a transient server fault. Build the answer through reply.* so
+ *  strictReply keeps proving the path, params and body. */
+function serverFault(
+  method: "post" | "patch" | "delete",
+  path: string,
+  status: 500 | 503,
+  body: unknown,
+): { error: unknown; response: Response } {
+  const build = reply[method] as unknown as (
+    path: string,
+    status: number,
+    body: unknown,
+  ) => { error: unknown; response: Response };
+  return build(path, status, body);
+}
+
 const STAMP = "2026-11-14T09:41:00Z";
 
 function noteRow(overrides: Partial<Note> & { id: string }): Note {
@@ -573,7 +590,7 @@ describe("the scratchpad page", () => {
     expect(api.POST.mock.results[1]?.type).toBe("return");
   });
 
-  it("keeps the edited draft and retries after the update is temporarily refused (409 sentence)", async () => {
+  it("keeps the edited draft and retries after a transient update fault (503)", async () => {
     store = [noteRow({ id: "n1", title: "One", body: "first body" })];
     await renderNotes();
     const body = (await screen.findByLabelText(
@@ -590,8 +607,9 @@ describe("the scratchpad page", () => {
       body: "revised body",
       tags: [],
     };
+    const rawDetail = "the notes store is temporarily unavailable";
     api.PATCH.mockImplementationOnce(
-      strictReply(reply.patch("/api/notes/{note_id}", 409, { detail: "setup required" }), {
+      strictReply(serverFault("patch", "/api/notes/{note_id}", 503, { detail: rawDetail }), {
         params: { path: { note_id: "n1" } },
         body: payload,
       }),
@@ -601,12 +619,15 @@ describe("the scratchpad page", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.saveError"));
-    expect(alert.textContent).not.toContain("setup required");
+    expect(alert.textContent).not.toContain(rawDetail);
     expect(title.value).toBe("Revised");
     expect(body.value).toBe("revised body");
-    // The note still exists on the server with its old row: no optimistic edit.
+    // The note and its owner are still there: the row stays and no optimistic edit lands.
     expect(screen.getByTestId("note-card-n1").textContent).toContain("first body");
     expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(503);
 
     const updated: Note = {
       ...store[0]!,
@@ -685,7 +706,7 @@ describe("the scratchpad page", () => {
     expect(answered?.response?.status).toBe(404);
   });
 
-  it("keeps the note and the delete dialog on a refused delete, then retries (409 sentence)", async () => {
+  it("keeps the note and the delete dialog after a transient delete fault, then retries (503)", async () => {
     store = [noteRow({ id: "n1", title: "Doomed", body: "to be deleted" })];
     await renderNotes();
 
@@ -693,8 +714,9 @@ describe("the scratchpad page", () => {
     fireEvent.click(await screen.findByRole("button", { name: catalogText(de, "notes.delete") }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
 
+    const rawDetail = "the notes store is temporarily unavailable";
     api.DELETE.mockImplementationOnce(
-      strictReply(reply.delete("/api/notes/{note_id}", 409, { detail: "setup required" }), {
+      strictReply(serverFault("delete", "/api/notes/{note_id}", 503, { detail: rawDetail }), {
         params: { path: { note_id: "n1" } },
       }),
     );
@@ -702,10 +724,13 @@ describe("the scratchpad page", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "notes.deleteError"));
-    expect(alert.textContent).not.toContain("setup required");
+    expect(alert.textContent).not.toContain(rawDetail);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getByTestId("note-card-n1")).toBeTruthy();
     expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.DELETE.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(503);
 
     store = [];
     api.DELETE.mockImplementationOnce(
