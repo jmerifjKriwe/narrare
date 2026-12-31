@@ -672,19 +672,32 @@ describe("the profile form — its own dirty form", () => {
         // span before this write commits. The profile save (its body
         // names a field beside the locale) answers normally.
         if (body !== undefined && !("author_name" in body) && !("daily_goal_words" in body)) {
+          const strict = strictReply(reply.patch("/api/settings", 200, { ...settingsRow, locale: body.locale ?? null }), {
+            body: { locale: "en" },
+          });
+          const answer = strict(path, init);
           return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>((resolve) => {
             releaseChoiceWrite = () => {
               const written = { ...settingsRow, locale: body.locale ?? null };
-              resolve(reply.patch("/api/settings", 200, written));
+              resolve({ data: written, response: answer.response });
             };
           });
         }
+        const strict = strictReply(reply.patch("/api/settings", 200, {
+          ...settingsRow,
+          ...(body as Partial<typeof settingsRow>),
+        }), { body: { locale: "en", author_name: "Neuer Name" } });
+        const answer = strict(path, init);
         settingsRow = { ...settingsRow, ...(body as Partial<typeof settingsRow>) };
-        return reply.patch("/api/settings", 200, { ...settingsRow });
+        return answer;
       }
       if (path === "/api/settings/theme") {
-        settingsRow = { ...settingsRow, theme: (init?.body?.theme as string | null) ?? null };
-        return reply.patch("/api/settings/theme", 200, { theme: settingsRow.theme });
+        const theme = (init?.body?.theme as string | null) ?? null;
+        const answer = strictReply(reply.patch("/api/settings/theme", 200, { theme }), {
+          body: { theme },
+        })(path, init);
+        settingsRow = { ...settingsRow, theme };
+        return answer;
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -720,6 +733,8 @@ describe("the profile form — its own dirty form", () => {
       releaseChoiceWrite?.();
     });
     await waitFor(() => expect(settingsRow.locale).toBe("en"));
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((await (api.PATCH.mock.results[0]!.value as Promise<{ response: Response }>)).response.status).toBe(200);
   });
 
   it("an out-of-bounds goal answers on its field and writes nothing", async () => {
