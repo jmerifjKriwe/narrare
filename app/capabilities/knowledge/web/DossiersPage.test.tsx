@@ -469,7 +469,11 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   });
 
   it("an entity delete folds the dossier and lands focus on the dossiers page", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     fireEvent.click(within(cards[0]!).getByRole("button"));
@@ -482,6 +486,8 @@ describe("a card opens the shared dossier — one component, two homes", () => {
       expect(screen.queryByTestId("entity-dossier")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("dossiers-page"));
     });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
 });
 
@@ -497,7 +503,19 @@ describe("the new-dossier door and the honest gaps", () => {
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "Nebelhaus",
+          type: "location",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [],
+        },
+      })(path, init),
+    );
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.dossiers.newDossier") }));
@@ -513,6 +531,8 @@ describe("the new-dossier door and the honest gaps", () => {
     const toast = await screen.findByTestId("toast");
     expect(toast.textContent).toContain("Entität angelegt · 0 Beziehungen verknüpft");
     expect(toast.parentElement?.getAttribute("aria-live")).toBe("polite");
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("a character dossier carries the editable voice profile — blank form, no gap areas", async () => {
