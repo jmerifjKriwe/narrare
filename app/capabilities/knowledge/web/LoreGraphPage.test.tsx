@@ -32,7 +32,7 @@ import type { AssistantSession, Entity, Relation } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
@@ -874,7 +874,22 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(
+        reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })),
+        {
+          body: {
+            novel_id: NOVEL_ID,
+            name: "Nebelhaus",
+            type: "location",
+            aliases: [],
+            tags: [],
+            content: "",
+            relations: [],
+          },
+        },
+      )(path, init),
+    );
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.graph.newEntity") }));
@@ -896,7 +911,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("the addEdge door opens the create dialog; a save refetches the edges", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1), {
+        params: { path: { entity_id: "e1" } },
+        body: { to_entity_id: "e2", relation_type: "ally_of" },
+      }),
+    );
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     const before = countGets("/api/knowledge/novels/{novel_id}/relations");
@@ -917,7 +937,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("the merge door opens the merge dialog; a merge refetches the canon and selects the survivor", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
+    api.POST.mockImplementation(
+      strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA), {
+        params: { path: { entity_id: "e1" } },
+        body: { target_id: "e2" },
+      }),
+    );
     await renderGraph();
     await screen.findAllByTestId("graph-node");
     const before = countGets("/api/knowledge/novels/{novel_id}/entities");
@@ -991,7 +1016,11 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   });
 
   it("an entity delete folds the dossier and lands focus on the graph page (review fix)", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
     fireEvent.click(within(nodes[0]!).getByRole("button"));

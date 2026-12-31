@@ -38,7 +38,7 @@ import {
   useSettingsQuery,
   useTheme,
 } from "./query";
-import { apiMock, reply } from "./test/api";
+import { apiMock, reply, strictReply } from "./test/api";
 import { novel, settings } from "./test/fixtures";
 
 const api = apiMock();
@@ -378,7 +378,9 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     api.GET.mockResolvedValue(reply.get("/api/settings", 200, SETTINGS_WIRE));
     const probe = renderHook(() => useSettingsQuery(), { wrapper });
     await waitFor(() => expect(probe.result.current.isSuccess).toBe(true));
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), { body: { theme: "dark" } }),
+    );
     const { result } = renderHook(() => useTheme(), { wrapper });
     expect(result.current.theme).toBe("light");
     const before = api.GET.mock.calls.filter(([path]) => path === "/api/settings").length;
@@ -387,6 +389,10 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
     // The invalidation is the row's refetch — the next reader sees the write.
     await waitFor(() =>
       expect(api.GET.mock.calls.filter(([path]) => path === "/api/settings").length).toBeGreaterThan(
@@ -398,13 +404,19 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
   it("Systemstandard clears the attribute and writes the carried null", async () => {
     queryClient.setQueryData(["settings"], { ...SETTINGS_ROW, theme: "dark" });
     api.GET.mockResolvedValue(reply.get("/api/settings", 200, { ...SETTINGS_WIRE, theme: null }));
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 200, { theme: null }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings/theme", 200, { theme: null }), { body: { theme: null } }),
+    );
     const { result } = renderHook(() => useTheme(), { wrapper });
     await act(async () => {
       await result.current.setTheme(null);
     });
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: null } });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 
   it("patches both settings caches optimistically while the write is pending, then succeeds", async () => {
@@ -425,11 +437,13 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       }
       throw new Error(`unexpected request: ${path}`);
     });
-    let resolvePatch!: (answer: ReturnType<typeof reply.patch<"/api/settings/theme", 200>>) => void;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    const pendingAnswer = reply.patch("/api/settings/theme", 200, { theme: "dark" });
+    const strictPending = strictReply(pendingAnswer, { body: { theme: "dark" } });
+    let settlePatch!: () => void;
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPending(path, init);
       return new Promise((resolve) => {
-        resolvePatch = resolve;
+        settlePatch = () => resolve(answer);
       });
     });
     const { result } = renderHook(() => useTheme(), { wrapper });
@@ -447,19 +461,26 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
 
     serverTheme = "dark";
     await act(async () => {
-      resolvePatch(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+      settlePatch();
       await pending;
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: "dark" });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: "dark" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.PATCH.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(delivered).toBe(pendingAnswer);
+    expect(delivered.response.status).toBe(200);
   });
 
   it("a failed write rolls back only the theme fields in both caches", async () => {
     const { tolerant, strict } = seedThemeCaches("light");
+    const probe = strictReply(reply.patch("/api/settings/theme", 200, { theme: "dark" }), {
+      body: { theme: "dark" },
+    });
     let rejectPatch!: (reason?: unknown) => void;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      probe(path, init);
       return new Promise((_resolve, reject) => {
         rejectPatch = reject;
       });
@@ -499,11 +520,16 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       theme: "light",
       author_name: "New Author",
     });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
   });
 
   it("a refusal restores the prior appearance in both caches — never a half-applied choice", async () => {
     const { tolerant, strict } = seedThemeCaches("light");
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings/theme", 409, { detail: "refused" }), {
+        body: { theme: "dark" },
+      }),
+    );
     const { result } = renderHook(() => useTheme(), { wrapper });
     await act(async () => {
       await result.current.setTheme("dark");
@@ -513,6 +539,10 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     expect(queryClient.getQueryData(["settings", "read"])).toEqual(strict);
     // A refused write asks nothing: no invalidation follows a refusal.
     expect(api.GET.mock.calls.length).toBe(0);
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 
   it("a refused write leaves an uncached strict settings read alive to complete", async () => {
@@ -525,7 +555,11 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
       return settingsRead;
     });
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+    api.PATCH.mockImplementationOnce(
+      strictReply(reply.patch("/api/settings/theme", 409, { detail: "refused" }), {
+        body: { theme: "dark" },
+      }),
+    );
     const themeHook = renderHook(() => useTheme(), { wrapper });
     const strictHook = renderHook(() => useSettings(), { wrapper });
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.fetchStatus).toBe("fetching"));
@@ -534,6 +568,10 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       await themeHook.result.current.setTheme("dark");
     });
     expect(document.documentElement.dataset.theme).toBe("light");
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
 
     // The strict page's first read was not cancelled with the write, so its
     // answer still lands instead of leaving the settings page loading.
@@ -558,15 +596,19 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
         }),
       );
     });
-    let settleFirst!: (value: unknown) => void;
-    let settleSecond!: (value: unknown) => void;
+    const firstAnswer = reply.patch("/api/settings/theme", 409, { detail: "refused" });
+    const secondAnswer = reply.patch("/api/settings/theme", 200, { theme: null });
+    const strictFirst = strictReply(firstAnswer, { body: { theme: "dark" } });
+    const strictSecond = strictReply(secondAnswer, { body: { theme: null } });
+    let settleFirst!: () => void;
+    let settleSecond!: () => void;
     let calls = 0;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
       calls += 1;
+      const answer = calls === 1 ? strictFirst(path, init) : strictSecond(path, init);
       return new Promise((resolve) => {
-        if (calls === 1) settleFirst = resolve;
-        else settleSecond = resolve;
+        if (calls === 1) settleFirst = () => resolve(answer);
+        else settleSecond = () => resolve(answer);
       });
     });
     const first = renderHook(() => useTheme(), { wrapper });
@@ -585,23 +627,31 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
 
     // The older write is refused: the newer pending choice stands, no rollback.
     await act(async () => {
-      settleFirst(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+      settleFirst();
       await firstWrite;
     });
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: null });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: null });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const firstDelivered = await (api.PATCH.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(firstDelivered).toBe(firstAnswer);
+    expect(firstDelivered.response.status).toBe(409);
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     expect(api.PATCH).toHaveBeenLastCalledWith("/api/settings/theme", { body: { theme: null } });
     serverTheme = null;
     await act(async () => {
-      settleSecond(reply.patch("/api/settings/theme", 200, { theme: null }));
+      settleSecond();
       await secondWrite;
     });
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: null });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: null });
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    const secondDelivered = await (api.PATCH.mock.results[1]?.value as Promise<{ response: Response }>);
+    expect(secondDelivered).toBe(secondAnswer);
+    expect(secondDelivered.response.status).toBe(200);
   });
 
   it("a newer refused write rolls back to the last confirmed choice, not the pre-click baseline", async () => {
@@ -620,15 +670,19 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
         }),
       );
     });
-    let settleFirst!: (value: unknown) => void;
-    let settleSecond!: (value: unknown) => void;
+    const firstAnswer = reply.patch("/api/settings/theme", 200, { theme: "dark" });
+    const secondAnswer = reply.patch("/api/settings/theme", 409, { detail: "refused" });
+    const strictFirst = strictReply(firstAnswer, { body: { theme: "dark" } });
+    const strictSecond = strictReply(secondAnswer, { body: { theme: null } });
+    let settleFirst!: () => void;
+    let settleSecond!: () => void;
     let calls = 0;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
       calls += 1;
+      const answer = calls === 1 ? strictFirst(path, init) : strictSecond(path, init);
       return new Promise((resolve) => {
-        if (calls === 1) settleFirst = resolve;
-        else settleSecond = resolve;
+        if (calls === 1) settleFirst = () => resolve(answer);
+        else settleSecond = () => resolve(answer);
       });
     });
     const first = renderHook(() => useTheme(), { wrapper });
@@ -644,21 +698,29 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     // the pending choice remains authoritative, and dark becomes the baseline.
     serverTheme = "dark";
     await act(async () => {
-      settleFirst(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+      settleFirst();
       await firstWrite;
     });
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: null });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: null });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const firstDelivered = await (api.PATCH.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(firstDelivered).toBe(firstAnswer);
+    expect(firstDelivered.response.status).toBe(200);
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     await act(async () => {
-      settleSecond(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+      settleSecond();
       await secondWrite;
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: "dark" });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: "dark" });
+    expect(api.PATCH.mock.results[1]?.type).toBe("return");
+    const secondDelivered = await (api.PATCH.mock.results[1]?.value as Promise<{ response: Response }>);
+    expect(secondDelivered).toBe(secondAnswer);
+    expect(secondDelivered.response.status).toBe(409);
   });
 
   it("a settings refetch carrying the old theme during a pending write keeps the choice and updates other fields", async () => {
@@ -677,11 +739,13 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
         }),
       );
     });
-    let settle!: (value: unknown) => void;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    const keptAnswer = reply.patch("/api/settings/theme", 200, { theme: "dark" });
+    const strictKept = strictReply(keptAnswer, { body: { theme: "dark" } });
+    let settle!: () => void;
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictKept(path, init);
       return new Promise((resolve) => {
-        settle = resolve;
+        settle = () => resolve(answer);
       });
     });
     const { result } = renderHook(() => useTheme(), { wrapper });
@@ -705,7 +769,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
 
     serverTheme = "dark";
     await act(async () => {
-      settle(reply.patch("/api/settings/theme", 200, { theme: "dark" }));
+      settle();
       await pending;
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
@@ -715,6 +779,10 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       author_name: "Fresh Author",
     });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: "dark" });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.PATCH.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(delivered).toBe(keptAnswer);
+    expect(delivered.response.status).toBe(200);
   });
 
   it("a settings refetch carrying the old theme during a pending write still rolls back on refusal, keeping other fields", async () => {
@@ -732,11 +800,13 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
         }),
       );
     });
-    let settle!: (value: unknown) => void;
-    api.PATCH.mockImplementation((path: string) => {
-      if (path !== "/api/settings/theme") throw new Error(`unexpected request: ${path}`);
+    const refusedAnswer = reply.patch("/api/settings/theme", 409, { detail: "refused" });
+    const strictRefused = strictReply(refusedAnswer, { body: { theme: "dark" } });
+    let settle!: () => void;
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictRefused(path, init);
       return new Promise((resolve) => {
-        settle = resolve;
+        settle = () => resolve(answer);
       });
     });
     const { result } = renderHook(() => useTheme(), { wrapper });
@@ -755,7 +825,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     });
 
     await act(async () => {
-      settle(reply.patch("/api/settings/theme", 409, { detail: "refused" }));
+      settle();
       await pending;
     });
     expect(document.documentElement.dataset.theme).toBe("light");
@@ -765,6 +835,10 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       author_name: "Fresh Author",
     });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual(strict);
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    const delivered = await (api.PATCH.mock.results[0]?.value as Promise<{ response: Response }>);
+    expect(delivered).toBe(refusedAnswer);
+    expect(delivered.response.status).toBe(409);
   });
 });
 
