@@ -722,26 +722,20 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("a landed retry clears the refusal's cause", async () => {
     providers = [provider()];
-    let attempt = 0;
-    api.DELETE.mockImplementation(async () => {
-      attempt += 1;
-      if (attempt === 1) {
-        return reply.delete("/api/settings/providers/{provider_id}", 409, {
-          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
-        });
-      }
-      return reply.delete("/api/settings/providers/{provider_id}", 204, undefined);
-    });
+    api.DELETE.mockImplementationOnce(strictReply(reply.delete("/api/settings/providers/{provider_id}", 409, { detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" } }), { params: { path: { provider_id: "prov-1" } } }));
+    api.DELETE.mockImplementationOnce(strictReply(reply.delete("/api/settings/providers/{provider_id}", 204, undefined), { params: { path: { provider_id: "prov-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
 
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull());
+    expect(api.DELETE.mock.results[1]?.type).toBe("return"); expect((api.DELETE.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("cancelling the provider confirm writes nothing and returns the focus to the opener", async () => {
@@ -772,19 +766,13 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
   it("the delete guard's 409 wears its family; the backend's English sentence stays out", async () => {
     providers = [provider()];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.delete("/api/settings/providers/{provider_id}", 409, {
-          detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" },
-        });
-      }
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/settings/providers/{provider_id}", 409, { detail: { code: "provider-has-models", detail: "the provider still has models pointed at it" } }), { params: { path: { provider_id: "prov-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(screen.queryByText("the provider still has models pointed at it: Cloud-Schreiber")).toBeNull();
     // The provider stands — the guard kept it.
     expect(screen.getByText("Cloud")).toBeTruthy();
@@ -801,18 +789,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
       model({ id: "m-2", name: "Lokal-Schreiber", model: "lokal-model", is_default: false }),
       model({ id: "m-3", name: "", model: "bare-model", is_default: false }),
     ];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.delete("/api/settings/providers/{provider_id}", 409, {
-          detail: {
-            code: "provider-has-models",
-            detail: "the provider still has models pointed at it",
-            models: ["gpt-5.4", "lokal-model", "bare-model"],
-          },
-        });
-      }
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/settings/providers/{provider_id}", 409, { detail: { code: "provider-has-models", detail: "the provider still has models pointed at it", models: ["gpt-5.4", "lokal-model", "bare-model"] } }), { params: { path: { provider_id: "prov-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
@@ -824,6 +801,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
         }),
       ),
     ).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull();
     // The provider stands — the guard kept it.
     expect(screen.getByText("Cloud")).toBeTruthy();
@@ -838,18 +816,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
       model({ id: "m-1", name: "gpt-5.4", model: "gpt-5.4-mini", is_default: true }),
       model({ id: "m-2", name: "Cloud-Schreiber", model: "gpt-5.4", is_default: false }),
     ];
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers/{provider_id}") {
-        return reply.delete("/api/settings/providers/{provider_id}", 409, {
-          detail: {
-            code: "provider-has-models",
-            detail: "the provider still has models pointed at it",
-            models: ["gpt-5.4"],
-          },
-        });
-      }
-      throw new Error(`unexpected DELETE: ${path}`);
-    });
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/settings/providers/{provider_id}", 409, { detail: { code: "provider-has-models", detail: "the provider still has models pointed at it", models: ["gpt-5.4"] } }), { params: { path: { provider_id: "prov-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
@@ -859,6 +826,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
         t("settings.ai.errors.guardedNamed", { models: "Cloud-Schreiber (gpt-5.4)" }),
       ),
     ).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
     expect(screen.getByText("Cloud")).toBeTruthy();
   });
 
@@ -1019,31 +987,26 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
   });
 
   it("the test face: running, then ok with the wire's latency; a failure is localized and hides raw text", async () => {
-    let failure: string | null = null;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}/test") {
-        if (failure !== null) return reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: failure, latency_ms: 12 });
-        return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementationOnce(strictReply(reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 }), { params: { path: { model_id: "m-1" } } }));
+    api.POST.mockImplementationOnce(strictReply(reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: "the provider call timed out", latency_ms: 12 }), { params: { path: { model_id: "m-1" } } }));
+    api.POST.mockImplementationOnce(strictReply(reply.post("/api/settings/models/{model_id}/test", 200, { ok: false, error: "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18", latency_ms: 12 }), { params: { path: { model_id: "m-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(await screen.findByText(t("settings.ai.models.testOk", { ms: "234" }))).toBeTruthy();
     const [path] = posts().find(([callPath]) => callPath === "/api/settings/models/{model_id}/test") ?? [];
     expect(path).toBe("/api/settings/models/{model_id}/test");
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
 
-    failure = "the provider call timed out";
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(
       await screen.findByText(
         t("settings.ai.models.testFail", { error: catalogText(de, "errors.providerTimeout") }),
       ),
     ).toBeTruthy();
+    expect(api.POST.mock.results[1]?.type).toBe("return"); expect((api.POST.mock.results[1]!.value as { response: Response }).response.status).toBe(200);
     expect(screen.queryByText(/the provider call timed out/)).toBeNull();
 
-    failure = "sk-SENTINEL-KEY-18 SENTINEL-PROSE-18";
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(
       await screen.findByText(
@@ -1052,6 +1015,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain("sk-SENTINEL-KEY-18");
     expect(document.body.textContent).not.toContain("SENTINEL-PROSE-18");
+    expect(api.POST.mock.results[2]?.type).toBe("return"); expect((api.POST.mock.results[2]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("the register form's discovery: the ids answer, the 502 wears the unreachable family, the fake's 409 its own", async () => {
@@ -1166,13 +1130,8 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // beforeEach stands rows down for the card pins — this case resets to
     // the first-visit answer.)
     providers = [];
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Erster" }));
-      }
-      if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementationOnce(strictReply(reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Erster" })), { body: { name: "Erster", kind: "openai-chat", base_url: "https://llm.example.com/v1", models_url: null, vendor: "openai", api_key: null } }));
+    api.POST.mockImplementationOnce(strictReply(reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" })), { body: { name: "Erstes Modell", provider_id: "prov-2", model: "gpt-5.4" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
@@ -1188,10 +1147,13 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // submit rides exactly it: a shown selection that silently returns is
     // the face this surface does not wear.
     await waitFor(() => expect(screen.getByText(catalogText(de, "settings.ai.models.registerProvider"))).toBeTruthy());
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(201);
+    expect(api.POST).toHaveBeenNthCalledWith(1, "/api/settings/providers", { body: { name: "Erster", kind: "openai-chat", base_url: "https://llm.example.com/v1", models_url: null, vendor: "openai", api_key: null } });
     fireEvent.change(screen.getByLabelText(`${catalogText(de, "settings.ai.models.registerName")} *`), { target: { value: "Erstes Modell" } });
     fireEvent.change(within(registerForm()).getByLabelText(`${catalogText(de, "settings.ai.models.registerModel")} *`), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
+    expect(api.POST.mock.results[1]?.type).toBe("return"); expect((api.POST.mock.results[1]!.value as { response: Response }).response.status).toBe(201);
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
       string,
       { body?: Record<string, unknown> },
@@ -1280,20 +1242,14 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
 
   it("a cancelled model confirm keeps the last refusal, and a landed retry clears it", async () => {
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
-    let attempt = 0;
-    api.DELETE.mockImplementation(async (path: string) => {
-      if (path !== "/api/settings/models/{model_id}") throw new Error(`unexpected DELETE: ${path}`);
-      attempt += 1;
-      if (attempt === 1) {
-        return reply.delete("/api/settings/models/{model_id}", 500, undefined);
-      }
-      return reply.delete("/api/settings/models/{model_id}", 204, undefined);
-    });
+    api.DELETE.mockImplementationOnce(strictReply(reply.delete("/api/settings/models/{model_id}", 500, undefined), { params: { path: { model_id: "m-2" } } }));
+    api.DELETE.mockImplementationOnce(strictReply(reply.delete("/api/settings/models/{model_id}", 204, undefined), { params: { path: { model_id: "m-2" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return"); expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
 
     // Opening the question again and cancelling writes nothing, so the
     // stored refusal's cause must stay.
@@ -1308,6 +1264,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.errors.generic"))).toBeNull());
+    expect(api.DELETE.mock.results[1]?.type).toBe("return"); expect((api.DELETE.mock.results[1]!.value as { response: Response }).response.status).toBe(204);
   });
 
   it("a deleted model's ghost cannot stand in the row — the selects fall to the stored answer", async () => {
@@ -1359,12 +1316,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       ...freshTasks().slice(1),
     ];
     models = [model(), model({ id: "m-2", name: "Bound", is_default: false })];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 500, undefined), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: "comprehensive" } }));
     api.DELETE.mockImplementation(
       strictReply(reply.delete("/api/settings/models/{model_id}", 204, undefined), {
         params: { path: { model_id: "m-2" } },
@@ -1375,6 +1327,8 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "comprehensive" } });
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: "comprehensive" } });
     expect(profileSelect(row).value).toBe("comprehensive"); // the refusal keeps the answers
 
     models = [model()];
@@ -1398,22 +1352,12 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
   it("a model change rides the PUT whole: the model AND the carried profile", async () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "comprehensive", output_profile_custom: null }];
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: init.body.output_profile as string,
-          output_profile_custom: null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-2", output_profile: "comprehensive", output_profile_custom: null }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: "comprehensive" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("writing.continuation")), { target: { value: "m-2" } });
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     const [path, init] = puts()[0]!;
     expect(path).toBe("/api/settings/assignments/{task_key}");
     expect(init.body).toEqual({ profile_id: "m-2", output_profile: "comprehensive" });
@@ -1422,24 +1366,15 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
   it("clearing the model PUTs the cascade floor with the carried profile, and the row re-syncs to the wire's echo", async () => {
     assignments = [{ task_key: "chat.ask", profile_id: "m-1", output_profile: "quick", output_profile_custom: null }];
     models = [model()];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        // The real backend's echo: a cleared assignment stores nothing —
-        // profile_id null and the default profile answer, whatever the
-        // save carried (the router's own rule).
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "chat.ask",
-          profile_id: null,
-          output_profile: "balanced",
-          output_profile_custom: null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    // The real backend's echo: a cleared assignment stores nothing —
+    // profile_id null and the default profile answer, whatever the
+    // save carried (the router's own rule).
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "chat.ask", profile_id: null, output_profile: "balanced", output_profile_custom: null }), { params: { path: { task_key: "chat.ask" } }, body: { profile_id: null, output_profile: "quick" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("chat.ask")), { target: { value: "" } });
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: null, output_profile: "quick" });
 
     // The row re-syncs to the wire's truth, not the carried wish: the
@@ -1466,18 +1401,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       ...freshTasks().slice(1),
     ];
     models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-2", output_profile: "custom", output_profile_custom: 7_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: 7_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1492,6 +1416,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "7000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 7_000 });
     expect(profileSelect(row).value).toBe("custom");
     expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("7000");
@@ -1512,18 +1437,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-2", output_profile: "custom", output_profile_custom: 64_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: 64_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1539,6 +1453,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
     expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("false");
   });
@@ -1557,18 +1472,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-2", output_profile: "custom", output_profile_custom: 64_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: 64_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1588,46 +1492,26 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
   });
 
   it("a named profile change saves at once and carries the stored model beside it", async () => {
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
     models = [model()];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: init.body.output_profile as string,
-          output_profile_custom: null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-1", output_profile: "long_texts", output_profile_custom: null }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "long_texts" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(profileSelect(taskRow("writing.continuation")), { target: { value: "long_texts" } });
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: "long_texts" });
   });
 
   it("the custom profile rides as its NUMBER, never as the word", async () => {
     models = [model()];
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: "custom",
-          output_profile_custom: init.body.output_profile as number,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-1", output_profile: "custom", output_profile_custom: 2_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 2_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1636,6 +1520,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "2000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 2000 });
     // The echo re-syncs the row: the stored choice rides back as the word
     // beside its number, and the editor faces exactly that.
@@ -1671,17 +1556,14 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "balanced", resolved_output_tokens: 4_096 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 500, undefined), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "comprehensive" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "comprehensive" } });
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "comprehensive" } });
     expect(profileSelect(row).value).toBe("comprehensive"); // a refusal keeps the answers
     expect(row.textContent).not.toContain(catalogText(de, "settings.ai.task.capped"));
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "4.096" }));
@@ -1697,18 +1579,15 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "comprehensive", resolved_output_tokens: 8_192 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 500, undefined);
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 500, undefined), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "quick" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     expect(row.textContent).toContain(catalogText(de, "settings.ai.task.capped"));
     fireEvent.change(profileSelect(row), { target: { value: "quick" } });
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "quick" } });
     expect(row.textContent).toContain(catalogText(de, "settings.ai.task.capped"));
   });
 
@@ -1722,14 +1601,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 422, {
-          detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }],
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 422, { detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }] }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 40_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1737,6 +1609,8 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "40000" } });
     fireEvent.blur(input);
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 40_000 } });
     expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("40000");
     expect(row.textContent).not.toContain(catalogText(de, "settings.ai.task.capped"));
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "6.000" }));
@@ -1754,18 +1628,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
       ...freshTasks().slice(1),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof init.body.output_profile === "number" ? "custom" : init.body.output_profile,
-          output_profile_custom: typeof init.body.output_profile === "number" ? init.body.output_profile : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-1", output_profile: "custom", output_profile_custom: 64_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 64_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1785,6 +1648,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
     expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
   });
 
@@ -1801,19 +1665,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     models = [
       model({ catalog_max_output_tokens: 4_096, max_output_tokens: 2_048 }),
     ];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 422, {
-          detail: {
-            code: "output-profile",
-            detail: "an output of 4096 tokens above the model's catalog limit of 2048",
-            field: "output_profile",
-            limit: 2_048,
-          },
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 422, { detail: { code: "output-profile", detail: "an output of 4096 tokens above the model's catalog limit of 2048", field: "output_profile", limit: 2_048 } }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "balanced" } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1821,6 +1673,8 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     expect(
       await screen.findByText(t("settings.ai.profile.refusedLimit", { tokens: "2.048" })),
     ).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: "balanced" } });
     expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
     expect(modelSelect(row).value).toBe("m-1"); // the answers stand
   });
@@ -1831,14 +1685,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     // pin exercises.
     models = [model({ catalog_max_output_tokens: null, max_output_tokens: null })];
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        return reply.put("/api/settings/assignments/{task_key}", 422, {
-          detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }],
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 422, { detail: [{ loc: ["body", "output_profile"], msg: "above the model's stored ceiling", type: "value_error" }] }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 999_999 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1847,6 +1694,8 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "999999" } });
     fireEvent.blur(input);
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(422);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 999_999 } });
     expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("999999");
   });
 });
@@ -1953,16 +1802,14 @@ describe("the system diagnose — only what the reads answer", () => {
 
   it("a model's stored failure gets its card, with the code and the real retest", async () => {
     models = [model({ last_error_code: "auth", last_error_at: "2026-11-21T09:00:00Z" })];
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}/test") return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 42 });
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(strictReply(reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 42 }), { params: { path: { model_id: "m-1" } } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const card = await screen.findByTestId("diagnose-error-card");
     expect(card.textContent).toContain(t("settings.ai.diag.errorTitle", { code: "auth" }));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.diag.retest") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models/{model_id}/test")).toBe(true));
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 
   it("a switch held by an empty target says so — the shown model is not saved", async () => {
@@ -1971,19 +1818,7 @@ describe("the system diagnose — only what the reads answer", () => {
     // number lands; the note then goes away with the landed echo.
     models = [model(), model({ id: "m-2", name: "Zweiter", is_default: false })];
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        const value = init.body.output_profile;
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof value === "number" ? "custom" : value,
-          output_profile_custom: typeof value === "number" ? value : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-2", output_profile: "custom", output_profile_custom: 7_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: 7_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -1995,6 +1830,8 @@ describe("the system diagnose — only what the reads answer", () => {
     fireEvent.change(within(row).getByLabelText(catalogText(de, "settings.ai.profile.customInput")), { target: { value: "7000" } });
     fireEvent.blur(within(row).getByLabelText(catalogText(de, "settings.ai.profile.customInput")));
     await waitFor(() => expect(puts().some(([, init]) => init.body.profile_id === "m-2")).toBe(true));
+    expect(api.PUT.mock.results.at(-1)?.type).toBe("return"); expect((api.PUT.mock.results.at(-1)!.value as { response: Response }).response.status).toBe(200);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-2", output_profile: 7_000 } });
     await waitFor(() => expect(screen.queryByTestId("task-held-note")).toBeNull());
   });
 
@@ -2025,19 +1862,7 @@ describe("the system diagnose — only what the reads answer", () => {
     // not lock the writer out of a saved configuration.
     models = [model({ catalog_max_output_tokens: 4_096, max_output_tokens: 64_000 })];
     assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "balanced", output_profile_custom: null }];
-    api.PUT.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/assignments/{task_key}") {
-        const [, init] = api.PUT.mock.calls.at(-1) as unknown as [string, { body: { profile_id: string | null; output_profile: string | number } }];
-        const value = init.body.output_profile;
-        return reply.put("/api/settings/assignments/{task_key}", 200, {
-          task_key: "writing.continuation",
-          profile_id: init.body.profile_id,
-          output_profile: typeof value === "number" ? "custom" : value,
-          output_profile_custom: typeof value === "number" ? value : null,
-        });
-      }
-      throw new Error(`unexpected PUT: ${path}`);
-    });
+    api.PUT.mockImplementation(strictReply(reply.put("/api/settings/assignments/{task_key}", 200, { task_key: "writing.continuation", profile_id: "m-1", output_profile: "custom", output_profile_custom: 30_000 }), { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 30_000 } }));
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
@@ -2047,6 +1872,8 @@ describe("the system diagnose — only what the reads answer", () => {
     expect(row.textContent).not.toContain(t("settings.ai.profile.customOverLimit", { tokens: "4.096" }));
     fireEvent.blur(input);
     await waitFor(() => expect(puts().some(([, init]) => init.body.output_profile === 30000)).toBe(true));
+    expect(api.PUT.mock.results[0]?.type).toBe("return"); expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
+    expect(api.PUT).toHaveBeenCalledWith("/api/settings/assignments/{task_key}", { params: { path: { task_key: "writing.continuation" } }, body: { profile_id: "m-1", output_profile: 30_000 } });
   });
 });
 
@@ -2142,12 +1969,11 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/providers") {
-        await gate;
-        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Neu" }));
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictCreate = strictReply(reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Neu" })), { body: { name: "Neu", kind: "openai-chat", base_url: "https://api.openai.com/v1", models_url: null, vendor: "openai", api_key: null } });
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictCreate(path, init);
+      await gate;
+      return answer;
     });
     renderPage();
     await screen.findAllByTestId("task-row");
@@ -2165,6 +1991,8 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     expect(busy.querySelector(".animate-spin")).not.toBeNull();
     release();
     await screen.findByTestId("key-once-face");
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status).toBe(201);
+    expect(api.POST).toHaveBeenCalledWith("/api/settings/providers", { body: { name: "Neu", kind: "openai-chat", base_url: "https://api.openai.com/v1", models_url: null, vendor: "openai", api_key: null } });
   });
 
   it("models register pair rides xs (row 29.94px -> 28px; cancel 25.94px -> 28px), busy word + spinner swap, cancel never gated", async () => {
@@ -2173,12 +2001,11 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models") {
-        await gate;
-        return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictRegister = strictReply(reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" })), { body: { name: "Neu", provider_id: "prov-1", model: "gpt-5.4" } });
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictRegister(path, init);
+      await gate;
+      return answer;
     });
     renderPage();
     await screen.findAllByTestId("task-row");
@@ -2203,6 +2030,8 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     expect(cancel.disabled).toBe(false);
     release();
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.models.registerSub"))).toBeNull());
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status).toBe(201);
+    expect(api.POST).toHaveBeenCalledWith("/api/settings/models", { body: { name: "Neu", provider_id: "prov-1", model: "gpt-5.4" } });
   });
 
   it("model test door rides secondary at dense (25.94px -> 24px), busy word + spinner swap, gated on running", async () => {
@@ -2212,12 +2041,11 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === "/api/settings/models/{model_id}/test") {
-        await gate;
-        return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 });
-      }
-      throw new Error(`unexpected POST: ${path}`);
+    const strictTest = strictReply(reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 }), { params: { path: { model_id: "m-1" } } });
+    api.POST.mockImplementation(async (path: string, init?: unknown) => {
+      const answer = strictTest(path, init);
+      await gate;
+      return answer;
     });
     renderPage();
     await screen.findAllByTestId("task-row");
@@ -2231,6 +2059,8 @@ describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", (
     expect(busy.querySelector(".animate-spin")).not.toBeNull();
     release();
     expect(await screen.findByText(t("settings.ai.models.testOk", { ms: "234" }))).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return"); expect((await (api.POST.mock.results[0]!.value as Promise<{ response: Response }>)).response.status).toBe(200);
+    expect(api.POST).toHaveBeenCalledWith("/api/settings/models/{model_id}/test", { params: { path: { model_id: "m-1" } } });
   });
 
   it("discovery door rides secondary at dense (25.94px -> 24px), busy word + spinner swap, gated on discover", async () => {
