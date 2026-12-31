@@ -16,14 +16,12 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
-    DATABASE,
     complete_setup,
     create_chapter,
     create_novel,
     delete_novel,
     write_scene,
 )
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
@@ -64,7 +62,7 @@ def test_an_upload_and_an_extraction_on_a_bare_instance_show_the_notice(
 ) -> None:
     """The upload names the missing embedding model and links to AI rules;
     the dock's extraction enqueue names the missing text model the same way."""
-    reset(DATABASE)
+    bare_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
 

@@ -27,7 +27,6 @@ import pytest
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.testing.catalog import TEST_CATALOG, stage_catalog_repos
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import ATTACH, acquire_stack
 from app.kernel.testing.vendor import (
     chat_vendor as chat_vendor_server,
@@ -55,7 +54,7 @@ def stack() -> Iterator[Stack]:
 @pytest.fixture(autouse=True)
 def fresh_instance(stack: Stack) -> None:
     """Every test starts on a database nobody has set up yet."""
-    reset(DATABASE)
+    stack.reset_database()
 
 
 @pytest.fixture(scope="session")

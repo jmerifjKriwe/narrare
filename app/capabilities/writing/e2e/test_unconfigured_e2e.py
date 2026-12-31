@@ -16,14 +16,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
-    DATABASE,
     complete_setup,
     create_chapter,
     create_novel,
     delete_novel,
     write_scene,
 )
-from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
@@ -45,7 +43,7 @@ AI_SETUP = t("errors.aiSetup")
 def test_a_continuation_on_a_bare_instance_shows_the_notice(bare_stack: Stack, page: Page) -> None:
     """Install, seed one scene, ask for prose: the real SSE door refuses by
     name and the ghost's alert carries the notice and the AI-rules link."""
-    reset(DATABASE)
+    bare_stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
 
