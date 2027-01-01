@@ -12,7 +12,7 @@ why each piece is shaped the way it is lives in the design spec, not here.
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
 | `ci.yml` | `pull_request` (unfiltered), `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (judged by `ci-required`, ADR-104), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's required checks |
-| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is one of the ruleset's required checks; it reports green on a non-release PR so every PR carries it |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted, dismissed]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is one of the ruleset's required checks; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
 | `release-please.yml` | `push: main` (`paths-ignore: assets/**, docs/screenshots/**`), `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
@@ -157,14 +157,16 @@ Three named, deliberate shapes a reader should not "fix":
   suppresses nothing. Explanatory prose can sit above as a normal comment.
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
-  Five values it cannot see are read from the tree by
+  The values it cannot see are read from the tree by
   `scripts/check_pins.py` and reported monthly by `pins.yml` in one
   `ci/tool-pins` issue: actionlint's version comment **and** its GHCR image
-  digest, zizmor's `version:` input, `pip-audit`, and the
-  Postgres image digest. actionlint itself comes from the kjanat/actionlint
-  fork: rhysd/actionlint is dormant — 1.7.12 predates `concurrency.queue`
-  (rhysd/actionlint#657) and the author's activity is in question (#719) —
-  and the fork's 1.17.1 knows `queue: max`, verified locally. The same
+  digest, zizmor's `version:` input, `pip-audit`, Syft's `syft-version:`,
+  the `pgvector` image digests (the pg19 default and the pg17 control),
+  the Postgres image digest, and `just`'s version pin. actionlint itself comes
+  from the kjanat/actionlint fork: rhysd/actionlint is dormant — 1.7.12
+  predates `concurrency.queue` (rhysd/actionlint#657) and the author's activity
+  is in question (#719) — and the fork's 1.17.1 knows `queue: max`, verified
+  locally. The same
   monthly run now also resolves every
   `owner/repo@<sha>` action pin against the GitHub API, so a SHA that never
   existed (a typo, a fabricated pin) reddens the run instead of waiting for
@@ -201,7 +203,21 @@ only `scripts/affected.py`'s RELEASE set.
 `release-gates-required` judges three modes: a non-release PR (green, so the
 required check is present on every PR), a release PR (`version-bump` must pass),
 and a review of the release PR (approval and all four `container*` gates must
-pass). The tag-driven `publish.yml` release remains separate: it builds and
+pass). The approval counts only from the repository owner
+(`author_association == OWNER`); the repository is public and takes approving
+reviews from anyone until *Settings → Moderation options → Code review limits*
+is on, which is defense in depth the gate does not depend on. A `dismissed`
+review starts a run and turns the release PR red until a fresh approval. An
+approver's later `COMMENTED` review does not replace their verdict, but it
+still starts a newer, red run on the release PR — the approval is the last
+review a release PR receives. Comment runs do not cancel each other —
+`cancel-in-progress` is off for reviews that are not owner approvals — because
+the `always()` aggregator of a cancelled run reports red on the head it can no
+longer judge; GitHub keeps one running and one pending comment run and
+discards any further pending one without a job. Only the owner's approval joins
+the `-approved` group; an approval from anyone else runs like a comment and
+cannot cancel the owner's build. The tag-driven `publish.yml`
+release remains separate: it builds and
 promotes the tagged commit outside both aggregators. Both jobs run
 `if: always()` (a skipped required check passes — the hole this closes) and
 judge each result explicitly against the `needs` list they carry.

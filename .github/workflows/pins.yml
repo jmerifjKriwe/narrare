@@ -1,9 +1,10 @@
 name: Tool pins
 
 # The CI pins Dependabot cannot follow — actionlint's image digest and the
-# version its comment names, zizmor's `version:` input, pip-audit and the
-# Syft version, plus the Postgres image digests — checked monthly against their
-# upstream releases. Advisory: it opens or updates one issue labelled
+# version its comment names, zizmor's `version:` input, pip-audit, the Syft
+# version, the pgvector (pg19 and pg17) and Postgres image digests, and the
+# just version — checked monthly against their upstream releases. Advisory: it
+# opens or updates one issue labelled
 # `ci/tool-pins` and blocks no merge.
 #
 # The pins are read from the files that carry them (`scripts/check_pins.py`),

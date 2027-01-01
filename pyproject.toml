@@ -222,19 +222,31 @@ also_copy = [
   "ROADMAP.md",                  # test_feature_inventory: the phase contracts read the roadmap
   ".env.example",                # test_unraid_template: the shipped artifacts must not set a switch documented there
   "docs/",                       # test_feature_inventory, test_ci_contracts, test_unraid_template; docs/demos/*.json for the demo-video tests
+  "e2e/",                        # test_testing_fixtures: imports e2e.shell.helpers
   "i18n/",                       # test_texts: the shared catalog app.kernel.testing.texts reads
   "assets/",                     # test_screenshot_assets, test_screenshot_manifest, test_onnx_embeddings, the demo-video tests
+  "THIRD-PARTY-NOTICES.md",      # test_container_notices: the image's runtime notices;
+  "package.json",                # test_ci_contracts: pnpm pin, next to the workspace manifests
+  "pnpm-lock.yaml",              # test_catalog: Docker build-context input
+  "pnpm-workspace.yaml",         # test_catalog: Docker build-context input
   "video/public/fonts/",         # the demo-video tests; video/ itself stays out (node_modules)
+  "video/package.json",          # test_ci_contracts: the renderer's pnpm pin; parent exists after fonts above
+  "video/src/",                  # test_demo_video_manifest: renderer copy constants; source only, no node_modules
   "web/components/",             # test_screenshot_assets: the captured-UI scan
   "web/ui/",                     # test_screenshot_assets: the captured-UI scan
   "web/routes/",                 # test_screenshot_assets: the captured-UI scan
   "web/public/fonts/",           # test_screenshot_assets: the bundled fontsource cuts and their OFL license
   # mutmut copies file entries with shutil.copy2, which does not create parent
   # directories — the web/ directory entries above must come first so the
-  # parent of this file exists by the time it is copied.
+  # parent of these files exists by the time they are copied.
+  "web/package.json",            # test_catalog: Docker build-context input
   "web/globals.css",             # test_screenshot_assets: the bundled-font contract
 ]
-only_mutate = ["app/kernel/**/*.py"]
+# fnmatch's * spans path separators: the first pattern covers direct root
+# modules and the second spells out the nested ones; keeping both makes the
+# intent visible and keeps direct modules selected if matching is ever made
+# segment-aware.
+only_mutate = ["app/kernel/*.py", "app/kernel/**/*.py"]
 # `app/kernel/**/tests/**` cannot match the folder itself (after
 # `app/kernel/` a `**` would have to match empty and then the literal
 # `/tests/`, but the path continues `tests/`), so the kernel's own tests are
@@ -244,11 +256,21 @@ do_not_mutate = [
   "app/kernel/tests/**",
   "app/kernel/testing/**",
 ]
+# The two source-scanning contract suites walk every Python file in app/.
+# Mutmut's instrumented copies make that scan exceed the 30 s test timeout
+# (the largest migration grows past 40 MiB) and duplicate their dynamic
+# imports, so mutation runs leave those static checks out; the normal CI
+# suite still runs both files unchanged. They belong to selection rather than
+# pytest_add_cli_args_stats_run because a non-empty stats argument list makes
+# mutmut load its already-imported xdist worker, which warnings-as-errors
+# refuses.
 pytest_add_cli_args_test_selection = [
   "app/kernel/tests",
   "app/kernel/db/tests",
   "app/kernel/updates/tests",
   "app/kernel/content/tests",
+  "--deselect=app/kernel/tests/test_user_scoping_rule.py",
+  "--deselect=app/kernel/tests/test_import_boundaries.py",
 ]
 pytest_add_cli_args = ["-q"]
 process_isolation = "spawn"
