@@ -3406,7 +3406,10 @@ export interface components {
         };
         /** Body_upload_document_api_knowledge_documents_post */
         Body_upload_document_api_knowledge_documents_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Title */
             title?: string | null;
