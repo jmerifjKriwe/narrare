@@ -21,7 +21,7 @@ import type { ProposalHunkRead, ProposalRead, Scene } from "@shell/lib/api/clien
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { ProposalsPanel } from "./ProposalsPanel";
@@ -312,10 +312,10 @@ describe("the flush-first gate", () => {
     listsByStatus.pending = [proposalRow()];
     const order: string[] = [];
     const accepted = sceneRow();
-    api.POST.mockImplementation(async (path: string) => {
+    const strictAccept = strictReply(reply.post(ACCEPT_PATH, 200, accepted), { params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1", hunk_id: "h1" } } });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       order.push("post");
-      if (path === ACCEPT_PATH) return reply.post(ACCEPT_PATH, 200, accepted);
-      throw new Error(`unexpected POST: ${path}`);
+      return strictAccept(path, init);
     });
     const onSceneAccepted = vi.fn();
     renderPanel({
@@ -329,6 +329,13 @@ describe("the flush-first gate", () => {
     fireEvent.click(within(card).getByTestId("proposal-hunk-accept"));
     await waitFor(() => expect(onSceneAccepted).toHaveBeenCalledWith(accepted));
     expect(order).toEqual(["flush", "post"]);
+    expect(api.POST).toHaveBeenCalledWith(ACCEPT_PATH, {
+      params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1", hunk_id: "h1" } },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 
   it("a refused flush sends nothing and names the save", async () => {
@@ -349,20 +356,20 @@ describe("the flush-first gate", () => {
 
   it("an already-decided refusal refreshes the panel onto its notice", async () => {
     listsByStatus.pending = [proposalRow()];
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === DISCARD_HUNK_PATH) {
-        return reply.post(DISCARD_HUNK_PATH, 409, {
-          detail: { code: "hunk_already_decided", proposal_id: "p1", hunk_id: "h1" },
-        });
-      }
-      throw new Error(`unexpected POST: ${path}`);
-    });
+    api.POST.mockImplementation(strictReply(reply.post(DISCARD_HUNK_PATH, 409, { detail: { code: "hunk_already_decided", proposal_id: "p1", hunk_id: "h1" } }), { params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1", hunk_id: "h1" } } }));
     renderPanel({ flushGate: async () => "v1" });
     const card = await screen.findByTestId("proposal-hunk-card");
     fireEvent.click(within(card).getByTestId("proposal-hunk-discard"));
     expect(
       await screen.findByText(catalogText(de, "writing.workspace.proposals.errorAlreadyDecided")),
     ).toBeTruthy();
+    expect(api.POST).toHaveBeenCalledWith(DISCARD_HUNK_PATH, {
+      params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1", hunk_id: "h1" } },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 });
 
@@ -370,36 +377,50 @@ describe("regenerate — create first, discard the stale row on success only", (
   it("creates over the stored base before discarding the stale proposal", async () => {
     listsByStatus.stale = [proposalRow({ status: "stale" })];
     const order: string[] = [];
-    api.POST.mockImplementation(async (path: string) => {
+    const strictCreate = strictReply(reply.post(LIST_PATH, 201, { proposal: proposalRow({ id: "p2" }) }), { params: { path: { novel_id: "n1", scene_id: "s1" } }, body: { passage: "ein Schutzrelais, einmal", expected_version: "v1" } });
+    const strictDiscard = strictReply(reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" })), { params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1" } } });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       if (path === LIST_PATH) {
         order.push("create");
-        return reply.post(LIST_PATH, 201, { proposal: proposalRow({ id: "p2" }) });
+        return strictCreate(path, init);
       }
       if (path === DISCARD_PROPOSAL_PATH) {
         order.push("discard");
-        return reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" }));
+        return strictDiscard(path, init);
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPanel();
     fireEvent.click(await screen.findByTestId("proposal-regenerate"));
     await waitFor(() => expect(order).toEqual(["create", "discard"]));
+    expect(api.POST).toHaveBeenCalledWith(LIST_PATH, {
+      params: { path: { novel_id: "n1", scene_id: "s1" } },
+      body: { passage: "ein Schutzrelais, einmal", expected_version: "v1" },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(201);
+    expect(api.POST.mock.results[1]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[1]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
   });
 
   it("a refused create keeps the stale card standing and discards nothing", async () => {
     listsByStatus.stale = [proposalRow({ status: "stale" })];
     let discards = 0;
-    api.POST.mockImplementation(async (path: string) => {
-      if (path === LIST_PATH) {
-        return reply.post(LIST_PATH, 409, {
-          detail: "selection does not match the scene exactly once",
-        });
-      }
+    const strictCreate = strictReply(reply.post(LIST_PATH, 409, { detail: "selection does not match the scene exactly once" }), { params: { path: { novel_id: "n1", scene_id: "s1" } }, body: { passage: "ein Schutzrelais, einmal", expected_version: "v1" } });
+    const strictDiscard = strictReply(
+      reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" })),
+      { params: { path: { novel_id: "n1", scene_id: "s1", proposal_id: "p1" } } },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       if (path === DISCARD_PROPOSAL_PATH) {
         discards += 1;
-        return reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" }));
+        return strictDiscard(path, init);
       }
-      throw new Error(`unexpected POST: ${path}`);
+      return strictCreate(path, init);
     });
     renderPanel();
     fireEvent.click(await screen.findByTestId("proposal-regenerate"));
@@ -410,6 +431,14 @@ describe("regenerate — create first, discard the stale row on success only", (
     // by asking, and the row was never discarded.
     expect(screen.getByTestId("proposal-stale")).toBeTruthy();
     expect(discards).toBe(0);
+    expect(api.POST).toHaveBeenCalledWith(LIST_PATH, {
+      params: { path: { novel_id: "n1", scene_id: "s1" } },
+      body: { passage: "ein Schutzrelais, einmal", expected_version: "v1" },
+    });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.POST.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
   });
 
   it("offers no regenerate once a hunk was accepted — the base can no longer resolve", async () => {

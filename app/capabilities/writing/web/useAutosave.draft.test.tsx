@@ -72,6 +72,28 @@ function deferred() {
   return { promise, resolve };
 }
 
+function strictPut(body: string, expectedVersion?: string, sceneId = "s1") {
+  return strictReply(ok(), {
+    params: { path: { scene_id: sceneId } },
+    body: expectedVersion === undefined ? { body } : { body, expected_version: expectedVersion },
+  });
+}
+
+function strictGate(gate: Promise<ReturnType<typeof ok>>, body: string, sceneId = "s1") {
+  const check = strictPut(body, undefined, sceneId);
+  return (path: string, init?: unknown) => {
+    check(path, init);
+    return gate;
+  };
+}
+
+async function expectPutSettled(index = 0, status = 200) {
+  const result = api.PUT.mock.results[index];
+  expect(result?.type).toBe("return");
+  const answer = await (result!.value as { response: Response } | Promise<{ response: Response }>);
+  expect(answer.response.status).toBe(status);
+}
+
 async function tick(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -86,7 +108,7 @@ beforeEach(() => {
   store.acknowledgeDraft.mockResolvedValue(true);
   store.discardDraft.mockResolvedValue(true);
   store.closeDraftSession.mockResolvedValue(undefined);
-  api.PUT.mockResolvedValue(ok());
+  api.PUT.mockReset();
 });
 
 afterEach(() => {
@@ -100,7 +122,7 @@ afterEach(() => {
 describe("the autosave's draft side across a scene switch", () => {
   it("a save landing after the switch reaches the closed writer's acknowledgement", async () => {
     const gate = deferred();
-    api.PUT.mockReturnValueOnce(gate.promise);
+    api.PUT.mockImplementationOnce(strictGate(gate.promise, "Der Nachsatz."));
     const { result, rerender } = renderHook(
       ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
       { initialProps: { sceneId: "s1" } },
@@ -126,12 +148,14 @@ describe("the autosave's draft side across a scene switch", () => {
     const acknowledged = call![0] as { sessionId: string; sequence: number };
     expect(acknowledged.sessionId).toBe(session.sessionId);
     expect(acknowledged.sequence).toBe(1);
+    await expectPutSettled();
   });
 });
 
 describe("the export text across the protection switch", () => {
   it("survives the protection being switched off", async () => {
     store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: true, policyEpoch: 0 });
+    api.PUT.mockImplementation(strictPut("Der uns gespeicherte Satz."));
     const { result } = renderHook(
       ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
       { initialProps: { sceneId: "s1" } },
@@ -140,6 +164,7 @@ describe("the export text across the protection switch", () => {
     act(() => result.current.schedule("Der uns gespeicherte Satz."));
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.currentText()).toBe("Der uns gespeicherte Satz.");
+    await expectPutSettled();
     // The reader's switch writes the policy key; the editor follows it.
     store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: false, policyEpoch: 1 });
     await act(async () => {
@@ -153,6 +178,7 @@ describe("the export text across the protection switch", () => {
 
   it("and the recaptured text survives switching back on", async () => {
     store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: true, policyEpoch: 0 });
+    api.PUT.mockImplementation(strictPut("Der uns gespeicherte Satz."));
     const { result } = renderHook(
       ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
       { initialProps: { sceneId: "s1" } },
@@ -160,6 +186,7 @@ describe("the export text across the protection switch", () => {
     await tick(0);
     act(() => result.current.schedule("Der uns gespeicherte Satz."));
     await tick(AUTOSAVE_DELAY_MS);
+    await expectPutSettled();
     store.readDraftPolicy.mockResolvedValue({ installationId: "i1", enabled: false, policyEpoch: 1 });
     await act(async () => {
       window.dispatchEvent(new StorageEvent("storage", { key: "writing-policy" }));
@@ -207,6 +234,9 @@ describe("cleanup retries resolve the capture's degraded state", () => {
     store.acknowledgeDraft.mockImplementation(
       () => new Promise<boolean>((resolve) => holds.push(resolve)),
     );
+    api.PUT
+      .mockImplementationOnce(strictPut("Der erste Satz."))
+      .mockImplementationOnce(strictPut("Der zweite Satz.", "v-next"));
     const { result } = renderHook(
       ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
       { initialProps: { sceneId: "s1" } },
@@ -233,6 +263,8 @@ describe("cleanup retries resolve the capture's degraded state", () => {
     // The newer sequence's retry resolves the last failure: protected.
     await act(async () => { holds[3]!(true); });
     await vi.waitFor(() => expect(result.current.localStatus).toBe("protected"));
+    await expectPutSettled(0);
+    await expectPutSettled(1);
   });
 });
 
@@ -349,7 +381,7 @@ describe("the pending-edit Web Lock", () => {
     const lock = stubLocks();
     try {
       const gate = deferred();
-      api.PUT.mockReturnValueOnce(gate.promise);
+      api.PUT.mockImplementationOnce(strictGate(gate.promise, "Der gehaltene Satz."));
       const { result } = renderHook(
         ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
         { initialProps: { sceneId: "s1" } },
@@ -370,6 +402,7 @@ describe("the pending-edit Web Lock", () => {
       await tick(0);
       await vi.waitFor(() => expect(result.current.status).toBe("saved"));
       expect(lock.active.size).toBe(0);
+      await expectPutSettled();
     } finally {
       lock.restore();
     }
@@ -451,7 +484,7 @@ describe("the pending-edit Web Lock", () => {
     const lock = stubLocks();
     try {
       const gate = deferred();
-      api.PUT.mockReturnValueOnce(gate.promise);
+      api.PUT.mockImplementationOnce(strictGate(gate.promise, "Der gehaltene Satz."));
       let policy = { installationId: "i1", enabled: true, policyEpoch: 0 };
       store.readDraftPolicy.mockImplementation(async () => policy);
       const { result } = renderHook(
@@ -477,6 +510,7 @@ describe("the pending-edit Web Lock", () => {
       await tick(0);
       await vi.waitFor(() => expect(result.current.status).toBe("saved"));
       expect(lock.active.size).toBe(0);
+      await expectPutSettled();
     } finally {
       lock.restore();
     }
@@ -484,6 +518,7 @@ describe("the pending-edit Web Lock", () => {
 
   it("saves and discards still work where the Locks API is absent", async () => {
     expect((navigator as unknown as { locks?: unknown }).locks).toBeUndefined();
+    api.PUT.mockImplementation(strictPut("Ohne Locks."));
     const { result } = renderHook(
       ({ sceneId }) => useAutosave(sceneId, CHAPTER, NOVEL),
       { initialProps: { sceneId: "s1" } },
@@ -492,6 +527,7 @@ describe("the pending-edit Web Lock", () => {
     act(() => result.current.schedule("Ohne Locks."));
     await tick(AUTOSAVE_DELAY_MS);
     await vi.waitFor(() => expect(result.current.status).toBe("saved"));
+    await expectPutSettled();
     act(() => result.current.schedule("Weggeworfen."));
     act(() => result.current.discard());
     await vi.waitFor(() => expect(result.current.status).toBe("idle"));
@@ -501,7 +537,7 @@ describe("the pending-edit Web Lock", () => {
 describe("a capture recaptured by a new session after disable/re-enable", () => {
   it("a save landing acknowledges the recaptured session's snapshot too — no orphan stored draft", async () => {
     const gate = deferred();
-    api.PUT.mockReturnValueOnce(gate.promise);
+    api.PUT.mockImplementationOnce(strictGate(gate.promise, "Der Satz."));
     const recapturedSession = { ...session, sessionId: "w2" };
     store.openDraftSession.mockResolvedValueOnce(session).mockResolvedValueOnce(recapturedSession);
     let policy = { installationId: "i1", enabled: true, policyEpoch: 0 };
@@ -544,12 +580,14 @@ describe("a capture recaptured by a new session after disable/re-enable", () => 
     expect(acknowledged.map((snap) => snap.sessionId).sort()).toEqual(["w1", "w2"]);
     expect(acknowledged.every((snap) => snap.sequence === 1 && snap.text === "Der Satz.")).toBe(true);
     await vi.waitFor(() => expect(result.current.localStatus).toBe("protected"));
+    await expectPutSettled();
   });
 });
 
 describe("a confirmed purge retires the pending cleanup", () => {
   it("the acknowledgement retry is retired by a switched-off policy instead of facing a removed writer", async () => {
     store.acknowledgeDraft.mockResolvedValue(false);
+    api.PUT.mockImplementation(strictPut("Der Satz."));
     let policy = { installationId: "i1", enabled: true, policyEpoch: 0 };
     store.readDraftPolicy.mockImplementation(async () => policy);
     const { result } = renderHook(
@@ -560,6 +598,7 @@ describe("a confirmed purge retires the pending cleanup", () => {
     await tick(0);
     act(() => result.current.schedule("Der Satz."));
     await tick(AUTOSAVE_DELAY_MS);
+    await expectPutSettled();
     // The capture's own acknowledgement failed and the queued retry failed
     // too (the writer still exists, the store refuses).
     await vi.waitFor(() => expect(store.acknowledgeDraft).toHaveBeenCalledTimes(2));

@@ -236,8 +236,22 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("the fields hold while the save is pending", async () => {
-    let resolve: (value: ReturnType<typeof reply.post<"/api/knowledge/entities", 201>>) => void = () => {};
-    api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictCreate = strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })), {
+      body: {
+        novel_id: NOVEL_ID,
+        name: "Nevada-Trümmerfeld",
+        type: "location",
+        aliases: [],
+        tags: [],
+        content: "",
+        relations: [],
+      },
+    });
+    let resolveCreate: () => void = () => {};
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictCreate(path, init);
+      return new Promise((resolve) => { resolveCreate = () => resolve(answer); });
+    });
     openCreate();
     const name = screen.getByTestId("entity-create-name") as HTMLInputElement;
     const type = screen.getByTestId("entity-create-type") as HTMLSelectElement;
@@ -245,13 +259,24 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(type, { target: { value: "location" } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.getByTestId("entity-create-save").textContent).toContain(catalogText(de, "knowledge.crud.busy")));
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     // The fieldset disables its fields; :disabled sees the ancestor's state.
     expect(name.closest("fieldset")?.disabled).toBe(true);
     expect(name.matches(":disabled")).toBe(true);
     expect(type.matches(":disabled")).toBe(true);
     expect(screen.getByTestId("entity-create-tags").matches(":disabled")).toBe(true);
-    resolve(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
+    resolveCreate();
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
+    expect(api.POST.mock.calls[0]![1].body).toEqual({
+      novel_id: NOVEL_ID,
+      name: "Nevada-Trümmerfeld",
+      type: "location",
+      aliases: [],
+      tags: [],
+      content: "",
+      relations: [],
+    });
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(201);
   });
 
   it("a chip draft is committed on blur", () => {
@@ -265,7 +290,19 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("a chip draft the writer never confirmed still rides the save and is capped at 200", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nevada-Trümmerfeld", type: "location" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "Nevada-Trümmerfeld",
+          type: "location",
+          aliases: [],
+          tags: ["Ruine"],
+          content: "",
+          relations: [],
+        },
+      })(path, init),
+    );
     openCreate();
     fireEvent.change(screen.getByTestId("entity-create-name"), {
       target: { value: "Nevada-Trümmerfeld" },
@@ -280,6 +317,7 @@ describe("EntityCreateDialog — create by hand", () => {
     const call = api.POST.mock.calls[0];
     expect(call).toBeDefined();
     expect(call![1].body.tags).toEqual(["Ruine"]);
+    expect(call![1].body).toEqual({ novel_id: NOVEL_ID, name: "Nevada-Trümmerfeld", type: "location", aliases: [], tags: ["Ruine"], content: "", relations: [] });
   });
 
   it("a blank target with a typed label is counted, not dropped silently", () => {
@@ -776,7 +814,19 @@ describe("EntityCreateDialog — from the interview", () => {
   });
 
   it("a target naming one row and aliasing another stays unresolved until the writer picks", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })));
+    api.POST.mockImplementation(async (path: string, init?: unknown) =>
+      strictReply(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "LC-89", type: "object" })), {
+        body: {
+          novel_id: NOVEL_ID,
+          name: "LC-89",
+          type: "object",
+          aliases: [],
+          tags: [],
+          content: "",
+          relations: [{ to_entity_id: "e5", relation_type: "related_to", note: null }],
+        },
+      })(path, init),
+    );
     // The browser leg's collision shape: «Kavic» names the location and is
     // Mira's alias, so the typed word resolves to both rows.
     const KAVIC = entityRow({ id: "e5", name: "Kavic", type: "location" });
@@ -815,6 +865,7 @@ describe("EntityCreateDialog — from the interview", () => {
     expect(call![1].body.relations).toEqual([
       { to_entity_id: "e5", relation_type: "related_to", note: null },
     ]);
+    expect(call![1].body).toEqual({ novel_id: NOVEL_ID, name: "LC-89", type: "object", aliases: [], tags: [], content: "", relations: [{ to_entity_id: "e5", relation_type: "related_to", note: null }] });
   });
 
   it("unresolved rows are counted and left out", async () => {

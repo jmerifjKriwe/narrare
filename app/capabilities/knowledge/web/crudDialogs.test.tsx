@@ -238,13 +238,21 @@ describe("EditEntityDialog", () => {
   });
 
   it("busy holds every close path; Escape and the scrim wait", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.busy") })).toBeTruthy());
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     // Escape does not close while busy — and says why instead of going
     // silent (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
@@ -252,8 +260,10 @@ describe("EditEntityDialog", () => {
     expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     // The cross is unavailable while busy.
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 
   it("the dirty rule: Escape closes pristine, holds while edits stand; focus returns to the opener", () => {
@@ -394,12 +404,15 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
 
   it("a canon 409 names its blockers instead of the generic line (fix round 1, finding 5)", async () => {
     const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
-        detail: "series canon is still referenced by other volumes",
-        canon_count: 1,
-        blockers: [{ novel_id: "22222222-2222-2222-2222-222222222222", count: 2, overlay_count: 1, relation_count: 1 }],
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+          detail: "series canon is still referenced by other volumes",
+          canon_count: 1,
+          blockers: [{ novel_id: "22222222-2222-2222-2222-222222222222", count: 2, overlay_count: 1, relation_count: 1 }],
+        }),
+        { params: { path: { entity_id: "c1" } } },
+      ),
     );
     const Harness = harness((close) => (
       <DeleteEntityDialog entity={canon} relationCount={0} openerId="opener" onClose={close} />
@@ -410,16 +423,21 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Löschen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.")).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("a canon-canon-only 409 reads the plain referenced sentence, not an outage", async () => {
     const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
-        detail: "series canon is still referenced by 1 series-canon relation(s); remove the relation(s) first",
-        canon_count: 1,
-        blockers: [],
-      }),
+    api.DELETE.mockImplementation(
+      strictReply(
+        reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+          detail: "series canon is still referenced by 1 series-canon relation(s); remove the relation(s) first",
+          canon_count: 1,
+          blockers: [],
+        }),
+        { params: { path: { entity_id: "c1" } } },
+      ),
     );
     const Harness = harness((close) => (
       <DeleteEntityDialog entity={canon} relationCount={1} openerId="opener" onClose={close} />
@@ -429,6 +447,8 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.canon.deleteBlockedPlain"))).toBeTruthy();
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("the singular relation count reads the locale's own plural", () => {
@@ -473,7 +493,7 @@ describe("CreateRelationDialog", () => {
   });
 
   it("a picked suggestion resolves to its key; the note is optional; the real POST fires", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
+    api.POST.mockImplementation(strictReply(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1), { params: { path: { entity_id: "e1" } }, body: { to_entity_id: "e2", relation_type: "ally_of" } }));
     mount(harnessAdd);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
@@ -587,20 +607,33 @@ describe("EditRelationDialog", () => {
   });
 
   it("a 409 names the duplicate", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 409, { detail: "this relation exists already" }));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/relations/{relation_id}", 409, { detail: "this relation exists already" }), {
+        params: { path: { relation_id: "r1" } },
+        body: { relation_type: "rival_of", note: "Symbiotische Co-Pilotin." },
+      }),
+    );
     mount(harnessEdit);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "rival_of" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.relationExists"))).toBeTruthy();
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ relation_type: "rival_of", note: "Symbiotische Co-Pilotin." });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("a label-colliding free-text type saves UNCHANGED on an untouched save (review fix)", async () => {
     // The stored type is free text that happens to spell the de label of ally_of.
     const colliding = catalogText(de, "knowledge.relation.ally_of");
     const freeTextRelation = relationRow({ id: "r9", relation_type: colliding, note: null });
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, freeTextRelation));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/relations/{relation_id}", 200, freeTextRelation), {
+        params: { path: { relation_id: "r9" } },
+        body: { relation_type: colliding, note: null },
+      }),
+    );
     const Harness = harness((close) => (
       <EditRelationDialog relation={freeTextRelation} entities={ENTITIES} openerId="opener" onClose={close} />
     ));
@@ -612,6 +645,9 @@ describe("EditRelationDialog", () => {
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
     expect(api.PATCH.mock.calls[0]![1].body.relation_type).toBe(colliding);
     expect(api.PATCH.mock.calls[0]![1].body.relation_type).not.toBe("ally_of");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ relation_type: colliding, note: null });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -630,7 +666,7 @@ describe("DeleteRelationDialog — the destructive confirm family", () => {
   });
 
   it("confirm fires the real DELETE on the edge and closes", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined), { params: { path: { relation_id: "r1" } } }));
     mount(harnessDelete);
     openDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
@@ -749,7 +785,7 @@ describe("MergeDialog — source → target, the confirm family", () => {
   });
 
   it("a refusal names the merge error and keeps the question", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 500, undefined));
+    api.POST.mockImplementation(strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 500, undefined), { params: { path: { entity_id: "e1" } }, body: { target_id: "e2" } }));
     mount(harnessMerge);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
@@ -757,20 +793,33 @@ describe("MergeDialog — source → target, the confirm family", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.mergeError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_id: "e2" });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
   });
 
   it("Escape cancels unless busy", async () => {
-    let resolve: (value: ReturnType<typeof reply.post<"/api/knowledge/entities/{entity_id}/merge", 200>>) => void = () => {};
-    api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictMerge = strictReply(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA), {
+      params: { path: { entity_id: "e1" } },
+      body: { target_id: "e2" },
+    });
+    let resolveMerge: () => void = () => {};
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictMerge(path, init);
+      return new Promise((resolve) => { resolveMerge = () => resolve(answer); });
+    });
     mount(harnessMerge);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }));
     await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeBusy") })).toBeTruthy());
+    expect(api.POST.mock.results[0]?.type).toBe("return");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    resolve(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
+    resolveMerge();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_id: "e2" });
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -793,7 +842,7 @@ describe("the focus survivor contract — a write that retires its opener (revie
   }
 
   it("a relation delete lands focus on the surviving list, not the body", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined), { params: { path: { relation_id: "r1" } } }));
     const Harness = survivorHarness(
       (close) => (
         <DeleteRelationDialog relation={R1} entities={ENTITIES} openerId="opener" onClose={close} fallbackFocusId="survivor-list" />
@@ -810,7 +859,7 @@ describe("the focus survivor contract — a write that retires its opener (revie
   });
 
   it("an entity delete lands focus on the surviving container, not the body", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), { params: { path: { entity_id: "e1" } } }));
     const Harness = survivorHarness(
       (close) => (
         <DeleteEntityDialog entity={MAYA} relationCount={2} openerId="opener" onClose={close} fallbackFocusId="survivor-dossier" />
@@ -979,7 +1028,12 @@ describe("Task 7 form wiring: the shared standard reaches the knowledge dialogs 
 
 describe("Task 7 fix round 1: the dialogs' retry doors meet the dense floor (D3)", () => {
   it("the error line's retry carries the 24px hit area", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+      }),
+    );
     const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
     mount(Harness);
     openDialog();
@@ -988,6 +1042,9 @@ describe("Task 7 fix round 1: the dialogs' retry doors meet the dense floor (D3)
     const alert = await screen.findByRole("alert");
     const retry = within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) });
     expect(retry.className).toContain("min-h-6");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
+    expect((api.PATCH.mock.results[0]!.value as { response: Response }).response.status).toBe(500);
   });
 });
 
@@ -1067,20 +1124,30 @@ describe("Task 3 pins: the shared-Dialog face contract (panel, heading, cross, b
   });
 
   it("busy face: the save label swaps to the busy word, cancel and cross are held", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
     mount(Harness);
     openDialog();
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(busySave.textContent?.trim()).toBe(catalogText(de, "knowledge.crud.busy"));
     expect((busySave as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 });
 
@@ -1092,8 +1159,15 @@ describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at th
   // GoalSetter rides sm. Labels and gating are unchanged (pinned above
   // and in the family suites); only the door face is the shared one.
   it("form pair: cancel secondary, save primary busy-labelled, both h-8", async () => {
-    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
-    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const strictPatch = strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+      params: { path: { entity_id: "e1" } },
+      body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+    });
+    let resolvePatch: () => void = () => {};
+    api.PATCH.mockImplementation((path: string, init?: unknown) => {
+      const answer = strictPatch(path, init);
+      return new Promise((resolve) => { resolvePatch = () => resolve(answer); });
+    });
     const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
     mount(Harness);
     openDialog();
@@ -1110,10 +1184,13 @@ describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at th
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.click(save);
     const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(busySave.getAttribute("aria-busy")).toBe("true");
     expect(busySave.querySelector(".animate-spin")).not.toBeNull();
-    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    resolvePatch();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ name: "Maya", type: "character", content: "Leitende Bio-Physikerin." });
+    expect(((await api.PATCH.mock.results[0]!.value) as { response: Response }).response.status).toBe(200);
   });
 
   it("confirm pair: safe answer primary, destructive answer destructive, both h-8, consequence title kept", () => {

@@ -129,7 +129,12 @@ afterEach(() => {
 
 describe("the footer's edit and delete doors are live", () => {
   it("edit opens the prefilled edit dialog and save fires the real PATCH", async () => {
-    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    api.PATCH.mockImplementation(
+      strictReply(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA), {
+        params: { path: { entity_id: "e1" } },
+        body: { name: "Maya", type: "character", content: "Leitende Bio-Physikerin." },
+      }),
+    );
     mountDossier();
     const edit = screen.getByRole("button", { name: catalogText(de, "knowledge.dossier.edit") });
     expect((edit as HTMLButtonElement).disabled).toBe(false);
@@ -146,7 +151,11 @@ describe("the footer's edit and delete doors are live", () => {
   });
 
   it("delete opens the confirm with the real relation count and folds the dossier on success", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined), {
+        params: { path: { entity_id: "e1" } },
+      }),
+    );
     const { onClose } = mountDossier();
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -236,7 +245,11 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("delete opens the relation confirm and fires the real DELETE on the edge", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined), {
+        params: { path: { relation_id: "r2" } },
+      }),
+    );
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -267,7 +280,11 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("a relation delete lands focus on the relations list, not the body (review fix)", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined), {
+        params: { path: { relation_id: "r2" } },
+      }),
+    );
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
@@ -279,7 +296,11 @@ describe("each relation card carries edit and delete beside the select door", ()
   });
 
   it("deleting the LAST relation keeps focus off the body — the dossier aside survives the emptied list (#910)", async () => {
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
+    api.DELETE.mockImplementation(
+      strictReply(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined), {
+        params: { path: { relation_id: "r1" } },
+      }),
+    );
     // One edge: deleting it empties the list, whose unmount would otherwise
     // drop activeElement to the body once the invalidation settles.
     const view = render(dossierUi([R1]));
@@ -395,6 +416,9 @@ describe("the demote refusal names its target when only this volume blocks (roun
     );
     expect(conflict.textContent).not.toContain("demote target volume");
     expect(conflict.textContent).not.toContain("anderen Bänden");
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_novel_id: NOVEL_ID });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("renders the plural target line when this volume's overlays alone block (HeyDeer N1)", async () => {
@@ -405,14 +429,20 @@ describe("the demote refusal names its target when only this volume blocks (roun
       series_id: "se1",
       scope: "series",
     });
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by the demote target volume",
-        canon_count: 1,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 2, overlay_count: 2, relation_count: 0 },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by the demote target volume",
+          canon_count: 1,
+          blockers: [
+            { novel_id: NOVEL_ID, count: 2, overlay_count: 2, relation_count: 0 },
+          ],
+        }),
+        {
+          params: { path: { entity_id: "c1" } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     render(
       <QueryClientProvider client={queryClient}>
@@ -432,6 +462,9 @@ describe("the demote refusal names its target when only this volume blocks (roun
     expect(conflict.textContent).toBe(
       "Herabstufen blockiert: die Band-Fassungen von «Band Eins» auf dem Kanon. Entferne sie zuerst.",
     );
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_novel_id: NOVEL_ID });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("falls back to the neutral count line when the target's title is unknown", async () => {
@@ -442,14 +475,20 @@ describe("the demote refusal names its target when only this volume blocks (roun
       series_id: "se1",
       scope: "series",
     });
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by the demote target volume",
-        canon_count: 1,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 2, overlay_count: 2, relation_count: 0 },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by the demote target volume",
+          canon_count: 1,
+          blockers: [
+            { novel_id: NOVEL_ID, count: 2, overlay_count: 2, relation_count: 0 },
+          ],
+        }),
+        {
+          params: { path: { entity_id: "c1" } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     render(
       <QueryClientProvider client={queryClient}>
@@ -470,6 +509,9 @@ describe("the demote refusal names its target when only this volume blocks (roun
     expect(conflict.textContent).toBe(
       "Herabstufen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.",
     );
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_novel_id: NOVEL_ID });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 
   it("renders the neutral count line when the target and another volume both block (HeyDeer N1)", async () => {
@@ -480,15 +522,21 @@ describe("the demote refusal names its target when only this volume blocks (roun
       series_id: "se1",
       scope: "series",
     });
-    api.POST.mockResolvedValue(
-      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
-        detail: "series canon is still referenced by the demote target volume and other volumes",
-        canon_count: 1,
-        blockers: [
-          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
-          { novel_id: "99999999-9999-9999-9999-999999999999", count: 2, overlay_count: 0, relation_count: 2 },
-        ],
-      }),
+    api.POST.mockImplementation(
+      strictReply(
+        reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+          detail: "series canon is still referenced by the demote target volume and other volumes",
+          canon_count: 1,
+          blockers: [
+            { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+            { novel_id: "99999999-9999-9999-9999-999999999999", count: 2, overlay_count: 0, relation_count: 2 },
+          ],
+        }),
+        {
+          params: { path: { entity_id: "c1" } },
+          body: { target_novel_id: NOVEL_ID },
+        },
+      ),
     );
     render(
       <QueryClientProvider client={queryClient}>
@@ -511,5 +559,8 @@ describe("the demote refusal names its target when only this volume blocks (roun
     );
     expect(conflict.textContent).not.toContain("anderen Bänden");
     expect(conflict.textContent).not.toContain("eigene Fassung");
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ target_novel_id: NOVEL_ID });
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect((api.POST.mock.results[0]!.value as { response: Response }).response.status).toBe(409);
   });
 });

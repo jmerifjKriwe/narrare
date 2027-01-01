@@ -17,7 +17,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { queryClient } from "@shell/lib/query";
 import { getSaveStatus, setSaveStatus } from "@shell/lib/saveStatus";
-import { apiMock, reply } from "@shell/lib/test/api";
+import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 
 import { sceneCommentsKey, sceneDiffKeyPrefix, sceneVersionsKey } from "./structure";
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
@@ -190,14 +190,19 @@ describe("the flush", () => {
 
 describe("the refused write", () => {
   it("names the failure, keeps the body, and only a landed retry clears it", async () => {
-    api.PUT.mockResolvedValueOnce(refused());
+    api.PUT.mockImplementationOnce(strictReply(refused(), { params: { path: { scene_id: SCENE } }, body: { body: "verloren?" } }));
     const { result } = mount();
     act(() => result.current.schedule("verloren?"));
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("failed");
     expect(getSaveStatus()).toBe("failed");
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PUT.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(500);
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: "verloren?" });
     // The body stays in memory: a retry carries it again.
-    api.PUT.mockResolvedValueOnce(ok());
+    api.PUT.mockImplementationOnce(strictReply(ok(), { params: { path: { scene_id: SCENE } }, body: { body: "verloren?" } }));
     let outcome!: string;
     await act(async () => {
       outcome = await result.current.flush();
@@ -205,6 +210,10 @@ describe("the refused write", () => {
     expect(outcome).toBe("saved");
     expect(api.PUT).toHaveBeenCalledTimes(2);
     expect(api.PUT.mock.calls[1]![1].body).toEqual({ body: "verloren?" });
+    expect(api.PUT.mock.results[1]?.type).toBe("return");
+    expect(
+      (api.PUT.mock.results[1]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(200);
     expect(result.current.status).toBe("saved");
   });
 
@@ -294,18 +303,24 @@ describe("the stale body (two tabs, one scene)", () => {
   });
 
   it("a moved stamp is a named conflict: the draft is kept, the server copy is not adopted", async () => {
-    api.PUT.mockResolvedValueOnce(conflict());
+    const strictConflict = strictReply(conflict(), { params: { path: { scene_id: SCENE } }, body: { body: "Meine Fassung.", expected_version: "v1" } });
+    api.PUT.mockImplementationOnce(strictConflict);
     const { result } = mount("v1");
     act(() => result.current.schedule("Meine Fassung."));
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("failed");
     expect(result.current.conflict).toBe(true);
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: "Meine Fassung.", expected_version: "v1" });
+    expect(api.PUT.mock.results[0]?.type).toBe("return");
+    expect(
+      (api.PUT.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
     // The same answer is readable in the tick the flush settled, for the
     // page's split confirm.
     expect(result.current.documentConflict()).toBe(true);
     // The draft stays in memory, still written from the old stamp: a plain
     // retry must not turn into a silent overwrite of the other tab's words.
-    api.PUT.mockResolvedValueOnce(conflict());
+    api.PUT.mockImplementationOnce(strictConflict);
     await act(async () => {
       await result.current.flush();
     });
@@ -315,6 +330,10 @@ describe("the stale body (two tabs, one scene)", () => {
       body: "Meine Fassung.",
       expected_version: "v1",
     });
+    expect(api.PUT.mock.results[1]?.type).toBe("return");
+    expect(
+      (api.PUT.mock.results[1]?.value as { response?: Response } | undefined)?.response?.status,
+    ).toBe(409);
     expect(result.current.conflict).toBe(true);
   });
 

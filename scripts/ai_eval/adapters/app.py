@@ -103,27 +103,67 @@ def _interrupt(signum: int) -> None:
 class _Pipe:
     """One bounded JSON-lines conversation; a hung worker cannot hold either pipe."""
 
-    def __init__(self) -> None:
-        process = subprocess.Popen(
-            [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
-            cwd=repository_root(),
-            env=worker_environment(),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            bufsize=0,
-        )
-        stdin = process.stdin
-        stdout = process.stdout
-        if stdin is None or stdout is None:  # the PIPE arguments above guarantee both
-            process.kill()
-            process.wait()
-            raise IsolationError("worker_pipes_unavailable")
+    def __init__(self, *, stderr_path: Path | None = None) -> None:
+        self._stderr_path = stderr_path
+        self._stderr_file = stderr_path.open("ab") if stderr_path is not None else None
+        self._stderr_start = 0
+        try:
+            if self._stderr_file is not None:
+                self._stderr_start = os.fstat(self._stderr_file.fileno()).st_size
+            process = subprocess.Popen(
+                [sys.executable, "-m", "scripts.ai_eval.adapters.app_worker"],
+                cwd=repository_root(),
+                env=worker_environment(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._stderr_file if self._stderr_file is not None else subprocess.DEVNULL,
+                bufsize=0,
+            )
+            stdin = process.stdin
+            stdout = process.stdout
+            if stdin is None or stdout is None:  # the PIPE arguments above guarantee both
+                process.kill()
+                process.wait()
+                raise IsolationError("worker_pipes_unavailable")
+        except BaseException:
+            if self._stderr_file is not None:
+                self._stderr_file.close()
+            raise
         self.process = process
         self.reader = stdout
         self.writer = stdin
         os.set_blocking(self.writer.fileno(), False)
         self.buffer = bytearray()
+
+    def _exit_code(self, deadline: float) -> str:
+        code = self.process.poll()
+        if code is None:
+            try:
+                code = self.process.wait(timeout=max(0.0, deadline - monotonic()))
+            except subprocess.TimeoutExpired:
+                code = None
+        return "unknown" if code is None else str(code)
+
+    def _stderr_tail(self) -> str:
+        if self._stderr_path is None:
+            return "(empty)"
+        try:
+            with self._stderr_path.open("rb") as file:
+                file.seek(0, os.SEEK_END)
+                size = max(self._stderr_start, file.tell())
+                file.seek(max(self._stderr_start, size - 4096 * 4))
+                data = file.read()
+        except OSError:
+            return "(empty)"
+        tail = data.decode("utf-8", errors="replace")[-4096:]
+        return tail if tail else "(empty)"
+
+    def _error(self, code: str, deadline: float) -> IsolationError:
+        diagnostics = (
+            f"worker exit code: {self._exit_code(deadline)}\n"
+            f"worker stderr tail:\n{self._stderr_tail()}"
+        )
+        return IsolationError(code, diagnostics=diagnostics)
 
     def exchange(self, message: dict[str, Any], seconds: float) -> dict[str, Any]:
         deadline = monotonic() + seconds
@@ -131,17 +171,17 @@ class _Pipe:
         try:
             while content:
                 if not select.select([], [self.writer], [], max(0, deadline - monotonic()))[1]:
-                    raise IsolationError("worker_timeout")
+                    raise self._error("worker_timeout", deadline)
                 content = content[os.write(self.writer.fileno(), content) :]
             while b"\n" not in self.buffer:
                 if not select.select([self.reader], [], [], max(0, deadline - monotonic()))[0]:
-                    raise IsolationError("worker_timeout")
+                    raise self._error("worker_timeout", deadline)
                 received = os.read(self.reader.fileno(), 65536)
                 if not received:
-                    raise IsolationError("worker_exited")
+                    raise self._error("worker_exited", deadline)
                 self.buffer.extend(received)
         except BrokenPipeError:
-            raise IsolationError("worker_exited") from None
+            raise self._error("worker_exited", deadline) from None
         line, _, self.buffer = self.buffer.partition(b"\n")
         try:
             response = json.loads(line)
@@ -154,7 +194,7 @@ class _Pipe:
             code = response.get("code")
             if not isinstance(code, str) or re.fullmatch(r"[a-z0-9_]{1,64}", code) is None:
                 raise IsolationError("protocol_error")
-            raise IsolationError(code)
+            raise self._error(code, deadline)
         return response
 
     def close(self) -> None:
@@ -166,6 +206,8 @@ class _Pipe:
             self.process.wait()
         finally:
             self.reader.close()
+            if self._stderr_file is not None:
+                self._stderr_file.close()
 
 
 class AppAdapter:
@@ -193,6 +235,7 @@ class AppAdapter:
         stand_in_fail_first_attempt: bool = False,
         stand_in_omit_done: bool = False,
         poll_deadline_s: float = 120.0,
+        worker_stderr_path: Path | None = None,
     ) -> None:
         if path not in BOUNDS:
             raise ValueError("unsupported_task")
@@ -229,6 +272,7 @@ class AppAdapter:
             "omit_done": stand_in_omit_done,
         }
         self._api_key_env = api_key_env if provider == "environment" else None
+        self._worker_stderr_path = worker_stderr_path
         self._deadline = poll_deadline_s
         self._pipe: _Pipe | None = None
         self._conditions: Conditions | None = None
@@ -259,7 +303,7 @@ class AppAdapter:
             if threading.current_thread() is threading.main_thread():
                 for signum in (signal.SIGTERM, signal.SIGINT):
                     self._previous_signals[signum] = signal.signal(signum, self._on_signal)
-            self._pipe = _Pipe()
+            self._pipe = _Pipe(stderr_path=self._worker_stderr_path)
             prepared = self._exchange({"op": "prepare", "prefix": self._prefix})
             if prepared.get("op") != "prepared":
                 raise IsolationError("protocol_error")
@@ -332,7 +376,7 @@ class AppAdapter:
             _interrupt(self._deferred_signal)
 
     def _rescue(self, database: str) -> None:
-        rescue = _Pipe()
+        rescue = _Pipe(stderr_path=self._worker_stderr_path)
         try:
             reply = rescue.exchange(
                 {

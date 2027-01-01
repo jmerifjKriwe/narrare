@@ -929,7 +929,7 @@
       "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
       "kind": "wait_for_timeout",
       "value": "700",
-      "count": 9
+      "count": 7
     },
     {
       "file": "app/capabilities/writing/e2e/test_editor_e2e.py",
@@ -1002,12 +1002,6 @@
       "kind": "wait_for_timeout",
       "value": "200",
       "count": 2
-    },
-    {
-      "file": "app/capabilities/writing/e2e/test_recovery_delivery_e2e.py",
-      "kind": "wait_for_timeout",
-      "value": "700",
-      "count": 1
     },
     {
       "file": "app/capabilities/writing/e2e/test_series_e2e.py",
@@ -1427,12 +1421,6 @@
       "file": "app/kernel/tests/test_llm_provision.py",
       "kind": "pytest.mark.timeout",
       "value": "30",
-      "count": 1
-    },
-    {
-      "file": "app/kernel/tests/test_llm_streaming.py",
-      "kind": "asyncio.sleep",
-      "value": "5",
       "count": 1
     },
     {

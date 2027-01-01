@@ -490,6 +490,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     await act(async () => {
       pending = result.current.setTheme("dark");
     });
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
     expect(queryClient.getQueryData(["settings"])).toEqual({ ...tolerant, theme: "dark" });
     expect(queryClient.getQueryData(["settings", "read"])).toEqual({ ...strict, theme: "dark" });
 
@@ -568,6 +569,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       await themeHook.result.current.setTheme("dark");
     });
     expect(document.documentElement.dataset.theme).toBe("light");
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
     expect(api.PATCH.mock.results[0]?.type).toBe("return");
     expect(
       (api.PATCH.mock.results[0]?.value as { response?: Response } | undefined)?.response?.status,
@@ -693,6 +695,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
       firstWrite = first.result.current.setTheme("dark");
       secondWrite = second.result.current.setTheme(null);
     });
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
 
     // The first write commits dark while the newer system choice is pending:
     // the pending choice remains authoritative, and dark becomes the baseline.
@@ -710,6 +713,9 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     expect(firstDelivered.response.status).toBe(200);
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
+    expect(api.PATCH).toHaveBeenLastCalledWith("/api/settings/theme", {
+      body: { theme: null },
+    });
     await act(async () => {
       settleSecond();
       await secondWrite;
@@ -753,6 +759,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     await act(async () => {
       pending = result.current.setTheme("dark");
     });
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
 
     // A refetch started while the write is pending answers the old server
     // theme; the unrelated author field still updates, the theme stays local.
@@ -814,6 +821,7 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     await act(async () => {
       pending = result.current.setTheme("dark");
     });
+    expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "dark" } });
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: ["settings"] });
     });
