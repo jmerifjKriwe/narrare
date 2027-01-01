@@ -35,10 +35,11 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
+import type { Activity, Chapter, Scene, Storyboard } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
+import { deadSignalNovel } from "@shell/lib/test/fixtures";
 
 import { ExplorerColumn } from "./ExplorerColumn";
 import { orderedSceneEntries } from "./workspace";
@@ -53,29 +54,6 @@ function mock(fn: unknown): ReturnType<typeof vi.fn> {
 function describedHint(grip: Element): HTMLElement | null {
   const id = grip.getAttribute("aria-describedby");
   return id === null ? null : document.getElementById(id);
-}
-
-function novelRow(overrides: Partial<Novel> = {}): Novel {
-  return {
-    id: "11111111-1111-1111-1111-111111111111",
-    title: "Dead Signal",
-    genre: "Hard Sci-Fi / Mystery",
-    blurb: null,
-    author: "H. Calder",
-    language: null,
-    chapter_count: 2,
-    word_count: 1855,
-    created_at: "2026-11-01T10:00:00Z",
-    updated_at: "2026-11-14T10:00:00Z",
-    last_exported_at: null,
-    status: "draft",
-    series_title: null,
-    series_volume: null,
-    inherit_series_voice: true,
-    archived_at: null,
-    target_words: 85000,
-    ...overrides,
-  };
 }
 
 const CH1: Chapter = {
@@ -208,7 +186,7 @@ type ExplorerProps = Parameters<typeof ExplorerColumn>[0];
 
 function explorerProps(overrides: Partial<ExplorerProps> = {}): ExplorerProps {
   return {
-    novel: novelRow(),
+    novel: deadSignalNovel({ genre: "Hard Sci-Fi / Mystery" }),
     chapters: CHAPTERS,
     sceneResults: sceneResults(),
     entries: ENTRIES,
@@ -320,7 +298,7 @@ describe("the identity card", () => {
   });
 
   it("a missing author or genre keeps the card honest — no invented line", async () => {
-    await renderExplorer({ novel: novelRow({ author: null, genre: null }) });
+    await renderExplorer({ novel: deadSignalNovel({ author: null, genre: null }) });
     const card = screen.getByTestId("explorer-identity");
     expect(within(card).queryByText("H. Calder")).toBeNull();
     expect(within(card).queryByText("Hard Sci-Fi / Mystery")).toBeNull();
@@ -542,7 +520,7 @@ describe("the scene tree", () => {
       ]),
     );
     await renderExplorer({
-      novel: novelRow({ chapter_count: 12, word_count: 1200 }),
+      novel: deadSignalNovel({ genre: "Hard Sci-Fi / Mystery", chapter_count: 12, word_count: 1200 }),
       chapters,
       sceneResults: chapters.map((chapter) => queryOf(scenesByChapter.get(chapter.id) ?? [])),
       entries: orderedSceneEntries(chapters, scenesByChapter),
