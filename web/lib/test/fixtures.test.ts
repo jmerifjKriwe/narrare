@@ -25,6 +25,8 @@ describe("novel fixtures", () => {
     novelRow({});
     // @ts-expect-error — title is required beside id
     novelRow({ id: "n1" });
+    // @ts-expect-error — id is required beside title
+    novelRow({ title: "A Novel" });
     expect(true).toBe(true);
   });
   it("defaults deadSignalNovel to the workspace draft and applies overrides", () => {
