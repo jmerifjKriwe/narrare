@@ -581,10 +581,10 @@ describe("the save gate's refusal family", () => {
     );
     renderPage();
     await saveDraft();
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
-      params: expect.objectContaining({ path: { key: "writing.continuation" } }),
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" } },
       body: { content: "# Umgestimmt\n{{tail}}", novel_id: null },
-    })));
+    }));
     expect(await screen.findByTestId("saved-face")).toBeTruthy();
     // The family re-asks: the list's mark moves with the landed write.
     await waitFor(() => expect(api.GET).toHaveBeenCalledWith("/api/prompts", expect.anything()));
@@ -654,9 +654,10 @@ describe("the save gate's refusal family", () => {
     const textarea = within(novelEditor).getByTestId("draft-textarea") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: "# Roman-Override\n{{tail}}" } });
     fireEvent.click(within(novelEditor).getByTestId("save-button"));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" } },
       body: { content: "# Roman-Override\n{{tail}}", novel_id: "novel-1" },
-    })));
+    }));
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
@@ -773,9 +774,9 @@ describe("the reset", () => {
     expect(within(editor).getByTestId("reset-confirm").textContent).toContain(catalogText(de, "prompts.editor.resetConfirm"));
     expect(api.DELETE).not.toHaveBeenCalled();
     fireEvent.click(within(editor).getByTestId("reset-go"));
-    await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
-      params: expect.objectContaining({ path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } }),
-    })));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" }, query: { novel_id: "novel-1" } },
+    }));
     expect(api.DELETE.mock.results[0]?.type).toBe("return");
     expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
     await waitFor(() => expect(api.GET).toHaveBeenCalledWith("/api/prompts", expect.anything()));
@@ -792,9 +793,9 @@ describe("the reset", () => {
     expect(within(editor).getByTestId("reset-button").textContent).toContain(catalogText(de, "prompts.editor.deleteOverride"));
     fireEvent.click(within(editor).getByTestId("reset-button"));
     fireEvent.click(within(editor).getByTestId("reset-go"));
-    await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
-      params: expect.objectContaining({ path: { key: "writing.continuation" }, query: {} }),
-    })));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" }, query: {} },
+    }));
     expect(api.DELETE.mock.results[0]?.type).toBe("return");
     expect((api.DELETE.mock.results[0]!.value as { response: Response }).response.status).toBe(204);
   });
@@ -979,9 +980,10 @@ describe("the reset", () => {
     // Save now carries the inherited baseline, never the deleted override.
     api.PUT.mockImplementation(strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), { params: { path: { key: "writing.continuation" } }, body: { content: INHERITED, novel_id: null } }));
     fireEvent.click(screen.getByTestId("save-button"));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" } },
       body: { content: INHERITED, novel_id: null },
-    })));
+    }));
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });
@@ -1045,9 +1047,10 @@ describe("the reset", () => {
 
     api.PUT.mockImplementation(strictReply(reply.put("/api/prompts/{key}", 200, details["writing.continuation"]), { params: { path: { key: "writing.continuation" } }, body: { content: INHERITED, novel_id: "novel-1" } }));
     fireEvent.click(screen.getByTestId("save-button"));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/prompts/{key}", {
+      params: { path: { key: "writing.continuation" } },
       body: { content: INHERITED, novel_id: "novel-1" },
-    })));
+    }));
     expect(api.PUT.mock.results[0]?.type).toBe("return");
     expect((api.PUT.mock.results[0]!.value as { response: Response }).response.status).toBe(200);
   });

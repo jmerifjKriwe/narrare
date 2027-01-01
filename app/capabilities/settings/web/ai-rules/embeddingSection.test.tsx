@@ -108,6 +108,10 @@ function freshState(overrides: Partial<EmbeddingState> = {}): EmbeddingState {
   };
 }
 
+/** The one download job the section's fixed script polls; the job read
+ *  refuses any other id instead of mirroring the request. */
+const EXPECTED_DOWNLOAD_JOB_ID = "j-1";
+
 /** The three reads' router: every path the section's hooks ask, answered
  *  from the baselines above. */
 function scriptReads() {
@@ -115,7 +119,18 @@ function scriptReads() {
     if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
     if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
     if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
-    if (path === "/api/jobs/{job_id}") return reply.get("/api/jobs/{job_id}", 200, { id: init?.params?.path?.job_id as string, kind: "embedding-download", status: "done", progress: 100, error: null, result: {} });
+    if (path === "/api/jobs/{job_id}") {
+      const jobId = init?.params?.path?.job_id;
+      if (jobId !== EXPECTED_DOWNLOAD_JOB_ID) throw new Error(`unexpected job poll: ${jobId}`);
+      return reply.get("/api/jobs/{job_id}", 200, {
+        id: EXPECTED_DOWNLOAD_JOB_ID,
+        kind: "embedding-download",
+        status: "done",
+        progress: 100,
+        error: null,
+        result: {},
+      });
+    }
     throw new Error(`unexpected GET: ${path}`);
   });
 }
@@ -470,12 +485,15 @@ describe("the profile rows — the delete question and its refusals", () => {
     await renderSection();
     fireEvent.click(screen.getByTestId("embedding-active-test"));
     const card = await screen.findByTestId("embedding-active-card");
-    expect(within(card).getByTestId("embedding-test-refusal")).toBeTruthy();
+    const face = within(card).getByTestId("embedding-test-refusal");
+    expect(face.textContent).toBe(catalogText(de, "errors.notFound"));
     // The row mirrors the same profile — the keyed surface keeps the
     // section at exactly one alert for the one failed action.
     const row = screen.getByTestId("embedding-profile-prof-1");
     expect(within(row).queryByTestId("embedding-test-refusal")).toBeNull();
     expect(within(screen.getByTestId("embedding-section")).getAllByRole("alert")).toHaveLength(1);
+    expect(api.POST.mock.calls[0]![1]).toEqual({ params: { path: { profile_id: "prof-1" } } });
+    expect(await returnedStatus(api.POST)).toBe(404);
   });
 
   it("a refused row test wears the notice form on the row that asked", async () => {
@@ -497,6 +515,8 @@ describe("the profile rows — the delete question and its refusals", () => {
     expect(face.textContent).toBe(catalogText(de, "errors.notFound"));
     // The neighbour carries no refusal of its own.
     expect(within(screen.getByTestId("embedding-profile-prof-2")).queryByTestId("embedding-test-refusal")).toBeNull();
+    expect(api.POST.mock.calls[0]![1]).toEqual({ params: { path: { profile_id: "prof-1" } } });
+    expect(await returnedStatus(api.POST)).toBe(404);
   });
 });
 
@@ -528,6 +548,8 @@ describe("the stale and job faces — the one collected ask", () => {
     fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
     await waitFor(() => expect(posts().length).toBe(1));
     expect(posts()[0]![0]).toBe("/api/knowledge/reembed");
+    expect(api.POST.mock.calls[0]![1]?.body).toBeUndefined();
+    expect(await returnedStatus(api.POST)).toBe(202);
   });
 
   it("a refused re-embed wears the notice form — the coded 409 is not a dead click", async () => {
@@ -550,6 +572,8 @@ describe("the stale and job faces — the one collected ask", () => {
     // the same nameRefusal the sources page feeds.
     const face = await screen.findByTestId("embedding-reembed-refusal");
     expect(face.textContent).toBe(catalogText(de, "errors.jobLaneBusy"));
+    expect(api.POST.mock.calls[0]![1]?.body).toBeUndefined();
+    expect(await returnedStatus(api.POST)).toBe(409);
   });
 
   it("no stale card stands while nothing is stale", async () => {
@@ -797,12 +821,18 @@ describe("the state read's poll — the job face progresses in place", () => {
 describe("the download ask and its poll — the card's own story", () => {
   /** The four reads' router with the jobs read answering from a mutable
    *  row, so a test flips the job's fate mid-flight. */
-  function scriptWithJob(jobAnswer: () => DownloadJob) {
-    api.GET.mockImplementation(async (path: string) => {
+  function scriptWithJob(jobAnswer: () => DownloadJob, expectedJobId = EXPECTED_DOWNLOAD_JOB_ID) {
+    api.GET.mockImplementation(async (path: string, init?: unknown) => {
       if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, catalog);
       if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, profiles);
       if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
-      if (path === "/api/jobs/{job_id}") return reply.get("/api/jobs/{job_id}", 200, jobAnswer());
+      if (path === "/api/jobs/{job_id}") {
+        const answer = jobAnswer();
+        if (answer.id !== expectedJobId) throw new Error(`unexpected job answer id: ${answer.id}`);
+        return strictReply(reply.get("/api/jobs/{job_id}", 200, answer), {
+          params: { path: { job_id: expectedJobId } },
+        })(path, init);
+      }
       throw new Error(`unexpected GET: ${path}`);
     });
   }
@@ -820,12 +850,21 @@ describe("the download ask and its poll — the card's own story", () => {
     fireEvent.click(within(card).getByRole("checkbox", { name: catalogText(de, "settings.ai.embedding.catalog.acceptLicense") }));
     fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-catalog/{entry_id}/download", { params: { path: { entry_id: "gemma-test" } }, body: { accept_license: true } }));
+    expect(await returnedStatus(api.POST)).toBe(202);
 
     // While the job runs, the card IS downloading: the state line and the
     // percent stand (the spinner rides the pending ask).
     const busy = await screen.findByTestId("embedding-downloading-gemma-test");
     expect(busy.textContent).toContain(catalogText(de, "settings.ai.embedding.catalog.downloading"));
     await waitFor(() => expect(busy.textContent).toContain("40 %"));
+    // The poll asked the fixed job id and answered 200 with that job.
+    const pollIndex = api.GET.mock.calls.findIndex(([path]) => path === "/api/jobs/{job_id}");
+    expect(pollIndex).toBeGreaterThanOrEqual(0);
+    expect(api.GET.mock.calls[pollIndex]).toEqual([
+      "/api/jobs/{job_id}",
+      { params: { path: { job_id: EXPECTED_DOWNLOAD_JOB_ID } } },
+    ]);
+    expect(await returnedStatus(api.GET, pollIndex)).toBe(200);
 
     // The job settles and the catalog re-asks ready: the card flips.
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z", downloaded_bytes: 329_781_810 })];
@@ -850,6 +889,7 @@ describe("the download ask and its poll — the card's own story", () => {
     fireEvent.click(within(card).getByRole("checkbox", { name: catalogText(de, "settings.ai.embedding.catalog.acceptLicense") }));
     fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-catalog/{entry_id}/download", { params: { path: { entry_id: "gemma-test" } }, body: { accept_license: true } }));
+    expect(await returnedStatus(api.POST)).toBe(202);
     await screen.findByTestId("embedding-downloading-gemma-test");
     expect(await within(card).findByText(catalogText(de, "settings.ai.embedding.catalog.failed"))).toBeTruthy();
     expect(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.retry") })).toBeTruthy();
@@ -896,10 +936,16 @@ describe("the download ask and its poll — the card's own story", () => {
     const card = screen.getByTestId("embedding-catalog-gemma-test");
     fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith("/api/settings/embedding-catalog/{entry_id}/download", { params: { path: { entry_id: "gemma-test" } }, body: { accept_license: false } }));
+    expect(await returnedStatus(api.POST)).toBe(202);
     await screen.findByTestId("embedding-downloading-gemma-test");
     // The ask is outstanding and the card says so — no invented state, no
     // verified claim the poll never delivered.
     await waitFor(() => expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true));
+    const pollIndex = api.GET.mock.calls.findIndex(([path]) => path === "/api/jobs/{job_id}");
+    expect(api.GET.mock.calls[pollIndex]).toEqual([
+      "/api/jobs/{job_id}",
+      { params: { path: { job_id: EXPECTED_DOWNLOAD_JOB_ID } } },
+    ]);
     expect(screen.getByTestId("embedding-downloading-gemma-test")).toBeTruthy();
     expect(within(card).queryByText(/Verifiziert/)).toBeNull();
   });
@@ -1118,6 +1164,10 @@ describe("the form's optional fields and the section's retry", () => {
     await renderSection();
     fireEvent.click(screen.getByTestId("embedding-restart"));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/knowledge/reembed")).toBe(true));
+    const restartIndex = api.POST.mock.calls.findIndex(([path]) => path === "/api/knowledge/reembed");
+    expect(restartIndex).toBeGreaterThanOrEqual(0);
+    expect(posts()[restartIndex]![1]?.body).toBeUndefined();
+    expect(await returnedStatus(api.POST, restartIndex)).toBe(202);
     expect(posts().filter(([path]) => path === "/api/knowledge/reembed")).toHaveLength(1);
   });
 
