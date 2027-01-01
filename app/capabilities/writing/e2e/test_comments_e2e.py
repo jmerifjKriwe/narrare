@@ -293,6 +293,7 @@ def test_anchor_drift_shift_stale_restore_roundtrip(installed: Stack, page: Page
     rows.nth(0).get_by_test_id("version-restore-door").click()
     expect(page.get_by_test_id("version-restore-confirm")).to_be_visible()
     page.get_by_test_id("version-restore-confirm-button").click()
+    await_stored_body_containing(scene_id, "Alpha bravo charlie")
     _open(page, novel_id)
     expect(page.get_by_test_id("comment-decoration")).to_have_text("bravo")
     _open_comments(page)
