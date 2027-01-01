@@ -19,9 +19,9 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
 [`.nvmrc`](../../.nvmrc) names) with [pnpm](https://pnpm.io/),
 [Docker](https://docs.docker.com/get-docker/) with Compose,
-[just](https://just.systems/) 1.58.0 (pinned in
+[just](https://just.systems/) 1.60.0 (pinned in
 [`.mise.toml`](../../.mise.toml): `mise install` gets it, or download the
-1.58.0 release binary if you do not use mise), and the PostgreSQL 19
+1.60.0 release binary if you do not use mise), and the PostgreSQL 19
 command-line client
 (`postgresql-client-19`: `pg_dump`/`pg_restore` — the migration tests and the
 release snapshots use them, and they are needed before the first upgrade of a
