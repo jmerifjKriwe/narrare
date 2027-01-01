@@ -2156,20 +2156,26 @@ async def test_multi_chapter_import_shares_import_id_and_orders_rescues() -> Non
             b_two["id"]: ("B zwei", chapter_two_id, "Kapitel Zwei", 2, "Text B zwei."),
         }
         assert set(by_source) == set(expected_first)
-        for source_id, (title, chapter_id, chapter_title, position, text) in expected_first.items():
+        for source_id, (
+            title,
+            chapter_id,
+            chapter_title,
+            position,
+            scene_text,
+        ) in expected_first.items():
             row = by_source[source_id]
             assert row["import_id"] == import_one_id
             assert row["title"] == title
             assert row["chapter_id"] == chapter_id
             assert row["chapter_title"] == chapter_title
             assert row["position"] == position
-            assert row["char_count"] == len(text)
-            assert row["content_hash"] == hashlib.sha256(text.encode()).hexdigest()
+            assert row["char_count"] == len(scene_text)
+            assert row["content_hash"] == hashlib.sha256(scene_text.encode()).hexdigest()
             detail = await client.get(
                 f"/api/writing/novels/{novel_id}/displaced-scenes/{row['id']}"
             )
             assert detail.status_code == 200, detail.text
-            assert detail.json()["text"] == text
+            assert detail.json()["text"] == scene_text
 
         chapter_one_new = (
             await client.get(f"/api/writing/chapters/{chapter_one_id}/scenes")
@@ -2259,7 +2265,7 @@ async def test_multi_chapter_import_shares_import_id_and_orders_rescues() -> Non
             chapter_id,
             chapter_title,
             position,
-            text,
+            scene_text,
         ) in expected_second.items():
             row = new_by_source[source_id]
             assert row["import_id"] == import_two_id
@@ -2267,8 +2273,8 @@ async def test_multi_chapter_import_shares_import_id_and_orders_rescues() -> Non
             assert row["chapter_id"] == chapter_id
             assert row["chapter_title"] == chapter_title
             assert row["position"] == position
-            assert row["char_count"] == len(text)
-            assert row["content_hash"] == hashlib.sha256(text.encode()).hexdigest()
+            assert row["char_count"] == len(scene_text)
+            assert row["content_hash"] == hashlib.sha256(scene_text.encode()).hexdigest()
 
 
 async def test_displaced_list_defers_text_while_detail_and_restore_keep_it() -> None:
