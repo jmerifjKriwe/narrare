@@ -545,7 +545,7 @@ beforeEach(() => {
   postChapterAnswer = async (init) => strictAt("/api/writing/novels/{novel_id}/chapters", init, reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "" } });
   postSceneAnswer = async (_chapterId, init) => strictAt("/api/writing/chapters/{chapter_id}/scenes", init, reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, NEW_SCENE), { params: { path: { chapter_id: "c1" } }, body: { title: "", body: "" } });
   putChapterAnswer = async (_chapterId, _body, init) => strictAt("/api/writing/chapters/{chapter_id}", init, reply.put("/api/writing/chapters/{chapter_id}", 200, { ...CH1, title: "Der neue Name" }), { params: { path: { chapter_id: "c1" } }, body: { title: "Der neue Name" } });
-  putSceneAnswer = async (sceneId, body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) }), { params: { path: { scene_id: S12.id } }, body: "expected_version" in (body as Record<string, unknown>) ? { expected_version: S12.body_version } : { title: S12.title } });
+  putSceneAnswer = async (sceneId, body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) }), { params: { path: { scene_id: S12.id } }, body: { title: S12.title } });
   chapterOrderAnswer = async (_body, init) => strictAt("/api/writing/novels/{novel_id}/chapter-order", init, reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined), { params: { path: { novel_id: NOVEL_ID } }, body: { chapter_ids: ["c2", "c1"] } });
   sceneOrderAnswer = async (_chapterId, _body, init) => strictAt("/api/writing/chapters/{chapter_id}/scene-order", init, reply.put("/api/writing/chapters/{chapter_id}/scene-order", 204, undefined), { params: { path: { chapter_id: "c1" } }, body: { ids: ["s12", "s11"] } });
   let deleteChapterStep = 0;
@@ -901,12 +901,14 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   }
 
   it("a healthy pending body flushes on a scene switch — no dialog", async () => {
+    putSceneAnswer = async (_sceneId, _body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: ` Ein neuer Satz.${S12.body}` }), { params: { path: { scene_id: S12.id } }, body: { body: ` Ein neuer Satz.${S12.body}`, expected_version: "v-s12" } });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ein neuer Satz.");
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(api.PUT.mock.calls[0]![1].body.body).toContain("Ein neuer Satz.");
+    await expectReturned(api.PUT, 0, 200);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
   });
@@ -916,7 +918,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     api.PUT.mockImplementation(
       strictReply(answer, {
         params: { path: { scene_id: S12.id } },
-        body: { expected_version: S12.body_version },
+        body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version },
       }),
     );
     await renderWorkspace();
@@ -951,7 +953,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     api.PUT.mockImplementation(
       strictReply(answer, {
         params: { path: { scene_id: S12.id } },
-        body: { expected_version: S12.body_version },
+        body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version },
       }),
     );
     const router = await renderWorkspace();
@@ -1277,6 +1279,7 @@ describe("rename and metadata — the dialog round-trips", () => {
       setting: null,
       story_time: null,
     });
+    await expectReturned(api.PUT, 0, 200);
     await waitFor(() => expect(screen.queryByTestId("workspace-overline")).toBeNull());
 
     // And back: a carried label rides trimmed, the overline returns.
@@ -1290,6 +1293,7 @@ describe("rename and metadata — the dialog round-trips", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
     expect(api.PUT.mock.calls[1]![1].body.setting).toBe("Hafen bei Nacht");
+    await expectReturned(api.PUT, 1, 200);
     expect(await screen.findByTestId("workspace-overline")).toBeTruthy();
     expect(screen.getByText("Hafen bei Nacht")).toBeTruthy();
   });
@@ -1656,7 +1660,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     api.PUT.mockImplementation(
       strictReply(answer, {
         params: { path: { scene_id: S12.id } },
-        body: { expected_version: S12.body_version },
+        body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version },
       }),
     );
     await renderWorkspace();
@@ -1769,6 +1773,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     expect(order).toEqual(["put", "continue"]);
     expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(api.PUT.mock.calls[0]![1].body.body).toContain("Neue Worte.");
+    await expectReturned(api.PUT, 0, 200);
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/writing/scenes/${S12.id}/continue`,
       expect.objectContaining({ method: "POST" }),
@@ -1781,7 +1786,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       "event: done\ndata: {}\n\n",
     ]);
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
-    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { expected_version: S12.body_version } }));
+    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version } }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
@@ -2011,12 +2016,13 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
         expect.objectContaining({
           params: { path: { scene_id: "s12" } },
           body: {
-            body: expect.stringContaining("Der Nebel hob sich."),
+            body: `${S12.body}\n\nDer Nebel hob sich.`,
             expected_version: "v-s12",
           },
         }),
       ),
     );
+    await expectReturned(api.PUT, 0, 200);
   });
 
   it("entry flushes the draft — zen opens on the saved words, never a stale body", async () => {
@@ -2030,9 +2036,10 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
       "/api/writing/scenes/{scene_id}",
       expect.objectContaining({
         params: { path: { scene_id: "s12" } },
-        body: { body: expect.stringContaining("Mehr Text."), expected_version: "v-s12" },
+        body: { body: ` Mehr Text.${S12.body}`, expected_version: "v-s12" },
       }),
     );
+    await expectReturned(api.PUT, 0, 200);
     // The prose editor mounts asynchronously under the zen surface: wait for
     // its box instead of racing the commit that rendered the room.
     const box = await screen.findByRole("textbox", { name: PROSE });
@@ -2052,11 +2059,12 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
       expect.objectContaining({
         params: { path: { scene_id: "s12" } },
         body: {
-          body: expect.stringContaining("Noch ein Satz."),
+          body: `${S12.body} Noch ein Satz.`,
           expected_version: "v-s12",
         },
       }),
     );
+    await expectReturned(api.PUT, 0, 200);
     // The desk returns asynchronously after the exit: wait for the prose box
     // instead of racing the commit that renders the workspace.
     const box = await screen.findByRole("textbox", { name: PROSE });
@@ -2070,7 +2078,9 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     await enterZen();
     await typeIntoProse(" Words.");
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
-    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { expected_version: S12.body_version } }));
+    let putStep = 0;
+    const expectedBodies = [`${S12.body} Words.`, `${S12.body} Words. Bleibt.`];
+    api.PUT.mockImplementation((path, init) => strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { body: expectedBodies[putStep++], expected_version: S12.body_version } })(path, init));
     fireEvent.keyDown(document, { key: "Escape" });
     // The guard owns the room — the failed write asks before anything leaves.
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
@@ -2127,6 +2137,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     expect(await screen.findByText(/Sitzung: 2 W/)).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
+    await expectReturned(api.PUT, 0, 200);
     await enterZen();
     expect(screen.getByText("25:00")).toBeTruthy();
     expect(await screen.findByText(/Sitzung: 0 W/)).toBeTruthy();
@@ -2182,6 +2193,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     await pressZenKey("F9");
     // The flush lands; the refetch the swap awaits is held — the window stands.
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    await expectReturned(api.PUT, 0, 200);
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
     const door = screen.getByRole("button", { name: FOCUS_BUSY });
     expect(door.hasAttribute("disabled")).toBe(true);
@@ -2218,6 +2230,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     gate.hold();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
+    await expectReturned(api.PUT, 0, 200);
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
     const chip = screen.getByRole("button", { name: EXIT_BUSY });
     expect(chip.hasAttribute("disabled")).toBe(true);
@@ -2245,7 +2258,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Ungesichert.");
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
-    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { expected_version: S12.body_version } }));
+    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version } }));
     await pressZenKey("F9");
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // The failed flush keeps the room closed (the writer saves first) and
@@ -2600,7 +2613,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     api.PUT.mockImplementation(strictReply(answer, {
       params: { path: { scene_id: "s12" } },
-      body: { expected_version: "v-s12" },
+      body: { body: FLUSHED, expected_version: "v-s12" },
     }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2634,7 +2647,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     });
     api.PUT.mockImplementation(strictReply(answer, {
       params: { path: { scene_id: "s12" } },
-      body: { expected_version: "v-s12" },
+      body: { body: FLUSHED, expected_version: "v-s12" },
     }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2857,8 +2870,8 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // version would be refused, so the mock answers 409 for anything else.
     putSceneAnswer = async (_sceneId, body, init) => {
       const expected = (body as { expected_version?: string }).expected_version;
-      if (expected !== "v-undone") return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 409, { detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } } }), { params: { path: { scene_id: S12.id } }, body: { expected_version: "v-split-old" } });
-      return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, body_version: "v-after-undo" }), { params: { path: { scene_id: S12.id } }, body: { expected_version: "v-undone" } });
+      if (expected !== "v-undone") return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 409, { detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } } }), { params: { path: { scene_id: S12.id } }, body: { body: `${ORIGINAL} Mehr.`, expected_version: "v-split-old" } });
+      return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, body: `${ORIGINAL} Mehr.`, body_version: "v-after-undo" }), { params: { path: { scene_id: S12.id } }, body: { body: `${ORIGINAL} Mehr.`, expected_version: "v-undone" } });
     };
     await typeIntoProse(" Mehr.");
     await waitFor(() =>
@@ -2982,7 +2995,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("a failed flush keeps the ask: discarding the guard opens the command on the target", async () => {
     splitWorld();
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
-    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { expected_version: S12.body_version } }));
+    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { body: ` Wort.${ORIGINAL}`, expected_version: S12.body_version } }));
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -3131,6 +3144,7 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
         };
       });
     });
+    putSceneAnswer = async (_sceneId, _body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S11, id: S11.id, body: ` Entwurf.${S11.body}` }), { params: { path: { scene_id: S11.id } }, body: { body: ` Entwurf.${S11.body}`, expected_version: "v-s11" } });
 
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -3171,6 +3185,7 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
       expect(hit).toBeDefined();
       expect(hit![1].body.expected_version).toBe("v-s11");
     });
+    await expectReturned(api.PUT, 0, 200);
     expect(api.POST).toHaveBeenCalledWith(acceptPath, { params: { path: { novel_id: NOVEL_ID, scene_id: "s12", proposal_id: "p1", hunk_id: "h1" } } });
     await expectReturned(api.POST, 0, 200, answer);
   });
@@ -3249,7 +3264,7 @@ describe("scene version restores", () => {
   it("locks before the flush, keeps the lock across remounts, and releases scenes independently", async () => {
     answerVersionHistory();
     const finishSave = Promise.withResolvers<void>();
-    const basePut = putSceneAnswer;
+    const basePut = async (_sceneId: string, _body: unknown, init?: unknown) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: ` Ungesichert.${S12.body}` }), { params: { path: { scene_id: S12.id } }, body: { body: ` Ungesichert.${S12.body}`, expected_version: "v-s12" } });
     putSceneAnswer = async (sceneId, body, init) => {
       await finishSave.promise;
       return basePut(sceneId, body, init);
@@ -3289,6 +3304,7 @@ describe("scene version restores", () => {
     expect(api.POST.mock.calls.filter(([path]) => path === restorePath)).toHaveLength(0);
     finishSave.resolve();
     await waitFor(() => expect(restores.has(S12.id)).toBe(true));
+    await expectReturned(api.PUT, 0, 200);
 
     // Closing just the panel does not release the editor.
     fireEvent.click(screen.getByTestId("version-history-door"));
@@ -3689,7 +3705,7 @@ describe("scene version restores", () => {
   it("does not enter Zen when a restore starts for the target scene during the transition", async () => {
     answerVersionHistory();
     const finishSave = Promise.withResolvers<void>();
-    const basePut = putSceneAnswer;
+    const basePut = async (_sceneId: string, _body: unknown, init?: unknown) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: ` Ungesichert.${S12.body}` }), { params: { path: { scene_id: S12.id } }, body: { body: ` Ungesichert.${S12.body}`, expected_version: "v-s12" } });
     putSceneAnswer = async (sceneId, body, init) => {
       await finishSave.promise;
       return basePut(sceneId, body, init);
@@ -3733,6 +3749,7 @@ describe("scene version restores", () => {
       restores.get(S12.id)!({ ...S12, body: "Restored Alpha.", body_version: "restored-s12" }),
     );
     await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    await expectReturned(api.PUT, 0, 200);
     await expectReturned(api.POST, 0, 200);
   });
 
@@ -3771,6 +3788,7 @@ describe("scene version restores", () => {
       }
       return basePost!(path, init);
     });
+    putSceneAnswer = async (_sceneId, _body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S11, id: S11.id, body: ` Ungesichert.${S11.body}` }), { params: { path: { scene_id: S11.id } }, body: { body: ` Ungesichert.${S11.body}`, expected_version: "v-s11" } });
 
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -3825,6 +3843,7 @@ describe("scene version restores", () => {
       );
       expect(puts.length, "the s11 draft PUT").toBeGreaterThan(0);
       expect(JSON.stringify(puts.at(-1)?.[1]?.body ?? "")).toContain(DRAFT_NEEDLE);
+      await expectReturned(api.PUT, 0, 200);
       await expectReturned(api.POST, 0, 200);
     } finally {
       vi.useRealTimers();
@@ -4150,7 +4169,7 @@ describe("replaced scenes", () => {
       return basePost!(path, init);
     });
     const answer = reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
-    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { expected_version: S12.body_version } }));
+    api.PUT.mockImplementation(strictReply(answer, { params: { path: { scene_id: S12.id } }, body: { body: ` Ungesichert.${S12.body}`, expected_version: S12.body_version } }));
 
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
