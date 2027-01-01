@@ -84,7 +84,7 @@ import { formatNumber } from "@shell/lib/format";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply, strictReply } from "@shell/lib/test/api";
+import { apiMock, reply, returnedStatus, strictReply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { KnowledgeDock } from "./KnowledgeDock";
@@ -131,13 +131,6 @@ function polledJobIds(): string[] {
 /** How many times one GET path was read — the refetch's count. */
 function reads(path: string): number {
   return api.GET.mock.calls.filter(([called]) => called === path).length;
-}
-
-/** The status a write mock answered at `index`, asserting it returned (not threw). */
-async function returnedStatus(mock: typeof api.POST, index = 0): Promise<number> {
-  const result = mock.mock.results[index];
-  expect(result?.type).toBe("return");
-  return ((await result!.value) as { response: Response }).response.status;
 }
 
 function findingRow(overrides: Partial<Finding> = {}): Finding {
