@@ -672,32 +672,28 @@ describe("the profile form — its own dirty form", () => {
         // span before this write commits. The profile save (its body
         // names a field beside the locale) answers normally.
         if (body !== undefined && !("author_name" in body) && !("daily_goal_words" in body)) {
-          const strict = strictReply(reply.patch("/api/settings", 200, { ...settingsRow, locale: body.locale ?? null }), {
+          const strict = strictReply(reply.patch("/api/settings", 200, { ...settingsRow, locale: "en" }), {
             body: { locale: "en" },
           });
           const answer = strict(path, init);
           return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>((resolve) => {
             releaseChoiceWrite = () => {
-              const written = { ...settingsRow, locale: body.locale ?? null };
+              const written = { ...settingsRow, locale: "en" };
               resolve({ data: written, response: answer.response });
             };
           });
         }
         const strict = strictReply(reply.patch("/api/settings", 200, {
           ...settingsRow,
-          ...(body as Partial<typeof settingsRow>),
+          locale: "en",
+          author_name: "Neuer Name",
         }), { body: { locale: "en", author_name: "Neuer Name" } });
         const answer = strict(path, init);
-        settingsRow = { ...settingsRow, ...(body as Partial<typeof settingsRow>) };
+        settingsRow = { ...settingsRow, locale: "en", author_name: "Neuer Name" };
         return answer;
       }
       if (path === "/api/settings/theme") {
-        const theme = (init?.body?.theme as string | null) ?? null;
-        const answer = strictReply(reply.patch("/api/settings/theme", 200, { theme }), {
-          body: { theme },
-        })(path, init);
-        settingsRow = { ...settingsRow, theme };
-        return answer;
+        return strictThemePatch("dark")(path, init);
       }
       throw new Error(`unexpected request: ${path}`);
     });
