@@ -65,7 +65,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 REPO = Path(__file__).resolve().parents[4]
 DIST = REPO / "web" / "dist"
-WORKER = DIST / "recovery" / "recovery-worker.js"
 LAN_HOST = "narrare-lan.test"
 TLS_PORT = 8443
 HTTP_PORT = 8081
@@ -169,12 +168,14 @@ def _serve_static(dist: Path, port: int):
 
 def _stop_static(server: uvicorn.Server) -> None:
     """Stop one static delivery server and wait for its serving thread to
-    end: the listener is silent before this test leaves, whether the
-    assertions passed or failed."""
+    end: the listener is silent before this test leaves or rebinds the port,
+    whether the assertions passed or failed."""
     server.should_exit = True
     thread = getattr(server, "_thread", None)
     if thread is not None:
         thread.join(timeout=15)
+        if thread.is_alive():
+            raise RuntimeError("the static delivery server thread never stopped")
 
 
 def _wait_worker_active(page: Page, deadline_s: float = 20.0) -> None:
@@ -182,11 +183,42 @@ def _wait_worker_active(page: Page, deadline_s: float = 20.0) -> None:
     while time.monotonic() < end:
         if page.evaluate(
             "navigator.serviceWorker.getRegistration('/recovery/')"
-            ".then(r => Boolean(r && r.active))"
+            ".then(r => Boolean(r && r.active && r.active.state === 'activated'"
+            " && navigator.serviceWorker.controller === r.active))"
         ):
             return
         page.wait_for_timeout(100)
     raise AssertionError("the recovery generation never activated")
+
+
+UPDATE_AND_ACTIVATE = """async () => {
+  const r = await navigator.serviceWorker.getRegistration('/recovery/');
+  if (!r) return 'no registration';
+  const previous = r.active;
+  let updated = null;
+  const onUpdate = () => { updated = r.installing || r.waiting || r.active; };
+  r.addEventListener('updatefound', onUpdate);
+  try {
+    await r.update();
+  } catch (error) {
+    r.removeEventListener('updatefound', onUpdate);
+    return String(error);
+  }
+  const deadline = performance.now() + 20000;
+  while (performance.now() < deadline) {
+    const candidate = updated || r.installing || r.waiting
+      || (r.active !== previous ? r.active : null);
+    if (candidate && candidate.state === 'activated'
+        && r.active === candidate
+        && navigator.serviceWorker.controller === candidate) {
+      r.removeEventListener('updatefound', onUpdate);
+      return 'active';
+    }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  r.removeEventListener('updatefound', onUpdate);
+  return 'not active';
+}"""
 
 
 REGISTER = """async () => {
@@ -222,14 +254,35 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
     profile = work / "profile"
     gen_attribute = "document.querySelector('main.reader')?.dataset.generation"
     gen_attribute_or_one = gen_attribute + " ?? '1'"
+    # The shared build output stays read-only: the worker upgrades write and
+    # restore a private copy, so parallel tests and a killed run never see a
+    # truncated or corrupt worker in web/dist.
+    isolated = work / "dist"
+    shutil.copytree(DIST / "recovery", isolated / "recovery")
+    worker_copy = isolated / "recovery" / "recovery-worker.js"
 
     def interactions() -> None:
-        nonlocal restart
+        nonlocal restart, server
         # Runs on a loop-free thread (the module's xdist note above).
         with sync_playwright() as playwright:
             context = playwright.chromium.launch_persistent_context(str(profile), locale="de-DE")
+            page = None
+            events: list[str] = []
+
+            def record(kind: str, detail: str) -> None:
+                events.append(f"{kind}: {detail}")
+
             try:
+                context.tracing.start(screenshots=True, snapshots=True, sources=True)
                 page = context.pages[0]
+                page.on("console", lambda message: record(f"console[{message.type}]", message.text))
+                page.on("pageerror", lambda error: record("pageerror", str(error)))
+                page.on(
+                    "requestfailed",
+                    lambda request: record(
+                        "requestfailed", f"{request.method} {request.url} ({request.failure})"
+                    ),
+                )
                 page.goto(base + "/recovery/", wait_until="load", timeout=20000)
                 page.evaluate(REGISTER)
                 _wait_worker_active(page)
@@ -242,26 +295,27 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
                 assert page.evaluate("Boolean(navigator.serviceWorker.controller)")
 
                 # The server dies entirely: the worker carries the document.
+                # Stop it deterministically (join its thread) before reloading
+                # offline and before the restart binds the same port.
                 assert server is not None
-                server.should_exit = True
-                time.sleep(1.0)
+                _stop_static(server)
+                server = None
                 page.reload(wait_until="load", timeout=20000)
                 assert page.locator("h1").text_content() == heading
                 assert page.locator("article .draft__text").first.text_content() == draft
 
                 # A corrupted script is the interrupted upgrade: update()
                 # refuses with a named reason and the old generation stays.
-                good = WORKER.read_bytes()
-                restart = _serve_static(DIST, port)
+                good = worker_copy.read_bytes()
+                restart = _serve_static(isolated, port)
                 try:
-                    WORKER.write_bytes(b"this is not a service worker script (((")
+                    worker_copy.write_bytes(b"this is not a service worker script (((")
                     reason = page.evaluate(
                         "navigator.serviceWorker.getRegistration('/recovery/')"
                         ".then(r => r.update()).then("
                         "() => 'updated', error => String(error))"
                     )
                     assert "evaluation" in reason, reason
-                    page.wait_for_timeout(1000)
                     state = page.evaluate(
                         "navigator.serviceWorker.getRegistration('/recovery/')"
                         ".then(r => r && r.active && r.active.state)"
@@ -274,50 +328,69 @@ def test_recovery_built_delivery_and_worker_upgrades(tmp_path: Path) -> None:
                     # complete document — installed, activated, served. The
                     # reader rewrites the title at boot, so the generation
                     # rides a data attribute on the document's main.
-                    WORKER.write_bytes(
+                    worker_copy.write_bytes(
                         good.replace(
                             b'<main class=\\"reader\\">',
                             b'<main class=\\"reader\\" data-generation=\\"2\\">',
                         )
                     )
-                    outcome = page.evaluate(
-                        "navigator.serviceWorker.getRegistration('/recovery/')"
-                        ".then(r => r.update()).then(() => 'updated', error => String(error))"
-                    )
-                    assert outcome == "updated", outcome
-                    deadline = time.monotonic() + 20
-                    while page.evaluate(gen_attribute) != "2":
-                        if time.monotonic() > deadline:
-                            raise AssertionError("generation 2 never served")
-                        page.reload(wait_until="load", timeout=20000)
-                        page.wait_for_timeout(200)
+                    outcome = page.evaluate(UPDATE_AND_ACTIVATE)
+                    assert outcome == "active", outcome
+                    page.reload(wait_until="load", timeout=20000)
+                    assert page.evaluate(gen_attribute) == "2"
                     assert page.locator("article .draft__text").first.text_content() == draft
 
                     # Restoring the first bytes swaps back.
-                    WORKER.write_bytes(good)
-                    page.evaluate(
-                        "navigator.serviceWorker.getRegistration('/recovery/')"
-                        ".then(r => r.update())"
-                    )
-                    deadline = time.monotonic() + 20
-                    while page.evaluate(gen_attribute_or_one) != "1":
-                        if time.monotonic() > deadline:
-                            raise AssertionError("generation 1 never returned")
-                        page.reload(wait_until="load", timeout=20000)
-                        page.wait_for_timeout(200)
+                    worker_copy.write_bytes(good)
+                    restored = page.evaluate(UPDATE_AND_ACTIVATE)
+                    assert restored == "active", restored
+                    page.reload(wait_until="load", timeout=20000)
+                    assert page.evaluate(gen_attribute_or_one) == "1"
+                    assert page.locator("article .draft__text").first.text_content() == draft
                 finally:
-                    # Restore the worker bytes and stop the restarted
+                    # Restore the private worker copy and stop the restarted
                     # listener unconditionally — even when an upgrade
                     # assertion failed — and wait for it to go silent
                     # before the context closes or the test leaves.
-                    WORKER.write_bytes(good)
-                    _stop_static(restart)
-                    restart = None
+                    try:
+                        worker_copy.write_bytes(good)
+                    finally:
+                        try:
+                            _stop_static(restart)
+                        finally:
+                            restart = None
+            except BaseException as error:
+                diagnostics = list(events[-50:])
+                try:
+                    artifacts = Path("test-results")
+                    artifacts.mkdir(parents=True, exist_ok=True)
+                    screenshot = artifacts / "recovery-delivery-worker-upgrades.png"
+                    assert page is not None
+                    page.screenshot(path=str(screenshot), full_page=True)
+                    diagnostics.append(f"screenshot: {screenshot}")
+                except Exception as capture_error:
+                    diagnostics.append(f"screenshot failed: {capture_error}")
+                try:
+                    artifacts = Path("test-results")
+                    artifacts.mkdir(parents=True, exist_ok=True)
+                    trace = artifacts / "recovery-delivery-worker-upgrades.zip"
+                    trace.unlink(missing_ok=True)
+                    context.tracing.stop(path=str(trace))
+                    diagnostics.append(f"trace: {trace}")
+                except Exception as capture_error:
+                    diagnostics.append(f"trace failed: {capture_error}")
+                message = "browser diagnostics:\n" + "\n".join(diagnostics)
+                error.add_note(message)
+                print(message, file=sys.stderr)
+                raise
+            else:
+                with suppress(Exception):
+                    context.tracing.stop()
             finally:
                 context.close()
 
     try:
-        server = _serve_static(DIST, port)
+        server = _serve_static(isolated, port)
         _run_without_loop(interactions)
     finally:
         if restart is not None:
