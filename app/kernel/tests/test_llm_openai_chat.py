@@ -6,6 +6,7 @@ the JSON deltas, the refusal path. The same shape serves OpenAI, OpenRouter,
 DeepSeek, Groq and local servers (Ollama, llama.cpp, vLLM).
 """
 
+import gc
 from collections.abc import Generator  # noqa: TC003
 from contextlib import contextmanager
 from uuid import uuid4
@@ -375,6 +376,27 @@ async def test_a_stream_at_the_budget_boundary_stops_with_the_typed_error(
     assert clock.calls > 1
     assert raised.value.reason is CompletionReason.TIME_BUDGET
     assert DONE not in events
+
+
+async def test_a_budget_exhausted_before_the_request_starts_creates_no_sdk_coroutine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An expired budget refuses before the SDK coroutine exists.
+
+    The SDK wrapper builds its request coroutine eagerly, so a guard that
+    raises before ``__aenter__`` leaves a never-awaited ``create``
+    coroutine behind: unraisable at GC time, and with ``filterwarnings =
+    error`` a red suite under whichever test GC happens to run in (PR
+    #1690 failed that way on a loaded runner). No request is made either.
+    """
+    with chat_vendor() as vendor:
+        monkeypatch.setattr(openai_chat, "monotonic", lambda: 0.0)
+        monkeypatch.setattr(streaming, "monotonic", lambda: 10.0)
+        provider = _provider(vendor.base_url, request_timeout=1.0)
+        with pytest.raises(StreamTimeBudgetError):
+            [event async for event in provider.stream(CompletionRequest.user("Hi"))]
+        gc.collect()
+        assert vendor.received == []
 
 
 async def test_paced_frames_crossing_the_total_budget_stop_with_the_typed_error(
