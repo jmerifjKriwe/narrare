@@ -339,7 +339,7 @@ jobs:
           image: ${{ needs.resolve.outputs.image }}@${{ needs.container.outputs.digest }}
           format: spdx-json
           output-file: sbom.spdx.json
-          syft-version: v1.57.2
+          syft-version: v1.58.0
           upload-artifact: "false"
           upload-release-assets: "false"
           registry-username: ${{ github.actor }}

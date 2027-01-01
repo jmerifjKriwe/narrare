@@ -157,14 +157,16 @@ Three named, deliberate shapes a reader should not "fix":
   suppresses nothing. Explanatory prose can sit above as a normal comment.
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
-  Five values it cannot see are read from the tree by
+  The values it cannot see are read from the tree by
   `scripts/check_pins.py` and reported monthly by `pins.yml` in one
   `ci/tool-pins` issue: actionlint's version comment **and** its GHCR image
-  digest, zizmor's `version:` input, `pip-audit`, and the
-  Postgres image digest. actionlint itself comes from the kjanat/actionlint
-  fork: rhysd/actionlint is dormant — 1.7.12 predates `concurrency.queue`
-  (rhysd/actionlint#657) and the author's activity is in question (#719) —
-  and the fork's 1.17.1 knows `queue: max`, verified locally. The same
+  digest, zizmor's `version:` input, `pip-audit`, Syft's `syft-version:`,
+  the `pgvector` image digests (the pg19 default and the pg17 control),
+  the Postgres image digest, and `just`'s version pin. actionlint itself comes
+  from the kjanat/actionlint fork: rhysd/actionlint is dormant — 1.7.12
+  predates `concurrency.queue` (rhysd/actionlint#657) and the author's activity
+  is in question (#719) — and the fork's 1.17.1 knows `queue: max`, verified
+  locally. The same
   monthly run now also resolves every
   `owner/repo@<sha>` action pin against the GitHub API, so a SHA that never
   existed (a typo, a fabricated pin) reddens the run instead of waiting for

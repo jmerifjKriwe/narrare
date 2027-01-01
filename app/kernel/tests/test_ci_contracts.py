@@ -883,7 +883,7 @@ def _stub_executable(bin_dir: Path, name: str, body: str) -> None:
 def _just_fixture_archive(tmp_path: Path, marker: Path) -> tuple[Path, str]:
     """A minimal tar.gz shaped like the upstream release, with real sha256."""
     archive = tmp_path / "just-fixture.tar.gz"
-    script = (f"#!/bin/sh\ntouch '{marker}'\necho \"just 1.58.0\"\n").encode()
+    script = (f"#!/bin/sh\ntouch '{marker}'\necho \"just 1.60.0\"\n").encode()
     with tarfile.open(archive, "w:gz") as tar:
         info = tarfile.TarInfo("just")
         info.size = len(script)
@@ -941,7 +941,7 @@ def _run_just_install_step(
 def test_the_just_install_step_unpacks_only_a_matching_archive(tmp_path: Path) -> None:
     script = str(_setup_step("Install just")["run"])
     table = _checksum_table(script)
-    version = "1.58.0"
+    version = "1.60.0"
     assert version in table
     marker = tmp_path / "executed"
     archive, digest = _just_fixture_archive(tmp_path, marker)
@@ -971,7 +971,7 @@ def test_the_just_install_step_unpacks_only_a_matching_archive(tmp_path: Path) -
         encoding="utf-8",
     )
     assert version_run.returncode == 0
-    assert "just 1.58.0" in version_run.stdout
+    assert "just 1.60.0" in version_run.stdout
     assert marker.exists()
 
 
@@ -982,7 +982,7 @@ def test_the_just_install_step_refuses_a_checksum_mismatch_before_tar(tmp_path: 
     tar_marker = tmp_path / "tar-ran"
     completed, home, calls = _run_just_install_step(
         tmp_path,
-        version="1.58.0",
+        version="1.60.0",
         script=script,
         archive=archive,
         extra_stubs={"tar": (f"#!/usr/bin/env bash\ntouch '{tar_marker}'\nexit 99\n")},
@@ -1028,7 +1028,7 @@ def test_the_just_checksum_step_emits_the_pinned_digest_and_rejects_unknown_vers
     tmp_path: Path,
 ) -> None:
     table = _checksum_table(str(_setup_step("Resolve just checksum")["run"]))
-    version = "1.58.0"
+    version = "1.60.0"
     assert version in table
 
     ok, output = _run_just_checksum_step(tmp_path, version)

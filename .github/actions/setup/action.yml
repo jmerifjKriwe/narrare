@@ -18,7 +18,7 @@ inputs:
   just-version:
     description: just version for extractions/setup-just.
     required: false
-    default: "1.58.0" # just-version-pin
+    default: "1.60.0" # just-version-pin
   node:
     description: >-
       Install the JavaScript toolchain too. Set "false" for jobs that run
@@ -82,7 +82,7 @@ runs:
         # Per-version SHA-256 of the Linux x86_64 musl tarball. Keep in sync
         # with the install step; test_ci_contracts asserts the tables agree.
         case "${JUST_VERSION}" in
-          1.58.0) sha256="4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d" ;;
+          1.60.0) sha256="c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131" ;;
           *) echo "no pinned checksum for just ${JUST_VERSION}" >&2; exit 1 ;;
         esac
         echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
@@ -106,7 +106,7 @@ runs:
         # Per-version SHA-256 of the Linux x86_64 musl tarball. Keep in sync
         # with the resolve step; test_ci_contracts asserts the tables agree.
         case "${JUST_VERSION}" in
-          1.58.0) expected_sha256="4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d" ;;
+          1.60.0) expected_sha256="c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131" ;;
           *) echo "no pinned checksum for just ${JUST_VERSION}; refusing to download" >&2; exit 1 ;;
         esac
         mkdir -p ~/.local/share/just ~/.local/bin
