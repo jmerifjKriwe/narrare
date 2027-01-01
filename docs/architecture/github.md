@@ -412,7 +412,7 @@ corpus is checked in, so a fix that regresses a known shape is re-found.
 
 | Ecosystem | Schedule | Groups | Cooldown | Notes |
 | --- | --- | --- | --- | --- |
-| `uv` | monthly | minor/patch, major | `default-days: 7`, majors 30 | `uv`, never `pip` — the pip updater cannot touch `uv.lock` |
+| `uv` | monthly | minor/patch, major | `default-days: 7`, majors 30 | `uv`, never `pip` — the pip updater cannot touch `uv.lock`; `fastapi`, `openai`, `python-multipart` and `ruff` land individually instead of in minor/patch, each rewrites a pinned surface (see the comment in `dependabot.yml`) |
 | `npm` | monthly | minor/patch, major | `default-days: 7`, majors 30 | entry at `/`, not `/web`, so `pnpm-lock.yaml` moves with the manifest |
 | `npm` (`/video`) | monthly | minor/patch, major | `default-days: 7`, majors 30 | the standalone Remotion renderer's own lockfile; `video/` is outside the root workspace, so a `/` entry never sees it |
 | `docker` | monthly | — | none — the docker ecosystem rejects `cooldown` | reads the `FROM` pins in the `Dockerfile` |
