@@ -1035,6 +1035,12 @@ describe("the subbar's CRUD doors (Task 4)", () => {
       expect(screen.queryByTestId("entity-dossier")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("graph-page"));
     });
+    expect(api.DELETE.mock.calls[0]![0]).toBe("/api/knowledge/entities/{entity_id}");
+    expect(api.DELETE.mock.calls[0]![1]).toEqual({ params: { path: { entity_id: "e1" } } });
+    expect(api.DELETE.mock.results[0]?.type).toBe("return");
+    expect(
+      ((await api.DELETE.mock.results[0]!.value) as { response: Response }).response.status,
+    ).toBe(204);
   });
 
   it("a close that fails after the handover keeps the panel and names the failure", async () => {
@@ -1078,6 +1084,20 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     expect((await screen.findByTestId("toast")).textContent).toContain("Entität angelegt");
     const stayed = screen.getByTestId("entity-interview");
     expect(await within(stayed).findByText(catalogText(de, "knowledge.interview.endFailed"))).toBeTruthy();
+    // The close really went out with the expected params and returned 500 —
+    // a thrown strictReply or a skipped call could not produce this face.
+    const closeIndex = api.POST.mock.calls.findIndex(
+      ([callPath]) => callPath === "/api/chat/sessions/{session_id}/close",
+    );
+    expect(closeIndex).toBeGreaterThanOrEqual(0);
+    expect(api.POST.mock.calls[closeIndex]).toEqual([
+      "/api/chat/sessions/{session_id}/close",
+      { params: { path: { session_id: "s1" } } },
+    ]);
+    expect(api.POST.mock.results[closeIndex]?.type).toBe("return");
+    expect(
+      ((await api.POST.mock.results[closeIndex]!.value) as { response: Response }).response.status,
+    ).toBe(500);
     expect(router.state.location.search).toMatchObject({ entity: "e9", interview: "s1" });
 
     // The proposal is already an entity: while the failed end stands, the save

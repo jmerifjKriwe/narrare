@@ -348,9 +348,18 @@ describe("EntityCreateDialog — create by hand", () => {
   });
 
   it("an HTTP failure without a coded detail speaks the catalog, not the raw message", async () => {
+    const expectedBody = {
+      novel_id: NOVEL_ID,
+      name: "Nevada-Trümmerfeld",
+      type: "location",
+      aliases: [],
+      tags: [],
+      content: "",
+      relations: [],
+    };
     api.POST.mockImplementation(async (path: string, init?: unknown) =>
       strictReply(reply.post("/api/knowledge/entities", 500, undefined), {
-        body: { novel_id: NOVEL_ID, name: "Nevada-Trümmerfeld", type: "location" },
+        body: expectedBody,
       })(path, init),
     );
     openCreate();
@@ -366,6 +375,11 @@ describe("EntityCreateDialog — create by hand", () => {
       within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) }).className,
     ).toContain("min-h-6");
     expect(within(alert).queryByTestId("entity-create-refusal-code")).toBeNull();
+    // The refused POST really went out with the full body and landed a 500.
+    expect(api.POST.mock.calls[0]![0]).toBe("/api/knowledge/entities");
+    expect(api.POST.mock.calls[0]![1].body).toEqual(expectedBody);
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(500);
   });
 
   it("a transport failure speaks the catalog's sentence, never the browser's English", async () => {
@@ -439,6 +453,8 @@ describe("EntityCreateDialog — create by hand", () => {
       "Nevada-Trümmerfeld",
     );
     expect(screen.getByTestId("entity-create-dialog")).toBeTruthy();
+    expect(api.POST.mock.results[0]?.type).toBe("return");
+    expect(((await api.POST.mock.results[0]!.value) as { response: Response }).response.status).toBe(422);
   });
 
   it("a duplicate refusal's sent row maps to the visible row it names", async () => {
