@@ -19,14 +19,82 @@ import them from there. The helpers drive the same HTTP surface the browser
 uses — real API, real Postgres, never a database insert.
 """
 
-from collections.abc import Iterator  # noqa: TC003
+import os
+from collections.abc import Generator, Iterator  # noqa: TC003
+from contextlib import suppress
+from pathlib import Path
 
 import pytest
 
 from app.capabilities.writing.e2e.helpers import DATABASE
+from app.capabilities.writing.e2e.persistent_context_diagnostics import (
+    PersistentContextRecorder,
+)
 from app.kernel.llm.fake import STREAM_CHUNK_DELAY_ENV
 from app.kernel.testing.fixtures import acquire_bare_stack, complete_setup, install_empty
 from app.kernel.testing.stack import Stack, acquire_stack
+
+_RECORDER_ATTR = "_persistent_context_diagnostics"
+_REPORTS_ATTR = "_persistent_context_diagnostics_reports"
+
+
+@pytest.fixture(autouse=True)
+def _persistent_context_diagnostics_fixture(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Arm diagnostics for hand-launched persistent contexts on trace runs.
+
+    Only `NARRE_E2E_TRACE=1` wraps `browser_type.launch_persistent_context`;
+    without it this fixture is a no-op and leaves every launch path untouched.
+    """
+    if os.environ.get("NARRE_E2E_TRACE", "0") != "1":
+        yield
+        return
+    if "browser_type" not in request.fixturenames:
+        yield
+        return
+    browser_type = request.getfixturevalue("browser_type")
+    output = str(request.config.getoption("--output", default="test-results"))
+    recorder = PersistentContextRecorder(
+        nodeid=request.node.nodeid,
+        output_dir=Path(output).absolute(),
+    )
+    setattr(request.node, _RECORDER_ATTR, recorder)
+    setattr(request.node, _REPORTS_ATTR, {})
+    original_launch = browser_type.launch_persistent_context
+
+    def launch_persistent_context(*args: object, **kwargs: object) -> object:
+        context = original_launch(*args, **kwargs)
+        with suppress(Exception):
+            recorder.watch(context)
+        return context
+
+    monkeypatch.setattr(browser_type, "launch_persistent_context", launch_persistent_context)
+    try:
+        yield
+    finally:
+        recorder.close_open_contexts()
+
+
+@pytest.hookimpl(wrapper=True, trylast=True)
+def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, object, object]:
+    report = yield
+    reports = getattr(item, _REPORTS_ATTR, None)
+    if reports is None:
+        return report
+    when = str(getattr(report, "when", ""))
+    reports[when] = report
+    if when != "teardown":
+        return report
+    recorder = getattr(item, _RECORDER_ATTR, None)
+    if recorder is None:
+        return report
+    delattr(item, _RECORDER_ATTR)
+    delattr(item, _REPORTS_ATTR)
+    failed = any(getattr(entry, "failed", False) for entry in reports.values())
+    with suppress(Exception):
+        recorder.commit(failed=failed)
+    return report
 
 
 @pytest.fixture(scope="module")
