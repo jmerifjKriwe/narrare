@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest, TextProvider
+    from app.kernel.llm.execution.policy import AttemptObserver
     from app.kernel.testing.vendor import ChatVendor
 
     from ..scoring import Values
@@ -331,13 +332,20 @@ def _with_origins(facts: dict[str, Any]) -> dict[str, Any]:
 
 
 class _BoundedProvider:
-    """Meter the seam before sending anything, even if a handler's retry loop drifts."""
+    """Meter the seam before sending anything, even if a handler's retry loop drifts.
+
+    The kernel hands each attempt an observer; the wrapper carries it to the
+    wrapped provider unchanged, so the candidate's wire markers reach the kernel
+    exactly as the baseline's do.
+    """
 
     def __init__(self, provider: TextProvider, product: _Product):
         self.provider = provider
         self.product = product
 
-    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
         product = self.product
         product.started_calls += 1
         product.claim_calls += 1
@@ -345,7 +353,7 @@ class _BoundedProvider:
             raise IsolationError("call_bound_exceeded")
         if product.fail_first_attempt and product.claim == 1 and product.claim_calls == 2:
             raise RuntimeError("synthetic_claim_failure")
-        async for event in self.provider.stream(request):
+        async for event in self.provider.stream(request, observer=observer):
             yield event
 
 

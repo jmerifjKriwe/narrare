@@ -4,9 +4,14 @@ a turn (prompt, ask, write-back, call recording) over the shared base.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import suppress
 from dataclasses import dataclass
+from logging import getLogger
 from uuid import UUID  # noqa: TC003
+
+from anyio import CancelScope
 
 from app.capabilities.chat.errors import (
     ExtractionFailedError,
@@ -61,6 +66,8 @@ from app.kernel.llm import (
 from app.kernel.llm.audit import book_attempt
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider, resolve_provider
 from app.kernel.prompts import PromptRenderError, render
+
+logger = getLogger("narrare")
 
 
 @dataclass(frozen=True)
@@ -132,7 +139,15 @@ class TurnMixin(InterviewServiceBase):
             # reads the database while the provider is answering.
             await self.session.commit()
             answer = await self._ask(prompt, calls, resolved)
-        return await self._write_turn(state, payload, text, answer, calls, resolved, pending_seq)
+        try:
+            return await self._write_turn(
+                state, payload, text, answer, calls, resolved, pending_seq
+            )
+        except asyncio.CancelledError:
+            # The abandoned write leaves proven sends to their own booking.
+            if calls and resolved is not None:
+                await self._book_calls_shielded(calls, resolved)
+            raise
 
     async def _read_turn_state(self, session_id: UUID, *, with_prompt: bool) -> _TurnState:
         """Step 1: the session, its proposal and the turns the prompt may need."""
@@ -213,6 +228,11 @@ class TurnMixin(InterviewServiceBase):
                 audit=audit,
                 max_tokens=resolved.resolved_output_tokens,
             )
+        except asyncio.CancelledError:
+            # There will be no turn write. Finish the independent bookings
+            # even if the request is cancelled again during cleanup.
+            await self._book_calls_shielded(calls, resolved)
+            raise
         except MalformedAnswerError as error:
             reason = str(error) or "the answer is not the contracted JSON"
             # Each completed attempt's own read decides its row: both failed
@@ -245,26 +265,26 @@ class TurnMixin(InterviewServiceBase):
         """
         locked = await self.sessions.lock(state.session_id)
         if locked is None:
-            await self.session.rollback()
             if resolved is not None:
-                await self._write_calls(
+                await self._book_calls_shielded(
                     calls,
                     resolved,
                     status="error",
                     error_code=ErrorCode.NOT_FOUND,
                 )
+            await self.session.rollback()
             raise InterviewNotFoundError("the session is absent or not yours")
         if locked.closed_at is not None:
-            await self.session.rollback()
             if resolved is not None:
-                # The rollback expired every identity-map row: read the novel
-                # from the step-1 state, never from ``locked`` after it.
-                await self._write_calls(
+                await self._book_calls_shielded(
                     calls,
                     resolved,
                     status="error",
                     error_code=ErrorCode.SESSION_CLOSED,
                 )
+            # The rollback expired every identity-map row: read the novel
+            # from the step-1 state, never from ``locked`` after it.
+            await self.session.rollback()
             raise SessionClosedError(f"session {state.session_id} was closed")
 
         pending: AssistantTurn | None = None
@@ -272,26 +292,26 @@ class TurnMixin(InterviewServiceBase):
             pending = await self._pending_suggestion(state.session_id)
             if pending is None or pending.seq != accepted_seq:
                 reason = "the pending suggestion changed while the answer was prepared"
-                await self.session.rollback()
                 if resolved is not None:
-                    await self._write_calls(
+                    await self._book_calls_shielded(
                         calls,
                         resolved,
                         status="error",
                         error_code=ErrorCode.SUGGESTION_MISMATCH,
                     )
+                await self.session.rollback()
                 raise InterviewValidationError(ErrorCode.SUGGESTION_MISMATCH, reason)
             try:
                 text = accepted_text(payload.text, pending.suggestion)
             except InterviewValidationError as error:
-                await self.session.rollback()
                 if resolved is not None:
-                    await self._write_calls(
+                    await self._book_calls_shielded(
                         calls,
                         resolved,
                         status="error",
                         error_code=error.code,
                     )
+                await self.session.rollback()
                 raise
 
         seq = await self.sessions.next_seq(state.session_id)
@@ -370,6 +390,35 @@ class TurnMixin(InterviewServiceBase):
         turns = await self.sessions.last_turns(session_id, TRANSCRIPT_READ_LIMIT)
         return pending_turn(turns)
 
+    async def _book_calls_shielded(
+        self,
+        calls: list[AuditedCall],
+        resolved: ResolvedProvider,
+        *,
+        status: str = "ok",
+        error_code: ErrorCode | None = None,
+    ) -> None:
+        """Finish proven sends' bookings under a shield, even across a cancel.
+
+        A second disconnect must not interrupt the independent bookings or
+        replace the original cancellation; no provider data enters the log.
+        """
+        if not calls:
+            return
+        with CancelScope(shield=True):
+            booking = asyncio.create_task(
+                self._write_calls(calls, resolved, status=status, error_code=error_code)
+            )
+            try:
+                while not booking.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.shield(booking)
+                # A second disconnect may have interrupted the final await.
+                booking.result()
+            except asyncio.CancelledError, Exception:
+                # Keep the original cancellation and no provider data.
+                logger.error("%s audit failed", CHAT_KEY)
+
     async def _write_calls(
         self,
         calls: list[AuditedCall],
@@ -412,6 +461,9 @@ class TurnMixin(InterviewServiceBase):
         the attempt UUID; no prompt, answer or error text is stored.
         """
         for call in calls:
+            if call.dispatch == "not_dispatched":
+                # A proven non-send: nothing left, so there is no attempt to book.
+                continue
             if call.failure is not None:
                 row_status = "error"
                 row_code: ErrorCode | None = ErrorCode.PROVIDER_ERROR

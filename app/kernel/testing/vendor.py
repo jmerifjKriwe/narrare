@@ -305,6 +305,12 @@ class ChatVendor(_VendorBase):
         """
         self._server.answer = _split_answer(text)
 
+    def hold_completions(self) -> threading.Event:
+        """Signal receipt and hold the reply until this stand-in closes."""
+        received = threading.Event()
+        self._server.hold = received
+        return received
+
     def delay_completions(self, seconds: float) -> None:
         """Sleep ``seconds`` before every completions answer from now on.
 
@@ -474,6 +480,10 @@ class _ChatHandler(_JsonHandler):
             ).encode()
             self._reply(server.refuse_status, "application/json", payload)
             return
+        if server.hold is not None:
+            server.hold.set()
+            server.stop.wait()
+            return
         if server.delay:
             # The slow answer the read-timeout tests need: this request's own
             # thread sleeps, so other requests are unaffected.
@@ -523,6 +533,7 @@ def chat_vendor() -> Generator[ChatVendor]:
     server.refuse_payload = None
     server.done_line = True
     server.answer = CHAT_DELTAS
+    server.hold = None
     server.delay = 0.0
     server.pace = 0.0
     server.endless = False

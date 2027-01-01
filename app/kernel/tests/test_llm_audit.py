@@ -7,9 +7,11 @@ book/run/job/profile/prompt-key link is stored.
 """
 
 import asyncio
+import json
 from collections.abc import AsyncIterator  # noqa: TC003
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,26 +20,39 @@ from sqlalchemy import text
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import ErrorCode, NotConfiguredError, SafeRuntimeError
+from app.kernel.llm import audit as audit_writer
+from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.audit import ATTEMPT_KEY_RETENTION_DAYS, audited_stream, book_attempt
 from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.contract import (
     DONE,
     CompletionEvent,
+    CompletionReason,
     CompletionRequest,
     Delta,
+    Done,
     IncompleteStreamError,
     ModelNotFoundError,
     ProviderAuthError,
     StreamTimeBudgetError,
+    TextProvider,
     Usage,
+    error_code,
 )
 from app.kernel.llm.models import LlmAttemptKey, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
+from app.kernel.llm.repositories import UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider
-from app.kernel.llm.streaming import DONE_FRAME, answer_events
-from app.kernel.testing.vendor import chat_vendor
+from app.kernel.llm.streaming import DONE_FRAME, answer_events, failure_frame
+from app.kernel.llm.structured import AttemptEvidence, AuditedCall, ask_structured
+from app.kernel.testing.attempts import BeginAttempts, BookingSpy, ScriptedAnswers, account
+from app.kernel.testing.attempts import pinned_booking_day as pinned_booking_day
+from app.kernel.testing.vendor import CHAT_USAGE, chat_vendor, messages_vendor
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Awaitable, Callable
+
     from app.kernel.llm.execution.policy import AttemptObserver
 
 BUCKET_COLUMNS = {
@@ -964,3 +979,482 @@ async def test_stream_cost_follows_the_truth_table() -> None:
         kind="openai-chat", model="no-catalog-entry-for-this-test", base_url="http://127.0.0.1:9/v1"
     )
     assert local == (0.0, 1)
+
+
+# --- One attempt identity, honest evidence (Plan C Task 5, audit side) ---------
+#
+# Every test here reads before/after snapshots in a session of its own, scoped
+# to the test user: the bucket under its key (user, UTC day, task key, provider
+# kind, model) and the set of ``llm_attempt_keys.attempt_id``. No test reads an
+# individual usage row. The booking day is pinned, so the read cannot drift from
+# the writer across midnight.
+
+NO_SCHEMA: dict[str, object] = {}
+
+
+@pytest.fixture
+def booking_spy(monkeypatch: pytest.MonkeyPatch) -> BookingSpy:
+    spy = BookingSpy()
+    monkeypatch.setattr(audit_writer, "book_attempt", spy)
+    return spy
+
+
+def _refusal() -> NotConfiguredError:
+    """The double's refusal: an existing closed ``ErrorCode``, as Plan D's class will carry."""
+    return NotConfiguredError(ErrorCode.BUDGET_REFUSED, "the order refused the send")
+
+
+async def _book_call(call: AuditedCall, resolved: ResolvedProvider, *, task_key: str) -> None:
+    """A structured owner's booking in miniature: one ``book_attempt`` per audited call."""
+    failed = call.failure is not None or call.parse_error is not None
+    await audit_writer.book_attempt(
+        attempt_id=call.attempt_id,
+        user_id=OWNER,
+        task_key=task_key,
+        provider_kind=resolved.kind,
+        model=resolved.model,
+        latency_ms=call.latency_ms,
+        status="error" if failed else "ok",
+        error_code=str(error_code(call.failure)) if call.failure is not None else None,
+        input_tokens=call.usage.input_tokens if call.usage else None,
+        output_tokens=call.usage.output_tokens if call.usage else None,
+        profile_id=resolved.profile_id,
+        base_url=resolved.base_url,
+        kind=resolved.kind,
+        info=resolved.info,
+    )
+
+
+class _FirstDeltaSignaller:
+    """Wraps a provider and flags the moment its first delta has passed through."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.seen = asyncio.Event()
+
+    def describe(self) -> str:
+        return self._inner.describe()
+
+    def configuration_problems(self) -> list[str]:
+        return self._inner.configuration_problems()
+
+    async def stream(
+        self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+    ) -> AsyncIterator[CompletionEvent]:
+        async for event in self._inner.stream(request, observer=observer):
+            if isinstance(event, Delta):
+                self.seen.set()
+            yield event
+
+    async def list_models(self) -> list[str]:
+        return await self._inner.list_models()
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+async def test_an_abort_before_dispatch_counts_no_attempt(booking_spy: BookingSpy) -> None:
+    """The veto half only (the guard half is PR 1's): a raising ``begin_attempt``
+    is the last admission point refusing, so no provider is entered, no
+    ``book_attempt`` is called and neither key nor bucket moves — the stream
+    path ends through the existing failure frame, the structured path raises
+    out of ``ask_structured``, and nothing is audited on the way."""
+    profile_id, _ = await _make_profile()
+    resolved = _resolved(_ScriptedProvider((Delta(text="part "), DONE)), profile_id=profile_id)
+    before = await account(OWNER, task_key="test.stream")
+
+    async def surface(veto: BaseException) -> list[str]:
+        """Both audited entry points under one vetoing ``begin_attempt``: the stream's frames."""
+        begin = BeginAttempts(veto, veto)
+
+        async def drain() -> list[str]:
+            return [
+                frame
+                async for frame in answer_events(
+                    audited_stream(
+                        resolved,
+                        CompletionRequest.user("SECRET PROMPT"),
+                        user_id=OWNER,
+                        task_key="test.stream",
+                        begin_attempt=begin,
+                    ),
+                    log="probe stream failed",
+                )
+            ]
+
+        if isinstance(veto, asyncio.CancelledError):
+            # A cancellation is no failure frame: it propagates through the framer.
+            with pytest.raises(asyncio.CancelledError) as cancelled:
+                await drain()
+            assert cancelled.value is veto
+            frames = []
+        else:
+            frames = await drain()
+        calls: list[AuditedCall] = []
+
+        async def audit(call: AuditedCall) -> None:
+            calls.append(call)
+
+        with pytest.raises(type(veto)) as raised_again:
+            await ask_structured(
+                resolved.provider,
+                "SECRET PROMPT",
+                schema=NO_SCHEMA,
+                parse=json.loads,
+                audit=audit,
+                begin_attempt=begin,
+            )
+        assert raised_again.value is veto
+        assert calls == []
+        assert begin.calls == 2
+        return frames
+
+    refusal = _refusal()
+    assert await surface(refusal) == [failure_frame(refusal)]
+    # A cancellation vetoed the same way is no failure frame: it propagates.
+    assert await surface(asyncio.CancelledError()) == []
+    assert await account(OWNER, task_key="test.stream") == before
+    assert booking_spy.payloads == []
+    assert "SECRET PROMPT" not in await _stored_usage_text()
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+async def test_an_abort_after_dispatch_is_exactly_one_durable_attempt(
+    booking_spy: BookingSpy,
+) -> None:
+    """Cancelled after the stand-in received the request and before it answered:
+    one new key, one call, one error and one in each unknown-token counter, the
+    known-token totals untouched — exactly one booking, however cancellation lands."""
+    profile_id, _ = await _make_profile()
+    key = {"task_key": "test.stream", "provider_kind": "openai-chat", "model": "vendor-mini"}
+    before = await account(OWNER, **key)
+    with chat_vendor() as vendor:
+        received = vendor.hold_completions()
+        resolved = _resolved(
+            OpenAIChatProvider(
+                base_url=vendor.base_url,
+                model="vendor-mini",
+                api_key="test-key",
+                request_timeout=5.0,
+            ),
+            profile_id=profile_id,
+            kind="openai-chat",
+            model="vendor-mini",
+            base_url=vendor.base_url,
+        )
+
+        async def consume() -> None:
+            async for _ in audited_stream(
+                resolved, CompletionRequest.user("Hi"), user_id=OWNER, task_key="test.stream"
+            ):
+                pass
+
+        task = asyncio.create_task(consume())
+        assert await asyncio.to_thread(received.wait, 5.0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(vendor.received) == 1
+    after = await account(OWNER, **key)
+    assert after.keys - before.keys == set(booking_spy.ids)
+    assert after.usage_since(before) == (1, 1, 0, 0, 1, 1)
+    assert len(booking_spy.payloads) == 1
+    booked = booking_spy.payloads[0]
+    assert (booked["status"], booked["error_code"]) == ("error", "provider-error")
+    assert (booked["input_tokens"], booked["output_tokens"]) == (None, None)
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+async def test_an_audit_write_failure_is_not_a_second_dispatch(
+    booking_spy: BookingSpy,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A booking that fails transactionally after a served request leaves key and
+    bucket unchanged: the provider is not asked a second time to make the
+    accounting succeed, and the caller still reads the original outcome."""
+
+    async def refuse_bucket(_self: UsageAccountingRepository, **_: Any) -> None:
+        raise RuntimeError("synthetic booking failure")
+
+    monkeypatch.setattr(UsageAccountingRepository, "add_daily_bucket", refuse_bucket)
+    caplog.set_level("ERROR", logger="narrare")
+    key = {"task_key": "test.stream", "provider_kind": "openai-chat", "model": "vendor-mini"}
+    before = await account(OWNER, **key)
+    with chat_vendor() as vendor:
+        resolved = _resolved(
+            OpenAIChatProvider(
+                base_url=vendor.base_url,
+                model="vendor-mini",
+                api_key="test-key",
+                request_timeout=5.0,
+            ),
+            kind="openai-chat",
+            model="vendor-mini",
+            base_url=vendor.base_url,
+        )
+        events = [
+            event
+            async for event in audited_stream(
+                resolved, CompletionRequest.user("Hi"), user_id=OWNER, task_key="test.stream"
+            )
+        ]
+        assert len(vendor.received) == 1
+    assert [type(event) for event in events] == [Delta, Delta, Usage, Done]
+    assert await account(OWNER, **key) == before
+    assert len(booking_spy.payloads) == 1
+    assert any("test.stream audit failed" in message for message in caplog.messages)
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+async def test_a_repeated_completion_report_is_idempotent(booking_spy: BookingSpy) -> None:
+    """The captured completion, reported twice more under the same UUID inside the
+    retention window: the first booking stands, key set and every bucket counter stay."""
+    provider = _ScriptedProvider(
+        (Delta(text="part "), Usage(input_tokens=3, output_tokens=2), DONE)
+    )
+    key = {"task_key": "test.stream", "provider_kind": "openai-chat", "model": "acme/turbo-3"}
+    resolved = replace(
+        _resolved(provider, kind="openai-chat", model="acme/turbo-3", base_url=REMOTE_URL),
+        info=ACME_TURBO,
+    )
+    before = await account(OWNER, **key)
+    events = [
+        event
+        async for event in audited_stream(
+            resolved, CompletionRequest.user("Hi"), user_id=OWNER, task_key="test.stream"
+        )
+    ]
+    assert events[-1] is DONE
+    assert len(booking_spy.payloads) == 1
+    payload = booking_spy.payloads[0]
+    booked = await account(OWNER, **key)
+    assert booked.usage_since(before) == (1, 0, 3, 2, 0, 0)
+    assert booked.cost_usd - before.cost_usd == pytest.approx(0.000039)
+    assert booked.priced_calls - before.priced_calls == 1
+    assert booked.keys - before.keys == {payload["attempt_id"]}
+    for _ in range(2):
+        await audit_writer.book_attempt(**payload)
+        assert await account(OWNER, **key) == booked
+    assert len(booking_spy.payloads) == 3  # three reports, one booking
+
+
+_ANTHROPIC_ENDINGS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    # ending: how the six counters grow — the stream run, then the structured run.
+    "reported": ((1, 0, 4, 2, 0, 0), (1, 0, 4, 2, 0, 0)),
+    "failure": ((1, 1, 4, 0, 0, 1), (1, 1, 4, 0, 0, 1)),
+    # The walk-away closes the adapter before it can report the input count it
+    # already read; a cancelled structured ask receives that count on the way out.
+    "abort": ((1, 1, 0, 0, 1, 1), (1, 1, 4, 0, 0, 1)),
+    "one-count": ((1, 0, 0, 2, 1, 0), (1, 0, 0, 2, 1, 0)),
+}
+
+
+def _identity(answer: str) -> str:
+    return answer
+
+
+async def run_ending(ending: str, resolved: ResolvedProvider) -> object:
+    """The stream path under one ending: what the caller sees."""
+    stream = audited_stream(
+        resolved, CompletionRequest.user("Hi"), user_id=OWNER, task_key="test.stream"
+    )
+    if ending == "abort":
+        async for event in stream:
+            assert isinstance(event, Delta)
+            break
+        await stream.aclose()
+        return "walked away"
+    if ending == "failure":
+        with pytest.raises(SafeRuntimeError, match="error event"):
+            async for _ in stream:
+                pass
+        return "raised"
+    events = [event async for event in stream]
+    assert events[-1] is DONE
+    return events
+
+
+async def run_structured_ending(
+    ending: str, resolved: ResolvedProvider, audit: Callable[[AuditedCall], Awaitable[None]]
+) -> tuple[object, list[AuditedCall]]:
+    """The structured path under the same ending: the result and the audited calls."""
+    calls: list[AuditedCall] = []
+
+    async def record(call: AuditedCall) -> None:
+        calls.append(call)
+        await audit(call)
+
+    async def ask(provider: TextProvider) -> object:
+        return await ask_structured(provider, "Hi", schema=NO_SCHEMA, parse=_identity, audit=record)
+
+    if ending == "abort":
+        signaller = _FirstDeltaSignaller(resolved.provider)
+        task = asyncio.create_task(ask(cast("TextProvider", signaller)))
+        await asyncio.wait_for(signaller.seen.wait(), timeout=5.0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return "cancelled", calls
+    if ending == "failure":
+        with pytest.raises(SafeRuntimeError, match="error event"):
+            await ask(resolved.provider)
+        return "raised", calls
+    return await ask(resolved.provider), calls
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+@pytest.mark.parametrize("ending", sorted(_ANTHROPIC_ENDINGS))
+async def test_an_old_anthropic_call_is_accounted_as_before(
+    ending: str, booking_spy: BookingSpy
+) -> None:
+    """A legacy adapter reports no wire events, so nothing proves a send and every
+    ending stays ``unknown`` — accounted exactly as before: one new key and one
+    call per run, the reported counts or one unknown per unreported count, and
+    the caller-visible result unchanged on both audited entry points."""
+    stream_growth, structured_growth = _ANTHROPIC_ENDINGS[ending]
+    key = {"task_key": "test.stream", "provider_kind": "anthropic", "model": "vendor-sonnet"}
+    with messages_vendor() as vendor:
+        if ending == "failure":
+            vendor.fail_stream("overloaded_error")
+        if ending == "one-count":
+            vendor.omit_input_tokens()
+        if ending == "abort":
+            vendor.stream_endlessly()
+        resolved = _resolved(
+            AnthropicMessagesProvider(
+                base_url=vendor.base_url,
+                model="vendor-sonnet",
+                api_key="test-key",
+                request_timeout=5.0,
+            ),
+            kind="anthropic",
+            model="vendor-sonnet",
+            base_url=vendor.base_url,
+        )
+        before = await account(OWNER, **key)
+        await run_ending(ending, resolved)
+        after_stream = await account(OWNER, **key)
+        assert len(booking_spy.ids) == 1
+        assert after_stream.keys - before.keys == {booking_spy.ids[0]}
+        assert after_stream.usage_since(before) == stream_growth
+        result, calls = await run_structured_ending(
+            ending,
+            resolved,
+            audit=lambda call: _book_call(call, resolved, task_key="test.stream"),
+        )
+        after = await account(OWNER, **key)
+    assert result is not None
+    assert len(booking_spy.ids) == 2
+    assert after.keys - after_stream.keys == {booking_spy.ids[1]} == {calls[0].attempt_id}
+    assert after.usage_since(after_stream) == structured_growth
+    assert [call.dispatch for call in calls] == ["unknown"]
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+async def test_an_eof_without_the_end_marker_is_neither_success_nor_a_done_frame(
+    booking_spy: BookingSpy,
+) -> None:
+    """EOF without the wire's end marker is neither a success nor a ``Done``: at
+    the caller it is the typed incomplete failure with reason ``eof``, on SSE the
+    coded error frame and no done frame — and each run books one key, call and error."""
+    key = {"task_key": "test.stream", "provider_kind": "openai-chat", "model": "vendor-mini"}
+    with chat_vendor() as vendor:
+        vendor.omit_done_marker()
+        resolved = _resolved(
+            OpenAIChatProvider(
+                base_url=vendor.base_url,
+                model="vendor-mini",
+                api_key="test-key",
+                request_timeout=5.0,
+            ),
+            kind="openai-chat",
+            model="vendor-mini",
+            base_url=vendor.base_url,
+        )
+
+        def stream() -> AsyncGenerator[CompletionEvent]:
+            return audited_stream(
+                resolved, CompletionRequest.user("Hi"), user_id=OWNER, task_key="test.stream"
+            )
+
+        before = await account(OWNER, **key)
+        with pytest.raises(IncompleteStreamError) as raised:
+            async for _ in stream():
+                pass
+        assert raised.value.reason is CompletionReason.EOF
+        after_caller = await account(OWNER, **key)
+        frames = [frame async for frame in answer_events(stream(), log="probe stream failed")]
+        after_sse = await account(OWNER, **key)
+    assert len(booking_spy.ids) == 2
+    for attempt_id, after, earlier in zip(
+        booking_spy.ids, (after_caller, after_sse), (before, after_caller), strict=True
+    ):
+        assert after.keys - earlier.keys == {attempt_id}
+        assert after.usage_since(earlier) == (1, 1, *CHAT_USAGE, 0, 0)
+    assert DONE_FRAME not in frames
+    error_frames = [frame for frame in frames if frame.startswith("event: error\n")]
+    assert error_frames == [frames[-1]] == [failure_frame(IncompleteStreamError())]
+    incomplete = str(error_code(IncompleteStreamError()))
+    assert [payload["error_code"] for payload in booking_spy.payloads] == [incomplete, incomplete]
+
+
+@pytest.mark.usefixtures("a_user", "pinned_booking_day")
+@pytest.mark.parametrize("admitted", [True, False])
+async def test_one_begin_attempt_identity_reaches_the_booking(
+    booking_spy: BookingSpy, admitted: bool
+) -> None:
+    """The identity rule on both audited entry points: the UUID ``begin_attempt``
+    returns is the attempt's identity at the booking and in the ledger — one per
+    attempt, the corrective retry's own included — and no second one is allocated."""
+    stream_id, first, corrective = uuid4(), uuid4(), uuid4()
+    stream_provider = ScriptedAnswers("part ")
+    resolved = _resolved(stream_provider)
+    events = [
+        event
+        async for event in audited_stream(
+            resolved,
+            CompletionRequest.user("Hi"),
+            user_id=OWNER,
+            task_key="test.stream",
+            begin_attempt=BeginAttempts(stream_id) if admitted else None,
+        )
+    ]
+    assert events[-1] is DONE
+    if not admitted:
+        stream_id = booking_spy.ids[0]
+    assert booking_spy.ids == [stream_id]
+    assert (await account(OWNER, task_key="test.stream")).keys == {stream_id}
+
+    provider = ScriptedAnswers("kein JSON", '{"ok": true}')
+    begin = BeginAttempts(first, corrective)
+    calls: list[AuditedCall] = []
+
+    async def audit(call: AuditedCall) -> None:
+        calls.append(call)
+        await _book_call(call, resolved, task_key="test.stream")
+
+    answer = await ask_structured(
+        provider,
+        "Hi",
+        schema=NO_SCHEMA,
+        parse=json.loads,
+        audit=audit,
+        begin_attempt=begin if admitted else None,
+    )
+    assert answer == {"ok": True}
+    if not admitted:
+        first, corrective = (call.attempt_id for call in calls)
+    assert len({stream_id, first, corrective}) == 3
+    assert [call.attempt_id for call in calls] == [first, corrective]
+    assert booking_spy.ids == [stream_id, first, corrective]
+    assert (await account(OWNER, task_key="test.stream")).keys == {stream_id, first, corrective}
+    observed: list[UUID] = []
+    for observer in (*stream_provider.observers, *provider.observers):
+        assert isinstance(observer, AttemptEvidence)
+        observed.append(observer.attempt_id)
+    assert observed == [stream_id, first, corrective]
+    if not admitted:
+        return
+    assert begin.calls == 2
+    # A third call fails the test: the double has no identity left to hand out.
+    with pytest.raises(BaseException, match="beyond its script"):  # pytest.fail's outcome
+        await begin()

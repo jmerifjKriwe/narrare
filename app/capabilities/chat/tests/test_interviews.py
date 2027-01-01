@@ -7,6 +7,7 @@ prove the scope, and the racing test proves the merge under the session's lock.
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
@@ -18,25 +19,34 @@ from sqlalchemy import text
 from app.api.main import app
 from app.capabilities.chat import interviews, merging, parsing
 from app.capabilities.chat import turns as chat_turns
-from app.capabilities.chat.prompts import ROSTER_CUT_LINE
+from app.capabilities.chat.errors import ProviderCallError
+from app.capabilities.chat.prompts import CHAT_KEY, ROSTER_CUT_LINE
 from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.schemas import TurnCreate
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import MAX_RELATIONS, Entity, Novel, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import ErrorCode, NotConfiguredError
+from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.contract import (
     DONE,
     USER_PREFIX,
     CompletionEvent,
     CompletionRequest,
     Delta,
+    ProviderTimeoutError,
     TextProvider,
     Usage,
 )
+from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.resolution import ResolvedProvider
+from app.kernel.llm.structured import AuditedCall, ask_structured
 from app.kernel.prompts.models import PromptTemplateRepository
 from app.kernel.secrets import KeyUnavailableError
+from app.kernel.testing.attempts import BeginAttempts, ScriptedAnswers, account
+from app.kernel.testing.attempts import pinned_booking_day as pinned_booking_day
+from app.kernel.testing.vendor import chat_vendor
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -2526,3 +2536,366 @@ async def test_the_list_is_newest_first_per_state() -> None:
         True,
         False,
     ]
+
+
+def _observe_interview(
+    monkeypatch: pytest.MonkeyPatch, begin: BeginAttempts | None = None
+) -> list[AuditedCall]:
+    """Supply admission at the kernel seam and forward calls to the real owner."""
+    calls: list[AuditedCall] = []
+
+    async def admitted(
+        *args: Any, audit: Callable[[AuditedCall], Awaitable[None]], **kwargs: Any
+    ) -> Any:
+        async def record(call: AuditedCall) -> None:
+            calls.append(call)
+            await audit(call)
+
+        return await ask_structured(*args, audit=record, begin_attempt=begin, **kwargs)
+
+    monkeypatch.setattr(chat_turns, "ask_structured", admitted)
+    return calls
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+@pytest.mark.parametrize("stage", ["before-first", "before-correction", "after-receipt"])
+async def test_interview_attempt_counts_only_proven_sends(
+    monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    """A cancelled interview books every attempted call before propagating the abort."""
+    session_id = await _seed_session(await _seed_novel())
+    before = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    first = uuid4()
+    veto = asyncio.CancelledError("admission cancelled")
+    begin = BeginAttempts(veto) if stage == "before-first" else BeginAttempts(first, veto)
+    calls = _observe_interview(monkeypatch, begin)
+    stub = _StubProvider(["kein JSON"])
+    with chat_vendor() as vendor:
+        adapter = OpenAIChatProvider(
+            base_url=vendor.base_url, model="vendor-mini", api_key="test-key", request_timeout=5.0
+        )
+        provider = stub if stage == "before-correction" else adapter
+        monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
+        received = vendor.hold_completions()
+
+        async with Session() as session:
+            service = interviews.InterviewService(session, LOCAL_USER_ID)
+            task = asyncio.create_task(service.take_turn(session_id, TurnCreate(text="Mira")))
+            if stage == "after-receipt":
+                book = chat_turns.book_attempt
+
+                async def interrupt_cleanup(**payload: Any) -> None:
+                    # A second disconnect during the real write must neither
+                    # interrupt it nor replace the original cancellation.
+                    task.cancel("disconnect during cleanup")
+                    await book(**payload)
+
+                monkeypatch.setattr(chat_turns, "book_attempt", interrupt_cleanup)
+                assert await asyncio.to_thread(received.wait, 5.0)
+                assert len(vendor.received) == 1
+                task.cancel()
+            with pytest.raises(asyncio.CancelledError) as raised:
+                await task
+        assert len(vendor.received) == int(stage == "after-receipt")
+    assert len(stub.requests) == int(stage == "before-correction")
+    assert await _stored_turns(session_id) == []
+    after = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    if stage != "after-receipt":
+        assert raised.value is veto
+    if stage == "before-first":
+        assert calls == []
+        assert _CAPTURED_BOOKINGS == []
+        assert after == before
+        return
+    assert [call.dispatch for call in calls] == ["unknown"]
+    assert [booking["attempt_id"] for booking in _CAPTURED_BOOKINGS] == [first]
+    assert after.keys - before.keys == {first}
+    booked = _CAPTURED_BOOKINGS[0]
+    assert booked["status"] == "error"
+    if stage == "before-correction":
+        assert booked["error_code"] == "extraction-failed"
+        assert after.usage_since(before) == (1, 1, 1, 1, 0, 0)
+    else:
+        assert raised.value is calls[0].failure
+        assert booked["error_code"] == "provider-error"
+        assert (booked["input_tokens"], booked["output_tokens"]) == (None, None)
+        assert after.usage_since(before) == (1, 1, 0, 0, 1, 1)
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+@pytest.mark.parametrize("cancel_again", [False, True], ids=["await", "result"])
+async def test_failed_interview_booking_preserves_the_original_cancellation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cancel_again: bool
+) -> None:
+    """An unpriceable usage report must not replace the cancelled turn's outcome."""
+    session_id = await _seed_session(await _seed_novel())
+    ready = asyncio.Event()
+
+    class OversizedUsageProvider(_StubProvider):
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
+            self.requests.append(request)
+            yield Usage(input_tokens=1, output_tokens=10**400)
+            ready.set()
+            await asyncio.Event().wait()
+
+    provider = OversizedUsageProvider()
+
+    async def resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return replace(
+            await _resolving(provider)(session, user_id, task_key),
+            kind="anthropic",
+            model="priced",
+            info=ModelInfo(
+                context_window=None,
+                max_output_tokens=None,
+                input_price_per_mtok=1.0,
+                output_price_per_mtok=1.0,
+                supports_json_schema=False,
+                supports_tools=False,
+                supports_vision=False,
+            ),
+        )
+
+    monkeypatch.setattr(chat_turns, "resolve_provider", resolve)
+    calls = _observe_interview(monkeypatch)
+    key = {"task_key": CHAT_KEY, "provider_kind": "anthropic", "model": "priced"}
+    before = await account(LOCAL_USER_ID, **key)
+    book = chat_turns.book_attempt
+    writers: list[asyncio.Task[Any]] = []
+
+    async def forward(**payload: Any) -> None:
+        writer = asyncio.current_task()
+        assert writer is not None
+        writers.append(writer)
+        if cancel_again:
+            # Interrupt the wait as the writer fails, so cleanup must retrieve its result.
+            turn.cancel("second disconnect")
+        await book(**payload)
+
+    monkeypatch.setattr(chat_turns, "book_attempt", forward)
+    async with Session() as session:
+        service = interviews.InterviewService(session, LOCAL_USER_ID)
+        turn = asyncio.create_task(service.take_turn(session_id, TurnCreate(text="private turn")))
+        await ready.wait()
+        turn.cancel("original disconnect")
+        with pytest.raises(asyncio.CancelledError) as raised:
+            await turn
+        assert len(writers) == 1 and writers[0].done()
+
+    assert len(provider.requests) == len(calls) == 1
+    assert raised.value is calls[0].failure
+    assert [payload["attempt_id"] for payload in _CAPTURED_BOOKINGS] == [calls[0].attempt_id]
+    assert await account(LOCAL_USER_ID, **key) == before
+    assert await _stored_turns(session_id) == []
+    failures = [r for r in caplog.records if r.getMessage() == "chat.ask audit failed"]
+    assert len(failures) == 1 and failures[0].exc_info is None
+    assert "private turn" not in caplog.text
+    assert "original disconnect" not in caplog.text
+    assert "OverflowError" not in caplog.text
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+async def test_cancelled_interview_turn_books_its_sent_attempt_during_lock_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A turn cancelled while waiting for the session lock still books its call."""
+    novel = await _seed_novel()
+    session_id = await _seed_session(novel)
+    answer = json.dumps({"reply": "Notiert.", "slots": {}, "relations": []}, ensure_ascii=False)
+    provider = _StubProvider([answer, answer])
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
+    calls = _observe_interview(monkeypatch)
+    before = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    original_lock = AssistantSessionRepository.lock
+    a_holds = asyncio.Event()
+    b_waits = asyncio.Event()
+    release_a = asyncio.Event()
+    entries = 0
+
+    async def coordinated_lock(self: AssistantSessionRepository, target: UUID) -> Any:
+        nonlocal entries
+        entries += 1
+        entry = entries
+        if entry == 1:
+            locked = await original_lock(self, target)
+            a_holds.set()
+            await release_a.wait()
+            return locked
+        b_waits.set()
+        return await original_lock(self, target)
+
+    monkeypatch.setattr(AssistantSessionRepository, "lock", coordinated_lock)
+    async with Session() as first_session, Session() as second_session:
+        service_a = interviews.InterviewService(first_session, LOCAL_USER_ID)
+        service_b = interviews.InterviewService(second_session, LOCAL_USER_ID)
+        task_a = asyncio.create_task(service_a.take_turn(session_id, TurnCreate(text="Erster.")))
+        await a_holds.wait()
+        task_b = asyncio.create_task(service_b.take_turn(session_id, TurnCreate(text="Zweiter.")))
+        await b_waits.wait()
+        task_b.cancel("disconnect during lock wait")
+        with pytest.raises(asyncio.CancelledError) as raised:
+            await task_b
+        assert raised.value.args == ("disconnect during lock wait",)
+        release_a.set()
+        result_a = await task_a
+
+    assert result_a.seq == 2
+    assert result_a.reply == "Notiert."
+    assert [call.dispatch for call in calls] == ["unknown", "unknown"]
+    sent_by_b = calls[1]
+    b_bookings = [b for b in _CAPTURED_BOOKINGS if b["attempt_id"] == sent_by_b.attempt_id]
+    assert len(b_bookings) == 1
+    assert b_bookings[0]["status"] == "ok"
+    assert (b_bookings[0]["input_tokens"], b_bookings[0]["output_tokens"]) == (1, 1)
+    after = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    assert after.keys - before.keys == {calls[0].attempt_id, sent_by_b.attempt_id}
+    assert after.usage_since(before) == (2, 0, 2, 2, 0, 0)
+    stored = await _stored_turns(session_id)
+    assert [(turn.seq, turn.role, turn.text) for turn in stored] == [
+        (1, "user", "Erster."),
+        (2, "assistant", "Notiert."),
+    ]
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+async def test_cancelled_interview_turn_books_the_rest_after_a_partial_booking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancel between two attempt bookings leaves both attempts booked once."""
+    session_id = await _seed_session(await _seed_novel())
+    before = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    provider = _StubProvider(
+        [
+            "kein JSON",
+            json.dumps({"reply": "Notiert.", "slots": {}, "relations": []}, ensure_ascii=False),
+        ]
+    )
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
+    calls = _observe_interview(monkeypatch)
+    recorded = chat_turns.book_attempt
+    attempts = 0
+
+    async def interrupt_between_bookings(**payload: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            # The first attempt is durably booked; cancellation arrives before the second.
+            raise asyncio.CancelledError("disconnect during booking")
+        await recorded(**payload)
+
+    monkeypatch.setattr(chat_turns, "book_attempt", interrupt_between_bookings)
+    async with Session() as session:
+        service = interviews.InterviewService(session, LOCAL_USER_ID)
+        turn = asyncio.create_task(service.take_turn(session_id, TurnCreate(text="Mira")))
+        with pytest.raises(asyncio.CancelledError) as raised:
+            await turn
+
+    assert raised.value.args == ("disconnect during booking",)
+    assert len(provider.requests) == 2
+    assert len(calls) == 2
+    attempts_by_id = {call.attempt_id for call in calls}
+    after = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    assert after.keys - before.keys == attempts_by_id
+    assert after.usage_since(before) == (2, 1, 2, 2, 0, 0)
+    assert await _stored_turns(session_id) == []
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+async def test_cancel_during_error_rollback_keeps_the_error_booking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancel during the refusal's rollback keeps its coded error booking, once."""
+    novel = await _seed_novel()
+    session_id = await _seed_session(novel, proposal=_proposal(name="Mira"))
+    await _seed_suggestion(session_id, "Vielleicht Mira.")
+    provider = _NewSuggestionProvider(session_id, "Vielleicht Jona.")
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
+    calls = _observe_interview(monkeypatch)
+    before = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    turn: asyncio.Task[Any]
+
+    async with Session() as session:
+        service = interviews.InterviewService(session, LOCAL_USER_ID)
+        original_rollback = type(session).rollback
+
+        async def cancelling_rollback(db: Any, *args: Any, **kwargs: Any) -> None:
+            if db is session and asyncio.current_task() is turn:
+                # Cancellation arrives while the refusal branch rolls back.
+                raise asyncio.CancelledError("disconnect during rollback")
+            await original_rollback(db, *args, **kwargs)
+
+        monkeypatch.setattr(type(session), "rollback", cancelling_rollback)
+        turn = asyncio.create_task(
+            service.take_turn(session_id, TurnCreate(text="", act="accept-suggestion"))
+        )
+        with pytest.raises(asyncio.CancelledError) as raised:
+            await turn
+
+    assert raised.value.args == ("disconnect during rollback",)
+    assert [call.dispatch for call in calls] == ["unknown"]
+    attempt_id = calls[0].attempt_id
+    bookings = [b for b in _CAPTURED_BOOKINGS if b["attempt_id"] == attempt_id]
+    assert bookings
+    assert bookings[0]["status"] == "error"
+    assert bookings[0]["error_code"] == "suggestion-mismatch"
+    after = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    assert after.keys - before.keys == {attempt_id}
+    assert after.usage_since(before) == (1, 1, 1, 1, 0, 0)
+
+
+@pytest.mark.usefixtures("pinned_booking_day", "two_users")
+async def test_interview_refusal_non_send_and_unknown_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only proof of a non-send exempts an attempt from the interview ledger."""
+    session_id = await _seed_session(await _seed_novel())
+    before = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    calls: list[AuditedCall] = []
+
+    async def audit(call: AuditedCall) -> None:
+        calls.append(call)
+
+    veto = NotConfiguredError(ErrorCode.BUDGET_REFUSED, "the order refused the send")
+    with chat_vendor() as vendor:
+        adapter = OpenAIChatProvider(
+            base_url=vendor.base_url, model="vendor-mini", api_key="test-key", request_timeout=5.0
+        )
+        with pytest.raises(NotConfiguredError) as raised:
+            await ask_structured(
+                adapter,
+                "prompt",
+                schema={},
+                parse=parsing.parse_answer,
+                audit=audit,
+                begin_attempt=BeginAttempts(veto),
+            )
+        assert raised.value is veto
+        assert calls == []
+        assert vendor.received == []
+
+    observed = _observe_interview(monkeypatch)
+    breaking = ScriptedAnswers(ProviderTimeoutError())
+    resolve = _resolving(breaking)
+    monkeypatch.setattr(chat_turns, "resolve_provider", resolve)
+    async with Session() as session:
+        service = interviews.InterviewService(session, LOCAL_USER_ID)
+        resolved = await resolve(session, LOCAL_USER_ID, CHAT_KEY)
+        proven = AuditedCall(
+            attempt_id=uuid4(), latency_ms=0, usage=None, dispatch="not_dispatched"
+        )
+        await service._record_calls([proven], resolved)  # pyright: ignore[reportPrivateUsage]
+        assert _CAPTURED_BOOKINGS == []
+        assert await account(LOCAL_USER_ID, task_key=CHAT_KEY) == before
+
+        with pytest.raises(ProviderCallError):
+            await service.take_turn(session_id, TurnCreate(text="Mira"))
+    assert len(breaking.requests) == 1
+    assert [call.dispatch for call in observed] == ["unknown"]
+    assert observed[0].attempt_id == _CAPTURED_BOOKINGS[0]["attempt_id"]
+    assert len(_CAPTURED_BOOKINGS) == 1
+    after = await account(LOCAL_USER_ID, task_key=CHAT_KEY)
+    assert after.keys - before.keys == {_CAPTURED_BOOKINGS[0]["attempt_id"]}
+    assert after.usage_since(before) == (1, 1, 0, 0, 1, 1)
+    assert await _stored_turns(session_id) == []
