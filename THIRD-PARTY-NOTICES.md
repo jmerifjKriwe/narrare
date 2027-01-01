@@ -77,7 +77,7 @@ notices and license texts for everything it ships:
   under `.dist-info/licenses/` at
   `/app/.venv/lib/python3.14/site-packages/asyncpg-0.32.0.dist-info/licenses/LICENSE`
   and
-  `/app/.venv/lib/python3.14/site-packages/python_multipart-0.0.34.dist-info/licenses/LICENSE.txt`.
+  `/app/.venv/lib/python3.14/site-packages/python_multipart-0.0.37.dist-info/licenses/LICENSE.txt`.
   The image build checks that these texts and the web notices file are present
   and non-empty, and fails when either is missing or empty.
 - **Runtime operating-system packages.** The runtime stage builds on Debian

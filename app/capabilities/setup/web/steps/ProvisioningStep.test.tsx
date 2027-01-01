@@ -84,6 +84,10 @@ let instanceComplete = false;
  *  PATCH lands, the written choice from then on — so the refetch after the
  *  invalidation answers what the row truly holds, never a stale null. */
 let rowLocale: string | null = null;
+let expectedLocalePatches: Array<string | null> = [];
+const expectLocalePatches = (...locales: Array<string | null>) => {
+  expectedLocalePatches = locales;
+};
 let setupPostBody: Record<string, unknown>;
 const DEMO_POST_BODY = { novel_title: "Dead Signal", demo: "dead-signal", ai_disabled: true, target_words: 65000, author_typology: "plotter", dramatic_form: "three-act", ai_role: "lektor", canon_strictness: 3 };
 
@@ -106,11 +110,12 @@ function scriptApi() {
     instanceComplete = true;
     return answer;
   });
-  api.PATCH.mockImplementation(async (path: string, init?: { body?: { locale?: string } }) => {
+  api.PATCH.mockImplementation(async (path: string, init?: unknown) => {
     if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
     // The row exists once setup has run: the seam's PATCH succeeds and the
     // choice becomes the row's own.
-    const locale = init?.body?.locale ?? null;
+    if (expectedLocalePatches.length === 0) throw new Error("unexpected settings PATCH");
+    const locale = expectedLocalePatches.shift()!;
     const answer = strictReply(reply.patch("/api/settings", 200, settings({ locale })), {
       body: { locale },
     })(path, init);
@@ -164,6 +169,7 @@ const KEYED_ENDPOINT = "/setup/provisioning?title=Der%20Klang%20des%20Eises&pres
 beforeEach(() => {
   instanceComplete = false;
   rowLocale = null;
+  expectedLocalePatches = ["de"];
   resetSecrets();
   setupPostBody = DEMO_POST_BODY;
   scriptApi();
@@ -378,6 +384,7 @@ describe("the provisioning step — the one POST", () => {
       return result;
     });
     storePreSetupLocale("en");
+    expectLocalePatches("en", "de");
     renderProvisioning(
       "/setup/provisioning?demo=im-stillen-wald&title=ignored&typology=plotter&form=three-act&role=lektor&canon=3&ohne-ki=1",
     );
@@ -832,6 +839,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
 describe("the provisioning step — the locale seam and the bound actions", () => {
   it("carries the mirror into the fresh row after the POST, then clears it", async () => {
     storePreSetupLocale("fr");
+    expectLocalePatches("fr");
     renderProvisioning(DEMO_ENTRY);
 
     // The mirror is adopted before paint: the checklist speaks French.
