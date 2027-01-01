@@ -138,15 +138,19 @@ Each failure below applies the standing rules — Owner:
   ```
 
   `gh pr checks` and the PR watch summarise check runs by name and show the
-  newest only, so cancelled duplicate runs keep `release-gates-required` red
-  after the real run passed.
+  newest only, so a cancelled duplicate run (`pull_request` supersession, a
+  cancelled owner approval) can keep `release-gates-required` red after the real
+  run passed.
 - Every review-thread reply is a `pull_request_review` event and starts its own
   release-gates run. The concurrency groups separate the run kinds
-  (`release-gates-<ref>` for `pull_request`, plus `-review` and `-approved`), so
-  a comment never cancels an approval build, but same-kind runs cancel each
-  other, and a `gh run rerun` cancels running siblings of its group: rerun only
-  when no sibling of that group is still running, and rerun the whole run, not
-  `--failed`.
+  (`release-gates-<ref>` for `pull_request`, `-review` for comments, dismissals
+  and non-owner approvals, `-approved` for owner approvals), so a comment never
+  cancels an approval build. Only a `pull_request` run or a newer owner approval
+  cancels its group's running sibling; comment runs queue — one running, one
+  pending, any further pending run is discarded without a job. A `gh run rerun`
+  of a run in the `pull_request` or `-approved` group cancels running siblings of
+  that group: rerun only when no sibling of that group is still running, and
+  rerun the whole run, not `--failed`.
 - Read `conclusion // state` in the jq output (covers `StatusContext` entries
   like the SonarCloud status); only `SUCCESS`, `SKIPPED` and `NEUTRAL` pass, and
   running checks carry `conclusion: ""`. On `FAILURE` read the contexts and

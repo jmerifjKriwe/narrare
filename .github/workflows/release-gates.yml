@@ -13,15 +13,24 @@ on:
   pull_request:
   # The artefact gates run when a human approves the release pull request, not
   # when release-please rewrites it — which happens after every merge to main.
+  # A dismissal is judged too: a withdrawn approval must not leave a green gate.
   pull_request_review:
-    types: [submitted]
+    types: [submitted, dismissed]
 
 concurrency:
   # Review groups keep a pull request run, a comment review and an approved
   # review apart: a comment must not cancel a running approved build, while a
-  # new approval supersedes an older approved run in its own group.
-  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && '-approved' || '-review') || '' }}
-  cancel-in-progress: true
+  # new owner approval supersedes an older approved run in its own group. Only
+  # a `pull_request` run or a newer owner approval cancels a run: the `always()`
+  # aggregator of a cancelled run still reports, and a cancelled comment run
+  # left a red `release-gates-required` on the very head it could no longer
+  # judge (PR #1706, #1681 and #1697 on 2027-01-01). Comment runs queue instead
+  # — one running, one pending, any further pending run is discarded jobless.
+  # Only the owner's approval is an approval here: one from any other author
+  # runs in the `-review` group like a comment and cannot cancel the owner's
+  # build (PR #1708 review finding).
+  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && github.event.review.author_association == 'OWNER' && '-approved' || '-review') || '' }}
+  cancel-in-progress: ${{ github.event_name != 'pull_request_review' || (github.event.review.state == 'approved' && github.event.review.author_association == 'OWNER') }}
 
 permissions: {}
 
@@ -72,11 +81,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           REVIEW_STATE: ${{ github.event.review.state }}
           REVIEW_COMMIT: ${{ github.event.review.commit_id }}
+          REVIEW_ASSOCIATION: ${{ github.event.review.author_association }}
         run: |
           approved=false
           head_sha=""
           if [ "$EVENT" != pull_request_review ] || [ "$REVIEW_STATE" != approved ] || [ -z "$REVIEW_COMMIT" ]; then
             echo "::notice::no approval of a current commit; the artefact gates stay locked"
+          elif [ "$REVIEW_ASSOCIATION" != OWNER ]; then
+            echo "::error::review approved by a '${REVIEW_ASSOCIATION:-unknown}' author; only the repository owner's approval runs the artefact gates (a public repository takes approvals from anyone until its code review limits are on)"
           else
             if ! head_sha=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha); then
               echo "::error::could not read the current head of PR #$PR_NUMBER"
@@ -238,10 +250,13 @@ jobs:
       previous-mode: latest
 
   # The second required check, on every pull request: ordinary PRs go green;
-  # a release PR only with a valid non-dismissed approval of the current head,
-  # unchanged since the gates ran, and both gates succeeded. `pull_request`
+  # a release PR only with a valid non-dismissed owner approval of the current
+  # head, unchanged since the gates ran, and both gates succeeded. `pull_request`
   # stays red; comments, stale/dismissed approvals and failed/skipped/cancelled
-  # gates never go green. `always()`: a skipped required check passes.
+  # gates never go green. Only `author_association == OWNER` counts — a public
+  # repository takes approvals from anyone by default. A reviewer's later
+  # `COMMENTED` review does not replace their verdict; only `CHANGES_REQUESTED`
+  # or `DISMISSED` does. `always()`: a skipped required check passes.
   release-gates-required:
     name: release-gates-required
     needs: [changes, version-bump, container, container-gates]
@@ -336,14 +351,16 @@ jobs:
               else
                 valid=""
                 if ! valid=$(printf '%s' "$reviews" | jq -rs --arg head "$head" '
-                  flatten | map(select(.state != "PENDING"))
+                  flatten
+                  | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
                   | group_by(.user.login // ("id:" + (.id | tostring)))
-                  | map(max_by(.id // 0)) | any(.state == "APPROVED" and .commit_id == $head)
+                  | map(max_by(.id // 0))
+                  | any(.state == "APPROVED" and .author_association == "OWNER" and .commit_id == $head)
                 '); then
                   valid=""
                 fi
                 if [ "$valid" != true ]; then
-                  echo "::error::no valid non-dismissed approval of the current head $head"
+                  echo "::error::no valid non-dismissed owner approval of the current head $head"
                   note "no valid approval of the current head"
                 fi
               fi

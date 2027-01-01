@@ -220,3 +220,8 @@ claims a benefit it lacks. A commit whose content is the plan may name the phase
 recipes in `docs/demos/` name the filmed surfaces) adds the footer `Demo videos: regenerate`;
 after merge the workflow renders and pushes the film straight to `main` — no PR. Without
 that footer the films stay as committed.
+
+**Approvals are the owner's own act.** The release PR's artefact gates open only on an
+`OWNER` approval of the current head (`release-gates.yml`); a public repository takes
+approving reviews from anyone by default, and no workflow can tell an agent holding the
+owner's token from the owner. An agent submits comments, never an approving review.
