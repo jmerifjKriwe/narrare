@@ -20,6 +20,21 @@ updates:
   # `uv.lock`, so every Python PR arrived with a stale lock and died in
   # `uv sync --locked` before a single test ran. The uv updater resolves with
   # `uv lock`, so the pin and the lock move in one PR.
+  #
+  # Four packages stay out of the minor-patch group and land alone:
+  # `fastapi` rewrites the generated OpenAPI document, `python-multipart`
+  # renames the dist-info the container notices pin, `ruff` can flag code
+  # it did not touch, and `openai` moves async surface the chat adapter
+  # leans on. Grouped, each one's failure reads as another's fault —
+  # PR #1690 carried all four at once. Excluded, Dependabot raises one
+  # pull request per package and each failure names its own bump. Their
+  # majors stay in `major-updates`.
+  #
+  # Landing a uv pull request that goes red only on stale generated
+  # paths is the normal path, not a rejection: Dependabot cannot
+  # regenerate. Run `just generate`, update the dist-info names in
+  # `THIRD-PARTY-NOTICES.md` to the locked versions, commit both on the
+  # pull request branch, and let the gates judge the result.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
@@ -35,6 +50,7 @@ updates:
     groups:
       minor-patch:
         update-types: ["minor", "patch"]
+        exclude-patterns: ["fastapi", "openai", "python-multipart", "ruff"]
       major-updates:
         update-types: ["major"]
 
