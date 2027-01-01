@@ -76,8 +76,9 @@ export function ChromeFrame({
 
   // A window that grows past the desk breakpoint shows the standing rail
   // again; a drawer left open by the phone must not linger over the columns
-  // (the workspace's own drawer rule). jsdom has no matchMedia — the frame
-  // then keeps the desktop face, which is what its unit tests drive.
+  // (the workspace's own drawer rule). The Vitest matchMedia baseline is a
+  // no-match list, so the frame keeps the desktop face its unit tests drive;
+  // the guard also covers engines without matchMedia.
   //
   // The focus moves with it: the door is `lg:hidden`, so a focus left on it
   // would fall to <body> the moment the breakpoint hides it. The main
