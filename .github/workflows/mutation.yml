@@ -8,7 +8,7 @@
 # test reaches, for the whole kernel, every month, without running a mutant.
 # A slice runs out of turn with the `slice` dispatch input; otherwise the
 # month picks it, and the kernel takes as many months as there are slices -
-# eighteen with today's numbers. The slice job is green only when the slice
+# twenty-five with today's numbers. The slice job is green only when the slice
 # finished: its report must exist, its mutants must have been checked, and
 # none of its own lines may be `not checked` (the guard below) - other
 # slices' `not checked` lines are expected and pass. Advisory only: neither
@@ -27,7 +27,7 @@ on:
       slice:
         description: >-
           Name of a slice to run out of turn, as the rotation names it
-          (for example: updates). Empty: the month picks the slice.
+          (for example: kernel-01). Empty: the month picks the slice.
         type: string
         required: false
 
@@ -87,6 +87,7 @@ jobs:
           # pg_dump/pg_restore match the pg19 service (issue #503).
           echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"
       - name: Pick this month's slice
+        id: pick
         env:
           # Indirection for zizmor's template-injection audit: the input
           # reaches the script as an env value, never as an expanded
@@ -158,6 +159,8 @@ jobs:
               env.write(f"SLICE_PATTERNS={patterns}\n")
               env.write(f"SLICE_MUTANT_COUNT={chosen['mutants']}\n")
               env.write(f"SLICE_GREP={slice_grep}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("picked=true\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write(f"## Mutation slice `{chosen['name']}`\n\n")
               summary.write(
@@ -187,14 +190,16 @@ jobs:
             exit 0
           fi
           echo "the slice run failed (exit $run_code):"
-          tail -20 "$run_log"
+          tail -n 80 "$run_log"
           rm -f "$run_log"
           exit "$run_code"
       - name: Collect the mutation report
-        if: always()
+        id: report
+        if: always() && steps.pick.outputs.picked == 'true'
         run: |
           set -euo pipefail
           uv run --with 'mutmut>=3,<4' mutmut results --all true | tee mutation-report.txt
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           matched=$(grep -cE "$SLICE_GREP" mutation-report.txt || true)
           # One count per status for the slice's own mutants (every other
           # slice's lines are `not checked` in this file by design). A slice
@@ -211,7 +216,7 @@ jobs:
             cat mutation-status.txt
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Guard
-        if: always()
+        if: always() && steps.report.outputs.ready == 'true'
         env:
           # Indirection for zizmor's template-injection audit: the run step's
           # confirmed-empty output reaches the guard as an env value.
@@ -243,7 +248,7 @@ jobs:
             fi
           fi
       - name: Upload the mutation report
-        if: always()
+        if: always() && steps.report.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report-${{ env.SLICE_NAME }}
@@ -293,21 +298,30 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-19
           echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"
       - name: Copy and generate, without testing a mutant
+        id: probe
         run: |
           set -euo pipefail
           # The pattern names no mutant: the run pays copy, generation and the
           # statistics run, then its own no-match assert ends it with a
           # non-zero exit. That exit is the contract, asserted here - never
-          # swallowed.
+          # swallowed; any other failure (collection, import, a real test
+          # failure) must stay visible and red.
           if uv run --with 'mutmut>=3,<4' mutmut run "app.kernel.zzz-no-such-module*" > no-mutant-run.log 2>&1; then
             echo "the no-mutant run was expected to fail after generating and collecting statistics, but exited 0"
-            cat no-mutant-run.log
+            tail -n 80 no-mutant-run.log
+            exit 1
+          fi
+          if ! grep -q "Filtered for specific mutants, but nothing matches" no-mutant-run.log; then
+            echo "the no-mutant run failed before reaching the nothing-matches assert:"
+            tail -n 120 no-mutant-run.log
             exit 1
           fi
           echo "no-mutant run failed as expected (copy, generation and statistics are done):"
-          tail -3 no-mutant-run.log
+          tail -n 5 no-mutant-run.log
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Map of functions without tests
-        if: always()
+        id: map
+        if: always() && steps.probe.outputs.ready == 'true'
         run: |
           set -euo pipefail
           # The statistics file the no-mutant run saved is stale for this
@@ -317,18 +331,28 @@ jobs:
           # "<no tests>" for everything. Remove it and collect fresh
           # statistics.
           rm -f mutants/mutmut-stats.json
-          uv run --with 'mutmut>=3,<4' mutmut print-time-estimates > mutation-estimates.txt
+          if ! uv run --with 'mutmut>=3,<4' mutmut print-time-estimates > mutation-estimates.txt 2> mutation-estimates.stderr; then
+            echo "mutmut print-time-estimates failed:"
+            tail -n 80 mutation-estimates.stderr
+            tail -n 20 mutation-estimates.txt
+            exit 1
+          fi
           python3 - <<'PY'
           import os
           import re
           from collections import Counter
 
-          counts = Counter()
+          # print-time-estimates prints one line per mutant. Strip the mutant
+          # suffix before counting so several untested mutants of one function
+          # count once, then aggregate the unique targets by kernel entry.
+          targets_by_entry: dict[str, set[str]] = {}
           with open("mutation-estimates.txt") as f:
               for line in f:
-                  m = re.match(r"^<no tests> (app\.kernel\.([A-Za-z_]+))\.", line)
+                  m = re.match(r"^<no tests> (app\.kernel\.([A-Za-z_]+)\.\S+)$", line.rstrip("\n"))
                   if m:
-                      counts[m.group(2)] += 1
+                      target = re.sub(r"__mutmut_\d+$", "", m.group(1))
+                      targets_by_entry.setdefault(m.group(2), set()).add(target)
+          counts = Counter({entry: len(targets) for entry, targets in targets_by_entry.items()})
           total = sum(counts.values())
           with open("no-tests.txt", "w") as out:
               out.write(f"functions without tests: {total}\n")
@@ -340,8 +364,9 @@ jobs:
                   summary.write(f"- `{entry}`: {counts[entry]}\n")
               summary.write(f"\nTotal: {total}\n")
           PY
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Upload the no-tests map
-        if: always()
+        if: always() && steps.map.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-untested

@@ -1,202 +1,328 @@
 [
   {
-    "name": "db-1",
+    "name": "kernel-01",
     "patterns": [
-      "db.__init__*",
-      "db.base*",
-      "db.migrate.x__c*",
-      "db.migrate.x_ca*",
-      "db.migrations*",
-      "db.session*",
-      "db.sqlstate*",
-      "db.x*"
+      "db.revisions.*",
+      "db.testsupport.x_drop_run_databases__mutmut_*",
+      "db.url.*"
     ],
-    "mutants": 298,
-    "predicted_minutes": 39.86
-  },
-  {
-    "name": "db-2",
-    "patterns": [
-      "db.backup*",
-      "db.migrate.x_c[b-z]*",
-      "db.testsupport*"
-    ],
-    "mutants": 506,
-    "predicted_minutes": 38.65
-  },
-  {
-    "name": "db-3",
-    "patterns": [
-      "db.init*",
-      "db.migrate.x__[abefghjklnt]*",
-      "db.url*"
-    ],
-    "mutants": 412,
-    "predicted_minutes": 38.56
-  },
-  {
-    "name": "db-4",
-    "patterns": [
-      "db.migrate.x_[abefghjklnt]*",
-      "db.migrate.x_[dimopqrsuvwxz]*",
-      "db.migrate.x__[dimopqrsuvwxz]*"
-    ],
-    "mutants": 294,
-    "predicted_minutes": 37.9
-  },
-  {
-    "name": "llm-1",
-    "patterns": [
-      "llm.catalog*",
-      "llm.openai_chat*",
-      "llm.provision*",
-      "llm.repositories*",
-      "llm.resolution*"
-    ],
-    "mutants": 981,
+    "mutants": 309,
     "predicted_minutes": 39.78
   },
   {
-    "name": "llm-2",
+    "name": "kernel-02",
     "patterns": [
-      "llm.anthropic_messages*",
-      "llm.audit*",
-      "llm.data*",
-      "llm.fake*",
-      "llm.models*",
-      "llm.presets*",
-      "llm.x*"
+      "content.serialize.*",
+      "db.testsupport.x_url_for__mutmut_*",
+      "interchange.parsing.*"
     ],
-    "mutants": 1033,
-    "predicted_minutes": 39.46
+    "mutants": 1011,
+    "predicted_minutes": 39.79
   },
   {
-    "name": "llm-3",
+    "name": "kernel-03",
     "patterns": [
-      "llm.contract*",
-      "llm.streaming*",
-      "llm.structured*"
+      "contracts.voice_profile.*",
+      "db.backup.x__accept_dump__mutmut_*",
+      "llm.anthropic_messages.*"
     ],
-    "mutants": 173,
-    "predicted_minutes": 5.85
+    "mutants": 382,
+    "predicted_minutes": 39.76
   },
   {
-    "name": "interchange-1",
+    "name": "kernel-04",
     "patterns": [
-      "interchange.format*",
-      "interchange.tree*"
+      "db.bootstrap.x_prepare_database__mutmut_100",
+      "db.bootstrap.x_prepare_database__mutmut_[5-9][0-9]",
+      "db.roles.x__exec_ddl__mutmut_*",
+      "llm.repositories.*"
     ],
-    "mutants": 1121,
+    "mutants": 364,
+    "predicted_minutes": 39.75
+  },
+  {
+    "name": "kernel-05",
+    "patterns": [
+      "auth.x*",
+      "db.catalog.x_catalog_diffs__mutmut_1[0-9][0-9]",
+      "embeddings.download.*"
+    ],
+    "mutants": 496,
     "predicted_minutes": 39.8
   },
   {
-    "name": "interchange-2",
+    "name": "kernel-06",
     "patterns": [
-      "interchange.demos*",
-      "interchange.engine*",
-      "interchange.x*"
+      "db.catalog.x_catalog_diffs__mutmut_[1-9]",
+      "db.catalog.x_catalog_diffs__mutmut_[1-9][0-9]",
+      "embeddings.openai_compat.*",
+      "updates.semver.*"
     ],
-    "mutants": 1028,
-    "predicted_minutes": 36.21
+    "mutants": 381,
+    "predicted_minutes": 39.79
   },
   {
-    "name": "content-1",
+    "name": "kernel-07",
     "patterns": [
-      "content.ast*",
-      "content.corpus*",
-      "content.normalize*",
-      "content.parse*",
-      "content.profiles*",
-      "content.serialize*",
-      "content.whitespace*",
-      "content.x*"
+      "db.backup.x__retention_pattern__mutmut_*",
+      "db.bootstrap.x_prepare_database__mutmut_[1-4][0-9]",
+      "db.bootstrap.x_prepare_database__mutmut_[1-9]",
+      "llm.resolution.*"
     ],
-    "mutants": 990,
-    "predicted_minutes": 39.67
+    "mutants": 405,
+    "predicted_minutes": 39.77
   },
   {
-    "name": "content-2",
+    "name": "kernel-08",
     "patterns": [
-      "content.project*"
+      "db.testsupport.x_drop_database__mutmut_*",
+      "embeddings.catalog.*",
+      "embeddings.provision.*"
     ],
-    "mutants": 25,
-    "predicted_minutes": 1.01
+    "mutants": 1138,
+    "predicted_minutes": 39.8
   },
   {
-    "name": "embeddings-1",
+    "name": "kernel-09",
     "patterns": [
-      "embeddings.catalog*",
-      "embeddings.contract*",
-      "embeddings.dependency*",
-      "embeddings.models*",
-      "embeddings.provision*",
-      "embeddings.state*",
-      "embeddings.x*"
+      "db.backup.x_dump_database__mutmut_*",
+      "db.migrate.*"
     ],
-    "mutants": 1169,
-    "predicted_minutes": 39.61
+    "mutants": 277,
+    "predicted_minutes": 39.76
   },
   {
-    "name": "embeddings-2",
+    "name": "kernel-10",
     "patterns": [
-      "embeddings.download*",
-      "embeddings.fake*",
-      "embeddings.jobs*",
-      "embeddings.onnx*",
-      "embeddings.openai_compat*"
+      "content.normalize.*",
+      "llm.fake.*",
+      "vendor.*"
     ],
-    "mutants": 1017,
-    "predicted_minutes": 35.04
+    "mutants": 1078,
+    "predicted_minutes": 39.79
   },
   {
-    "name": "jobs",
+    "name": "kernel-11",
     "patterns": [
-      "jobs*"
+      "db.bootstrap.x__installation_guard__mutmut_*",
+      "db.catalog.x_catalog_diffs__mutmut_27[0-5]",
+      "db.catalog.x_catalog_diffs__mutmut_2[0-6][0-9]",
+      "language_tag.*"
     ],
-    "mutants": 346,
-    "predicted_minutes": 12.9
+    "mutants": 126,
+    "predicted_minutes": 39.73
   },
   {
-    "name": "prompts",
+    "name": "kernel-12",
     "patterns": [
-      "prompts*"
+      "interchange.merging.*",
+      "llm.discovery.*",
+      "llm.openai_chat.*"
     ],
-    "mutants": 465,
-    "predicted_minutes": 14.75
+    "mutants": 766,
+    "predicted_minutes": 39.75
   },
   {
-    "name": "updates",
+    "name": "kernel-13",
     "patterns": [
-      "__init__*",
-      "auth*",
-      "configuration*",
-      "context*",
-      "errors*",
-      "language_tag*",
-      "network*",
-      "retrieval*",
-      "secrets*",
-      "updates*",
-      "vendor*",
-      "version*"
+      "db.bootstrap.x__take_pre_migration_backup__mutmut_*",
+      "db.testsupport.x__sweep__mutmut_*",
+      "db.testsupport.x_test_database__mutmut_*",
+      "llm.router.*"
     ],
-    "mutants": 197,
-    "predicted_minutes": 6.3
+    "mutants": 117,
+    "predicted_minutes": 39.78
   },
   {
-    "name": "contracts",
+    "name": "kernel-14",
     "patterns": [
-      "contracts*"
+      "config_flags.*",
+      "db.bootstrap.x__baseline_metadata_or_refuse__mutmut_*",
+      "db.bootstrap.x__extensions_or_refuse__mutmut_*",
+      "interchange.rooted.*"
     ],
-    "mutants": 30,
-    "predicted_minutes": 1.08
+    "mutants": 614,
+    "predicted_minutes": 39.79
   },
   {
-    "name": "evidence",
+    "name": "kernel-15",
     "patterns": [
-      "evidence*"
+      "canon.*",
+      "db.roles.x_resolve_migration_settings__mutmut_*",
+      "db.testsupport.x__boot_id__mutmut_*",
+      "embeddings.onnx.*"
     ],
-    "mutants": 148,
-    "predicted_minutes": 4.57
+    "mutants": 867,
+    "predicted_minutes": 39.74
+  },
+  {
+    "name": "kernel-16",
+    "patterns": [
+      "content.parse.*",
+      "db.bootstrap.x_current_revision__mutmut_*",
+      "db.roles.x_grant_runtime_privileges__mutmut_*"
+    ],
+    "mutants": 389,
+    "predicted_minutes": 39.75
+  },
+  {
+    "name": "kernel-17",
+    "patterns": [
+      "db.backup.x__libpq_url__mutmut_*",
+      "db.backup.x__retain_dumps__mutmut_*",
+      "db.roles.x_provision_runtime_role__mutmut_*",
+      "llm.provision.*"
+    ],
+    "mutants": 448,
+    "predicted_minutes": 39.8
+  },
+  {
+    "name": "kernel-18",
+    "patterns": [
+      "db.bootstrap.x__bootstrap_or_refuse__mutmut_*",
+      "llm.audit.*",
+      "prompts.models.*",
+      "secrets.*",
+      "updates.router.*"
+    ],
+    "mutants": 700,
+    "predicted_minutes": 39.74
+  },
+  {
+    "name": "kernel-19",
+    "patterns": [
+      "db.backup.x__run_dump__mutmut_*",
+      "db.bootstrap.x__has_version_table__mutmut_*",
+      "db.bootstrap.x__normalize_legacy_pk_fk_names__mutmut_*",
+      "db.testsupport.x__ensure__mutmut_*",
+      "db.testsupport.x_drop_every_table__mutmut_*"
+    ],
+    "mutants": 147,
+    "predicted_minutes": 39.79
+  },
+  {
+    "name": "kernel-20",
+    "patterns": [
+      "configuration.*",
+      "db.roles.x__validate_identifier__mutmut_*",
+      "interchange.archive.*",
+      "interchange.engine.*",
+      "interchange.serializing.*",
+      "llm.usage.*",
+      "prompts.rendering.*"
+    ],
+    "mutants": 1090,
+    "predicted_minutes": 39.79
+  },
+  {
+    "name": "kernel-21",
+    "patterns": [
+      "db.backup.x_backup_command__mutmut_*",
+      "db.bootstrap.x__rename_unique_constraint_pairs__mutmut_*",
+      "db.bootstrap.x_require_supported_server__mutmut_*",
+      "db.catalog.x_diff_against_models__mutmut_*",
+      "interchange.repositories.*",
+      "jobs.worker.*"
+    ],
+    "mutants": 472,
+    "predicted_minutes": 39.76
+  },
+  {
+    "name": "kernel-22",
+    "patterns": [
+      "db.roles.x_reassign_owned_objects__mutmut_*",
+      "db.testsupport.x__alive__mutmut_*",
+      "db.testsupport.x_ensure_database__mutmut_*",
+      "embeddings.x*",
+      "interchange.tree.*",
+      "llm.catalog.*",
+      "llm.structured.*",
+      "prompts.fingerprint.*",
+      "updates.service.*"
+    ],
+    "mutants": 954,
+    "predicted_minutes": 39.81
+  },
+  {
+    "name": "kernel-23",
+    "patterns": [
+      "content.profiles.*",
+      "db.bootstrap.x__has_tables__mutmut_*",
+      "db.roles.x__quote_ident__mutmut_*",
+      "db.roles.x__quote_literal__mutmut_*",
+      "db.roles.x__reassign_public_application_objects__mutmut_*",
+      "db.roles.x_retire_former_role__mutmut_*",
+      "db.testsupport.x__drop__mutmut_*",
+      "db.testsupport.x_is_run_database__mutmut_*",
+      "evidence.quotes.*",
+      "interchange.prose.*",
+      "jobs.models.*",
+      "jobs.runtime.*",
+      "operations.*"
+    ],
+    "mutants": 790,
+    "predicted_minutes": 39.78
+  },
+  {
+    "name": "kernel-24",
+    "patterns": [
+      "context.*",
+      "db.backup.x__await_worker__mutmut_*",
+      "db.backup.x__backup_timeout__mutmut_*",
+      "db.backup.x_backup_environment__mutmut_*",
+      "db.bootstrap.x__scratch_database_name__mutmut_*",
+      "db.bootstrap.x_legacy_data_version__mutmut_*",
+      "db.catalog.x__catalog_fk_action__mutmut_*",
+      "db.catalog.x__catalog_fk_match__mutmut_*",
+      "db.roles.x__administrative_memberships__mutmut_*",
+      "db.roles.x__describe_admin_privileges__mutmut_*",
+      "db.roles.x__require_head__mutmut_*",
+      "db.roles.x__require_unprivileged_runtime__mutmut_*",
+      "db.roles.x_verify_database_ready__mutmut_*",
+      "db.testsupport.x__run__mutmut_*",
+      "db.testsupport.x_require_unattached__mutmut_*",
+      "llm.contract.*",
+      "llm.presets.*",
+      "prompts.registry.*"
+    ],
+    "mutants": 418,
+    "predicted_minutes": 39.76
+  },
+  {
+    "name": "kernel-25",
+    "patterns": [
+      "__init__.*",
+      "content.project.*",
+      "content.x*",
+      "contracts.positions.*",
+      "db.backup.x__database_filename_component__mutmut_*",
+      "db.backup.x__read_magic__mutmut_*",
+      "db.base.*",
+      "db.bootstrap.x__describe__mutmut_*",
+      "db.bootstrap.x__drop_scratch_database__mutmut_*",
+      "db.bootstrap.x__sidecar_url__mutmut_*",
+      "db.catalog.x__model_fk_action__mutmut_*",
+      "db.catalog.x__model_fk_match__mutmut_*",
+      "db.catalog.x__pg_constraint_rows__mutmut_*",
+      "db.init.*",
+      "db.roles.x__administrative_privileges__mutmut_*",
+      "db.roles.x__retirement_runtime_role__mutmut_*",
+      "db.roles.x__server_error_message__mutmut_*",
+      "db.testsupport.x_admin_url__mutmut_*",
+      "db.testsupport.x_seed_user__mutmut_*",
+      "db.testsupport.x_sweep__mutmut_*",
+      "embeddings.fake.*",
+      "embeddings.jobs.*",
+      "errors.*",
+      "evidence.hashing.*",
+      "interchange.demos.*",
+      "llm.streaming.*",
+      "network.*",
+      "retrieval.*",
+      "startup.*",
+      "version.*"
+    ],
+    "mutants": 663,
+    "predicted_minutes": 33.2
   }
 ]
