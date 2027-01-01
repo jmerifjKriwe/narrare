@@ -209,10 +209,12 @@ review starts a run and turns the release PR red until a fresh approval. An
 approver's later `COMMENTED` review does not replace their verdict, but it
 still starts a newer, red run on the release PR — the approval is the last
 review a release PR receives. Comment runs do not cancel each other —
-`cancel-in-progress` is off for reviews that are not approvals — because the
-`always()` aggregator of a cancelled run reports red on the head it can no
+`cancel-in-progress` is off for reviews that are not owner approvals — because
+the `always()` aggregator of a cancelled run reports red on the head it can no
 longer judge; GitHub keeps one running and one pending comment run and
-discards any further pending one without a job. The tag-driven `publish.yml`
+discards any further pending one without a job. Only the owner's approval joins
+the `-approved` group; an approval from anyone else runs like a comment and
+cannot cancel the owner's build. The tag-driven `publish.yml`
 release remains separate: it builds and
 promotes the tagged commit outside both aggregators. Both jobs run
 `if: always()` (a skipped required check passes — the hole this closes) and

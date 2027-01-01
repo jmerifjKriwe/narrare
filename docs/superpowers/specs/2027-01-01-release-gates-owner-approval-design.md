@@ -79,7 +79,7 @@ approval leaves the gate green.
 2. **Skip `changes` on ordinary review events and report N/A green — rejected.** A review
    run's green could override a real red or a still-running `pull_request` run on the same
    head, and a skipped job counts as success.
-3. **Concurrency expression — chosen.** `cancel-in-progress` only for `pull_request` runs and approvals.
+3. **Concurrency expression — chosen.** `cancel-in-progress` only for `pull_request` runs and owner approvals.
    GitHub keeps one running and one pending run per group and discards an older pending run
    without starting a job (observed: run 53155138806, cancelled, zero jobs). This removes the
    same-head collision at its source and leaves `always()` and "cancelled is red" untouched.
@@ -91,7 +91,10 @@ in the same file; a finding on the feature being changed is fixed in the same ch
 
 - Trigger: `types: [submitted, dismissed]`.
 - Concurrency: `cancel-in-progress: ${{ github.event_name != 'pull_request_review' ||
-  github.event.review.state == 'approved' }}`; the group expression is unchanged.
+  (github.event.review.state == 'approved' && github.event.review.author_association == 'OWNER') }}`;
+  the group expression also requires `github.event.review.author_association == 'OWNER'`
+  for the `-approved` group. The `-approved` group holds only owner approvals; an approval
+  from any other author is handled like a comment (review finding on PR #1708).
 - `changes` approval step: new env `REVIEW_ASSOCIATION: ${{ github.event.review.author_association }}`.
   `approved=true` only when the state is approved, the review commit equals the current head
   and the association is `OWNER`; otherwise an `::error` names the association.

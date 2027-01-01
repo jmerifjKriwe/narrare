@@ -20,14 +20,17 @@ on:
 concurrency:
   # Review groups keep a pull request run, a comment review and an approved
   # review apart: a comment must not cancel a running approved build, while a
-  # new approval supersedes an older approved run in its own group. Only a
-  # `pull_request` run or a newer approval cancels a run: the `always()`
+  # new owner approval supersedes an older approved run in its own group. Only
+  # a `pull_request` run or a newer owner approval cancels a run: the `always()`
   # aggregator of a cancelled run still reports, and a cancelled comment run
   # left a red `release-gates-required` on the very head it could no longer
   # judge (PR #1706, #1681 and #1697 on 2027-01-01). Comment runs queue instead
   # — one running, one pending, any further pending run is discarded jobless.
-  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && '-approved' || '-review') || '' }}
-  cancel-in-progress: ${{ github.event_name != 'pull_request_review' || github.event.review.state == 'approved' }}
+  # Only the owner's approval is an approval here: one from any other author
+  # runs in the `-review` group like a comment and cannot cancel the owner's
+  # build (PR #1708 review finding).
+  group: release-gates-${{ github.ref }}${{ github.event_name == 'pull_request_review' && (github.event.review.state == 'approved' && github.event.review.author_association == 'OWNER' && '-approved' || '-review') || '' }}
+  cancel-in-progress: ${{ github.event_name != 'pull_request_review' || (github.event.review.state == 'approved' && github.event.review.author_association == 'OWNER') }}
 
 permissions: {}
 

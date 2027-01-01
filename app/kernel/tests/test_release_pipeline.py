@@ -656,16 +656,19 @@ def test_release_gates_checks_out_the_approved_head_and_keeps_comments_apart() -
     assert gates["with"]["checkout-ref"] == "${{ needs.changes.outputs.head_sha }}"
 
     # Concurrency is a static assertion on the grouping expression: an approval
-    # run and a comment run never share a group, while two approvals do. Only a
-    # `pull_request` run or a newer approval cancels a run: the `always()`
-    # aggregator of a cancelled comment run reports red on the very head it can
-    # no longer judge.
+    # run and a comment run never share a group, while two owner approvals do.
+    # Only a `pull_request` run or a newer owner approval cancels a run: the
+    # `always()` aggregator of a cancelled comment run reports red on the very
+    # head it can no longer judge.
     group = str(workflow["concurrency"]["group"])
     assert "-approved" in group and "'-review'" in group
-    assert "github.event.review.state == 'approved'" in group
+    assert (
+        "github.event.review.state == 'approved' && "
+        "github.event.review.author_association == 'OWNER'" in group
+    )
     assert workflow["concurrency"]["cancel-in-progress"] == (
-        "${{ github.event_name != 'pull_request_review'"
-        " || github.event.review.state == 'approved' }}"
+        "${{ github.event_name != 'pull_request_review' || (github.event.review.state"
+        " == 'approved' && github.event.review.author_association == 'OWNER') }}"
     )
 
 
