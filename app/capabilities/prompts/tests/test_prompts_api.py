@@ -776,10 +776,10 @@ async def test_a_series_override_keeps_its_history_in_the_series_scope() -> None
     async with _client() as client:
         first = "Series one: {{ novel_title }}"
         second = "Series two: {{ novel_title }}"
-        for text in (first, second):
+        for prompt_text in (first, second):
             saved = await client.put(
                 f"/api/prompts/{CONTINUATION}",
-                json={"content": text, "series_id": str(series_id)},
+                json={"content": prompt_text, "series_id": str(series_id)},
             )
             assert saved.status_code == 200, saved.text
         series_rows = await _list_revisions(client, series_id=series_id)
