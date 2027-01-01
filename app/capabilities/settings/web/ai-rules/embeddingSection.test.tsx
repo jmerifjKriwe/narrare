@@ -1164,6 +1164,10 @@ describe("the form's optional fields and the section's retry", () => {
     await renderSection();
     fireEvent.click(screen.getByTestId("embedding-restart"));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/knowledge/reembed")).toBe(true));
+    const restartIndex = api.POST.mock.calls.findIndex(([path]) => path === "/api/knowledge/reembed");
+    expect(restartIndex).toBeGreaterThanOrEqual(0);
+    expect(posts()[restartIndex]![1]?.body).toBeUndefined();
+    expect(await returnedStatus(api.POST, restartIndex)).toBe(202);
     expect(posts().filter(([path]) => path === "/api/knowledge/reembed")).toHaveLength(1);
   });
 
