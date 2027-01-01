@@ -234,35 +234,36 @@ class OpenAIChatProvider:
             self.api_key,
             timeout=self.request_timeout if self.request_timeout is not None else TIMEOUT,
         )
-        entered = False
         seen_done = False
         stream: _ObservedStream | None = None
         try:
             try:
-                response_cm = client.chat.completions.with_streaming_response.create(
-                    model=self.model,
-                    # The wire carries the roles verbatim (contract: "system" |
-                    # "user"); the cast states that contract over the SDK's literals.
-                    messages=cast(
-                        "list[ChatCompletionMessageParam]",
-                        [
-                            {"role": message.role, "content": message.content}
-                            for message in request.messages
-                        ],
-                    ),
-                    # Always: without it the stream carries no token counts, and
-                    # the audit (plan §3.4) would have nothing to record.
-                    stream=True,
-                    stream_options={"include_usage": True},
-                    temperature=temperature if temperature is not None else omit,
-                    max_tokens=request.max_tokens if request.max_tokens is not None else omit,
-                    response_format=response_format if response_format is not None else omit,
-                    extra_headers=keyless_headers(self.api_key),
-                )
+                # Built inside the guard: the SDK wrapper creates its request
+                # coroutine eagerly, and a guard that refuses first (an
+                # expired budget) would leave that coroutine never awaited.
+                with attempt_budget(deadline):
+                    response_cm = client.chat.completions.with_streaming_response.create(
+                        model=self.model,
+                        # The wire carries the roles verbatim (contract: "system" |
+                        # "user"); the cast states that contract over the SDK's literals.
+                        messages=cast(
+                            "list[ChatCompletionMessageParam]",
+                            [
+                                {"role": message.role, "content": message.content}
+                                for message in request.messages
+                            ],
+                        ),
+                        # Always: without it the stream carries no token counts, and
+                        # the audit (plan §3.4) would have nothing to record.
+                        stream=True,
+                        stream_options={"include_usage": True},
+                        temperature=temperature if temperature is not None else omit,
+                        max_tokens=(request.max_tokens if request.max_tokens is not None else omit),
+                        response_format=(response_format if response_format is not None else omit),
+                        extra_headers=keyless_headers(self.api_key),
+                    )
+                    response = await response_cm.__aenter__()
                 try:
-                    with attempt_budget(deadline):
-                        response = await response_cm.__aenter__()
-                    entered = True
                     with attempt_budget(deadline):
                         stream = await response.parse(to=_ObservedStream)
                     iterator = stream.__aiter__()
@@ -290,8 +291,7 @@ class OpenAIChatProvider:
                     with CancelScope(shield=True):
                         if stream is not None:
                             await stream.close()
-                        if entered:
-                            await response_cm.__aexit__(None, None, None)
+                        await response_cm.__aexit__(None, None, None)
             except NotFoundError:
                 raise ModelNotFoundError(self.model) from None
             except AuthenticationError:
