@@ -3,9 +3,9 @@
 from asyncio import run
 
 import pytest
-from sqlalchemy import text
 
 from app.kernel.db.testsupport import test_database, url_for
+from app.kernel.testing.db_fixtures import reset_tables
 
 # app/conftest.py names the database and the app binds it; this file says what
 # to rebuild and what a test starts from.
@@ -22,18 +22,4 @@ def schema() -> None:
 
 @pytest.fixture(autouse=True)
 async def empty_tables() -> None:
-    # Imported here: the module reads its URL once, at import.
-    from app.kernel.auth import LOCAL_USER_ID
-    from app.kernel.contracts.models import User
-    from app.kernel.db.session import Session
-
-    async with Session() as session:
-        await session.execute(
-            text(
-                "TRUNCATE scene_plans, timeline_events, chapter_stages,"
-                " planning_novel_settings, novels, chapters, users CASCADE"
-            )
-        )
-        # The local user exists: these tests exercise a set-up instance.
-        session.add(User(id=LOCAL_USER_ID))
-        await session.commit()
+    await reset_tables()
