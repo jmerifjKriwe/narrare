@@ -2544,35 +2544,30 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
     # test, so they run where no loop is already running.
     scratch = await asyncio.to_thread(testsupport.test_database, "narrare_v2_migrations_roundtrip")
     await asyncio.to_thread(testsupport.ensure_database, scratch)
-    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
     try:
-        try:
-            # The toolchain under test, fixed argv.
-            restore = await asyncio.to_thread(
-                subprocess.run,
-                ["pg_restore", "--no-owner", "--dbname", f"{server_sync}/{scratch}", str(dump)],
-                capture_output=True,
-                check=False,
-                env={**environ, "PGPASSWORD": parsed_url.password or ""},
-            )
-            assert restore.returncode == 0, restore.stderr.decode(errors="replace")
+        # The toolchain under test, fixed argv.
+        restore = await asyncio.to_thread(
+            subprocess.run,
+            ["pg_restore", "--no-owner", "--dbname", f"{server_sync}/{scratch}", str(dump)],
+            capture_output=True,
+            check=False,
+            env={**environ, "PGPASSWORD": parsed_url.password or ""},
+        )
+        assert restore.returncode == 0, restore.stderr.decode(errors="replace")
 
-            engine = create_async_engine(f"{server}/{scratch}")
-            try:
-                async with engine.connect() as connection:
-                    restored: str | None = await connection.scalar(
-                        text("SELECT title FROM novels WHERE id = :id"), {"id": novel_id}
-                    )
-                    assert restored == title
-            finally:
-                await engine.dispose()
+        engine = create_async_engine(f"{server}/{scratch}")
+        try:
+            async with engine.connect() as connection:
+                restored: str | None = await connection.scalar(
+                    text("SELECT title FROM novels WHERE id = :id"), {"id": novel_id}
+                )
+                assert restored == title
         finally:
-            # Whatever went wrong above, the scratch database does not outlive
-            # the test.
-            async with admin.connect() as connection:
-                await connection.execute(text(f"DROP DATABASE IF EXISTS {scratch} WITH (FORCE)"))
+            await engine.dispose()
     finally:
-        await admin.dispose()
+        # Whatever went wrong above, the scratch database does not outlive the
+        # test; drop through the guarded owner primitive.
+        await asyncio.to_thread(testsupport.drop_database, scratch)
 
 
 REFERENCE_PREVIOUS = "ff57b3d53f67"
@@ -2867,7 +2862,6 @@ async def _prove_upgrade_dump_restore(
             str(synthetic_key_file),
         ]
 
-    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
     try:
         missing = tmp_path / f"expected-missing-{label}.dump"
         missing_result = await asyncio.to_thread(
@@ -3003,12 +2997,8 @@ async def _prove_upgrade_dump_restore(
         with pytest.raises(KeyUnavailableError):
             load_key(provider_id, restored["api_key"])
     finally:
-        try:
-            for name in (target_name, corrupt_name):
-                async with admin.connect() as connection:
-                    await connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-        finally:
-            await admin.dispose()
+        for name in (target_name, corrupt_name):
+            await asyncio.to_thread(testsupport.drop_database, name)
 
 
 async def _create_guard_sentinel(url: str) -> None:
@@ -3176,13 +3166,13 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
         assert "owned by a role other than PGUSER" in str(failed.value)
     finally:
         try:
-            async with admin.connect() as connection:
-                await connection.execute(
-                    text(f'DROP DATABASE IF EXISTS "{target_name}" WITH (FORCE)')
-                )
-                await connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+            await asyncio.to_thread(testsupport.drop_database, target_name)
         finally:
-            await admin.dispose()
+            try:
+                async with admin.connect() as connection:
+                    await connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+            finally:
+                await admin.dispose()
 
 
 @pytest.fixture

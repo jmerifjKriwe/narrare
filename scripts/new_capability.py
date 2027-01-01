@@ -25,9 +25,9 @@ import os
 from asyncio import run
 
 import pytest
-from sqlalchemy import text
 
 from app.kernel.db.testsupport import test_database, url_for
+from app.kernel.testing.db_fixtures import reset_tables
 
 DATABASE = test_database()
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
@@ -42,11 +42,7 @@ def schema() -> None:
 
 @pytest.fixture(autouse=True)
 async def empty_tables() -> None:
-    from app.kernel.db.session import Session
-
-    async with Session() as session:
-        await session.execute(text("TRUNCATE users CASCADE"))
-        await session.commit()
+    await reset_tables()
 '''
 
 E2E_FIXTURE = '''"""Full stack for the {name} E2E: own database, real API, real web app.
@@ -58,12 +54,15 @@ same ports.
 from collections.abc import Iterator  # noqa: TC003
 
 import pytest
+from app.kernel.db.testsupport import test_database
 from app.kernel.testing.stack import run_stack
+
+DATABASE = test_database("narrare_v2_{name}_e2e")
 
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[None]:
-    with run_stack(database="narrare_v2_{name}_e2e", seed_user=True):
+    with run_stack(database=DATABASE, seed_user=True):
         yield
 '''
 

@@ -49,7 +49,15 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.init import reset_schema
 from app.kernel.db.migrate import prepare_database
-from app.kernel.db.testsupport import ensure_database, url_for
+from app.kernel.db.testsupport import (
+    DestructiveTestDatabaseRefused,
+    admin_name_lock,
+    ensure_database,
+    require_owned_name,
+    require_unattached,
+    url_for,
+    verify_registered_target,
+)
 from app.kernel.testing import db_rows
 from app.kernel.testing.e2e_guard import (
     RUN_ID_ENV,
@@ -221,18 +229,29 @@ async def _terminate_other_backends(database: str) -> None:
     a previous capability's API can still be draining on a session whose locks
     would block that drop — the reset then waits on a process nobody owns.
     """
-    engine = create_async_engine(url_for(database))
-    async with engine.begin() as connection:
-        await connection.execute(
-            text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND pid <> pg_backend_pid()"
-            )
-        )
-    await engine.dispose()
+    require_unattached("Stack._terminate_other_backends")
+    require_owned_name(database, "Stack._terminate_other_backends")
+    target_url = url_for(database)
+    async with admin_name_lock(database, server_url=target_url):
+        engine = create_async_engine(target_url)
+        try:
+            async with engine.begin() as connection:
+                await verify_registered_target(
+                    connection, database, "Stack._terminate_other_backends"
+                )
+                await connection.execute(
+                    text(
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+                    )
+                )
+        finally:
+            await engine.dispose()
 
 
 async def _reset(database: str, seed_user: bool) -> None:
+    require_unattached("Stack._reset")
+    require_owned_name(database, "Stack._reset")
     # Derive the table list from the models so it cannot drift from the schema
     # the way the previous hard-coded list did (it had fallen to 5 tables).
     from app.kernel.db.base import Base
@@ -240,16 +259,21 @@ async def _reset(database: str, seed_user: bool) -> None:
 
     register_models()
     tables = ", ".join(sorted(Base.metadata.tables))
-    engine = create_async_engine(url_for(database))
-    async with engine.begin() as connection:
-        await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
-        if seed_user:
-            # An installed instance: setup only asks whether the local user exists.
-            await connection.execute(
-                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
-                {"id": LOCAL_USER_ID},
-            )
-    await engine.dispose()
+    target_url = url_for(database)
+    async with admin_name_lock(database, server_url=target_url):
+        engine = create_async_engine(target_url)
+        try:
+            async with engine.begin() as connection:
+                await verify_registered_target(connection, database, "Stack._reset")
+                await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+                if seed_user:
+                    # An installed instance: setup only asks whether the local user exists.
+                    await connection.execute(
+                        text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                        {"id": LOCAL_USER_ID},
+                    )
+        finally:
+            await engine.dispose()
 
 
 def _prepare(database: str, seed_user: bool) -> None:
@@ -258,6 +282,8 @@ def _prepare(database: str, seed_user: bool) -> None:
     Runs in a worker thread: pytest-asyncio keeps a session loop running, and
     ``asyncio.run`` refuses to start a second one in the same thread.
     """
+    require_unattached("Stack._prepare")
+    require_owned_name(database, "Stack._prepare")
     _require_reset_database_available(database)
     ensure_database(database)
     # Explicit URL per stack: the process environment is set once, but several
@@ -664,17 +690,20 @@ class Stack:
     def reset_database(self) -> None:
         """Empty the stack database without losing the API guard.
 
-        Attached mode cannot stop its API, so it resets directly as before.
         For a spawned stack the common case is a lock-bounded TRUNCATE while
         the API stays up: the API's pooled connections are idle and hold no
         table lock, so the reset does not need a stop/start cycle. If an
         in-flight request or transaction still holds a conflicting lock (or
         the attempt deadlocks), the bounded attempt fails and falls back to
         the full guard: stop the API, drain its clients, reset and restart it.
+        An attached stack refuses directly: its database is not this process's.
         """
+        require_unattached("Stack.reset_database")
         if ATTACH:
-            db_rows.reset(self.database)
-            return
+            raise DestructiveTestDatabaseRefused(
+                "Stack.reset_database is destructive and refuses NARRE_E2E_ATTACH: "
+                "the attached instance's database is never reset or dropped by tests"
+            )
         api = self.api
         if (
             api is None
@@ -683,6 +712,7 @@ class Stack:
         ):
             raise RuntimeError("this spawned stack does not own the reset database")
         _require_reset_database_available(self.database)
+        require_owned_name(self.database, "Stack.reset_database")
         if api.poll() is None:
             try:
                 db_rows.reset(self.database, lock_timeout=_FAST_RESET_LOCK_TIMEOUT)
@@ -909,6 +939,8 @@ def _reset_cached_stack(database: str, seed_user: bool) -> None:
     session loop running, and ``asyncio.run`` refuses to start a second one
     in the same thread.
     """
+    require_unattached("Stack._reset_cached_stack")
+    require_owned_name(database, "Stack._reset_cached_stack")
     asyncio.run(_terminate_other_backends(database))
     asyncio.run(_reset(database, seed_user))
 

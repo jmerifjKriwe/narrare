@@ -90,6 +90,30 @@ def test_scaffolder_prints_the_source_language_first_not_the_registry_order(
     assert printed == "next: translate web/i18n/{en, de, fr}.json, then"
 
 
+def test_scaffolder_generates_guarded_reset_and_minted_database_fixtures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _consistent_root(tmp_path)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(sys, "argv", ["new_capability", "notes"])
+
+    new_capability.main()
+
+    integration = (root / "app" / "capabilities" / "notes" / "tests" / "conftest.py").read_text(
+        encoding="utf-8"
+    )
+    e2e = (root / "app" / "capabilities" / "notes" / "e2e" / "conftest.py").read_text(
+        encoding="utf-8"
+    )
+    assert "reset_tables()" in integration
+    assert "TRUNCATE" not in integration
+    assert "test_database(" in e2e
+    assert "database=DATABASE" in e2e
+    assert 'database="narrare_v2_notes_e2e"' not in e2e
+    compile(integration, "tests/conftest.py", "exec")
+    compile(e2e, "e2e/conftest.py", "exec")
+
+
 def test_scaffolder_uses_the_registry_not_the_filenames(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

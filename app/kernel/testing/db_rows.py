@@ -16,7 +16,13 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.kernel.db.testsupport import url_for
+from app.kernel.db.testsupport import (
+    admin_name_lock,
+    require_owned_name,
+    require_unattached,
+    url_for,
+    verify_registered_target,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -92,35 +98,42 @@ def reset(
     blocking the reset forever.
     """
 
+    require_unattached("db_rows.reset")
+    require_owned_name(database, "db_rows.reset")
+
+    target_url = url_for(database)
+
     async def run() -> None:
-        engine = create_async_engine(url_for(database))
-        try:
-            async with engine.begin() as connection:
-                if wait_for_clients:
-                    await _wait_for_other_clients(connection, database)
-                    # Bound lock acquisition even if a session arrives after
-                    # the sample or an internal worker still holds a lock.
-                    await connection.execute(
-                        text("SELECT set_config('lock_timeout', :timeout, true)"),
-                        {"timeout": lock_timeout or "1s"},
+        async with admin_name_lock(database, server_url=target_url):
+            engine = create_async_engine(target_url)
+            try:
+                async with engine.begin() as connection:
+                    await verify_registered_target(connection, database, "db_rows.reset")
+                    if wait_for_clients:
+                        await _wait_for_other_clients(connection, database)
+                        # Bound lock acquisition even if a session arrives after
+                        # the sample or an internal worker still holds a lock.
+                        await connection.execute(
+                            text("SELECT set_config('lock_timeout', :timeout, true)"),
+                            {"timeout": lock_timeout or "1s"},
+                        )
+                    elif lock_timeout is not None:
+                        await connection.execute(
+                            text("SELECT set_config('lock_timeout', :timeout, true)"),
+                            {"timeout": lock_timeout},
+                        )
+                    result = await connection.execute(
+                        text(
+                            "SELECT tablename FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+                        )
                     )
-                elif lock_timeout is not None:
-                    await connection.execute(
-                        text("SELECT set_config('lock_timeout', :timeout, true)"),
-                        {"timeout": lock_timeout},
-                    )
-                result = await connection.execute(
-                    text(
-                        "SELECT tablename FROM pg_tables "
-                        "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
-                    )
-                )
-                tables = [row[0] for row in result]
-                if tables:
-                    await connection.execute(
-                        text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE")
-                    )
-        finally:
-            await engine.dispose()
+                    tables = [row[0] for row in result]
+                    if tables:
+                        await connection.execute(
+                            text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE")
+                        )
+            finally:
+                await engine.dispose()
 
     _off_loop(run)

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
+from app.kernel.db.testsupport import require_unattached
 from app.kernel.testing.catalog import stage_catalog_repos
 from app.kernel.testing.seed import SETUP_ANSWERS
 from app.kernel.testing.seed import complete_setup as _complete_setup
@@ -111,6 +112,7 @@ def install_empty(stack: Stack) -> Stack:
     deleted straight after so the test seeds exactly the population it asserts
     on.
     """
+    require_unattached("install_empty")
     stack.reset_database()
     result = complete_setup()
     delete_novel(str(result["novel_id"]))

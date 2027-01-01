@@ -12,6 +12,14 @@ it. One cascade handles the foreign keys, so table order does not matter.
 """
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from app.kernel.db.testsupport import (
+    admin_name_lock,
+    require_owned_name,
+    require_unattached,
+    verify_registered_target,
+)
 
 
 async def reset_tables() -> None:
@@ -20,13 +28,21 @@ async def reset_tables() -> None:
     A test that needs the uninstalled state deletes the local user again after
     this fixture has run.
     """
+    require_unattached("reset_tables")
     # Imported here: the modules read their URL and define their models once,
     # after the suite's conftest has named the test database.
     from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import User
-    from app.kernel.db.session import Session
+    from app.kernel.db import session as db_session
 
-    async with Session() as session:
+    name = make_url(db_session.DATABASE_URL).database or ""
+    require_owned_name(name, "reset_tables")
+    async with (
+        admin_name_lock(name, server_url=db_session.DATABASE_URL),
+        db_session.Session() as session,
+    ):
+        connection = await session.connection()
+        await verify_registered_target(connection, name, "reset_tables")
         result = await session.execute(
             text(
                 "SELECT tablename FROM pg_tables "

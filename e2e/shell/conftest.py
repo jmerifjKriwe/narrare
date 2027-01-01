@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from app.kernel.db.testsupport import drop_run_databases
+from app.kernel.db.testsupport import attached, drop_run_databases
 from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
 from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
@@ -61,7 +61,8 @@ def _stop_the_shared_web(_session_scoped_runner: Runner) -> Iterator[None]:
     yield
     stop_capability_stacks()
     stop_shared_web()
-    drop_run_databases()
+    if not attached():
+        drop_run_databases()
 
 
 @pytest.fixture(scope="session")

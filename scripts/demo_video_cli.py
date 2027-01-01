@@ -36,7 +36,12 @@ from playwright.sync_api import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.kernel.db.testsupport import drop_database, test_database
+from app.kernel.db.testsupport import (
+    DestructiveTestDatabaseRefused,
+    drop_database,
+    is_run_database,
+    test_database,
+)
 from app.kernel.interchange.demos import DEMO_SLUGS
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, run_stack, stop_shared_web
 from scripts.capture_clock import clock_init_script
@@ -295,13 +300,24 @@ def isolated_database() -> Generator[str]:
     try:
         yield database
     finally:
+        primary_error = sys.exc_info()[1]
         try:
             stop_shared_web()
         finally:
             try:
                 drop_database(database)
+            except DestructiveTestDatabaseRefused as error:
+                if not is_run_database(database):
+                    pass  # no active owned object: pure refusal must not mask a primary error
+                elif primary_error is not None:
+                    primary_error.add_note(f"cleanup failed: {error}")
+                    print(f"{database}: {error}", file=sys.stderr)
+                else:
+                    raise
             except (OSError, SQLAlchemyError) as error:
                 print(f"{database}: {error}", file=sys.stderr)
+                if primary_error is not None:
+                    primary_error.add_note(f"cleanup failed: {error}")
 
 
 def _capture_cleanup(database: str, stack: Stack, staging: Path) -> Callable[[], None]:

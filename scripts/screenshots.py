@@ -59,6 +59,7 @@ from uuid import uuid4
 import httpx
 from playwright.sync_api import ConsoleMessage, Locator, expect, sync_playwright
 
+from app.kernel.db.testsupport import drop_run_databases, test_database
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
 from app.kernel.testing.vendor import chat_vendor
@@ -78,7 +79,7 @@ API = f"http://127.0.0.1:{API_PORT}"
 WEB = f"http://127.0.0.1:{WEB_PORT}"
 """The ports ``run_stack`` binds — it reads ``NARRE_E2E_API_PORT`` and
 ``NARRE_E2E_WEB_PORT``, so a second stack on this machine needs no code edit."""
-DATABASE = "narrare_v2_screenshots"
+DATABASE = test_database("narrare_v2_screenshots")
 DEMO = "dead-signal"
 """The bundled English demo: seven chapters, knowledge entries and relations."""
 
@@ -1437,6 +1438,9 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
         stop_shared_web()
+        # The recipe minted its own throwaway database for this run; drop it
+        # with the same per-run registration the suites use.
+        drop_run_databases()
     return written
 
 

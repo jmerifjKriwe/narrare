@@ -1531,6 +1531,7 @@ def test_cli_apply_and_retire_round_trip(
     runtime_password = f"rt-{token_hex(6)}"
     former_password = f"former-{token_hex(6)}"
     database_name = testsupport.test_database(f"roles_cli_{token_hex(3)}")
+    primary_error: BaseException | None = None
     try:
         testsupport.ensure_database(database_name)
         asyncio.run(_create_role(former, password=former_password))
@@ -1566,10 +1567,29 @@ def test_cli_apply_and_retire_round_trip(
         assert runtime_password not in out.out + out.err
         assert former_password not in out.out + out.err
         assert not asyncio.run(_role_can_login(former))
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
-        testsupport.drop_database(database_name)
+        cleanup_errors: list[Exception] = []
+        if testsupport.is_run_database(database_name):
+            try:
+                testsupport.drop_database(database_name)
+            except Exception as error:
+                cleanup_errors.append(error)
         for role in roles:
-            asyncio.run(_drop_role(role))
+            try:
+                asyncio.run(_drop_role(role))
+            except Exception as error:
+                cleanup_errors.append(error)
+        if cleanup_errors:
+            if primary_error is not None:
+                for cleanup_error in cleanup_errors:
+                    primary_error.add_note(f"cleanup failed: {cleanup_error!r}")
+            elif len(cleanup_errors) == 1:
+                raise cleanup_errors[0]
+            else:
+                raise ExceptionGroup("role test cleanup failed", cleanup_errors)
 
 
 def test_retire_unreachable_runtime_refuses_by_name_without_changing_role(

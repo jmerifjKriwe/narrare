@@ -16,11 +16,25 @@ not discipline.
 development URL; ``just db-reset`` throws the database away and re-runs it.
 """
 
+from sqlalchemy import bindparam, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.db.base import Base
-from app.kernel.db.migrate import ensure_extensions, prepare_database, register_models
-from app.kernel.db.testsupport import drop_every_table
+from app.kernel.db.migrate import prepare_database, register_models
+from app.kernel.db.revisions import (
+    REQUIRED_EXTENSIONS,
+    MigrationRefused,
+    extension_refusal,
+    missing_extensions,
+)
+from app.kernel.db.testsupport import (
+    admin_name_lock,
+    drop_schema_objects,
+    require_owned_name,
+    require_unattached,
+    verify_registered_target,
+)
 
 
 async def init_schema(database_url: str) -> None:
@@ -47,19 +61,39 @@ async def reset_schema(database_url: str) -> None:
     from. Tests keep the models path (D12): replaying the history per
     conftest would be slower, and the gate proves the paths equal anyway.
     """
-    # The one drop-everything (app/kernel/db/testsupport.py): tables the
-    # current models no longer know must go too, and dependent views with
-    # them.
-    await drop_every_table(database_url)
-    await ensure_extensions(database_url)
-    # The models, not the history: tests create their schema from the models
-    # — registered by the one seam, kernel and capability modules both, not
-    # by whichever imports this module's callers happened to make.
-    register_models()
+    require_unattached("reset_schema")
+    name = make_url(database_url).database or ""
+    require_owned_name(name, "reset_schema")
     engine = create_async_engine(database_url)
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    await engine.dispose()
+    try:
+        async with admin_name_lock(name, server_url=database_url), engine.begin() as connection:
+            await verify_registered_target(connection, name, "reset_schema")
+            # The one drop-everything (app/kernel/db/testsupport.py): tables
+            # the current models no longer know must go too, and dependent
+            # views with them. The target connection is the verified one.
+            await drop_schema_objects(connection)
+            offered = {
+                extension_name
+                for (extension_name,) in await connection.execute(
+                    text(
+                        "SELECT name FROM pg_available_extensions WHERE name IN :names"
+                    ).bindparams(bindparam("names", expanding=True)),
+                    {"names": list(REQUIRED_EXTENSIONS)},
+                )
+            }
+            if missing := missing_extensions(offered):
+                raise MigrationRefused(extension_refusal(missing))
+            for extension in REQUIRED_EXTENSIONS:
+                # nosemgrep
+                await connection.execute(text(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
+            # The models, not the history: tests create their schema from
+            # the models — registered by the one seam, kernel and capability
+            # modules both, not by whichever imports this module's callers
+            # happened to make.
+            register_models()
+            await connection.run_sync(Base.metadata.create_all)
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":
