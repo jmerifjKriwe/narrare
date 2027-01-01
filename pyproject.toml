@@ -229,7 +229,6 @@ also_copy = [
   "package.json",                # test_ci_contracts: pnpm pin, next to the workspace manifests
   "pnpm-lock.yaml",              # test_catalog: Docker build-context input
   "pnpm-workspace.yaml",         # test_catalog: Docker build-context input
-  "web/package.json",            # test_catalog: Docker build-context input
   "video/public/fonts/",         # the demo-video tests; video/ itself stays out (node_modules)
   "video/package.json",          # test_ci_contracts: the renderer's pnpm pin; parent exists after fonts above
   "video/src/",                  # test_demo_video_manifest: renderer copy constants; source only, no node_modules
@@ -239,7 +238,8 @@ also_copy = [
   "web/public/fonts/",           # test_screenshot_assets: the bundled fontsource cuts and their OFL license
   # mutmut copies file entries with shutil.copy2, which does not create parent
   # directories — the web/ directory entries above must come first so the
-  # parent of this file exists by the time it is copied.
+  # parent of these files exists by the time they are copied.
+  "web/package.json",            # test_catalog: Docker build-context input
   "web/globals.css",             # test_screenshot_assets: the bundled-font contract
 ]
 # fnmatch's * spans path separators: the first pattern covers direct root

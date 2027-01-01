@@ -172,6 +172,21 @@ def test_mutmut_sandbox_copies_paths_the_selected_tests_open() -> None:
         assert (ROOT / entry).exists(), f"mutmut also_copy names a missing path: {entry}"
 
 
+def test_mutmut_also_copy_order_creates_parent_directories(tmp_path: Path) -> None:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    for entry in cast("list[str]", _mutmut_config()["also_copy"]):
+        source = ROOT / entry
+        destination = sandbox / entry
+        if source.is_dir():
+            destination.mkdir(parents=True, exist_ok=True)
+        else:
+            assert destination.parent.is_dir(), (
+                f"mutmut copy2 would fail: {entry} comes before its parent directory"
+            )
+            destination.touch()
+
+
 def test_mutmut_selection_skips_source_scanners_on_instrumented_sources() -> None:
     config = _mutmut_config()
     selection = cast("list[str]", config["pytest_add_cli_args_test_selection"])
