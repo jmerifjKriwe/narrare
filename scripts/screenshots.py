@@ -59,7 +59,7 @@ from uuid import uuid4
 import httpx
 from playwright.sync_api import ConsoleMessage, Locator, expect, sync_playwright
 
-from app.kernel.db.testsupport import drop_run_databases, test_database
+from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, ATTACH, WEB_PORT, run_stack, stop_shared_web
 from app.kernel.testing.vendor import chat_vendor
@@ -1450,12 +1450,10 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             stop_shared_web()
         except Exception as error:
             cleanup_errors.append(error)
-        # The recipe minted its own throwaway database for this run; drop it
-        # with the same per-run registration the suites use. An attached
-        # instance is never dropped or touched here.
+        # Drop only the recipe's database. Session teardown would suppress failures.
         if not ATTACH:
             try:
-                drop_run_databases()
+                drop_database(DATABASE)
             except Exception as error:
                 cleanup_errors.append(error)
         # A cleanup failure never replaces the capture's own error; without

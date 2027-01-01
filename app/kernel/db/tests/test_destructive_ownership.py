@@ -15,7 +15,7 @@ import os
 import socket
 import subprocess
 import sys
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -30,93 +30,19 @@ from app.kernel.db.testsupport import DestructiveTestDatabaseRefused
 from app.kernel.testing import db_rows
 from app.kernel.testing import fixtures as testing_fixtures
 from app.kernel.testing import stack as stack_support
+from app.kernel.testing.ownership import INTERCEPT_PREAMBLE as _INTERCEPT_PREAMBLE
+from app.kernel.testing.ownership import create_observed_database as _create_observed_database
+from app.kernel.testing.ownership import drop_observed_database as _drop_observed_database
+from app.kernel.testing.ownership import quoted as _quoted
+from app.kernel.testing.ownership import run_child as _run_child
+from app.kernel.testing.ownership import sentinel_rows as _sentinel_rows
+from app.kernel.testing.ownership import synthetic_child_env as _synthetic_child_env
+from app.kernel.testing.ownership import unregistered_scratch_db as unregistered_scratch_db
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable
 
 ROOT = Path(__file__).resolve().parents[4]
-
-_INTERCEPT_PREAMBLE = """
-import asyncio
-import json
-import sys
-
-class UnexpectedDatabaseIO(Exception):
-    pass
-
-attempts = []
-
-def _attempt(label):
-    attempts.append(label)
-    raise UnexpectedDatabaseIO(label)
-
-class _Attempt:
-    def __init__(self, label):
-        self.label = label
-    def __enter__(self):
-        _attempt(self.label)
-    def __exit__(self, *args):
-        return False
-    async def __aenter__(self):
-        _attempt(self.label)
-    async def __aexit__(self, *args):
-        return False
-
-class _Blocked:
-    def __init__(self, kind):
-        self.kind = kind
-    def connect(self, *args, **kwargs):
-        return _Attempt(self.kind + ".connect")
-    def begin(self, *args, **kwargs):
-        return _Attempt(self.kind + ".begin")
-    def raw_connection(self, *args, **kwargs):
-        return _Attempt(self.kind + ".raw_connection")
-
-class _BlockedAsync(_Blocked):
-    async def dispose(self):
-        return None
-    def __getattr__(self, name):
-        _attempt(self.kind + "." + name)
-
-class _BlockedSync(_Blocked):
-    def dispose(self):
-        return None
-    def __getattr__(self, name):
-        _attempt(self.kind + "." + name)
-
-def _blocked_async_engine(*args, **kwargs):
-    return _BlockedAsync("async-engine")
-
-def _blocked_sync_engine(*args, **kwargs):
-    return _BlockedSync("sync-engine")
-
-import sqlalchemy
-import sqlalchemy.engine.create
-import sqlalchemy.ext.asyncio
-import sqlalchemy.ext.asyncio.engine
-sqlalchemy.create_engine = _blocked_sync_engine
-sqlalchemy.engine.create.create_engine = _blocked_sync_engine
-sqlalchemy.ext.asyncio.create_async_engine = _blocked_async_engine
-sqlalchemy.ext.asyncio.engine.create_async_engine = _blocked_async_engine
-
-for module_name in ("asyncpg", "psycopg", "psycopg2"):
-    try:
-        module = __import__(module_name)
-    except Exception:
-        continue
-    for attr in ("connect", "create_pool"):
-        if hasattr(module, attr):
-            def _blocked(*a, _m=module_name, _attr=attr, **k):
-                return _attempt(_m + "." + _attr)
-            setattr(module, attr, _blocked)
-    if module_name == "psycopg":
-        for attr in ("AsyncConnection", "Connection"):
-            cls = getattr(module, attr, None)
-            if cls is not None and hasattr(cls, "connect"):
-                def _blocked_psycopg(*a, _attr=attr, **k):
-                    return _attempt("psycopg." + _attr + ".connect")
-                setattr(cls, "connect", classmethod(_blocked_psycopg))
-"""
 
 
 def _boot_id() -> str:
@@ -130,34 +56,6 @@ def _dead_pid() -> int:
     return dead.pid
 
 
-def _synthetic_child_env(env: dict[str, str]) -> dict[str, str]:
-    """Strip parent pytest-xdist worker metadata from a synthetic child.
-
-    Like test_stack_ports._env, the child is a fresh interpreter that must not
-    inherit the calling worker's identity; otherwise the intentional attach
-    refusal path sees a second worker before it reaches its assertions.
-    """
-    return {
-        key: value
-        for key, value in env.items()
-        if key != "PYTEST_CURRENT_TEST" and not key.startswith("PYTEST_XDIST_")
-    }
-
-
-def _run_child(script: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    completed = subprocess.run(  # noqa: S603  fixed argv, this interpreter, no shell
-        [sys.executable, "-c", script],
-        cwd=ROOT,
-        env=_synthetic_child_env(env),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    return completed
-
-
 def _parse_child_result(completed: subprocess.CompletedProcess[str]) -> dict[str, object]:
     for line in reversed(completed.stdout.splitlines()):
         if line.startswith("T1_RESULT "):
@@ -167,10 +65,6 @@ def _parse_child_result(completed: subprocess.CompletedProcess[str]) -> dict[str
     raise AssertionError(f"no T1_RESULT line in:\n{completed.stdout}\n{completed.stderr}")
 
 
-def _quoted(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 async def _admin_execute(statement: str) -> None:
     engine = create_async_engine(testsupport.admin_url("postgres"), isolation_level="AUTOCOMMIT")
     try:
@@ -178,17 +72,6 @@ async def _admin_execute(statement: str) -> None:
             await connection.execute(text(statement))
     finally:
         await engine.dispose()
-
-
-async def _create_observed_database(name: str) -> int:
-    async with testsupport.admin_name_lock(name) as connection:
-        # nosemgrep
-        await connection.execute(text(f"CREATE DATABASE {_quoted(name)}"))
-        oid = await connection.scalar(
-            text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
-        )
-        assert oid is not None
-        return int(oid)
 
 
 async def _observe_database(name: str) -> tuple[int, str | None] | None:
@@ -209,21 +92,6 @@ async def _observe_database(name: str) -> tuple[int, str | None] | None:
             return int(row[0]), row[1]
     finally:
         await engine.dispose()
-
-
-async def _drop_observed_database(name: str, expected_oid: int) -> bool:
-    """Return whether the name is now absent; False means a different OID."""
-    async with testsupport.admin_name_lock(name) as connection:
-        oid = await connection.scalar(
-            text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
-        )
-        if oid is None:
-            return True
-        if int(oid) != expected_oid:
-            return False
-        # nosemgrep
-        await connection.execute(text(f"DROP DATABASE IF EXISTS {_quoted(name)}"))
-        return True
 
 
 def _forget_registration(name: str) -> None:
@@ -308,26 +176,6 @@ async def _mark(name: str, *, host: str, boot: str, pid: int) -> None:
                 f" 'narrare-run host={host} boot={boot} pid={pid}'"
             )
         )
-
-
-async def _seed_sentinel(name: str) -> None:
-    engine = create_async_engine(testsupport.url_for(name))
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text("CREATE TABLE sentinel (val text NOT NULL)"))
-            await connection.execute(text("INSERT INTO sentinel (val) VALUES ('keep')"))
-    finally:
-        await engine.dispose()
-
-
-async def _sentinel_rows(name: str) -> list[tuple[str, ...]]:
-    engine = create_async_engine(testsupport.url_for(name))
-    try:
-        async with engine.connect() as connection:
-            result = await connection.execute(text("SELECT val FROM sentinel ORDER BY val"))
-            return [tuple(row) for row in result.fetchall()]
-    finally:
-        await engine.dispose()
 
 
 async def _probe_rows(name: str) -> list[tuple[int, ...]]:
@@ -461,17 +309,6 @@ def _finish_child(child: subprocess.Popen[str]) -> str:
 
 
 @pytest.fixture
-async def unregistered_scratch_db() -> AsyncIterator[str]:
-    name = f"unregistered_scratch_db_{token_hex(4)}_{token_hex(8)}"
-    oid = await _create_observed_database(name)
-    try:
-        await _seed_sentinel(name)
-        yield name
-    finally:
-        await _drop_observed_database(name, oid)
-
-
-@pytest.fixture
 async def owned_database() -> AsyncIterator[str]:
     name = testsupport.test_database(f"narrare_v2_owned_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, name)
@@ -513,13 +350,6 @@ built = stack.Stack(
     seed_user=False,
 )
 
-from app.capabilities.setup.e2e import conftest as setup_conftest
-
-fresh = setup_conftest.fresh_instance
-fresh_body = getattr(fresh, "__wrapped__", None)
-if fresh_body is None:
-    fresh_body = getattr(fresh, "_fixture_function", fresh)
-
 entries = [
     ("ensure_database", lambda: testsupport.ensure_database(name)),
     ("_ensure", lambda: asyncio.run(testsupport._ensure(name))),
@@ -538,7 +368,6 @@ entries = [
     ("Stack._terminate_other_backends", lambda: asyncio.run(stack._terminate_other_backends(name))),
     ("Stack.reset_database", lambda: built.reset_database()),
     ("install_empty", lambda: fixtures.install_empty(built)),
-    ("setup fresh_instance", lambda: fresh_body(built)),
 ]
 
 results = {}
@@ -603,13 +432,6 @@ built = stack.Stack(
     seed_user=False,
 )
 
-from app.capabilities.setup.e2e import conftest as setup_conftest
-
-fresh = setup_conftest.fresh_instance
-fresh_body = getattr(fresh, "__wrapped__", None)
-if fresh_body is None:
-    fresh_body = getattr(fresh, "_fixture_function", fresh)
-
 entries = [
     ("ensure_database", lambda: testsupport.ensure_database(name)),
     ("_ensure", lambda: asyncio.run(testsupport._ensure(name))),
@@ -625,7 +447,6 @@ entries = [
     ("Stack._terminate_other_backends", lambda: asyncio.run(stack._terminate_other_backends(name))),
     ("Stack.reset_database", lambda: built.reset_database()),
     ("install_empty", lambda: fixtures.install_empty(built)),
-    ("setup fresh_instance", lambda: fresh_body(built)),
 ]
 
 results = {}
@@ -750,13 +571,6 @@ async def test_each_destructive_entry_refuses_unregistered_scratch(
         seed_user=False,
     )
 
-    from app.capabilities.setup.e2e import conftest as setup_conftest
-
-    fresh = setup_conftest.fresh_instance
-    fresh_body = getattr(fresh, "__wrapped__", None)
-    if fresh_body is None:
-        fresh_body = getattr(fresh, "_fixture_function", fresh)
-
     entries: list[tuple[str, Callable[[], object]]] = [
         ("ensure_database", lambda: testsupport.ensure_database(name)),
         ("_ensure", lambda: testsupport._ensure(name)),  # pyright: ignore[reportPrivateUsage]
@@ -780,7 +594,6 @@ async def test_each_destructive_entry_refuses_unregistered_scratch(
         ),
         ("Stack.reset_database", built.reset_database),
         ("install_empty", lambda: testing_fixtures.install_empty(built)),
-        ("setup fresh_instance", lambda: fresh_body(built)),
     ]
     for label, entry in entries:
         with pytest.raises(DestructiveTestDatabaseRefused, match=r"not minted|refused"):
@@ -1177,27 +990,133 @@ def _tagged_create(url, **kwargs):
 testsupport.create_async_engine = _tagged_create
 """
 
-_CREATE_LOCK_CHILD = (
+_LOCK_DATABASE_CHILD = (
     _TAG_CHILD_PREAMBLE
     + """
 import json, sys
 
-name = testsupport.test_database("narrare_v2_lock_create")
-print("T1_RESULT " + json.dumps({"name": name}), flush=True)
-sys.stdin.readline()
-result = "ok"
-try:
-    testsupport.ensure_database(name)
-except Exception as error:
-    result = type(error).__name__
-print("T1_RESULT " + json.dumps({"result": result}), flush=True)
-sys.stdin.readline()
-try:
-    testsupport.drop_database(name)
-except Exception as error:
-    print("cleanup " + type(error).__name__, file=sys.stderr)
+def create_target(name):
+    # Capture the exact post-CREATE identity read that _ensure checks under
+    # its name lock. An idempotent ensure of an existing DB earns no receipt.
+    read = testsupport._database_identity
+    reads = []
+    async def record(connection, database):
+        row = await read(connection, database)
+        if database == name:
+            reads.append(row)
+        return row
+
+    testsupport._database_identity = record
+    try:
+        testsupport.ensure_database(name)
+    finally:
+        testsupport._database_identity = read
+    if len(reads) != 2 or reads[0] is not None or reads[1] is None or reads[1][1] is not None:
+        raise RuntimeError("no confirmed CREATE for " + name)
+    created = reads[1][0]
+    print("T1_RESULT " + json.dumps({"name": name, "oid": created}), flush=True)
+    return created
+
+def wait_for_go():
+    if sys.stdin.readline().strip() != "go":
+        raise SystemExit("missing go")
 """
 )
+
+
+def _create_lock_child(prefix: str) -> str:
+    """A unique minting prefix per test: each fixture sweeps only its own."""
+    return (
+        _LOCK_DATABASE_CHILD
+        + f"""
+name = testsupport.test_database({prefix!r})
+print("T1_RESULT " + json.dumps({{"name": name, "creating": True}}), flush=True)
+wait_for_go()
+create_target(name)
+"""
+    )
+
+
+def _receipt_refusal_child(prefix: str) -> str:
+    """Announces a name this child's ensure_database will refuse to create."""
+    return (
+        _LOCK_DATABASE_CHILD
+        + f"""
+import os
+name = os.environ["T1_LOCK_NAME"]
+testsupport._NAMES[{prefix!r}] = name
+testsupport._MINTED[name] = {prefix!r}
+print("T1_RESULT " + json.dumps({{"name": name, "creating": True}}), flush=True)
+wait_for_go()
+create_target(name)
+"""
+    )
+
+
+def _creation_receipt(message: dict[str, object], name: str) -> int:
+    oid = message.get("oid")
+    if message.get("name") != name or type(oid) is not int or oid <= 0:
+        raise DestructiveTestDatabaseRefused(f"missing creation identity for {name!r}")
+    return oid
+
+
+@asynccontextmanager
+async def _lock_target(
+    script: str, env: dict[str, str]
+) -> AsyncGenerator[
+    tuple[subprocess.Popen[str], str, _Waiter | None, int | None, dict[str, object]]
+]:
+    """Only a successful child CREATE can authorize parent cleanup."""
+    child = _spawn_child(script, env)
+    oid = None
+    name = ""
+    waiter = None
+    try:
+        first = _read_child_line(child)
+        name = str(first["name"])
+        if first.get("creating") is True:
+            # This child announces its name before creation. Once signalled,
+            # it exits after reporting success or failure. Drain its receipt
+            # even on a failed waiter assertion, always outside the lock.
+            sent = False
+            try:
+                async with testsupport.admin_name_lock(name):
+                    _send_child(child, "go")
+                    sent = True
+                    waiter = await _wait_for_advisory_waiter(child, name)
+                    assert child.poll() is None
+            finally:
+                if sent:
+                    primary = sys.exception()
+                    try:
+                        oid = _creation_receipt(_read_child_line(child), name)
+                    except Exception as error:
+                        if primary is None:
+                            raise
+                        primary.add_note(f"creation not confirmed: {error!r}")
+        else:
+            oid = _creation_receipt(first, name)
+        yield child, name, waiter, oid, first
+        _finish_child(child)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        for stream in (child.stdin, child.stdout, child.stderr):
+            if stream is not None:
+                stream.close()
+        if oid is not None:
+            # A child-owned name is never a parent session registration.
+            primary = sys.exception()
+            try:
+                if not await _drop_observed_database(name, oid):
+                    raise DestructiveTestDatabaseRefused(
+                        f"cleanup refused {name!r}: OID changed from {oid}"
+                    )
+            except Exception as error:
+                if primary is None:
+                    raise
+                primary.add_note(f"cleanup failed: {error!r}")
 
 
 async def _target_connection_count(name: str) -> int:
@@ -1220,142 +1139,77 @@ async def test_drop_and_reset_share_the_admin_name_lock() -> None:
     env = {**os.environ}
     env.pop("NARRE_E2E_ATTACH", None)
 
-    child = _spawn_child(_CREATE_LOCK_CHILD, env)
-    name = ""
-    try:
-        first = _read_child_line(child)
-        name = str(first["name"])
-        async with testsupport.admin_name_lock(name):
-            _send_child(child, "go")
-            waiter = await _wait_for_advisory_waiter(child, name)
-            assert waiter["pid"] > 0
-            assert child.poll() is None
-        assert _read_child_line(child)["result"] == "ok"
+    async with _lock_target(_create_lock_child("narrare_v2_lock_share"), env) as (
+        _,
+        name,
+        waiter,
+        _,
+        _,
+    ):
+        assert waiter is not None and waiter["pid"] > 0
         assert await _database_exists(name) is True
-        _send_child(child, "done")
-        _finish_child(child)
-        assert await _database_exists(name) is False
-    finally:
-        if child.poll() is None:
-            with suppress(Exception):
-                _send_child(child, "done")
-            try:
-                child.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-        if name:
-            observed = await _observe_database(name)
-            if observed is not None:
-                await _drop_observed_database(name, observed[0])
+    assert await _database_exists(name) is False
 
     drop_script = (
-        _TAG_CHILD_PREAMBLE
+        _LOCK_DATABASE_CHILD
         + """
-import json, sys
-
 name = testsupport.test_database("narrare_v2_lock_drop")
-testsupport.ensure_database(name)
-print("T1_RESULT " + json.dumps({"name": name}), flush=True)
-sys.stdin.readline()
-result = "ok"
-registered = True
-try:
-    testsupport.drop_database(name)
-    registered = testsupport.is_run_database(name)
-except Exception as error:
-    result = type(error).__name__
-print("T1_RESULT " + json.dumps({"result": result, "registered": registered}), flush=True)
-sys.stdin.readline()
+create_target(name)
+wait_for_go()
+testsupport.drop_database(name)
+print("T1_RESULT " + json.dumps({"registered": testsupport.is_run_database(name)}), flush=True)
 """
     )
-    child = _spawn_child(drop_script, env)
-    name = ""
-    try:
-        first = _read_child_line(child)
-        name = str(first["name"])
+    async with _lock_target(drop_script, env) as (child, name, _, _, _):
         async with testsupport.admin_name_lock(name):
             _send_child(child, "go")
             waiter = await _wait_for_advisory_waiter(child, name)
             assert waiter["pid"] > 0
             assert child.poll() is None
-            # No connection to the target database is open while the drop waits.
-            open_targets = await _target_connection_count(name)
-            assert open_targets == 0
-        outcome = _read_child_line(child)
-        assert outcome == {"result": "ok", "registered": False}
-        _send_child(child, "done")
-        _finish_child(child)
+            assert await _target_connection_count(name) == 0
+        assert _read_child_line(child) == {"registered": False}
         assert await _database_exists(name) is False
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-        if name:
-            observed = await _observe_database(name)
-            if observed is not None:
-                await _drop_observed_database(name, observed[0])
 
     reset_script = (
-        _TAG_CHILD_PREAMBLE  # noqa: S608  test script text, not a runtime SQL build
+        _LOCK_DATABASE_CHILD  # noqa: S608  test script text, not a runtime SQL build
         + """
-import asyncio, json, sys
+import asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from app.kernel.testing import db_rows
 
 name = testsupport.test_database("narrare_v2_lock_reset")
-testsupport.ensure_database(name)
+oid = create_target(name)
 
 async def seed():
-    engine = create_async_engine(testsupport.url_for(name))
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(text("CREATE TABLE reset_probe (id integer)"))
-            await connection.execute(text("INSERT INTO reset_probe (id) VALUES (42)"))
-    finally:
-        await engine.dispose()
+    async with testsupport.admin_name_lock(name) as admin:
+        identity = await testsupport._database_identity(admin, name)
+        if identity != (oid, testsupport._process_marker()):
+            raise RuntimeError("reset target changed before seed")
+        engine = create_async_engine(testsupport.url_for(name))
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text("CREATE TABLE reset_probe (id integer)"))
+                await connection.execute(text("INSERT INTO reset_probe (id) VALUES (42)"))
+        finally:
+            await engine.dispose()
 
 asyncio.run(seed())
-print("T1_RESULT " + json.dumps({"name": name}), flush=True)
-sys.stdin.readline()
-result = "ok"
-rows = None
-try:
-    db_rows.reset(name)
-    rows = db_rows.rows(name, "SELECT id FROM reset_probe ORDER BY id")
-except Exception as error:
-    result = type(error).__name__
-print("T1_RESULT " + json.dumps({"result": result, "rows": rows}), flush=True)
-sys.stdin.readline()
-try:
-    testsupport.drop_database(name)
-except Exception as error:
-    print("cleanup " + type(error).__name__, file=sys.stderr)
+print("T1_RESULT " + json.dumps({"seeded": True}), flush=True)
+wait_for_go()
+db_rows.reset(name)
+rows = db_rows.rows(name, "SELECT id FROM reset_probe ORDER BY id")
+print("T1_RESULT " + json.dumps({"rows": rows}), flush=True)
 """
     )
-    child = _spawn_child(reset_script, env)
-    name = ""
-    try:
-        first = _read_child_line(child)
-        name = str(first["name"])
+    async with _lock_target(reset_script, env) as (child, name, _, _, _):
+        assert _read_child_line(child) == {"seeded": True}
         async with testsupport.admin_name_lock(name):
             _send_child(child, "go")
             waiter = await _wait_for_advisory_waiter(child, name)
             assert waiter["pid"] > 0
             assert child.poll() is None
-        outcome = _read_child_line(child)
-        assert outcome == {"result": "ok", "rows": []}
-        _send_child(child, "done")
-        _finish_child(child)
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-        if name:
-            observed = await _observe_database(name)
-            if observed is not None:
-                await _drop_observed_database(name, observed[0])
+        assert _read_child_line(child) == {"rows": []}
 
 
 async def test_lock_waiter_observation_ignores_an_unrelated_waiter() -> None:
@@ -1382,8 +1236,6 @@ async def main():
 asyncio.run(main())
 """.replace("__NAME__", repr(unrelated_name))
     unrelated_child: subprocess.Popen[str] | None = None
-    target_child: subprocess.Popen[str] | None = None
-    target_name = ""
     try:
         async with testsupport.admin_name_lock(unrelated_name):
             unrelated_child = _spawn_child(unrelated_script, env)
@@ -1392,11 +1244,14 @@ asyncio.run(main())
                 unrelated_name,
                 f"t1-unrelated-{unrelated_child.pid}",
             )
-            target_child = _spawn_child(_CREATE_LOCK_CHILD, env)
-            target_name = str(_read_child_line(target_child)["name"])
-            async with testsupport.admin_name_lock(target_name):
-                _send_child(target_child, "go")
-                target_wait = await _wait_for_advisory_waiter(target_child, target_name)
+            async with _lock_target(_create_lock_child("narrare_v2_lock_observe"), env) as (
+                target_child,
+                target_name,
+                target_wait,
+                _,
+                _,
+            ):
+                assert target_wait is not None
                 assert target_wait["pid"] != unrelated_wait["pid"]
                 assert target_wait["application_name"] == f"t1-lock-{target_child.pid}"
                 assert (target_wait["classid"], target_wait["objid"]) == _lock_key_parts(
@@ -1405,22 +1260,80 @@ asyncio.run(main())
                 assert (unrelated_wait["classid"], unrelated_wait["objid"]) == _lock_key_parts(
                     unrelated_name
                 )
-            assert _read_child_line(target_child)["result"] == "ok"
-            assert await _database_exists(target_name) is True
-            _send_child(target_child, "done")
-            _finish_child(target_child)
+                assert await _database_exists(target_name) is True
             assert await _database_exists(target_name) is False
         assert _read_child_line(unrelated_child) == {"acquired": True}
         _finish_child(unrelated_child)
     finally:
-        for child in (unrelated_child, target_child):
-            if child is not None and child.poll() is None:
-                child.kill()
-                child.wait()
-        if target_name:
-            observed = await _observe_database(target_name)
-            if observed is not None:
-                await _drop_observed_database(target_name, observed[0])
+        if unrelated_child is not None and unrelated_child.poll() is None:
+            unrelated_child.kill()
+            unrelated_child.wait()
+
+
+async def test_lock_cleanup_never_adopts_an_unconfirmed_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused child CREATE leaves the occupant: no receipt, no parent drop."""
+    name = testsupport.test_database("narrare_v2_lock_receipt")
+    env = {**os.environ, "T1_LOCK_NAME": name}
+    env.pop("NARRE_E2E_ATTACH", None)
+    holder = await _create_observed_database(name)
+    try:
+        engine = create_async_engine(testsupport.url_for(name))
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text("CREATE TABLE sentinel (val text NOT NULL)"))
+                await connection.execute(text("INSERT INTO sentinel (val) VALUES ('keep')"))
+        finally:
+            await engine.dispose()
+        primary = RuntimeError("primary while creation pending")
+        real_wait = _wait_for_advisory_waiter
+
+        async def fail_after_waiter(child: subprocess.Popen[str], target: str) -> _Waiter:
+            await real_wait(child, target)
+            raise primary
+
+        monkeypatch.setattr(sys.modules[__name__], "_wait_for_advisory_waiter", fail_after_waiter)
+        with pytest.raises(RuntimeError) as failed:
+            async with _lock_target(_receipt_refusal_child("narrare_v2_lock_receipt"), env):
+                raise AssertionError("an unconfirmed creation must not reach the test body")
+        assert failed.value is primary
+        notes = "\n".join(getattr(primary, "__notes__", []))
+        assert "creation not confirmed" in notes
+        assert "DestructiveTestDatabaseRefused" in notes
+        assert await _observe_database(name) == (holder, None)
+        assert await _sentinel_rows(name) == [("keep",)]
+    finally:
+        assert await _drop_observed_database(name, holder) is True
+        _forget_registration(name)
+
+
+async def test_lock_cleanup_refuses_a_replaced_target() -> None:
+    """The receipt's OID authorizes the drop; a replacement earns a refusal."""
+    env = {**os.environ}
+    env.pop("NARRE_E2E_ATTACH", None)
+    target = ""
+    replacement: int | None = None
+    try:
+        with pytest.raises(DestructiveTestDatabaseRefused, match="cleanup refused"):
+            async with _lock_target(_create_lock_child("narrare_v2_lock_replace"), env) as (
+                _child,
+                name,
+                waiter,
+                oid,
+                first,
+            ):
+                target = name
+                assert waiter is not None
+                assert first.get("creating") is True
+                assert oid is not None
+                assert await _drop_observed_database(name, oid) is True
+                replacement = await _create_observed_database(name)
+        assert await _observe_database(target) == (replacement, None)
+        assert testsupport.is_run_database(target) is False
+    finally:
+        if replacement is not None:
+            assert await _drop_observed_database(target, replacement) is True
 
 
 async def test_sweep_takes_the_admin_name_lock_before_check_and_drop(

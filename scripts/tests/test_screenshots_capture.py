@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 import pytest
 
+from app.kernel.db import testsupport
 from scripts import screenshots
 from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
     _capture_setup_basis,  # pyright: ignore[reportPrivateUsage]  the walk is the unit under test
@@ -477,7 +478,7 @@ def test_capture_skips_database_cleanup_when_attached(
 
     monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
     monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
-    monkeypatch.setattr(screenshots, "drop_run_databases", lambda: dropped.append("drop"))
+    monkeypatch.setattr(screenshots, "drop_database", dropped.append)
 
     with pytest.raises(RuntimeError, match="stop capture in vendor setup"):
         screenshots.capture(tmp_path / "out")
@@ -497,7 +498,7 @@ def test_capture_preserves_the_primary_error_when_web_stop_fails(
         raise RuntimeError("web stop failed")
 
     monkeypatch.setattr(screenshots, "stop_shared_web", stop_web)
-    monkeypatch.setattr(screenshots, "drop_run_databases", lambda: calls.append("drop"))
+    monkeypatch.setattr(screenshots, "drop_database", calls.append)
 
     def stop_vendor() -> None:
         raise RuntimeError("capture failed in vendor setup")
@@ -507,34 +508,67 @@ def test_capture_preserves_the_primary_error_when_web_stop_fails(
     with pytest.raises(RuntimeError, match="capture failed in vendor setup") as failed:
         screenshots.capture(tmp_path / "out")
 
-    assert calls == ["stop", "drop"]
+    assert calls == ["stop", screenshots.DATABASE]
     assert any("web stop failed" in note for note in getattr(failed.value, "__notes__", []))
 
 
 def test_capture_preserves_the_primary_error_when_the_database_drop_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failing run-database drop surfaces as a note on the capture error."""
-    monkeypatch.setattr(screenshots, "ensure_isolated_stack", lambda: None, raising=False)
-    calls: list[str] = []
-    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: calls.append("stop"))
-
-    def failing_drop() -> None:
-        calls.append("drop")
-        raise RuntimeError("drop failed")
-
-    monkeypatch.setattr(screenshots, "drop_run_databases", failing_drop)
+    """An individual ownership refusal is visible on the original error."""
+    invalid = "malformed_screenshot"
+    monkeypatch.setattr(screenshots, "DATABASE", invalid)
+    monkeypatch.setattr(testsupport, "_RUN_DATABASES", [invalid])
+    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+    primary = RuntimeError("capture failed in vendor setup")
 
     def stop_vendor() -> None:
-        raise RuntimeError("capture failed in vendor setup")
+        raise primary
 
     monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
-
-    with pytest.raises(RuntimeError, match="capture failed in vendor setup") as failed:
+    with pytest.raises(RuntimeError) as failed:
         screenshots.capture(tmp_path / "out")
 
-    assert calls == ["stop", "drop"]
-    assert any("drop failed" in note for note in getattr(failed.value, "__notes__", []))
+    assert failed.value is primary
+    assert any(invalid in note for note in getattr(primary, "__notes__", []))
+
+
+async def test_capture_drops_only_its_own_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    recorded = pending.copy()
+    own = testsupport.test_database("capture_own")
+    other = testsupport.test_database("capture_other")
+    monkeypatch.setattr(screenshots, "DATABASE", own)
+    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+
+    def stop_vendor() -> None:
+        raise RuntimeError("stop before opening a browser")
+
+    monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
+    try:
+        testsupport.ensure_database(own)
+        testsupport.ensure_database(other)
+        async with testsupport.admin_name_lock(other) as conn:
+            before = await testsupport._database_identity(conn, other)  # pyright: ignore[reportPrivateUsage]
+        assert before is not None
+        # Isolate the bystander check from other tests' session databases.
+        pending[:] = [own, other]
+        try:
+            with pytest.raises(RuntimeError, match="stop before opening a browser"):
+                screenshots.capture(tmp_path / "out")
+        finally:
+            pending[:0] = recorded
+        assert not testsupport.is_run_database(own)
+        assert testsupport.is_run_database(other)
+        async with testsupport.admin_name_lock(other) as conn:
+            assert await testsupport._database_identity(conn, other) == before  # pyright: ignore[reportPrivateUsage]
+            assert await testsupport._database_identity(conn, own) is None  # pyright: ignore[reportPrivateUsage]
+    finally:
+        for name in (own, other):
+            if testsupport.is_run_database(name):
+                testsupport.drop_database(name)
 
 
 class _CleanupProbeClock:
@@ -594,8 +628,9 @@ class _CleanupProbePlaywright:
         self.chromium = _CleanupProbeChromium()
 
 
+@pytest.mark.parametrize("failure", ["web", "database"])
 def test_capture_surfaces_cleanup_errors_without_a_primary_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     """A green capture whose cleanup fails must not succeed silently."""
     from contextlib import contextmanager
@@ -606,8 +641,13 @@ def test_capture_surfaces_cleanup_errors_without_a_primary_failure(
     def stop_web() -> None:
         raise RuntimeError("web stop failed")
 
-    monkeypatch.setattr(screenshots, "stop_shared_web", stop_web)
-    monkeypatch.setattr(screenshots, "drop_run_databases", lambda: dropped.append("drop"))
+    if failure == "web":
+        monkeypatch.setattr(screenshots, "stop_shared_web", stop_web)
+        monkeypatch.setattr(screenshots, "drop_database", dropped.append)
+    else:
+        monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+        monkeypatch.setattr(screenshots, "DATABASE", "malformed_screenshot")
+        monkeypatch.setattr(testsupport, "_RUN_DATABASES", ["malformed_screenshot"])
 
     @contextmanager
     def fake_vendor():
@@ -659,10 +699,15 @@ def test_capture_surfaces_cleanup_errors_without_a_primary_failure(
     monkeypatch.setattr(screenshots, "_route_model", fake_route)
     monkeypatch.setattr(screenshots, "_capture", fake_capture)
 
-    with pytest.raises(RuntimeError, match="web stop failed"):
-        screenshots.capture(tmp_path / "out")
-
-    assert dropped == ["drop"]
+    if failure == "web":
+        with pytest.raises(RuntimeError, match="web stop failed"):
+            screenshots.capture(tmp_path / "out")
+        assert dropped == [screenshots.DATABASE]
+    else:
+        with pytest.raises(
+            testsupport.DestructiveTestDatabaseRefused, match="malformed_screenshot"
+        ):
+            screenshots.capture(tmp_path / "out")
 
 
 def test_main_rejects_an_empty_shots_value(
