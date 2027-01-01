@@ -204,7 +204,11 @@ def dataset_snapshot() -> dict[str, Any]:
     return {"shelf_order": [n["title"] for n in novels], "books": books}
 async def repo_version_measures(database: str, scene_ids: dict[str, str]) -> dict[str, Any]:
     """Call SceneVersionRepository directly and inspect what Postgres loaded."""
-    engine = create_async_engine(testsupport.url_for(database)); maker = async_sessionmaker(engine, expire_on_commit=False); out: dict[str, Any] = {}
+    engine = create_async_engine(testsupport.url_for(database))
+    try: return await repo_version_measures_on_engine(engine, scene_ids)
+    finally: await engine.dispose()
+async def repo_version_measures_on_engine(engine: Any, scene_ids: dict[str, str]) -> dict[str, Any]:
+    maker = async_sessionmaker(engine, expire_on_commit=False); out: dict[str, Any] = {}
     for key, scene_id in scene_ids.items():
         statements: list[str] = []
         def record(_c: Any, _cur: Any, stmt: str, *_a: Any, out: list[str] = statements) -> None: out.append(stmt)
@@ -215,7 +219,7 @@ async def repo_version_measures(database: str, scene_ids: dict[str, str]) -> dic
         loaded = [row for row in rows if "text" not in sa_inspect(row).unloaded]
         loaded_bytes = sum(len(row.__dict__["text"].encode()) for row in loaded)
         out[key] = {"rows": len(rows), "repository_loaded_text_fields": len(loaded), "repository_loaded_text_bytes": loaded_bytes, "sql_selects_text_column": any("scene_versions.text" in s for s in statements), "repository_sql": statements}
-    await engine.dispose(); return out
+    return out
 def open_workspace(page: Page, book: dict[str, Any], capture: Capture, flow: str = "") -> None:
     capture.start()
     page.goto(f"{WEB_URL}/novels/{book['novel_id']}", wait_until="domcontentloaded")
