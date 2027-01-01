@@ -2347,37 +2347,102 @@ async def test_two_version_rows_are_refused(url: str) -> None:
 
 
 async def _require_matching_pg_toolchain(database_url: str) -> None:
-    """Require pg_dump/pg_restore on PATH and at the server's major version."""
-    if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
-        pytest.fail("pg_dump/pg_restore missing from PATH — match the server major version")
+    """Require pg_dump and pg_restore on PATH at the server's major version.
 
-    # The toolchain must match the server's major version, not merely exist:
-    # a wrong-major pg_dump passes `which()` and dies only at runtime (#491).
+    Both tools must match the server's major version, not merely exist: a
+    wrong-major pg_dump passes `which()` and dies only at runtime (#491).
+    """
     import re
 
-    pg_dump_path = shutil.which("pg_dump")
-    assert pg_dump_path is not None
-    dump_version = (
-        await asyncio.to_thread(  # fixed argv, resolved path
-            subprocess.run,
-            [pg_dump_path, "--version"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    ).stdout
     engine = create_async_engine(database_url)
     try:
         async with engine.connect() as connection:
             server_version = str(await connection.scalar(text("SHOW server_version")))
     finally:
         await engine.dispose()
-    _match = re.search(r"(\d+)", dump_version)
-    assert _match is not None
-    assert int(_match.group(1)) == int(server_version.split(".")[0]), (
-        dump_version,
-        server_version,
-    )
+    server_major = server_version.split(".")[0]
+
+    paths = {name: shutil.which(name) for name in ("pg_dump", "pg_restore")}
+    missing = [name for name, path in paths.items() if path is None]
+    if missing:
+        pytest.fail(
+            f"{' and '.join(missing)} missing from PATH; server is {server_version} "
+            f"(major {server_major}) — install postgresql-client-{server_major} or "
+            "prepend its bin directory to PATH (CI uses /usr/lib/postgresql/19/bin)"
+        )
+
+    mismatched: list[str] = []
+    for name, path in paths.items():
+        assert path is not None
+        version_output = (
+            await asyncio.to_thread(  # fixed argv, resolved path
+                subprocess.run,
+                [path, "--version"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        ).stdout.strip()
+        match = re.search(r"(\d+)", version_output)
+        if match is None or int(match.group(1)) != int(server_major):
+            mismatched.append(
+                f"{name} at {path}: {version_output or 'unparsable --version output'}"
+            )
+    if mismatched:
+        pytest.fail(
+            "pg toolchain does not match server major: "
+            + "; ".join(mismatched)
+            + f"; server_version={server_version} (expected major {server_major}). "
+            f"Install postgresql-client-{server_major} or prepend its bin directory to PATH "
+            "(CI uses /usr/lib/postgresql/19/bin)"
+        )
+
+
+async def test_wrong_major_pg_tool_names_path_version_and_fix(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wrong-major tool fails with its path, version, server major and install hint."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name in ("pg_dump", "pg_restore"):
+        tool = fake_bin / name
+        tool.write_text("#!/bin/sh\necho 'pg_dump (PostgreSQL) 99.10'\n")
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake_bin))
+    with pytest.raises(pytest.fail.Exception) as failed:
+        await _require_matching_pg_toolchain(url)
+    message = str(failed.value)
+    assert str(fake_bin / "pg_dump") in message
+    assert str(fake_bin / "pg_restore") in message
+    assert "99.10" in message
+    assert "server_version=" in message
+    assert "expected major " in message
+    assert "postgresql-client-" in message
+    assert "/usr/lib/postgresql/19/bin" in message
+
+
+async def test_missing_pg_tools_name_server_major_and_install_hint(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing tools fail with the server major and the install hint, never a skip."""
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    with pytest.raises(pytest.fail.Exception) as failed:
+        await _require_matching_pg_toolchain(url)
+    message = str(failed.value)
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            server_version = str(await connection.scalar(text("SHOW server_version")))
+    finally:
+        await engine.dispose()
+    server_major = server_version.split(".")[0]
+    assert "pg_dump" in message and "pg_restore" in message
+    assert "missing from PATH" in message
+    assert f"(major {server_major})" in message
+    assert f"postgresql-client-{server_major}" in message
+    assert "/usr/lib/postgresql/19/bin" in message
 
 
 async def _restore_proof(
