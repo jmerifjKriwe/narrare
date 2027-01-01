@@ -182,6 +182,22 @@ function worldScale(): number {
   return match === null ? NaN : Number(match[1]);
 }
 
+/** The world layer's translate/scale, parsed from the serialized transform.
+ *  jsdom 31's CSS engine re-serializes numbers to ~6 significant digits, so
+ *  an exact string match against raw layout math is not a stable contract;
+ *  compare the components with tolerance instead. */
+function worldTransform(): { x: number; y: number; k: number } {
+  const transform = screen.getByTestId("graph-world").style.transform;
+  // jsdom omits a zero second translate coordinate (translate(5px) for y=0),
+  // so the y group is optional and defaults to zero.
+  const match =
+    /translate\(\s*(-?[\d.]+)px(?:[ ,]+(-?[\d.]+)px)?\s*\)\s*scale\(\s*(-?[\d.]+)\s*\)/.exec(
+      transform,
+    );
+  if (match === null) throw new Error(`unexpected graph transform: ${transform}`);
+  return { x: Number(match[1]), y: Number(match[2] ?? 0), k: Number(match[3]) };
+}
+
 /** An edge's drawn curve — the first path inside its button group. */
 function edgePath(edge: Element): string {
   return edge.querySelector("path")?.getAttribute("d") ?? "";
@@ -1614,9 +1630,10 @@ describe("the viewport wakes on an uncached load (Codacy fix — PR #912)", () =
     // again. 72 is the page's fit padding; 1200×900 the stubbed canvas.
     const layout = layoutGraph([MAYA, ARIA, STATION, RELIKT], relations);
     const expected = fitTransform(graphBounds(layout.values()), 1200, 900, 72);
-    expect(screen.getByTestId("graph-world").style.transform).toBe(
-      `translate(${expected.x}px, ${expected.y}px) scale(${expected.k})`,
-    );
+    const actual = worldTransform();
+    expect(actual.x).toBeCloseTo(expected.x, 2);
+    expect(actual.y).toBeCloseTo(expected.y, 2);
+    expect(actual.k).toBeCloseTo(expected.k, 4);
   });
 
   it("the wheel listener installs on the late-mounting canvas — the wheel zooms", async () => {
@@ -1656,11 +1673,12 @@ describe("a resize keeps your zoom (review fix — round 2)", () => {
     fireEvent.click(screen.getByTestId("reset-view"));
     const layout = layoutGraph(entities, relations);
     const expected = fitTransform(graphBounds(layout.values()), 900, 700, 72);
-    await waitFor(() =>
-      expect(screen.getByTestId("graph-world").style.transform).toBe(
-        `translate(${expected.x}px, ${expected.y}px) scale(${expected.k})`,
-      ),
-    );
+    await waitFor(() => {
+      const actual = worldTransform();
+      expect(actual.x).toBeCloseTo(expected.x, 2);
+      expect(actual.y).toBeCloseTo(expected.y, 2);
+      expect(actual.k).toBeCloseTo(expected.k, 4);
+    });
   });
 });
 

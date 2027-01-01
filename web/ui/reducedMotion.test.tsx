@@ -32,6 +32,9 @@ function stubQuery(matches: boolean) {
 
 describe("usePrefersReducedMotion", () => {
   it("reads false where matchMedia does not exist", () => {
+    // jsdom 31 ships matchMedia and the Vitest setup installs a baseline, so
+    // remove the global explicitly to exercise the absent-API guard.
+    vi.stubGlobal("matchMedia", undefined);
     render(<Probe />);
     expect(screen.getByText("voll")).toBeTruthy();
   });
