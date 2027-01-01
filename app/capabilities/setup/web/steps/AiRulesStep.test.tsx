@@ -168,11 +168,13 @@ describe("the AI-rules step — the draft's catalog", () => {
 
 describe("the AI-rules step — selection and the address", () => {
   it("keeps continue disabled until a role is chosen — the canon default stands", async () => {
-    renderAiRules();
+    const router = renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
-    // The canon default (3) is materialized, so only the role gates the door.
-    await waitFor(() => expect(canonValue()).toBe("3"));
+    // Wait for the materialized ADDRESS: the slider value is the rendered
+    // fallback (state.canon ?? 3) and reads 3 before the navigation commits.
+    await waitFor(() => expect(address(router).canon).toBe(3));
+    expect(canonValue()).toBe("3");
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
     fireEvent.click(roleRadio("coautor"));
@@ -187,10 +189,14 @@ describe("the AI-rules step — selection and the address", () => {
     const router = renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
+    // Settle the mount's canon=3 materialization first, then serialize the
+    // role and canon navigations: back-to-back router navigations build on
+    // the last committed search and can otherwise overwrite each other.
+    await waitFor(() => expect(address(router).canon).toBe(3));
     fireEvent.click(roleRadio("sparring"));
-    fireEvent.change(canonSlider(), { target: { value: "5" } });
     await waitFor(() => expect(address(router).role).toBe("sparring"));
-    expect(address(router).canon).toBe(5);
+    fireEvent.change(canonSlider(), { target: { value: "5" } });
+    await waitFor(() => expect(address(router).canon).toBe(5));
   });
 
   it("restores both answers from the address — the refresh shape", async () => {
@@ -218,8 +224,11 @@ describe("the AI-rules step — selection and the address", () => {
     const router = renderAiRules("/setup/ai-rules?demo=dead-signal&typology=plotter&form=three-act");
     await screen.findByRole("heading", { level: 1 });
 
+    await waitFor(() => expect(address(router).canon).toBe(3));
     fireEvent.click(roleRadio("lektor"));
+    await waitFor(() => expect(address(router).role).toBe("lektor"));
     fireEvent.change(canonSlider(), { target: { value: "4" } });
+    await waitFor(() => expect(address(router).canon).toBe(4));
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
 
     fireEvent.click(backButton());
@@ -237,7 +246,9 @@ describe("the AI-rules step — selection and the address", () => {
     const router = renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
+    await waitFor(() => expect(address(router).canon).toBe(3));
     fireEvent.click(roleRadio("archivar"));
+    await waitFor(() => expect(address(router).role).toBe("archivar"));
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
 
     fireEvent.click(continueButton());
@@ -288,6 +299,8 @@ describe("the AI-rules step — the canon slider and the keyboard", () => {
   it("cycles the role group with the arrow keys — the move selects", async () => {
     const router = renderAiRules();
     await screen.findByRole("heading", { level: 1 });
+    // Settle the mount's canon=3 materialization before the role navigation.
+    await waitFor(() => expect(address(router).canon).toBe(3));
 
     const first = roleRadio("archivar");
     first.focus();
