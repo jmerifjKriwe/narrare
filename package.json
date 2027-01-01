@@ -4,6 +4,6 @@
   "private": true,
   "packageManager": "pnpm@11.29.1",
   "devDependencies": {
-    "@biomejs/biome": "2.6.8"
+    "@biomejs/biome": "2.6.12"
   }
 }
