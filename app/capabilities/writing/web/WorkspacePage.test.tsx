@@ -436,7 +436,7 @@ function scriptApi() {
       );
     }
     if (path === "/api/writing/novels/{novel_id}/displaced-scenes/{version_id}/restore") {
-      return strictAt(path, init, reply.post(path, 201, RESTORED_SCENE), { params: { path: { novel_id: NOVEL_ID, version_id: init?.params?.path?.version_id } }, body: { chapter_id: (init?.body as { chapter_id?: string } | undefined)?.chapter_id } });
+      return strictAt(path, init, reply.post(path, 201, RESTORED_SCENE), { params: { path: { novel_id: NOVEL_ID, version_id: DISPLACED_ENTRY.id } }, body: { chapter_id: "c2" } });
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -543,7 +543,7 @@ beforeEach(() => {
     );
   storyboardAnswer = async () => reply.get("/api/planning/novels/{novel_id}/storyboard", 200, STORYBOARD);
   postChapterAnswer = async (init) => strictAt("/api/writing/novels/{novel_id}/chapters", init, reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER), { params: { path: { novel_id: NOVEL_ID } }, body: { title: "" } });
-  postSceneAnswer = async (chapterId, init) => strictAt("/api/writing/chapters/{chapter_id}/scenes", init, reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, NEW_SCENE), { params: { path: { chapter_id: chapterId } }, body: { title: "", body: "" } });
+  postSceneAnswer = async (_chapterId, init) => strictAt("/api/writing/chapters/{chapter_id}/scenes", init, reply.post("/api/writing/chapters/{chapter_id}/scenes", 201, NEW_SCENE), { params: { path: { chapter_id: "c1" } }, body: { title: "", body: "" } });
   putChapterAnswer = async (_chapterId, _body, init) => strictAt("/api/writing/chapters/{chapter_id}", init, reply.put("/api/writing/chapters/{chapter_id}", 200, { ...CH1, title: "Der neue Name" }), { params: { path: { chapter_id: "c1" } }, body: { title: "Der neue Name" } });
   putSceneAnswer = async (sceneId, body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) }), { params: { path: { scene_id: S12.id } }, body: "expected_version" in (body as Record<string, unknown>) ? { expected_version: S12.body_version } : { title: S12.title } });
   chapterOrderAnswer = async (_body, init) => strictAt("/api/writing/novels/{novel_id}/chapter-order", init, reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined), { params: { path: { novel_id: NOVEL_ID } }, body: { chapter_ids: ["c2", "c1"] } });
@@ -1746,7 +1746,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     // save must come first — the ghost continues the SAVED body, never the
     // stale row (the leave guard's flush-first rule, the ask's own door).
     const order: string[] = [];
-    putSceneAnswer = async (sceneId, body, init) => { order.push("put"); return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) }), { params: { path: { scene_id: S12.id } }, body: { body: (body as { body?: string }).body, expected_version: S12.body_version } }); };
+    putSceneAnswer = async (_sceneId, _body, init) => { order.push("put"); return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: ` Neue Worte.${S12.body}` }), { params: { path: { scene_id: S12.id } }, body: { body: ` Neue Worte.${S12.body}`, expected_version: "v-s12" } }); };
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -1819,10 +1819,13 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
 /** The world the refetch reads after a save — the typed body lands in the
  *  cache the remounting editor initializes from (the flush-first rule).
  *  Shared by the zen legs and the swap-window legs below. */
-function liveBodyWorld() {
+function liveBodyWorld(savedBody: string) {
   let s12Body = S12.body;
   scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, body: s12Body }] : chapterId === "c2" ? [S21] : []);
-  putSceneAnswer = async (sceneId, body, init) => { const carried = (body as { body?: string }).body; if (sceneId === "s12" && typeof carried === "string") s12Body = carried; return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, ...(body as Partial<Scene>) }), { params: { path: { scene_id: S12.id } }, body: { body: carried, expected_version: S12.body_version } }); };
+  putSceneAnswer = async (_sceneId, _body, init) => {
+    s12Body = savedBody;
+    return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: savedBody }), { params: { path: { scene_id: S12.id } }, body: { body: savedBody, expected_version: "v-s12" } });
+  };
 }
 
 async function typeIntoProse(text: string) {
@@ -1988,7 +1991,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("Tab accepts the ghost inside zen — the acceptance rides the one write path", async () => {
-    liveBodyWorld();
+    liveBodyWorld(`${S12.body}\n\nDer Nebel hob sich.`);
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2017,7 +2020,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("entry flushes the draft — zen opens on the saved words, never a stale body", async () => {
-    liveBodyWorld();
+    liveBodyWorld(` Mehr Text.${S12.body}`);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Mehr Text.");
@@ -2037,7 +2040,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("exit flushes zen's draft — the workspace returns on the saved words", async () => {
-    liveBodyWorld();
+    liveBodyWorld(`${S12.body} Noch ein Satz.`);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
@@ -2061,7 +2064,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   });
 
   it("a failed exit flush raises the guard — Esc stays with it, Bleiben keeps zen, Verwerfen leaves", async () => {
-    liveBodyWorld();
+    liveBodyWorld(`${S12.body} Words.`);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
@@ -2116,7 +2119,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   }, 15000);
 
   it("the session is the zen spell — re-entry starts a fresh timer and counter", async () => {
-    liveBodyWorld();
+    liveBodyWorld(`${S12.body} Eins zwei.`);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
@@ -2168,7 +2171,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
   }
 
   it("entry: the window locks the desk editor and busies the Fokus door — the swap lifts both", async () => {
-    liveBodyWorld();
+    liveBodyWorld(` Mehr Text.${S12.body}`);
     const gate = refetchGate();
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2203,7 +2206,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
   });
 
   it("exit: the window locks the room editor and busies the exit chip — the swap lifts both", async () => {
-    liveBodyWorld();
+    liveBodyWorld(`${S12.body} Noch ein Satz.`);
     const gate = refetchGate();
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
@@ -2237,7 +2240,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
   });
 
   it("a failed entry flush keeps editing on — the window lifts, the room stays closed", async () => {
-    liveBodyWorld();
+    liveBodyWorld(` Ungesichert.${S12.body}`);
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Ungesichert.");
@@ -2368,6 +2371,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   const CONFIRM = catalogText(de, "writing.workspace.split.confirm");
   const UNDO = catalogText(de, "writing.workspace.split.undoAction");
   const ORIGINAL = "Erster Absatz.\n\nZweiter Absatz.\n\nDritter Absatz.";
+  const FLUSHED = ` Mehr.${ORIGINAL}`;
 
   async function openSceneMenu(sceneLabel: RegExp) {
     const row = screen.getByRole("button", { name: sceneLabel }).closest("[data-testid^='tree-scene-']");
@@ -2380,35 +2384,39 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   /** The world the split tests share. The menu door is an END split: the
    *  old scene keeps the whole body, the created scene starts empty and the
    *  panel carries the title. */
-  function splitWorld() {
+  function splitWorld(world: { splitBody?: string; splitVersion?: string; sceneId?: string } = {}) {
+    const sceneId = world.sceneId ?? "s12";
+    const baseScene = sceneId === "s11" ? S11 : S12;
+    const splitBody = world.splitBody ?? (sceneId === "s11" ? S11.body : ORIGINAL);
+    const splitVersion = world.splitVersion ?? (sceneId === "s11" ? S11.body_version : S12.body_version);
     let rows: Scene[] = [S11, { ...S12, body: ORIGINAL }];
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? rows : chapterId === "c2" ? [S21] : []);
-    splitSceneAnswer = async (sceneId, body, init) => {
-      const base = sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL };
+    splitSceneAnswer = async (_sceneId, _body, init) => {
+      const base = { ...baseScene, body: splitBody, body_version: splitVersion };
       const scene: Scene = {
         ...base,
-        body: body.before,
+        body: splitBody,
         body_version: "v-split-old",
       };
       const created: Scene = {
         ...base,
         id: `${sceneId}-split`,
         position: base.position + 1,
-        title: body.title,
-        body: body.after,
+        title: "",
+        body: "",
         word_count: 0,
         body_version: "v-split-new",
       };
       // The refetches after the split must answer the committed world, not
       // the pre-split rows: the cache write is reconciled by a fresh read.
       rows = splitScenesInCache(rows, scene, created);
-      return strictAt("/api/writing/scenes/{scene_id}/split", init, reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created }), { params: { path: { scene_id: sceneId } }, body: { title: "", before: base.body, after: "", expected_version: base.body_version } });
+      return strictAt("/api/writing/scenes/{scene_id}/split", init, reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created }), { params: { path: { scene_id: sceneId } }, body: { title: "", before: splitBody, after: "", expected_version: splitVersion } });
     };
-    undoSplitAnswer = async (sceneId, _body, init) => {
-      const base = sceneId === "s11" ? S11 : { ...S12, body: ORIGINAL };
+    undoSplitAnswer = async (_sceneId, _body, init) => {
+      const base = { ...baseScene, body: splitBody, body_version: splitVersion };
       const restored: Scene = { ...base, body_version: "v-undone" };
       rows = undoSplitScenesInCache(rows, restored, `${sceneId}-split`);
-      return strictAt("/api/writing/scenes/{scene_id}/split/undo", init, reply.post("/api/writing/scenes/{scene_id}/split/undo", 200, restored), { params: { path: { scene_id: sceneId } }, body: { body: base.body, next_scene_id: `${sceneId}-split`, expected_version: "v-split-old", next_expected_version: "v-split-new" } });
+      return strictAt("/api/writing/scenes/{scene_id}/split/undo", init, reply.post("/api/writing/scenes/{scene_id}/split/undo", 200, restored), { params: { path: { scene_id: sceneId } }, body: { body: splitBody, next_scene_id: `${sceneId}-split`, expected_version: "v-split-old", next_expected_version: "v-split-new" } });
     };
   }
 
@@ -2556,10 +2564,10 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   }, 15000);
 
   it("the confirm flushes the pending draft first and splits with the flushed stamp", async () => {
-    splitWorld();
+    splitWorld({ splitBody: FLUSHED, splitVersion: "v-flushed" });
     // The flush advances the stamp; the split must carry the landed one, not
     // the document's pre-flush version.
-    putSceneAnswer = async (sceneId, body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" }), { params: { path: { scene_id: S12.id } }, body: { body: (body as { body: string }).body, expected_version: S12.body_version } });
+    putSceneAnswer = async (_sceneId, _body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: FLUSHED, body_version: "v-flushed" }), { params: { path: { scene_id: S12.id } }, body: { body: FLUSHED, expected_version: "v-s12" } });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2570,17 +2578,21 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
 
     await waitFor(() =>
-      expect(api.POST).toHaveBeenCalledWith(
-        "/api/writing/scenes/{scene_id}/split",
-        expect.objectContaining({
-          body: expect.objectContaining({ expected_version: "v-flushed" }),
-        }),
-      ),
+      expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/split", {
+        params: { path: { scene_id: "s12" } },
+        body: { title: "", before: FLUSHED, after: "", expected_version: "v-flushed" },
+      }),
     );
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: FLUSHED, expected_version: "v-s12" });
     expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(
       api.PUT.mock.invocationCallOrder[0]! < api.POST.mock.invocationCallOrder[0]!,
     ).toBe(true);
+    // The split landed: the offer stands, no failure faces the panel, and
+    // both responses came back with their success statuses.
+    expect(await screen.findByTestId("split-undo")).toBeTruthy();
+    expect(screen.queryByTestId("scene-split-error")).toBeNull();
+    await expectReturned(api.PUT, 0, 200); await expectReturned(api.POST, 0, 201);
   }, 20000);
 
   it("a failed flush keeps the panel open and cuts nothing", async () => {
@@ -2645,15 +2657,13 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
   it("a late pre-split refetch cannot overwrite the split pair", async () => {
     splitWorld();
-    let splitBefore = "";
     let splitCreated: Scene | null = null;
-    splitSceneAnswer = async (sceneId, body, init) => {
-      splitBefore = body.before;
-      const scene: Scene = { ...S12, body: body.before, body_version: "v-split-old" };
-      splitCreated = { ...S12, id: `${sceneId}-split`, position: S12.position + 1, title: body.title, body: body.after, word_count: 0, body_version: "v-split-new" };
-      return strictAt("/api/writing/scenes/{scene_id}/split", init, reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created: splitCreated }), { params: { path: { scene_id: "s12" } }, body: { title: "", before: body.before, after: "", expected_version: "v-flushed" } });
+    splitSceneAnswer = async (_sceneId, _body, init) => {
+      const scene: Scene = { ...S12, body: FLUSHED, body_version: "v-split-old" };
+      splitCreated = { ...S12, id: "s12-split", position: S12.position + 1, title: "", body: "", word_count: 0, body_version: "v-split-new" };
+      return strictAt("/api/writing/scenes/{scene_id}/split", init, reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene, created: splitCreated }), { params: { path: { scene_id: "s12" } }, body: { title: "", before: FLUSHED, after: "", expected_version: "v-flushed" } });
     };
-    putSceneAnswer = async (sceneId, body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" }), { params: { path: { scene_id: S12.id } }, body: { body: (body as { body: string }).body, expected_version: S12.body_version } });
+    putSceneAnswer = async (_sceneId, _body, init) => strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: S12.id, body: FLUSHED, body_version: "v-flushed" }), { params: { path: { scene_id: S12.id } }, body: { body: FLUSHED, expected_version: "v-s12" } });
 
     let c1Reads = 0;
     let releaseStale!: () => void;
@@ -2677,7 +2687,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       }
       return reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [
         S11,
-        { ...S12, body: splitBefore, body_version: "v-split-old" },
+        { ...S12, body: FLUSHED, body_version: "v-split-old" },
         ...(splitCreated === null ? [] : [splitCreated]),
       ]);
     };
@@ -2702,7 +2712,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await waitFor(() => {
       const rows = queryClient.getQueryData<Scene[]>(["scenes", "c1"]) ?? [];
       expect(rows.some((row) => row.id === "s12-split")).toBe(true);
-      expect(rows.find((row) => row.id === "s12")?.body).toBe(splitBefore);
+      expect(rows.find((row) => row.id === "s12")?.body).toBe(FLUSHED);
       expect(rows.find((row) => row.id === "s12")?.body).not.toBe(ORIGINAL);
     });
     expect(screen.getByTestId("tree-scene-s12-split")).toBeTruthy();
@@ -2847,7 +2857,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // version would be refused, so the mock answers 409 for anything else.
     putSceneAnswer = async (_sceneId, body, init) => {
       const expected = (body as { expected_version?: string }).expected_version;
-      if (expected !== "v-undone") return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 409, { detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } } }), { params: { path: { scene_id: S12.id } }, body: { expected_version: expected } });
+      if (expected !== "v-undone") return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 409, { detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } } }), { params: { path: { scene_id: S12.id } }, body: { expected_version: "v-split-old" } });
       return strictAt("/api/writing/scenes/{scene_id}", init, reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, body_version: "v-after-undo" }), { params: { path: { scene_id: S12.id } }, body: { expected_version: "v-undone" } });
     };
     await typeIntoProse(" Mehr.");
@@ -2937,7 +2947,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   }, 20000);
 
   it("a menu split on an inactive scene selects it first, then posts its end seat", async () => {
-    splitWorld();
+    splitWorld({ sceneId: "s11" });
     await renderWorkspace();
     await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
@@ -2964,6 +2974,9 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         }),
       ),
     );
+    expect(await screen.findByTestId("split-undo")).toBeTruthy();
+    expect(screen.queryByTestId("scene-split-error")).toBeNull();
+    await expectReturned(api.POST, 0, 201);
   }, 20000);
 
   it("a failed flush keeps the ask: discarding the guard opens the command on the target", async () => {
@@ -3242,11 +3255,18 @@ describe("scene version restores", () => {
       return basePut(sceneId, body, init);
     };
     const restores = new Map<string, (scene: Scene) => void>();
+    const restoreCalls = [
+      { params: { path: { scene_id: "s12", version_id: "old-s12" } }, body: { expected_version: "v-s12" } },
+      { params: { path: { scene_id: "s11", version_id: "old-s11" } }, body: { expected_version: "v-s11" } },
+    ];
+    let restoreStep = 0;
     const basePost = api.POST.getMockImplementation();
     api.POST.mockImplementation(async (path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      const sceneId = init?.params?.path?.scene_id ?? "";
-      strictAt(restorePath, init, reply.post(restorePath, 200, S12), { params: { path: { scene_id: sceneId, version_id: `old-${sceneId}` } }, body: { expected_version: sceneId === S12.id ? S12.body_version : S11.body_version } });
+      const expected = restoreCalls[restoreStep++];
+      if (expected === undefined) throw new Error("unexpected restore call");
+      strictAt(restorePath, init, reply.post(restorePath, 200, S12), expected);
+      const sceneId = expected.params.path.scene_id;
       const restored = await new Promise<Scene>((resolve) => restores.set(sceneId, resolve));
       liveScenes = liveScenes.map((scene) => scene.id === restored.id ? restored : scene);
       return reply.post(restorePath, 200, restored);
@@ -3678,8 +3698,8 @@ describe("scene version restores", () => {
     const basePost = api.POST.getMockImplementation();
     api.POST.mockImplementation(async (path, init) => {
       if (path !== restorePath) return basePost!(path, init);
-      const sceneId = init?.params?.path?.scene_id ?? "";
-      strictAt(restorePath, init, reply.post(restorePath, 200, S12), { params: { path: { scene_id: sceneId, version_id: `old-${sceneId}` } }, body: { expected_version: S12.body_version } });
+      strictAt(restorePath, init, reply.post(restorePath, 200, S12), { params: { path: { scene_id: "s12", version_id: "old-s12" } }, body: { expected_version: "v-s12" } });
+      const sceneId = "s12";
       const restored = await new Promise<Scene>((resolve) => restores.set(sceneId, resolve));
       liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
       return reply.post(restorePath, 200, restored);

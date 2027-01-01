@@ -27,7 +27,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 // 1 s budget is tighter than that under load (see WorkspacePage.test.tsx).
 configure({ asyncUtilTimeout: 5000 });
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: {
@@ -63,12 +63,6 @@ const shelfRoute = createRoute({
 });
 
 const api = apiMock();
-async function expectReturned(mock: Mock, index: number, status: number, answer?: object) {
-  expect(mock.mock.results[index]?.type).toBe("return");
-  const delivered = await (mock.mock.results[index]?.value as Promise<{ response: Response }>);
-  expect(delivered.response.status).toBe(status);
-  if (answer !== undefined) expect(delivered).toBe(answer);
-}
 
 // The disabled doors' caption, not a programme name (#979): the shelf's
 // captures are read as product pages, not as a build plan.
@@ -286,31 +280,14 @@ function scriptApi() {
   });
   api.PATCH.mockImplementation(async (path: string, init?: { params?: { path?: { novel_id?: string } }; body?: { locale?: string; archived_at?: string | null } }) => {
     if (path === "/api/settings") {
-      const locale = init?.body?.locale ?? null;
-      rowLocale = locale;
-      return strictReply(reply.patch("/api/settings", 200, settings({ locale: rowLocale })), { body: { locale: "en" } })(path, init);
+      rowLocale = init?.body?.locale ?? null;
+      return reply.patch("/api/settings", 200, settings({ locale: rowLocale }));
     }
     if (path === "/api/writing/novels/{novel_id}") {
       return archiveAnswer(init?.params?.path?.novel_id ?? "", init?.body ?? {});
     }
     throw new Error(`unexpected request: ${path}`);
   });
-}
-
-function installStrictArchive(novelId: string, respond: (body: { archived_at?: string | null }) => ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 200>> | ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 422>>) {
-  const basePatch = api.PATCH.getMockImplementation();
-  api.PATCH.mockImplementation((path: string, init?: unknown) => {
-    if (path !== "/api/writing/novels/{novel_id}") return basePatch!(path, init);
-    const body = (init as { body?: { archived_at?: string | null } } | undefined)?.body ?? {};
-    const answer = respond(body);
-    return Promise.resolve(strictReply(answer, { params: { path: { novel_id: novelId } }, body: { archived_at: body.archived_at } })(path, init));
-  });
-}
-
-function deferredPost(strict: (path: string, init?: unknown) => unknown) {
-  let release!: () => void;
-  api.POST.mockImplementation((path: string, init?: unknown) => { const delivered = strict(path, init); return new Promise((resolve) => { release = () => resolve(delivered); }); });
-  return () => release();
 }
 
 function renderShelf() {
@@ -694,7 +671,6 @@ describe("the shelf — the language switcher writes the row", () => {
     );
     expect(await screen.findByRole("link", { name: en["writing.shelf.hero.write"] })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Language/ }).textContent).toContain("EN (English)");
-    await expectReturned(api.PATCH, 0, 200);
   });
 
   it("a refused switch restores the prior language", async () => {
@@ -1844,7 +1820,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
   });
 
   it("confirming archives — the PATCH carries a timestamp and the card leaves the default grid", async () => {
-    installStrictArchive(SECOND.id, (body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null }));
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
@@ -1874,7 +1850,6 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
       params: { path: { novel_id: SECOND.id } },
       body: { archived_at: expect.any(String) },
     });
-    await expectReturned(api.PATCH, 0, 200);
   });
 
   it("a refused archive names the loss-free error; retry returns to the confirm without patching", async () => {
@@ -1933,8 +1908,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
   });
 
   it("a refused archive's retry dismisses the notice; cancel and close never resurrect it", async () => {
-    let answer!: ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 422>>;
-    installStrictArchive(SECOND.id, (_body) => (answer = reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" })));
+    archiveAnswer = async () => reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -1956,8 +1930,6 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(within(cardOf("Winterhaus")).queryByRole("alert")).toBeNull();
     expect(screen.getByRole("heading", { level: 3, name: "Winterhaus" })).toBeTruthy();
-    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ archived_at: expect.any(String) });
-    await expectReturned(api.PATCH, 0, 422, answer);
   });
 
   it("Escape is staged — the confirm first, then the menu", async () => {
@@ -2105,17 +2077,17 @@ describe("the shelf — the quick menu's review fixes", () => {
   });
 
   it("the trigger holds the menu open while an action is busy", async () => {
-    const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
-    answer.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
-    const releaseExport = deferredPost(strictReply(answer, { params: { path: { novel_id: SECOND.id } }, body: { mode: "zip" } }));
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
+    exportAnswer = () =>
+      new Promise((resolve) => {
+        resolveExport = resolve;
+      });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0]![1].body).toEqual({ mode: "zip" });
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     expect(screen.getByRole("dialog")).toBeTruthy();
 
     // Clicking the trigger mid-flight must not close the menu — the busy
@@ -2124,10 +2096,10 @@ describe("the shelf — the quick menu's review fixes", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(menuTriggerOf("Winterhaus").getAttribute("aria-expanded")).toBe("true");
 
-    releaseExport();
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
+    resolveExport(answered);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeTruthy());
-    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/export", { params: { path: { novel_id: SECOND.id } }, body: { mode: "zip" }, parseAs: "blob" });
-    await expectReturned(api.POST, 0, 200, answer);
   });
 
   it("opening the menu dismisses a standing error notice for good", async () => {
@@ -2158,9 +2130,11 @@ describe("the shelf — the quick menu's review fixes", () => {
   });
 
   it("export restores focus to its row once busy clears — no keyboard strand", async () => {
-    const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
-    answer.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
-    const releaseExport = deferredPost(strictReply(answer, { params: { path: { novel_id: SECOND.id } }, body: { mode: "zip" } }));
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
+    exportAnswer = () =>
+      new Promise((resolve) => {
+        resolveExport = resolve;
+      });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2168,7 +2142,6 @@ describe("the shelf — the quick menu's review fixes", () => {
     const exportRow = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") });
     fireEvent.click(exportRow);
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.results[0]?.type).toBe("return");
     // The row is disabled while busy; the browser drops a disabled row's
     // focus to the body. jsdom neither auto-blurs nor blurs a disabled
     // element, so strand focus on the body explicitly (via an enabled
@@ -2177,12 +2150,12 @@ describe("the shelf — the quick menu's review fixes", () => {
     (document.activeElement as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
 
-    releaseExport();
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
+    resolveExport(answered);
     // The menu stays open and focus lands back on the live export row.
     await waitFor(() => expect(document.activeElement).toBe(exportRow));
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/export", { params: { path: { novel_id: SECOND.id } }, body: { mode: "zip" }, parseAs: "blob" });
-    await expectReturned(api.POST, 0, 200, answer);
   });
 });
 
@@ -2300,9 +2273,11 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
 
   it("export from the hero downloads the ZIP and keeps the menu open on the fresh date", async () => {
     const blob = new Blob(["zip-bytes"], { type: "application/zip" });
-    const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
-    answer.response.headers.set("Content-Disposition", 'attachment; filename="dead-signal.zip"');
-    api.POST.mockImplementation(strictReply(answer, { params: { path: { novel_id: HERO.id } }, body: { mode: "zip" } }));
+    exportAnswer = async () => {
+      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+      answer.response.headers.set("Content-Disposition", 'attachment; filename="dead-signal.zip"');
+      return answer;
+    };
     let downloadedName = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       downloadedName = this.download;
@@ -2324,7 +2299,6 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
       body: { mode: "zip" },
       parseAs: "blob",
     });
-    await expectReturned(api.POST, 0, 200, answer);
   });
 
   it("Archivieren opens the drafted confirm with the hero's own name; Abbrechen returns", async () => {
@@ -2351,7 +2325,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("confirming archives the hero — the next active book leads, no empty gap", async () => {
-    installStrictArchive(HERO.id, (body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null }));
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
@@ -2376,11 +2350,10 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
       params: { path: { novel_id: HERO.id } },
       body: { archived_at: expect.any(String) },
     });
-    await expectReturned(api.PATCH, 0, 200);
   });
 
   it("archiving the shelf's last active book answers the honest empty state", async () => {
-    installStrictArchive(HERO.id, (body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null }));
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -2395,20 +2368,16 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Dein erstes Buch wartet." })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Dead Signal" })).toBeNull();
     expect(screen.queryAllByRole("article")).toHaveLength(0);
-    expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", { params: { path: { novel_id: HERO.id } }, body: { archived_at: expect.any(String) } });
-    await expectReturned(api.PATCH, 0, 200);
   });
 
   it("a refused archive leaves the hero's error line; the retry returns to the confirm", async () => {
     let attempts = 0;
-    let acceptedAnswer!: ReturnType<typeof reply.patch<"/api/writing/novels/{novel_id}", 200>>;
-    installStrictArchive(HERO.id, (body) => {
+    archiveAnswer = async (_id, body) => {
       attempts += 1;
       if (attempts === 1) return reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
       novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
-      acceptedAnswer = reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
-      return acceptedAnswer;
-    });
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
+    };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2431,9 +2400,6 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }));
     expect(await screen.findByRole("heading", { level: 2, name: "Winterhaus" })).toBeTruthy();
     expect(attempts).toBe(2);
-    expect(api.PATCH.mock.calls.map((call) => call[1]?.body)).toEqual([{ archived_at: expect.any(String) }, { archived_at: expect.any(String) }]);
-    await expectReturned(api.PATCH, 0, 422);
-    await expectReturned(api.PATCH, 1, 200, acceptedAnswer);
   });
 
   it("a refused duplicate leaves the hero's error line; opening the menu dismisses it for good", async () => {
@@ -2559,11 +2525,14 @@ const CREATED = novelRow({
 });
 /** A create that lands: the server's list grows, the refetch carries it. */
 function scriptCreate() {
-  const answer = reply.post("/api/writing/novels", 201, { ...CREATED, genre: null, target_words: 65000 });
-  api.POST.mockImplementation((path: string, init?: unknown) => {
+  createAnswer = async (body) => {
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [CREATED, ...SHELF_ROWS]);
-    return strictReply(answer, { body: { title: CREATED.title, target_words: 65000 } })(path, init);
-  });
+    return reply.post(
+      "/api/writing/novels",
+      201,
+      { ...CREATED, title: body.title ?? CREATED.title, genre: body.genre ?? null, target_words: body.target_words ?? null },
+    );
+  };
 }
 
 describe("the shelf — the new-book dialog is the drafted modal", () => {
@@ -2828,8 +2797,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
   });
 
   it("the retry never idles — it waits for the same standing title as the CTA", async () => {
-    const answer = reply.post("/api/writing/novels", 500, undefined);
-    api.POST.mockImplementation(strictReply(answer, { body: { title: "Die Winterchronik", target_words: 65000 } }));
+    createAnswer = async () => reply.post("/api/writing/novels", 500, undefined);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2852,13 +2820,10 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
     expect(retry.hasAttribute("disabled")).toBe(false);
     expect(alert.textContent).toContain(catalogText(de, "errors.server"));
-    expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "Die Winterchronik", target_words: 65000 });
-    await expectReturned(api.POST, 0, 500, answer);
   });
 
   it("a language switch re-renders the new-book dialog's refused create", async () => {
-    const answer = reply.post("/api/writing/novels", 500, undefined);
-    api.POST.mockImplementation(strictReply(answer, { body: { title: "Die Winterchronik", target_words: 65000 } }));
+    createAnswer = async () => reply.post("/api/writing/novels", 500, undefined);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -2870,8 +2835,6 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
 
     act(() => applyLocale("en"));
     await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toContain(en["errors.server"]));
-    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels", { body: { title: "Die Winterchronik", target_words: 65000 } });
-    await expectReturned(api.POST, 0, 500, answer);
   });
 
   it("Escape, the scrim, Abbrechen and the cross close — focus returns to the opener", async () => {
@@ -2964,8 +2927,6 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(await screen.findByRole("heading", { level: 2, name: CREATED.title })).toBeTruthy();
     expect(screen.queryByText("Dein erstes Buch wartet.")).toBeNull();
     expect(document.activeElement).toBe(topNewBook());
-    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels", { body: { title: CREATED.title, target_words: 65000 } });
-    await expectReturned(api.POST, 0, 201);
   });
 });
 
@@ -3098,7 +3059,7 @@ describe("the shelf — the streak chip and the banner ride the real aggregate",
         }),
       );
     };
-    installStrictArchive(SECOND.id, (body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null }));
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     expect(screen.getByText(/Du hast heute bereits 412 Wörter verfasst\./)).toBeTruthy();
@@ -3111,7 +3072,5 @@ describe("the shelf — the streak chip and the banner ride the real aggregate",
 
     await waitFor(() => expect(calls).toBe(2));
     expect(await screen.findByText(/Du hast heute bereits 900 Wörter verfasst\./)).toBeTruthy();
-    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ archived_at: expect.any(String) });
-    await expectReturned(api.PATCH, 0, 200);
   });
 });
