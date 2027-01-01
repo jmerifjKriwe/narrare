@@ -1638,3 +1638,25 @@ def test_ci_calls_the_reusable_test_workflow_with_coverage_and_gates_on_it() -> 
     needs = workflow["jobs"]["ci-required"]["needs"]
     assert "tests" in (needs if isinstance(needs, list) else [needs])
     assert "merge-coverage" not in workflow["jobs"]
+
+
+def test_the_uv_minor_patch_group_excludes_the_pinned_surface_bumps() -> None:
+    """The four bumps that rewrite a pinned surface land alone.
+
+    `fastapi` changes the generated OpenAPI document, `python-multipart`
+    renames the dist-info the container notices pin, `ruff` can flag code
+    it did not touch, and `openai` moves async surface the chat adapter
+    leans on. Grouped, one bump's failure reads as another's (PR #1690
+    carried all four failures at once); excluded, Dependabot raises one
+    pull request per package and each failure names its own bump.
+    """
+    config = _load_yaml(ROOT / ".github" / "dependabot.yml")
+    uv = next(update for update in config["updates"] if update["package-ecosystem"] == "uv")
+    group = uv["groups"]["minor-patch"]
+    assert group["update-types"] == ["minor", "patch"]
+    assert set(group["exclude-patterns"]) == {
+        "fastapi",
+        "openai",
+        "python-multipart",
+        "ruff",
+    }
