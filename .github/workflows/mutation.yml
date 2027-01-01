@@ -342,12 +342,17 @@ jobs:
           import re
           from collections import Counter
 
-          counts = Counter()
+          # print-time-estimates prints one line per mutant. Strip the mutant
+          # suffix before counting so several untested mutants of one function
+          # count once, then aggregate the unique targets by kernel entry.
+          targets_by_entry: dict[str, set[str]] = {}
           with open("mutation-estimates.txt") as f:
               for line in f:
-                  m = re.match(r"^<no tests> (app\.kernel\.([A-Za-z_]+))\.", line)
+                  m = re.match(r"^<no tests> (app\.kernel\.([A-Za-z_]+)\.\S+)$", line.rstrip("\n"))
                   if m:
-                      counts[m.group(2)] += 1
+                      target = re.sub(r"__mutmut_\d+$", "", m.group(1))
+                      targets_by_entry.setdefault(m.group(2), set()).add(target)
+          counts = Counter({entry: len(targets) for entry, targets in targets_by_entry.items()})
           total = sum(counts.values())
           with open("no-tests.txt", "w") as out:
               out.write(f"functions without tests: {total}\n")

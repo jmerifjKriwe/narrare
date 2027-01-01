@@ -327,12 +327,16 @@ def test_map_step_writes_the_map_and_marks_ready(tmp_path: Path) -> None:
     completed, outputs = _run_with_fake_uv(
         step,
         tmp_path,
-        output="<no tests> app.kernel.canon.EffectiveEntity",
+        output=(
+            "<no tests> app.kernel.canon.x_example__mutmut_1\n"
+            "<no tests> app.kernel.canon.x_example__mutmut_2\n"
+            "<no tests> app.kernel.canon.x_other__mutmut_1"
+        ),
         exit_code=0,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert outputs == {"ready": "true"}
     assert (tmp_path / "no-tests.txt").read_text(encoding="utf-8").splitlines() == [
-        "functions without tests: 1",
-        "canon: 1",
+        "functions without tests: 2",
+        "canon: 2",
     ]
