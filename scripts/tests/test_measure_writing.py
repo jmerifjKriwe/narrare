@@ -8,17 +8,17 @@ import json
 import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.db import testsupport
 from scripts import measure_writing as mw
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import AsyncIterator, Iterator, Sequence
     from pathlib import Path
 
 DATABASE = testsupport.test_database()
@@ -660,7 +660,7 @@ def measure_writing_schema() -> Iterator[None]:
 
 
 @pytest.fixture
-async def seeded_scenes(measure_writing_schema: None) -> dict[str, str]:
+async def seeded_scenes(measure_writing_schema: None) -> AsyncIterator[dict[str, str]]:
     """Real novels scenes and versions: two texts, an empty text, no versions."""
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -741,9 +741,22 @@ async def seeded_scenes(measure_writing_schema: None) -> dict[str, str]:
                 "b": str(scene_b.id),
                 "missing": str(uuid4()),
             }
+            scene_ids = (scene_a.id, scene_b.id)
+            chapter_id, novel_id = chapter.id, novel.id
+        try:
+            yield ids
+        finally:
+            async with maker() as session:
+                await session.execute(
+                    delete(SceneVersion).where(SceneVersion.scene_id.in_(scene_ids))
+                )
+                await session.execute(delete(Scene).where(Scene.id.in_(scene_ids)))
+                await session.execute(delete(Chapter).where(Chapter.id == chapter_id))
+                await session.execute(delete(Novel).where(Novel.id == novel_id))
+                await session.execute(delete(User).where(User.id == LOCAL_USER_ID))
+                await session.commit()
     finally:
         await engine.dispose()
-    return ids
 
 
 async def _open_database_backends() -> int:
@@ -786,6 +799,51 @@ async def test_repo_version_measures_inspects_loaded_text_and_sql(
         assert len(listeners) == 0
     finally:
         await engine.dispose()
+
+
+async def test_measure_version_read_positive_counterprobe_loads_text_and_records_sql(
+    seeded_scenes: dict[str, str],
+) -> None:
+    from app.capabilities.writing.models import SceneVersion
+
+    engine = create_async_engine(testsupport.url_for(DATABASE))
+    listeners = engine.sync_engine.dispatch.before_cursor_execute
+    try:
+        assert len(listeners) == 0
+
+        async def read_scene(session: Any, scene_id: str) -> Any:
+            result = await session.scalars(
+                select(SceneVersion).where(SceneVersion.scene_id == UUID(scene_id))
+            )
+            return result.all()
+
+        async def read_a(session: Any) -> Any:
+            return await read_scene(session, seeded_scenes["a"])
+
+        async def read_b(session: Any) -> Any:
+            return await read_scene(session, seeded_scenes["b"])
+
+        measured = await mw.measure_version_read(engine, read_a)
+        assert len(listeners) == 0
+        empty = await mw.measure_version_read(engine, read_b)
+        assert len(listeners) == 0
+    finally:
+        await engine.dispose()
+
+    assert measured["rows"] == 2
+    assert measured["repository_loaded_text_fields"] == 2
+    assert measured["repository_loaded_text_bytes"] == (
+        len("héllo".encode()) + len(b"zweite Fassung")
+    )
+    assert measured["repository_loaded_text_bytes"] > 0
+    assert measured["sql_selects_text_column"] is True
+    assert len(measured["repository_sql"]) == 1
+    assert "scene_versions.text" in measured["repository_sql"][0]
+    assert empty["rows"] == 1
+    assert empty["repository_loaded_text_fields"] == 1
+    assert empty["repository_loaded_text_bytes"] == 0
+    assert empty["sql_selects_text_column"] is True
+    assert "scene_versions.text" in empty["repository_sql"][0]
 
 
 def test_environment_hashes_repository_script_and_test(
