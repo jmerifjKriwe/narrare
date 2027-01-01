@@ -49,9 +49,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+# The refusal class lives in a small stable module of its own so a module
+# reload of this guard keeps one class identity for every cached importer.
+from app.kernel.db.refusals import DestructiveTestDatabaseRefused
 
-class DestructiveTestDatabaseRefused(RuntimeError):  # noqa: N818  the name is the task interface
-    """A destructive test helper refused a target it does not own."""
+__all__ = ["DestructiveTestDatabaseRefused"]
 
 
 _ATTACH_URL = environ.get("NARRE_E2E_ATTACH", "").strip().rstrip("/")
@@ -620,17 +622,20 @@ async def _ensure(database: str) -> None:
     require_unattached("ensure_database")
     _require_minted_name(database, "ensure_database")
     marker = _process_marker()
+    preserve_registration = is_run_database(database)
     try:
         async with admin_name_lock(database) as connection:
             row = await _database_identity(connection, database)
             if row is not None:
                 if row[1] != marker:
+                    preserve_registration = False
                     raise DestructiveTestDatabaseRefused(
                         f"ensure_database refused existing database {database!r}: its "
                         "ownership marker does not name this test process"
                     )
                 _register_minted(database)
                 return  # idempotent for this process's own already-marked database
+            preserve_registration = False
             # nosemgrep
             await connection.execute(text(f"CREATE DATABASE {_quoted_identifier(database)}"))
             try:
@@ -661,7 +666,8 @@ async def _ensure(database: str) -> None:
                 ) from error
             _register_minted(database)
     except BaseException:
-        _unregister(database)
+        if not preserve_registration:
+            _unregister(database)
         raise
 
 

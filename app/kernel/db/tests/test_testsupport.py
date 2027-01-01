@@ -25,7 +25,8 @@ from secrets import token_hex
 
 import pytest
 
-from app.kernel.db import testsupport
+from app.kernel.db import refusals, testsupport
+from app.kernel.db.refusals import DestructiveTestDatabaseRefused
 from app.kernel.db.testsupport import SERVER
 
 LEGACY = "narrare_v2_test"
@@ -490,3 +491,26 @@ def test_a_reload_keeps_this_runs_names() -> None:
     # The sessionfinish drop reads this list: a reset here strands the run's
     # database on the server for the next run's sweep to reclaim.
     assert before in testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]  the drop list is the unit under test
+
+
+def test_a_reload_keeps_the_refusal_class_identity() -> None:
+    """Cached refusal imports still match after a configuration reload."""
+    refusal = testsupport.DestructiveTestDatabaseRefused
+    direct = DestructiveTestDatabaseRefused
+    carried = environ.get("NARRE_TEST_DATABASE_URL")
+    try:
+        environ["NARRE_TEST_DATABASE_URL"] = OVERRIDE
+        module = reload(testsupport)
+    finally:
+        _restore(carried)
+
+    assert module.DestructiveTestDatabaseRefused is refusal
+    assert testsupport.DestructiveTestDatabaseRefused is refusal
+    assert refusal is refusals.DestructiveTestDatabaseRefused
+    # The real scenario: a function freshly loaded by the reload raises the
+    # one class, and both cached import shapes catch it — the module
+    # attribute held before the reload and the direct from-import.
+    with pytest.raises(refusal):
+        module.require_owned_name("narrare_v2_unowned_reload_probe", "reload probe")
+    with pytest.raises(direct):
+        testsupport.require_owned_name("narrare_v2_unowned_reload_probe", "reload probe")

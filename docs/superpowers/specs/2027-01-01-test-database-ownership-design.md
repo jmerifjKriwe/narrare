@@ -49,9 +49,12 @@ No new token, OID platform, public API or redundant wrapper around
 
 ### Refusal and ownership rules
 
-- `DestructiveTestDatabaseRefused` lives in `app/kernel/db/testsupport.py` and
-  subclasses `RuntimeError`, so existing callers expecting `RuntimeError` keep
-  working while new tests assert the specific refusal. `require_unattached(context)`
+- `DestructiveTestDatabaseRefused` lives in `app/kernel/db/refusals.py` —
+  a module of its own keeps one stable class identity across
+  `importlib.reload(testsupport)`, and `testsupport` re-exports it so every
+  existing caller is unchanged — and subclasses `RuntimeError`, so existing
+  callers expecting `RuntimeError` keep working while new tests assert the
+  specific refusal. `require_unattached(context)`
   raises it and is called directly before any connection by every destructive
   entry; there is no wrapper.
 - A process-owned operation requires all of: a name minted by this process

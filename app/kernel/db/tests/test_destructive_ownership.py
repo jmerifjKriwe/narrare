@@ -130,11 +130,25 @@ def _dead_pid() -> int:
     return dead.pid
 
 
+def _synthetic_child_env(env: dict[str, str]) -> dict[str, str]:
+    """Strip parent pytest-xdist worker metadata from a synthetic child.
+
+    Like test_stack_ports._env, the child is a fresh interpreter that must not
+    inherit the calling worker's identity; otherwise the intentional attach
+    refusal path sees a second worker before it reaches its assertions.
+    """
+    return {
+        key: value
+        for key, value in env.items()
+        if key != "PYTEST_CURRENT_TEST" and not key.startswith("PYTEST_XDIST_")
+    }
+
+
 def _run_child(script: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     completed = subprocess.run(  # noqa: S603  fixed argv, this interpreter, no shell
         [sys.executable, "-c", script],
         cwd=ROOT,
-        env=env,
+        env=_synthetic_child_env(env),
         capture_output=True,
         text=True,
         check=False,
@@ -198,11 +212,14 @@ async def _observe_database(name: str) -> tuple[int, str | None] | None:
 
 
 async def _drop_observed_database(name: str, expected_oid: int) -> bool:
+    """Return whether the name is now absent; False means a different OID."""
     async with testsupport.admin_name_lock(name) as connection:
         oid = await connection.scalar(
             text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
         )
-        if oid is None or int(oid) != expected_oid:
+        if oid is None:
+            return True
+        if int(oid) != expected_oid:
             return False
         # nosemgrep
         await connection.execute(text(f"DROP DATABASE IF EXISTS {_quoted(name)}"))
@@ -211,6 +228,48 @@ async def _drop_observed_database(name: str, expected_oid: int) -> bool:
 
 def _forget_registration(name: str) -> None:
     testsupport._unregister(name)  # pyright: ignore[reportPrivateUsage]
+
+
+async def _release_owned_databases(
+    targets: list[tuple[str, tuple[int, str | None] | None]],
+) -> None:
+    """Drop this test's own databases and settle every registration.
+
+    Each target carries the OID observed while the test ran. A target whose
+    observation failed carries None, and the guarded primitive then decides:
+    it refuses anything this process does not own, so it can only ever remove
+    this run's own database. Only confirmed absence settles a registration.
+    Cleanup errors are attached as notes to the in-flight error, or raised
+    when none exists.
+    """
+    errors: list[Exception] = []
+    for name, observed in targets:
+        try:
+            if observed is not None:
+                if not await _drop_observed_database(name, observed[0]):
+                    # Keep the registration, but the session drop knows only
+                    # the marker and could delete a same-marker replacement.
+                    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+                    pending[:] = [target for target in pending if target != name]
+                    raise DestructiveTestDatabaseRefused(
+                        f"cleanup refused {name!r}: OID changed from {observed[0]}"
+                    )
+            else:
+                await asyncio.to_thread(testsupport.drop_database, name)
+        except Exception as error:
+            errors.append(error)
+            continue
+        _forget_registration(name)
+    if not errors:
+        return
+    primary_error = sys.exc_info()[1]
+    if primary_error is not None:
+        for error in errors:
+            primary_error.add_note(f"cleanup failed: {error!r}")
+    elif len(errors) == 1:
+        raise errors[0]
+    else:
+        raise ExceptionGroup("ownership test cleanup failed", errors)
 
 
 async def _database_exists(name: str) -> bool:
@@ -368,7 +427,7 @@ def _spawn_child(script: str, env: dict[str, str]) -> subprocess.Popen[str]:
     return subprocess.Popen(  # noqa: S603  fixed argv, this interpreter, no shell
         [sys.executable, "-c", script],
         cwd=ROOT,
-        env=env,
+        env=_synthetic_child_env(env),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -416,13 +475,13 @@ async def unregistered_scratch_db() -> AsyncIterator[str]:
 async def owned_database() -> AsyncIterator[str]:
     name = testsupport.test_database(f"narrare_v2_owned_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, name)
-    observed = await _observe_database(name)
-    assert observed is not None
+    observed: tuple[int, str | None] | None = None
     try:
+        observed = await _observe_database(name)
+        assert observed is not None
         yield name
     finally:
-        await _drop_observed_database(name, observed[0])
-        _forget_registration(name)
+        await _release_owned_databases([(name, observed)])
 
 
 def test_attach_refusals_precede_any_database_io() -> None:
@@ -764,28 +823,32 @@ async def test_mapping_between_owned_and_unregistered_databases(
     scratch = unregistered_scratch_db
     await _seed_probe(owned)
     owned_engine = create_async_engine(testsupport.url_for(owned))
-    scratch_engine = create_async_engine(testsupport.url_for(scratch))
     try:
-        async with (
-            owned_engine.connect() as owned_connection,
-            scratch_engine.connect() as scratch_connection,
-        ):
-            await testsupport.verify_registered_target(owned_connection, owned, "the mapping proof")
-            with pytest.raises(DestructiveTestDatabaseRefused):
+        scratch_engine = create_async_engine(testsupport.url_for(scratch))
+        try:
+            async with (
+                owned_engine.connect() as owned_connection,
+                scratch_engine.connect() as scratch_connection,
+            ):
                 await testsupport.verify_registered_target(
-                    owned_connection, scratch, "the mapping proof"
+                    owned_connection, owned, "the mapping proof"
                 )
-            with pytest.raises(DestructiveTestDatabaseRefused):
-                await testsupport.verify_registered_target(
-                    scratch_connection, owned, "the mapping proof"
-                )
-            with pytest.raises(DestructiveTestDatabaseRefused):
-                await testsupport.verify_registered_target(
-                    scratch_connection, scratch, "the mapping proof"
-                )
+                with pytest.raises(DestructiveTestDatabaseRefused):
+                    await testsupport.verify_registered_target(
+                        owned_connection, scratch, "the mapping proof"
+                    )
+                with pytest.raises(DestructiveTestDatabaseRefused):
+                    await testsupport.verify_registered_target(
+                        scratch_connection, owned, "the mapping proof"
+                    )
+                with pytest.raises(DestructiveTestDatabaseRefused):
+                    await testsupport.verify_registered_target(
+                        scratch_connection, scratch, "the mapping proof"
+                    )
+        finally:
+            await scratch_engine.dispose()
     finally:
         await owned_engine.dispose()
-        await scratch_engine.dispose()
 
     with pytest.raises(DestructiveTestDatabaseRefused):
         await testsupport.drop_every_table(testsupport.url_for(scratch))
@@ -890,9 +953,10 @@ async def test_stack_reset_database_positive_on_owned_database(
 async def test_drop_database_needs_no_target_connection_and_unregisters_on_success() -> None:
     owned = testsupport.test_database(f"narrare_v2_drop_target_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, owned)
-    observed = await _observe_database(owned)
-    assert observed is not None
+    observed: tuple[int, str | None] | None = None
     try:
+        observed = await _observe_database(owned)
+        assert observed is not None
         # A target session would fail to connect while ALLOW_CONNECTIONS is off;
         # the drop still succeeds through the admin database only.
         await _admin_execute(f"ALTER DATABASE {_quoted(owned)} WITH ALLOW_CONNECTIONS false")
@@ -900,8 +964,7 @@ async def test_drop_database_needs_no_target_connection_and_unregisters_on_succe
         assert await _database_exists(owned) is False
         assert testsupport.is_run_database(owned) is False
     finally:
-        await _drop_observed_database(owned, observed[0])
-        _forget_registration(owned)
+        await _release_owned_databases([(owned, observed)])
 
 
 async def test_drop_then_ensure_recreates_the_same_minted_name() -> None:
@@ -936,73 +999,144 @@ async def test_ensure_database_refuses_existing_unmarked_name_without_registerin
 async def test_ensure_database_refusal_after_drop_does_not_reregister_unmarked_name() -> None:
     minted = testsupport.test_database(f"narrare_v2_readopt_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, minted)
-    await asyncio.to_thread(testsupport.drop_database, minted)
-    oid = await _create_observed_database(minted)
     try:
+        await asyncio.to_thread(testsupport.drop_database, minted)
+        await _create_observed_database(minted)
         with pytest.raises(DestructiveTestDatabaseRefused):
             await asyncio.to_thread(testsupport.ensure_database, minted)
         assert await _database_marker(minted) is None
         assert testsupport.is_run_database(minted) is False
     finally:
-        await _drop_observed_database(minted, oid)
-        _forget_registration(minted)
+        try:
+            observed = await _observe_database(minted)
+            if observed is not None:
+                await _drop_observed_database(minted, observed[0])
+        finally:
+            _forget_registration(minted)
 
 
 async def test_ensure_database_is_idempotent_for_own_marker() -> None:
     owned = testsupport.test_database(f"narrare_v2_idempotent_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, owned)
-    observed = await _observe_database(owned)
-    assert observed is not None
+    observed: tuple[int, str | None] | None = None
     try:
+        observed = await _observe_database(owned)
+        assert observed is not None
         marker = f"narrare-run host={socket.gethostname()} boot={_boot_id()} pid={os.getpid()}"
         assert observed[1] == marker
         await asyncio.to_thread(testsupport.ensure_database, owned)
         second = await _observe_database(owned)
         assert second == observed
     finally:
-        await _drop_observed_database(owned, observed[0])
-        _forget_registration(owned)
+        await _release_owned_databases([(owned, observed)])
+
+
+async def test_ensure_preserves_existing_registration_when_admin_fails_before_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owned = testsupport.test_database(f"narrare_v2_keepreg_{token_hex(3)}")
+    await asyncio.to_thread(testsupport.ensure_database, owned)
+    original_identity = testsupport._database_identity  # pyright: ignore[reportPrivateUsage]
+    observed: tuple[int, str | None] | None = None
+    try:
+        observed = await _observe_database(owned)
+        assert observed is not None
+
+        async def fail_identity(
+            connection: AsyncConnection, name: str
+        ) -> tuple[int, str | None] | None:
+            raise RuntimeError("admin connection lost before ownership read")
+
+        monkeypatch.setattr(testsupport, "_database_identity", fail_identity)
+        with pytest.raises(RuntimeError, match="admin connection lost before ownership read"):
+            await asyncio.to_thread(testsupport.ensure_database, owned)
+        assert testsupport.is_run_database(owned) is True
+        assert owned in testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    finally:
+        monkeypatch.setattr(testsupport, "_database_identity", original_identity)
+        await _release_owned_databases([(owned, observed)])
 
 
 async def test_drop_run_databases_reports_refusal_and_continues() -> None:
-    recorded = list(testsupport._RUN_DATABASES)  # pyright: ignore[reportPrivateUsage]
+    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    recorded = pending.copy()
     first = testsupport.test_database(f"narrare_v2_dropfirst_{token_hex(3)}")
     second = testsupport.test_database(f"narrare_v2_dropsecond_{token_hex(3)}")
-    await asyncio.to_thread(testsupport.ensure_database, first)
-    await asyncio.to_thread(testsupport.ensure_database, second)
-    first_observed = await _observe_database(first)
-    second_observed = await _observe_database(second)
-    assert first_observed is not None and second_observed is not None
+    first_observed: tuple[int, str | None] | None = None
+    second_observed: tuple[int, str | None] | None = None
     try:
+        await asyncio.to_thread(testsupport.ensure_database, first)
+        await asyncio.to_thread(testsupport.ensure_database, second)
+        first_observed = await _observe_database(first)
+        second_observed = await _observe_database(second)
+        assert first_observed is not None and second_observed is not None
         await _mark(first, host="foreign-host.example", boot="foreign-boot", pid=os.getpid())
-        testsupport._RUN_DATABASES[:] = [first, second]  # pyright: ignore[reportPrivateUsage]
+        pending[:] = [first, second]
         await asyncio.to_thread(testsupport.drop_run_databases)
         assert await _database_exists(first) is True
         assert await _database_exists(second) is False
         assert testsupport.is_run_database(first) is True
         assert testsupport.is_run_database(second) is False
     finally:
-        testsupport._RUN_DATABASES[:] = recorded  # pyright: ignore[reportPrivateUsage]
-        await _drop_observed_database(first, first_observed[0])
-        await _drop_observed_database(second, second_observed[0])
-        _forget_registration(first)
-        _forget_registration(second)
+        pending[:] = list(dict.fromkeys([*recorded, *pending]))
+        await _release_owned_databases([(first, first_observed), (second, second_observed)])
+
+
+async def test_failed_cleanup_stays_reachable_for_session_drop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    recorded = pending.copy()
+    primary = RuntimeError("session drop interrupted")
+    targets: list[str] = []
+
+    def interrupt_drop() -> None:
+        targets.extend(pending)
+        raise primary
+
+    drop = _drop_observed_database
+
+    async def fail_second(name: str, expected_oid: int) -> bool:
+        if len(targets) == 2 and name == targets[1]:
+            raise OSError("temporary cleanup failure")
+        return await drop(name, expected_oid)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(testsupport, "drop_run_databases", interrupt_drop)
+        patch.setattr(sys.modules[__name__], "_drop_observed_database", fail_second)
+        with pytest.raises(RuntimeError) as caught:
+            await test_drop_run_databases_reports_refusal_and_continues()
+    assert caught.value is primary
+    assert len(primary.__notes__) == 1
+    assert "temporary cleanup failure" in primary.__notes__[0]
+    first, second = targets
+    assert await _database_exists(first) is False
+    assert await _database_exists(second) is True
+    assert testsupport.is_run_database(second)
+    assert pending == [*recorded, second]
+    del pending[: len(recorded)]
+    try:
+        await asyncio.to_thread(testsupport.drop_run_databases)
+        assert await _database_exists(second) is False
+        assert not testsupport.is_run_database(second)
+    finally:
+        pending[:0] = recorded
 
 
 async def test_drop_database_keeps_registration_after_refusal() -> None:
     owned = testsupport.test_database(f"narrare_v2_drop_keep_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, owned)
-    observed = await _observe_database(owned)
-    assert observed is not None
+    observed: tuple[int, str | None] | None = None
     try:
+        observed = await _observe_database(owned)
+        assert observed is not None
         await _mark(owned, host="foreign-host.example", boot="foreign-boot", pid=os.getpid())
         with pytest.raises(DestructiveTestDatabaseRefused):
             await asyncio.to_thread(testsupport.drop_database, owned)
         assert testsupport.is_run_database(owned) is True
         assert await _database_exists(owned) is True
     finally:
-        await _drop_observed_database(owned, observed[0])
-        _forget_registration(owned)
+        await _release_owned_databases([(owned, observed)])
 
 
 async def test_registered_database_with_foreign_marker_refuses_mutation(
@@ -1010,9 +1144,10 @@ async def test_registered_database_with_foreign_marker_refuses_mutation(
 ) -> None:
     owned = testsupport.test_database(f"narrare_v2_marker_{token_hex(3)}")
     await asyncio.to_thread(testsupport.ensure_database, owned)
-    observed = await _observe_database(owned)
-    assert observed is not None
+    observed: tuple[int, str | None] | None = None
     try:
+        observed = await _observe_database(owned)
+        assert observed is not None
         await _seed_probe(owned)
         await _mark(owned, host="foreign-host.example", boot="foreign-boot", pid=os.getpid())
         with pytest.raises(DestructiveTestDatabaseRefused):
@@ -1024,8 +1159,7 @@ async def test_registered_database_with_foreign_marker_refuses_mutation(
         assert await _probe_rows(owned) == [(42,)]
         assert await _sentinel_rows(unregistered_scratch_db) == [("keep",)]
     finally:
-        await _drop_observed_database(owned, observed[0])
-        _forget_registration(owned)
+        await _release_owned_databases([(owned, observed)])
 
 
 _TAG_CHILD_PREAMBLE = """
@@ -1312,16 +1446,26 @@ except Exception as error:
 print("T1_RESULT " + json.dumps({{"result": result}}), flush=True)
 """
         )
-        child = _spawn_child(script, {**os.environ})
+        child: subprocess.Popen[str] | None = None
         try:
             async with testsupport.admin_name_lock(candidate):
-                waiter = await _wait_for_advisory_waiter(child, candidate)
-                assert waiter["pid"] > 0
-                assert child.poll() is None
+                try:
+                    child = _spawn_child(script, {**os.environ})
+                    waiter = await _wait_for_advisory_waiter(child, candidate)
+                    assert waiter["pid"] > 0
+                    assert child.poll() is None
+                except BaseException:
+                    # The error path must not outlive the held lock: end the
+                    # child here, so it cannot resume the sweep after release.
+                    if child is not None and child.poll() is None:
+                        child.kill()
+                        child.wait()
+                    raise
+            assert child is not None
             assert _read_child_line(child) == {"result": "ok"}
             _finish_child(child)
         finally:
-            if child.poll() is None:
+            if child is not None and child.poll() is None:
                 child.kill()
                 child.wait()
         assert await _database_exists(candidate) is False
@@ -1547,16 +1691,37 @@ async def test_ensure_marker_failure_without_identity_refuses_blind_cleanup(
                 raise ExceptionGroup("marker-failure test cleanup failed", cleanup_errors)
 
 
-async def test_cleanup_does_not_drop_a_replaced_database_with_a_different_oid() -> None:
-    name = f"cleanup_probe_{token_hex(8)}"
-    first_oid = await _create_observed_database(name)
-    assert await _drop_observed_database(name, first_oid) is True
-    second_oid = await _create_observed_database(name)
-    assert second_oid != first_oid
+async def test_cleanup_does_not_drop_a_replaced_database_with_a_different_oid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    name = testsupport.test_database(f"cleanup_probe_{token_hex(3)}")
+    current: tuple[int, str | None] | None = None
     try:
-        assert await _drop_observed_database(name, first_oid) is False
-        observed = await _observe_database(name)
-        assert observed is not None
-        assert observed[0] == second_oid
+        await asyncio.to_thread(testsupport.ensure_database, name)
+        current = await _observe_database(name)
+        assert current is not None
+        original = current
+        assert await _drop_observed_database(name, original[0]) is True
+        current = None
+        # Even the same process marker cannot authorize a different OID.
+        await asyncio.to_thread(testsupport.ensure_database, name)
+        current = await _observe_database(name)
+        assert current is not None
+        assert current[0] != original[0]
+        assert current[1] == original[1]
+        assert await _drop_observed_database(name, original[0]) is False
+        # Isolate the stale owner's session from this test's replacement cleanup.
+        stale = [n for n in pending if n == name]
+        assert stale == [name]
+        with monkeypatch.context() as patch:
+            patch.setattr(testsupport, "_RUN_DATABASES", stale)
+            with pytest.raises(DestructiveTestDatabaseRefused, match="OID"):
+                await _release_owned_databases([(name, original)])
+            assert stale == []
+            assert testsupport.is_run_database(name)
+            await asyncio.to_thread(testsupport.drop_run_databases)
+        assert name in pending
+        assert await _observe_database(name) == current
     finally:
-        await _drop_observed_database(name, second_oid)
+        await _release_owned_databases([(name, current)])
