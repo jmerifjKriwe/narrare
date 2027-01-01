@@ -2398,9 +2398,9 @@ def test_recovery_names_full_storage_and_keeps_the_text(
 def test_recovery_covers_typing_while_the_save_hangs(
     browser_type: BrowserType, installed: Stack, tmp_path: Path
 ) -> None:
-    """While the PUT hangs, the capture has already stored the typed text —
-    within its 500 ms bound — and the response, whenever it lands, covers
-    exactly the saved generation and nothing newer."""
+    """While the PUT hangs, the capture stores the typed text, and the
+    response, whenever it lands, covers exactly the saved generation and
+    nothing newer."""
     novel, scene = _seed_scene()
     profile = tmp_path / "profile"
     context = browser_type.launch_persistent_context(profile, locale="de-DE")
@@ -2429,11 +2429,24 @@ def test_recovery_covers_typing_while_the_save_hangs(
     while not held and time.monotonic() < deadline:
         page.wait_for_timeout(100)
     assert held, "the save never went out"
-    # Type while the answer is owed. The capture's 500 ms bound means the
-    # local store holds the full text before this check runs.
+    # Type while the answer is owed. Wait for the capture's debounce and
+    # local write to land rather than timing its 500 ms bound on a loaded CI
+    # runner; the unit test pins the bound.
     page.keyboard.insert_text(" Und der Nachsatz.")
-    page.wait_for_timeout(600)
-    rows = call("listDrafts")
+    rows = page.evaluate(
+        """async () => {
+            const deadline = performance.now() + 10000;
+            while (performance.now() < deadline) {
+                const rows = await window.store.listDrafts();
+                if (rows.length > 0
+                    && rows[0].text === "Der hängende Anfang. Und der Nachsatz.") {
+                    return rows;
+                }
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            return await window.store.listDrafts();
+        }"""
+    )
     assert rows and rows[0]["text"] == "Der hängende Anfang. Und der Nachsatz.", rows
     # Release: the saved prefix lands on the server, its acknowledgement
     # retires exactly that generation — the newer local text survives it.
