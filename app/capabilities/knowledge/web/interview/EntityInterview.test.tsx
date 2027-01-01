@@ -210,7 +210,23 @@ beforeEach(() => {
   detail = sessionDetail();
   sessions = [summary()];
   api.GET.mockImplementation(detailGet);
-  api.POST.mockResolvedValue(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
+  api.POST.mockImplementation(async (path: string, init?: unknown) => {
+    const body = (init as { body?: { act?: string | null } } | undefined)?.body;
+    const byAct: Record<string, { text: string; act: string }> = {
+      "no-idea": { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" },
+      "fill-all": { text: catalogText(de, "knowledge.interview.fillAll"), act: "fill-all" },
+      "accept-suggestion": { text: "", act: "accept-suggestion" },
+      "reject-suggestion": { text: catalogText(de, "knowledge.interview.reject"), act: "reject-suggestion" },
+      "drop-suggestions": { text: catalogText(de, "knowledge.interview.dropSuggestions"), act: "drop-suggestions" },
+    };
+    const expected = byAct[body?.act ?? ""];
+    if (expected === undefined) throw new Error(`unexpected POST body: ${JSON.stringify(body ?? null)}`);
+    const answer = reply.post("/api/chat/sessions/{session_id}/turns", 200, readback());
+    return strictReply(answer, {
+      params: { path: { session_id: SESSION_ID } },
+      body: expected,
+    })(path, init);
+  });
 });
 
 afterEach(() => {
@@ -452,6 +468,7 @@ describe("each chip sends its act", () => {
         body: { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" },
       }),
     );
+    await expectReturnedStatus(0, 200);
     await waitFor(() => expect(noIdea.disabled).toBe(false));
 
     fireEvent.click(screen.getByTestId("entity-interview-fill-all"));
@@ -461,6 +478,7 @@ describe("each chip sends its act", () => {
         body: { text: catalogText(de, "knowledge.interview.fillAll"), act: "fill-all" },
       }),
     );
+    await expectReturnedStatus(1, 200);
   });
 
   it("accept sends an empty text; the server stores the suggestion", async () => {
@@ -480,6 +498,7 @@ describe("each chip sends its act", () => {
         body: { text: "", act: "accept-suggestion" },
       }),
     );
+    await expectReturnedStatus(0, 200);
   });
 
   it("edit fills the composer and sends nothing", async () => {
@@ -513,6 +532,7 @@ describe("each chip sends its act", () => {
         body: { text: catalogText(de, "knowledge.interview.reject"), act: "reject-suggestion" },
       }),
     );
+    await expectReturnedStatus(0, 200);
 
     fireEvent.click(screen.getByTestId("entity-interview-drop-suggestions"));
     await waitFor(() =>
@@ -521,6 +541,7 @@ describe("each chip sends its act", () => {
         body: { text: catalogText(de, "knowledge.interview.dropSuggestions"), act: "drop-suggestions" },
       }),
     );
+    await expectReturnedStatus(1, 200);
   });
 });
 
@@ -685,7 +706,14 @@ describe("the conversation outlives the panel's hide", () => {
   it("a reply landing while hidden is there on reopen, and a reopened turn still thinks", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     const first = deferred<TurnAnswer>();
-    api.POST.mockImplementationOnce(() => first.promise);
+    const strictFirst = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SESSION_ID } },
+      body: { text: "Es stammt aus dem Labor von Lin." },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictFirst(path, init);
+      return first.promise;
+    });
     const { show } = renderPanel();
     await readySession();
 
@@ -721,7 +749,14 @@ describe("the conversation outlives the panel's hide", () => {
     // Half two: reopened before its release, the turn still runs and the
     // panel must not look idle. The save waits for the same answer.
     const second = deferred<TurnAnswer>();
-    api.POST.mockImplementationOnce(() => second.promise);
+    const strictSecond = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SESSION_ID } },
+      body: { text: "Noch ein Detail." },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictSecond(path, init);
+      return second.promise;
+    });
     fireEvent.change(composer(), { target: { value: "Noch ein Detail." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
     await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
@@ -895,7 +930,14 @@ describe("the conversation outlives the panel's hide", () => {
     const held = new Promise((resolve) => {
       fail = resolve;
     });
-    api.POST.mockImplementation(() => held);
+    const strictHeld = strictReply(
+      reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }),
+      { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictHeld(path, init);
+      return held;
+    });
     const { show, onSelectSession } = renderPanel();
     await readySession();
 
@@ -940,7 +982,14 @@ describe("a turn belongs to the session it was sent for", () => {
     const held = new Promise((resolve) => {
       release = resolve;
     });
-    api.POST.mockImplementation(() => held);
+    const strictHeld = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SESSION_ID } },
+      body: { text: "Es stammt aus dem Labor von Lin." },
+    });
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictHeld(path, init);
+      return held;
+    });
 
     const { show } = renderPanel();
     await readySession();
@@ -990,7 +1039,14 @@ describe("a turn belongs to the session it was sent for", () => {
     const held = new Promise((resolve) => {
       fail = resolve;
     });
-    api.POST.mockImplementation(() => held);
+    const strictHeld = strictReply(
+      reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }),
+      { params: { path: { session_id: SESSION_ID } }, body: { text: "Es stammt aus dem Labor von Lin." } },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictHeld(path, init);
+      return held;
+    });
 
     const { show } = renderPanel();
     await readySession();
@@ -1017,7 +1073,14 @@ describe("a turn belongs to the session it was sent for", () => {
     const held = new Promise((resolve) => {
       fail = resolve;
     });
-    api.POST.mockImplementation(() => held);
+    const strictHeld = strictReply(
+      reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }),
+      { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } },
+    );
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      strictHeld(path, init);
+      return held;
+    });
 
     const { show, onSelectSession } = renderPanel();
     await readySession();
@@ -1048,7 +1111,21 @@ describe("a turn belongs to the session it was sent for", () => {
     const heldB = new Promise((resolve) => {
       releaseB = resolve;
     });
-    api.POST.mockImplementationOnce(() => heldA).mockImplementationOnce(() => heldB);
+    const strictA = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SESSION_ID } },
+      body: { text: "Es stammt aus dem Labor von Lin." },
+    });
+    const strictB = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SECOND_ID } },
+      body: { text: "Gehört zu B." },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictA(path, init);
+      return heldA;
+    }).mockImplementationOnce((path: string, init?: unknown) => {
+      strictB(path, init);
+      return heldB;
+    });
 
     const { show } = renderPanel();
     await readySession();
@@ -1124,10 +1201,17 @@ describe("a turn belongs to the session it was sent for", () => {
     const heldA = new Promise<typeof failureAnswer>((resolve) => {
       releaseA = resolve;
     });
+    const strictB = strictReply(
+      reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }),
+      { params: { path: { session_id: SECOND_ID } }, body: { text: "Gehört zu B." } },
+    );
     api.POST.mockImplementationOnce((path: string, init?: unknown) => {
       strictA(path, init);
       return heldA;
-    }).mockImplementation(() => new Promise<never>(() => {}));
+    }).mockImplementation((path: string, init?: unknown) => {
+      strictB(path, init);
+      return new Promise<never>(() => {});
+    });
 
     const { show } = renderPanel();
     await readySession();
@@ -1181,7 +1265,21 @@ describe("a turn belongs to the session it was sent for", () => {
     const heldA = new Promise((resolve) => {
       releaseA = resolve;
     });
-    api.POST.mockImplementationOnce(() => heldA).mockImplementation(() => new Promise<never>(() => {}));
+    const strictA = strictReply(
+      reply.post("/api/chat/sessions/{session_id}/turns", 404, { detail: { code: "not-found", detail: "no such session" } }),
+      { params: { path: { session_id: SESSION_ID } }, body: { text: "Noch eine Antwort." } },
+    );
+    const strictB = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SECOND_ID } },
+      body: { text: "Gehört zu B." },
+    });
+    api.POST.mockImplementationOnce((path: string, init?: unknown) => {
+      strictA(path, init);
+      return heldA;
+    }).mockImplementation((path: string, init?: unknown) => {
+      strictB(path, init);
+      return new Promise<never>(() => {});
+    });
 
     const { show, onSelectSession } = renderPanel();
     await readySession();
@@ -1206,15 +1304,26 @@ describe("a turn belongs to the session it was sent for", () => {
   it("a close of the other interview reports nothing here, while this one still does", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
     api.GET.mockImplementation(readsById(secondSession()));
-    api.POST.mockImplementation((path: string) =>
-      path === "/api/chat/sessions/{session_id}/close"
-        ? Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 500, undefined))
-        : Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback())),
-    );
+    const closeAnswer = reply.post("/api/chat/sessions/{session_id}/close", 500, undefined);
+    const strictCloseA = strictReply(closeAnswer, { params: { path: { session_id: SESSION_ID } } });
+    const strictCloseB = strictReply(closeAnswer, { params: { path: { session_id: SECOND_ID } } });
+    const strictTurn = strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+      params: { path: { session_id: SECOND_ID } },
+    });
+    let closes = 0;
+    api.POST.mockImplementation((path: string, init?: unknown) => {
+      if (path === "/api/chat/sessions/{session_id}/close") {
+        const strict = closes === 0 ? strictCloseA : strictCloseB;
+        closes += 1;
+        return Promise.resolve(strict(path, init));
+      }
+      return Promise.resolve(strictTurn(path, init));
+    });
     const { show } = renderPanel();
     await readySession();
     fireEvent.click(screen.getByTestId("entity-interview-end"));
     await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
+    await expectReturnedStatus(0, 500);
 
     // A's failed close is A's; B's footer owes no explanation for it.
     show(SECOND_ID);
@@ -1224,6 +1333,7 @@ describe("a turn belongs to the session it was sent for", () => {
     // B's own failed close still names itself.
     fireEvent.click(screen.getByTestId("entity-interview-end"));
     await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
+    await expectReturnedStatus(1, 500);
   });
 });
 
@@ -1603,12 +1713,16 @@ describe("the proposal becomes an entity", () => {
 describe("the door is shut for the interview the handover saved", () => {
   it("stays shut until the interview is ended, then the ended face re-livens it", async () => {
     detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89" }) });
-    api.POST.mockImplementation((path: string) => {
+    api.POST.mockImplementation((path: string, init?: unknown) => {
       if (path === "/api/chat/sessions/{session_id}/close") {
         detail = { ...detail, closed_at: "2026-11-24T14:30:00Z" };
-        return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
+        return Promise.resolve(strictReply(reply.post("/api/chat/sessions/{session_id}/close", 200, detail), {
+          params: { path: { session_id: SESSION_ID } },
+        })(path, init));
       }
-      return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
+      return Promise.resolve(strictReply(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()), {
+        params: { path: { session_id: SESSION_ID } },
+      })(path, init));
     });
     const onEnded = vi.fn();
     renderPanel(SESSION_ID, { handedOver: true, onEnded });
