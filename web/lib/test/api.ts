@@ -1,4 +1,4 @@
-import type { Mock } from "vitest";
+import { expect, type Mock } from "vitest";
 
 import { client } from "../api/client";
 import type { paths } from "../api/schema";
@@ -139,6 +139,56 @@ function expectSubset(actual: unknown, expected: unknown, at: string): void {
   if (!Object.is(actual, expected)) {
     throw new Error(`strictReply: expected ${at} to be ${shown(expected)}, got ${shown(actual)}`);
   }
+}
+
+type MockResultLike = { readonly type: string; readonly value?: unknown };
+type MockResultsLike = { readonly mock: { readonly results: readonly MockResultLike[] } };
+
+/** Either the mock itself (a vitest `Mock` from `apiMock()`) or its
+ *  `mock.results` array. */
+export type ApiResultsSource = MockResultsLike | readonly MockResultLike[];
+
+export type ApiResult = { response: Response };
+
+function resultsOf(source: ApiResultsSource): readonly MockResultLike[] {
+  return Array.isArray(source)
+    ? (source as readonly MockResultLike[])
+    : (source as MockResultsLike).mock.results;
+}
+
+async function deliveredAt<T extends ApiResult = ApiResult>(
+  source: ApiResultsSource,
+  index: number,
+): Promise<T> {
+  const result = resultsOf(source)[index];
+  if (result?.type !== "return") {
+    throw new Error(
+      `expected mock result at index ${index} to be a return, got ${result?.type ?? "missing"}`,
+    );
+  }
+  return (await result.value) as T;
+}
+
+/** Assert that the call at `index` returned (did not throw), await its
+ *  sync or Promise answer, check the response status and optional answer
+ *  identity, and hand the answer back for further assertions. */
+export async function expectReturned<T extends ApiResult = ApiResult>(
+  source: ApiResultsSource,
+  index: number,
+  status: number,
+  answer?: unknown,
+): Promise<T> {
+  const delivered = await deliveredAt<T>(source, index);
+  expect(delivered.response.status).toBe(status);
+  if (answer !== undefined) expect(delivered).toBe(answer);
+  return delivered;
+}
+
+/** The status the call at `index` answered with, asserting it returned
+ *  (did not throw) and awaiting a sync or Promise answer. */
+export async function returnedStatus(source: ApiResultsSource, index = 0): Promise<number> {
+  const delivered = await deliveredAt(source, index);
+  return delivered.response.status;
 }
 
 /** Turn a built answer into a mock implementation that fails the call unless

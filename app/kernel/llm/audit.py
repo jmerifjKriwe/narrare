@@ -36,6 +36,7 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.models import ERROR, OK
 from app.kernel.llm.repositories import ProfileRepository, UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider  # noqa: TC001  audited_stream's parameter
+from app.kernel.llm.structured import AttemptEvidence
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -128,13 +129,19 @@ async def audited_stream(
     *,
     user_id: UUID,
     task_key: str,
+    begin_attempt: Callable[[], Awaitable[UUID]] | None = None,
 ) -> AsyncGenerator[CompletionEvent]:
     """Yield the resolved provider's events and book the attempt however it ends.
 
     One finalizer for every streaming capability. An attempt UUID is generated
-    before the provider call; the shielded ``finally`` books it through
-    :func:`book_attempt` with the resolved facts, status, closed failure code
-    and any usage reported before the end. ``ok`` names a provider that
+    before the provider call — or, when ``begin_attempt`` is given, is the one
+    its callback returns right before the provider is entered, which then is
+    this attempt's identity at the observer and the booking; a raising callback
+    vetoes the send and nothing is booked. The shielded ``finally`` books the
+    attempt through :func:`book_attempt` with the resolved facts, status, closed
+    failure code and any usage reported before the end, unless the attempt ended
+    before the provider was entered — a proven non-send; a provider that was
+    entered books exactly as before, whatever its wire shows. ``ok`` names a provider that
     ended cleanly (a ``Done`` event after its completion marker); ``error``
     names a provider that raised, ended without ``Done``, or a consumer that
     walked away before either happened, with the closed wire code for the
@@ -142,7 +149,10 @@ async def audited_stream(
     No prompt or response text is collected for storage; a failed booking is
     logged, never raised into a finished response.
     """
-    attempt_id = uuid4()
+    # The admission seam: nothing awaits between the callback's answer and the
+    # provider's first __anext__. A raise here vetoes the send and propagates
+    # before anything exists to book.
+    evidence = AttemptEvidence(uuid4() if begin_attempt is None else await begin_attempt())
     usage: Usage | None = None
     started = monotonic()
     status = ERROR
@@ -151,7 +161,8 @@ async def audited_stream(
     reason: CompletionReason | None = None
     provider_events: AsyncIterator[CompletionEvent] | None = None
     try:
-        provider_events = resolved.provider.stream(request)
+        provider_events = resolved.provider.stream(request, observer=evidence)
+        evidence.enter()
         async for event in provider_events:
             if isinstance(event, Usage):
                 usage = event
@@ -187,35 +198,40 @@ async def audited_stream(
         reason = None
         raise
     finally:
-        if provider_events is not None:
-            with CancelScope(shield=True):
-                try:
-                    await _close_provider_stream(provider_events)
-                except Exception:
-                    logger.warning("%s: provider stream close failed", task_key)
-        if status == ERROR and code is None:
-            # A walk-away or cancellation before completion is still a failed
-            # stream attempt: the profile mark names the closed provider code
-            # rather than clearing to NULL.
-            code = str(ErrorCode.PROVIDER_ERROR)
-            reason = CompletionReason.ABORTED
-        if reason is not None:
-            logger.debug("%s: stream attempt ended (%s)", task_key, reason)
+        if evidence.dispatch == "not_dispatched":
+            # The attempt ended before the provider was entered: nothing was
+            # sent, so there is no attempt to book and no stream to close.
+            logger.debug("%s: stream attempt ended before the provider was entered", task_key)
         else:
-            logger.debug("%s: stream attempt failed (%s)", task_key, code)
-        await book_attempt(
-            attempt_id=attempt_id,
-            user_id=user_id,
-            task_key=task_key,
-            provider_kind=resolved.kind,
-            model=resolved.model,
-            latency_ms=round((monotonic() - started) * 1000),
-            status=status,
-            error_code=code,
-            input_tokens=usage.input_tokens if usage else None,
-            output_tokens=usage.output_tokens if usage else None,
-            profile_id=resolved.profile_id,
-            base_url=resolved.base_url,
-            kind=resolved.kind,
-            info=resolved.info,
-        )
+            if provider_events is not None:
+                with CancelScope(shield=True):
+                    try:
+                        await _close_provider_stream(provider_events)
+                    except Exception:
+                        logger.warning("%s: provider stream close failed", task_key)
+            if status == ERROR and code is None:
+                # A walk-away or cancellation before completion is still a failed
+                # stream attempt: the profile mark names the closed provider code
+                # rather than clearing to NULL.
+                code = str(ErrorCode.PROVIDER_ERROR)
+                reason = CompletionReason.ABORTED
+            if reason is not None:
+                logger.debug("%s: stream attempt ended (%s)", task_key, reason)
+            else:
+                logger.debug("%s: stream attempt failed (%s)", task_key, code)
+            await book_attempt(
+                attempt_id=evidence.attempt_id,
+                user_id=user_id,
+                task_key=task_key,
+                provider_kind=resolved.kind,
+                model=resolved.model,
+                latency_ms=round((monotonic() - started) * 1000),
+                status=status,
+                error_code=code,
+                input_tokens=usage.input_tokens if usage else None,
+                output_tokens=usage.output_tokens if usage else None,
+                profile_id=resolved.profile_id,
+                base_url=resolved.base_url,
+                kind=resolved.kind,
+                info=resolved.info,
+            )

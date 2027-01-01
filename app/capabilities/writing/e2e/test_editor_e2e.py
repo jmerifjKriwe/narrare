@@ -2580,15 +2580,42 @@ def test_the_protection_switch_round_trips(
         )
         is False
     )
-    # ON again through the reader's own door — no confirmation for on.
+    # ON again through the reader's own door — no confirmation for on. Wait
+    # for the storage transaction and announcement to settle, and for the
+    # editor to follow the re-enabled policy before editing.
     switch.click()
+    expect(switch).to_be_checked()
+    expect(switch).to_be_enabled()
+    expect(strip).to_have_count(0)
+
     # The editor re-opens its capture: a fresh edit is captured again,
     # under a NEW session identity — the old writer stays fenced even
-    # across the cycle.
+    # across the cycle. The recovery assertion needs that capture to
+    # survive: abort the editor's autosave PUT so a landed save cannot
+    # acknowledge the draft away while the reader reloads it.
+    def block_scene_save(route: Route) -> None:
+        if route.request.method == "PUT":
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route("**/api/writing/scenes/*", block_scene_save)
     page.get_by_role("textbox", name=PROSE).click()
     page.keyboard.insert_text("Zweite Runde.")
-    page.wait_for_timeout(700)
-    rows = call(page, "listDrafts")
+    rows = page.evaluate(
+        """async (oldSessionId) => {
+            const deadline = performance.now() + 10000;
+            while (performance.now() < deadline) {
+                const rows = await window.store.listDrafts();
+                if (rows.length > 0
+                    && rows[0].text.endsWith("Zweite Runde.")
+                    && rows[0].sessionId !== oldSessionId) return rows;
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            return await window.store.listDrafts();
+        }""",
+        session["sessionId"],
+    )
     assert rows and rows[0]["text"].endswith("Zweite Runde."), rows
     assert rows[0]["sessionId"] != session["sessionId"], rows
     assert (

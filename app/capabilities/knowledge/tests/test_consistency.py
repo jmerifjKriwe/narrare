@@ -21,11 +21,16 @@ from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
+from app.capabilities.knowledge.parsing import parse_findings
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
+from app.capabilities.knowledge.tests.attempts import bookings as bookings
+from app.capabilities.knowledge.tests.attempts import check_structured_attempts
 from app.capabilities.knowledge.tests.conftest import DATABASE
+from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.contract import (
     DONE,
     CompletionEvent,
@@ -36,6 +41,8 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.testing import db_rows
+from app.kernel.testing.attempts import BookingSpy, ScriptedAnswers
+from app.kernel.testing.attempts import pinned_booking_day as pinned_booking_day
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -197,7 +204,6 @@ async def _consistency_plan_for(
     from app.capabilities.knowledge.consistency import build_consistency_plan
     from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, consistency_variables
     from app.capabilities.knowledge.prose import prose_by_chapter
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.canon import EffectiveCanonRepository
     from app.kernel.contracts.models import Chapter, Novel
     from app.kernel.prompts import prompt_fingerprint, prompt_sources, render
@@ -750,7 +756,6 @@ async def test_a_finding_filed_before_the_wave_reads_a_null_run() -> None:
     """Spec §10.3's legacy marker: a row filed before the wave keeps its
     ``run_id`` NULL — nothing is backfilled, and the read names the absence
     with an empty evidence list, the composed shape of no evidence."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import ConsistencyFinding
 
     async with Session() as session:
@@ -1301,7 +1306,6 @@ class _MidrunSaveProvider:
         self, request: CompletionRequest, *, observer: AttemptObserver | None = None
     ) -> AsyncIterator[CompletionEvent]:
         """Record the request; before the first answer, save the override."""
-        from app.kernel.auth import LOCAL_USER_ID
         from app.kernel.prompts.models import PromptTemplateRepository
 
         self.requests.append(request)
@@ -1641,7 +1645,6 @@ async def test_an_override_saved_midrun_moves_neither_the_prompts_nor_the_versio
     renders differ by nothing but the snapshot's source — so byte-identical
     prompts are the pin (design §9.3: the fingerprint is the recorded
     prompt's identity, and the renders read the same snapshot it hashed)."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.prompts import prompt_fingerprint, prompt_sources
 
     async with _client() as client:
@@ -1722,7 +1725,6 @@ async def test_a_consistency_runner_without_a_provider_fails_the_job_by_name(
 ) -> None:
     """The runner's own check is the race guard: a job whose provider vanished
     ends failed, and its recorded failure carries the code the lane renders."""
-    from app.kernel.errors import ErrorCode, NotConfiguredError
 
     async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         raise NotConfiguredError(ErrorCode.LLM_NOT_CONFIGURED)
@@ -1746,7 +1748,6 @@ async def test_enqueueing_a_consistency_check_whose_key_is_lost_answers_503(
     """The check's pre-check resolves a row whose key is gone: the named 503,
     and still no job lands."""
     import app.kernel.llm.resolution as resolution
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.llm.repositories import (
         AssignmentRepository,
         ProfileRepository,
@@ -1909,7 +1910,6 @@ async def test_an_old_override_answer_still_files_its_finding(
     grounding and marked chapters kept, no quotes ask — plus a scripted
     answer without ``quotes`` still files its finding, bare, and fails
     nothing."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.prompts.models import PromptTemplateRepository
 
     provider = _ScriptedProvider(
@@ -1943,7 +1943,6 @@ async def test_create_many_returns_the_rows_it_filed() -> None:
     from app.capabilities.knowledge.models import AnalysisRun
     from app.capabilities.knowledge.prompts import ParsedFinding
     from app.capabilities.knowledge.repository import ConsistencyFindingRepository
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import ConsistencyFinding
 
     async with Session() as session:
@@ -2189,7 +2188,6 @@ async def test_a_committed_partial_run_is_not_returned_as_success_after_requeue(
 ) -> None:
     """A requeued job whose committed run is partial fails deterministically."""
     from app.capabilities.knowledge.models import AnalysisRun
-    from app.kernel.auth import LOCAL_USER_ID
 
     provider = _ScriptedProvider(())
     monkeypatch.setattr(
@@ -2387,7 +2385,6 @@ async def test_pre_c_queued_plan_keeps_its_binding(monkeypatch: pytest.MonkeyPat
     """Adopt a historical two-pass row, then execute it with its retry already spent."""
     from app.capabilities.knowledge import consistency
     from app.capabilities.knowledge.jobs import KIND_CHECK
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import Chapter, Scene
     from app.kernel.jobs import Job
 
@@ -2505,7 +2502,6 @@ async def test_an_unverifiable_consistency_plan_fails_without_sending(
     change: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.kernel.errors import ErrorCode, NotConfiguredError
     from app.kernel.jobs import Job
 
     provider = _ScriptedProvider(('{"items": []}', '{"items": []}'))
@@ -2948,7 +2944,6 @@ async def _novel_with_scene_bodies(
     client: AsyncClient, bodies: tuple[str, ...]
 ) -> tuple[str, str, list[str]]:
     """A novel with one chapter whose scenes carry the given stored bodies."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.contracts.models import Scene
 
     novel = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
@@ -2978,7 +2973,6 @@ async def test_a_repeated_chapters_override_is_budgeted_against_the_rendered_pro
     """An override that renders the chapters twice plans and prices the real prompt."""
     import math
 
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.context import CHARS_PER_TOKEN, input_char_budget
     from app.kernel.llm.catalog import compute_cost
     from app.kernel.prompts.models import PromptTemplateRepository
@@ -3018,7 +3012,6 @@ async def test_a_repeated_chapters_override_refuses_a_prompt_over_the_input_room
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A duplicated chapters variable cannot smuggle a rendered prompt past the budget."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.prompts.models import PromptTemplateRepository
 
     provider = _ScriptedProvider(())
@@ -3047,7 +3040,6 @@ async def test_a_malformed_retry_fits_the_input_room_for_a_full_budget_segment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The bounded correction message stays inside the room reserved for it."""
-    from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.context import input_char_budget
     from app.kernel.prompts.models import PromptTemplateRepository
 
@@ -3159,3 +3151,15 @@ async def test_a_quote_repeated_across_slices_resolves_to_the_producing_occurren
     assert evidence[0]["scene_id"] == scene_ids[0]
     [(start_n,)] = rows("SELECT start_n FROM evidence_spans")
     assert start_n == scene_body.index("Mira ist 34.", len("Mira ist 34."))
+
+
+@pytest.mark.usefixtures("pinned_booking_day")
+async def test_structured_attempt_counts_only_proven_sends(bookings: BookingSpy) -> None:
+    """Check consistency attempts under the task's own parser and booking key."""
+    await check_structured_attempts(
+        task_key="knowledge.check-consistency",
+        parse=parse_findings,
+        resolve=_resolved,
+        malformed=ScriptedAnswers("kein JSON", _findings_json()),
+        spy=bookings,
+    )

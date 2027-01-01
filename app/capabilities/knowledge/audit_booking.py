@@ -35,8 +35,12 @@ async def book_audited_call(
 
     A raise carries the contract's closed error code; a malformed answer
     carries ``extraction-failed``; a clean attempt is ``ok``. Absent token
-    counts stay NULL and unknown cost stays NULL in the snapshot.
+    counts stay NULL and unknown cost stays NULL in the snapshot. A proven
+    non-send (``dispatch == "not_dispatched"``) books nothing and adds no usage:
+    nothing left, so there is nothing to account.
     """
+    if call.dispatch == "not_dispatched":
+        return
     failed = call.failure is not None or call.parse_error is not None
     if call.failure is not None:
         code: str | None = str(error_code(call.failure))

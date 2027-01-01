@@ -1,0 +1,33 @@
+# OSV-Scanner configuration for the Scorecard "Vulnerabilities" check
+# (.github/workflows/scorecard.yml). OSV-Scanner reads this file from the
+# directory of each manifest/lockfile; uv.lock lives at the repository root.
+#
+# CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 — Pillow <= 13.0.0: the ImageMath
+# integer divide/modulo operators guard against a zero divisor but not
+# INT32_MIN / -1, so a crafted mode-I TIFF can raise SIGFPE
+# (https://osv.dev/GHSA-rr9w-vmjp-9cg9, upstream fix PR #10641).
+#
+# Why it is ignored here:
+# - No code in this repository imports PIL.ImageMath or performs ImageMath
+#   divide/modulo (grep over app/, scripts/, fuzz/, e2e/ and web/src).
+# - app/ production code never imports PIL at all; the only Pillow users are
+#   dev-only screenshot/brand/demo tooling and their tests, which read
+#   repository-controlled PNG/WebP fixtures, never untrusted TIFF input.
+# - No TIFF fixture, upload allow-list entry or image upload surface exists.
+# - Pillow is not in the runtime image: the Dockerfile installs with
+#   `uv sync --no-dev`. It reaches uv.lock through the dev dependency group
+#   (direct `pillow>=11`, plus cairosvg) and the optional `bench` extra
+#   (fastembed).
+# - No fixed Pillow release exists yet: 13.0.0 is the newest and every
+#   version up to it is affected; the fix is merged for 13.1.0.
+#
+# The identical exception for pip-audit lives in
+# .github/workflows/nightly.yml and was introduced by PR #1522.
+#
+# Removal trigger: delete the entry below (and the nightly
+# --ignore-vuln CVE-2026-137940 flag) once pillow > 13.0.0 is locked.
+# Follow-up bump and removal (this entry plus the nightly flag): issue #1704.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+reason = "Pillow ImageMath divide/modulo is unreachable in Narrare: no ImageMath use, no production PIL import, no TIFF input, and Pillow is dev/bench-only and absent from the runtime image. No fixed release exists yet; same exception as nightly pip-audit in PR #1522. Remove when pillow > 13.0.0 is locked."

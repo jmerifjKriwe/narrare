@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from app.kernel.llm.contract import CompletionEvent, CompletionRequest
+    from app.kernel.llm.execution.policy import AttemptObserver
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -101,10 +102,10 @@ def _capture_fake_provider(monkeypatch: pytest.MonkeyPatch) -> list[CompletionRe
     original_stream = FakeProvider.stream
 
     async def recording_stream(
-        self: FakeProvider, request: CompletionRequest
+        self: FakeProvider, request: CompletionRequest, *, observer: AttemptObserver | None = None
     ) -> AsyncIterator[CompletionEvent]:
         requests.append(request)
-        async for event in original_stream(self, request):
+        async for event in original_stream(self, request, observer=observer):
             yield event
 
     monkeypatch.setattr(FakeProvider, "stream", recording_stream)

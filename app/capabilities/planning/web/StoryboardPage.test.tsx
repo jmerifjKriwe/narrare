@@ -505,7 +505,21 @@ function readScenesBody(body: unknown): ScenesBody {
   };
 }
 
+let expectedRemap: Array<{ structure_id: string; confirm: boolean }> = [];
+const expectRemap = (...calls: Array<{ structure_id: string; confirm: boolean }>) => {
+  expectedRemap = calls;
+};
+let expectedScenesPuts: Array<{ chapter_id: string; body: { scenes: unknown; expected_version?: string } }> = [];
+const expectScenesPut = (scenes: unknown, expected_version: string | null = "2026-11-19T10:00:00Z") =>
+  expectedScenesPuts.push({
+    chapter_id: "c2",
+    body: expected_version === null ? { scenes } : { scenes, expected_version },
+  });
+const expectedStage = { chapter_id: "c1", stage_key: "resolution" };
+
 beforeEach(() => {
+  expectedRemap = [];
+  expectedScenesPuts = [];
   applyLocale("de");
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   structure = "three-act";
@@ -529,14 +543,13 @@ beforeEach(() => {
     AGGREGATES.set(chapterId, sceneAggregate(chapterId));
   }
   api.GET.mockImplementation(baseGet);
-  api.POST.mockImplementation((path: string, init?: { params?: { path?: { novel_id?: string } }; body?: { structure_id?: unknown; confirm?: unknown } }) => {
+  api.POST.mockImplementation((path: string, init?: unknown) => {
     if (path !== "/api/planning/novels/{novel_id}/remap") throw new Error(`unexpected POST: ${path}`);
-    const target = init?.body?.structure_id;
-    const confirm = init?.body?.confirm;
-    if (typeof target !== "string" || typeof confirm !== "boolean") throw new Error("unexpected remap body");
+    const next = expectedRemap.shift();
+    if (next === undefined) throw new Error("unexpected remap body");
     const expected = {
       params: { path: { novel_id: NOVEL_ID } },
-      body: { structure_id: target, confirm },
+      body: next,
     };
     if (remapFailure !== null) {
       if (remapFailure.status === 422) {
@@ -546,16 +559,15 @@ beforeEach(() => {
       const answer = reply.post("/api/planning/novels/{novel_id}/remap", 409, { detail: remapFailure.detail });
       return Promise.resolve(strictReply(answer, expected)(path, init));
     }
-    const answer = reply.post("/api/planning/novels/{novel_id}/remap", 200, remapAnswer(target, confirm));
+    const answer = reply.post("/api/planning/novels/{novel_id}/remap", 200, remapAnswer(next.structure_id, next.confirm));
     const settled = strictReply(answer, expected)(path, init);
-    if (confirm) structure = target as StructureId;
+    if (next.confirm) structure = next.structure_id as StructureId;
     return Promise.resolve(settled);
   });
   api.PUT.mockImplementation((path: string, init?: { params?: { path?: { novel_id?: string; chapter_id?: string } }; body?: unknown }) => {
     if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage") {
-      const chapterId = init?.params?.path?.chapter_id;
-      const stageKey = (init?.body as { stage_key?: unknown } | undefined)?.stage_key;
-      if (typeof chapterId !== "string" || typeof stageKey !== "string") throw new Error("unexpected stage body");
+      const chapterId = expectedStage.chapter_id;
+      const stageKey = expectedStage.stage_key;
       const updated = { ...BOARD_CHAPTERS[chapterId]!, stage_key: stageKey, assignment_source: "assigned" };
       const answer = reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage", 200, updated);
       const settled = strictReply(answer, {
@@ -566,15 +578,13 @@ beforeEach(() => {
       return Promise.resolve(settled);
     }
     if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-      const chapterId = init?.params?.path?.chapter_id;
-      if (typeof chapterId !== "string") throw new Error("unexpected scenes path");
+      const next = expectedScenesPuts.shift();
+      if (next === undefined) throw new Error("unexpected scenes PUT");
+      const chapterId = next.chapter_id;
       const body = readScenesBody(init?.body);
       const expected = {
         params: { path: { novel_id: NOVEL_ID, chapter_id: chapterId } },
-        body: {
-          scenes: body.scenes,
-          ...(body.expected_version === undefined ? {} : { expected_version: body.expected_version }),
-        },
+        body: next.body,
       };
       if (scenesPutHang) {
         strictReply(reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, sceneAggregate(chapterId)), expected)(path, init);
@@ -656,6 +666,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expect(expectedRemap).toEqual([]);
+  expect(expectedScenesPuts).toEqual([]);
   cleanup();
   queryClient.clear();
   vi.clearAllMocks();
@@ -830,6 +842,7 @@ describe("the structure switcher and the remap", () => {
   });
 
   it("the remap previews, then confirms exactly the previewed mapping", async () => {
+    expectRemap({ structure_id: "five-act", confirm: false }, { structure_id: "five-act", confirm: true });
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
     fireEvent.click(screen.getByRole("button", { name: literal(catalogText(de, "storyboard.structure.five-act")) }));
@@ -864,6 +877,7 @@ describe("the structure switcher and the remap", () => {
   });
 
   it("cancelling after the preview writes nothing — the board stands", async () => {
+    expectRemap({ structure_id: "five-act", confirm: false });
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
     fireEvent.click(screen.getByRole("button", { name: literal(catalogText(de, "storyboard.structure.five-act")) }));
@@ -886,6 +900,7 @@ describe("the structure switcher and the remap", () => {
   });
 
   it("a mapping row the board cannot name omits the number — never a wrong one", async () => {
+    expectRemap({ structure_id: "save-the-cat", confirm: false });
     remapForeignEntry = true;
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
@@ -901,6 +916,7 @@ describe("the structure switcher and the remap", () => {
   });
 
   it("an unknown structure id surfaces the API's refusal — the switcher never bricks", async () => {
+    expectRemap({ structure_id: "heros-journey", confirm: false });
     remapFailure = { status: 422, detail: "unknown structure: heros-journey" };
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
@@ -1002,6 +1018,9 @@ describe("the scene drill-in", () => {
   });
 
   it("edits ride the aggregate PUT — fields, beats and status", async () => {
+    const edited = c2Draft("Die Isolation des Außenpostens zeigen.");
+    edited[0]!.beats.push("Dritter Beat");
+    expectScenesPut(edited);
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
@@ -1051,6 +1070,7 @@ describe("the scene drill-in", () => {
   });
 
   it("an added scene rides the PUT with a minted id; a removed one is absent", async () => {
+    expectScenesPut([c2Draft()[1], { scene_id: null, confirm_link: false, title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
@@ -1078,6 +1098,9 @@ describe("the scene drill-in", () => {
   });
 
   it("the stale version surfaces the conflict face — no silent clobber (Review Focus 1)", async () => {
+    const conflicted = c2Draft();
+    conflicted[0]!.conflict = "Ein anderer Konflikt.";
+    expectScenesPut(conflicted, null);
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
@@ -1230,6 +1253,7 @@ describe("the review fixes", () => {
   }
 
   it("a write landing after the pre-read meets the server's 409 — the same face, its copy (#930)", async () => {
+    expectScenesPut(c2Draft("Wähle mich."));
     await renderStoryboard();
     await dirtySignalCopy();
     const dock = screen.getByTestId("drill-in");
@@ -1294,6 +1318,8 @@ describe("the review fixes", () => {
   });
 
   it("an immediate second save does not conflict — the PUT's answer seeds the stamp", async () => {
+    expectScenesPut(c2Draft("Wähle mich."));
+    expectScenesPut(c2Draft("Zweite Antwort."), "2026-11-19T11:00:00Z");
     await renderStoryboard();
     await dirtySignalCopy();
     const dock = screen.getByTestId("drill-in");
@@ -1323,6 +1349,8 @@ describe("the review fixes", () => {
   });
 
   it("a failed overwrite retries as the overwrite — not back into the conflict face", async () => {
+    expectScenesPut(c2Draft("Wähle mich."), null);
+    expectScenesPut(c2Draft("Wähle mich."), null);
     await renderStoryboard();
     await dirtySignalCopy();
     const dock = screen.getByTestId("drill-in");
@@ -1374,6 +1402,7 @@ describe("the review fixes", () => {
   });
 
   it("a chapter switch retires the stale failed face — no unversioned PUT can leave for the next chapter", async () => {
+    expectScenesPut(c2Draft("Wähle mich."), null);
     await renderStoryboard();
     await dirtySignalCopy();
     const dock = screen.getByTestId("drill-in");
@@ -1493,6 +1522,7 @@ describe("the review fixes, second round", () => {
   });
 
   it("a failed version pre-read refuses the save — no PUT crosses", async () => {
+    expectScenesPut(c2Draft("Antwort ohne Vorablesen."));
     await renderStoryboard();
     const dock = await openSignalDock();
     await dirtySignalCopy(dock, "Antwort ohne Vorablesen.");
@@ -1524,6 +1554,7 @@ describe("the review fixes, second round", () => {
   });
 
   it("a scene is minted as a real UUID from crypto randomness when randomUUID is absent", async () => {
+    expectScenesPut([...c2Draft(), { id: "00010203-0405-4607-8809-0a0b0c0d0e0f", scene_id: null, confirm_link: false, title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     // A runtime without randomUUID but with the universal getRandomValues:
     // bytes 0..15 make the minted id a predictable line — and the server's
     // SceneUpsert.id is a UUID, so the fallback must dress the bytes as
@@ -1552,6 +1583,7 @@ describe("the review fixes, second round", () => {
   });
 
   it("the dialog panels keep to a short viewport — long content scrolls inside the frame", async () => {
+    expectRemap({ structure_id: "heros-journey", confirm: false });
     await renderStoryboard();
     const dock = await openSignalDock();
     const scenes = within(dock).getAllByTestId("drill-in-scene");
@@ -1579,6 +1611,7 @@ describe("the review fixes, second round", () => {
   });
 
   it("while the save is in flight the dock holds its editing — no edit slips under the PUT", async () => {
+    expectScenesPut(c2Draft("Wird gerade gesichert."));
     await renderStoryboard();
     const dock = await openSignalDock();
     await dirtySignalCopy(dock, "Wird gerade gesichert.");
@@ -1660,6 +1693,7 @@ describe("the Codacy re-analysis round", () => {
   });
 
   it("the conflict's fresh load retires the face — a re-edit saves checked, not into a stale conflict", async () => {
+    expectScenesPut(c2Draft("Zweite Antwort nach dem Neu laden."), "2026-11-19T12:00:00Z");
     await renderStoryboard();
     const dock = await openSignalDock();
     const scenes = within(dock).getAllByTestId("drill-in-scene");
@@ -1701,6 +1735,7 @@ describe("the Codacy re-analysis round", () => {
   });
 
   it("a failed remap confirm retries as the confirm — never back into the preview", async () => {
+    expectRemap({ structure_id: "five-act", confirm: false }, { structure_id: "five-act", confirm: true }, { structure_id: "five-act", confirm: true });
     await renderStoryboard();
     await screen.findAllByTestId("storyboard-card");
     fireEvent.click(screen.getByRole("button", { name: literal(catalogText(de, "storyboard.structure.five-act")) }));
@@ -1868,6 +1903,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("the drill-in creates a plan from a written scene", async () => {
+    expectScenesPut([{ scene_id: "m-2-1", confirm_link: false, title: "Die leere Station", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate([manuscriptRow("m-2-1", 1, "Die leere Station")], []);
     const dock = await openSignalDock();
     fireEvent.click(within(await within(dock).findByTestId("drill-in-unplanned-m-2-1")).getByTestId("plan-from-scene-m-2-1"));
@@ -1885,6 +1921,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("the drill-in links a plan to a written scene", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: "m-2-1", confirm_link: false, title: "Plan ohne Szene", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     // A plan without a scene, and a written scene the plan does not own.
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
@@ -1921,6 +1958,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("the drill-in links an unplanned scene to an existing plan", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: "m-2-1", confirm_link: false, title: "Der geplante Ausfall", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
       [planRow("c2", { id: "s-2-1", title: "Der geplante Ausfall" })],
@@ -1952,6 +1990,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("confirming a backfill link clears the badge", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: "m-2-1", confirm_link: true, title: "Der Ausfall", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
       [
@@ -1981,6 +2020,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("unlinking restores the planned-only marker", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: null, confirm_link: false, title: "Der Ausfall", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
       [
@@ -2017,6 +2057,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("an ordinary content save keeps a backfill badge", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: "m-2-1", confirm_link: false, title: "Der Ausfall", purpose: "Nur Inhalt.", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall")],
       [
@@ -2100,6 +2141,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("keeps the reorder doors on planned-only rows only, moving that subset", async () => {
+    expectScenesPut([{ id: "s-later", scene_id: null, confirm_link: false, title: "Spaeter Plan", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }, { id: "s-earlier", scene_id: null, confirm_link: false, title: "Frueher Plan", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" }]);
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Die geschriebene Szene")],
       [
@@ -2190,6 +2232,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   });
 
   it("keeps the plan's own title through a linked save and falls back to it on unlink", async () => {
+    expectScenesPut([{ id: "s-2-1", scene_id: "m-2-1", confirm_link: false, title: "Plan aus der Struktur", purpose: "Nur Inhalt.", conflict: "", resolution: "", beats: [], status: "planned" }]);
+    expectScenesPut([{ id: "s-2-1", scene_id: null, confirm_link: false, title: "Plan aus der Struktur", purpose: "Nur Inhalt.", conflict: "", resolution: "", beats: [], status: "planned" }], "2026-11-19T11:00:00Z");
     setSignalAggregate(
       [manuscriptRow("m-2-1", 1, "Der Ausfall am Relais")],
       [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],

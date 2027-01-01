@@ -38,6 +38,12 @@ logger = getLogger("narrare")
 # one spelling for every router, so a change in one cannot drift from the other.
 DONE_FRAME: Final = "event: done\ndata: {}\n\n"
 
+# The event vocabulary a stream's frames speak, named on the response itself:
+# one version per frame shape, so a client can tell old and new events apart
+# before it reads the first frame.
+EVENTS_VERSION: Final = "1"
+EVENTS_HEADER: Final = "X-Narrare-Events"
+
 
 @contextmanager
 def attempt_budget(deadline: float) -> Generator[None]:
@@ -151,8 +157,14 @@ class FinalizingStreamingResponse(StreamingResponse):
         media_type: str,
         headers: Mapping[str, str],
     ) -> None:
-        """Keep the closable generator alongside Starlette's body iterator."""
-        super().__init__(events, media_type=media_type, headers=headers)
+        """Keep the closable generator alongside Starlette's body iterator.
+
+        The response names the event version its frames speak on every
+        stream, whatever headers the route adds.
+        """
+        super().__init__(
+            events, media_type=media_type, headers={**headers, EVENTS_HEADER: EVENTS_VERSION}
+        )
         self._events = events
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
