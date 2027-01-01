@@ -27,7 +27,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 // 1 s budget is tighter than that under load (see WorkspacePage.test.tsx).
 configure({ asyncUtilTimeout: 5000 });
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: {
@@ -39,13 +39,12 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply, strictReply } from "@shell/lib/test/api";
-import { settings } from "@shell/lib/test/fixtures";
+import { apiMock, expectReturned, reply, strictReply } from "@shell/lib/test/api";
+import { novelRow, settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
 import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
@@ -63,12 +62,6 @@ const shelfRoute = createRoute({
 });
 
 const api = apiMock();
-async function expectReturned(mock: Mock, index: number, status: number, answer?: object) {
-  expect(mock.mock.results[index]?.type).toBe("return");
-  const delivered = await (mock.mock.results[index]?.value as Promise<{ response: Response }>);
-  expect(delivered.response.status).toBe(status);
-  if (answer !== undefined) expect(delivered).toBe(answer);
-}
 
 // The disabled doors' caption, not a programme name (#979): the shelf's
 // captures are read as product pages, not as a build plan.
@@ -87,28 +80,6 @@ describe("the disabled-door note speaks to the reader", () => {
     }
   });
 });
-
-/** A novel row as the API answers it — the shelf's own facts. */
-function novelRow(overrides: Partial<Novel> & { id: string; title: string }): Novel {
-  return {
-    genre: null,
-    blurb: null,
-    author: null,
-    language: null,
-    chapter_count: 0,
-    word_count: 0,
-    created_at: "2026-11-01T10:00:00Z",
-    updated_at: "2026-11-10T10:00:00Z",
-    last_exported_at: null,
-    status: null,
-    series_title: null,
-    series_volume: null,
-    inherit_series_voice: true,
-    archived_at: null,
-    target_words: null,
-    ...overrides,
-  };
-}
 
 /** The four-book shelf the draft draws — real figures, never the mock's. */
 const HERO = novelRow({

@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { novel } from "./fixtures";
-import { reply, strictReply } from "./api";
+import { expectReturned, reply, returnedStatus, strictReply } from "./api";
 
 describe("reply", () => {
   it("builds a success answer for a path's own response", () => {
@@ -127,5 +127,59 @@ describe("strictReply", () => {
     expect(answer.response.status).toBe(409);
     expect(answer.error).toEqual(CONFLICT);
     expect(Object.keys(answer).sort()).toEqual(["error", "response"]);
+  });
+});
+
+describe("expectReturned", () => {
+  const answer = reply.get("/api/writing/novels", 200, [novel()]);
+
+  it("awaits Promise answers and reads sync ones, returning the answer", async () => {
+    const promised = vi.fn().mockResolvedValue(answer);
+    const sync = vi.fn().mockReturnValue(answer);
+    promised();
+    sync();
+    await expect(expectReturned(promised, 0, 200)).resolves.toBe(answer);
+    await expect(expectReturned(sync, 0, 200)).resolves.toBe(answer);
+    await expect(expectReturned(sync.mock.results, 0, 200)).resolves.toBe(answer);
+  });
+
+  it("fails on a missing index or a thrown call", async () => {
+    const thrown = vi.fn(() => {
+      throw new Error("boom");
+    });
+    expect(() => thrown()).toThrow("boom");
+    await expect(expectReturned(vi.fn(), 0, 200)).rejects.toThrow(/missing/);
+    await expect(expectReturned(thrown, 0, 200)).rejects.toThrow(/got throw/);
+  });
+
+  it("fails on a wrong status and checks answer identity only when named", async () => {
+    const mock = vi.fn().mockResolvedValue(answer);
+    const twin = reply.get("/api/writing/novels", 200, [novel()]);
+    mock();
+    await expect(expectReturned(mock, 0, 409)).rejects.toThrow(/409/);
+    await expect(expectReturned(mock, 0, 200, answer)).resolves.toBe(answer);
+    await expect(expectReturned(mock, 0, 200, twin)).rejects.toThrow(/Object\.is equality/);
+  });
+});
+
+describe("returnedStatus", () => {
+  it("returns the status of a Promise, sync answer or results array", async () => {
+    const answer = reply.post(DEMOTE, 409, CONFLICT);
+    const promised = vi.fn().mockResolvedValue(answer);
+    const sync = vi.fn().mockReturnValue(answer);
+    promised();
+    sync();
+    await expect(returnedStatus(promised)).resolves.toBe(409);
+    await expect(returnedStatus(sync, 0)).resolves.toBe(409);
+    await expect(returnedStatus(sync.mock.results, 0)).resolves.toBe(409);
+  });
+
+  it("fails on a missing index or a thrown call", async () => {
+    const thrown = vi.fn(() => {
+      throw new Error("boom");
+    });
+    expect(() => thrown()).toThrow("boom");
+    await expect(returnedStatus(vi.fn())).rejects.toThrow(/missing/);
+    await expect(returnedStatus(thrown)).rejects.toThrow(/got throw/);
   });
 });

@@ -29,6 +29,7 @@ import { applyLocale } from "@shell/lib/locale";
 import type { SaveStatus } from "@shell/lib/saveStatus";
 import { countWords } from "@shell/lib/words";
 import { catalogText, de, merged } from "@shell/lib/test/catalogs";
+import { deadSignalNovel as novelRow } from "@shell/lib/test/fixtures";
 
 import { EditorColumn } from "./EditorColumn";
 import type { Continuation, SceneEntry } from "./workspace";
@@ -76,29 +77,6 @@ function continuationOf(overrides: Partial<Continuation> = {}): Continuation {
     start: vi.fn(),
     dismiss: vi.fn(),
     retry: vi.fn(),
-    ...overrides,
-  };
-}
-
-function novelRow(overrides: Partial<Novel> = {}): Novel {
-  return {
-    id: "11111111-1111-1111-1111-111111111111",
-    title: "Dead Signal",
-    genre: "Science Fiction",
-    blurb: null,
-    author: "H. Calder",
-    language: null,
-    chapter_count: 2,
-    word_count: 1855,
-    created_at: "2026-11-01T10:00:00Z",
-    updated_at: "2026-11-14T10:00:00Z",
-    last_exported_at: null,
-    status: "draft",
-    series_title: null,
-    series_volume: null,
-    inherit_series_voice: true,
-    archived_at: null,
-    target_words: 85000,
     ...overrides,
   };
 }

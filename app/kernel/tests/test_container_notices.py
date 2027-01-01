@@ -30,7 +30,7 @@ CONTAINER_HEADING = "## The container image"
 # dist-info directory's version is derived from uv.lock so a version bump fails
 # here until THIRD-PARTY-NOTICES.md follows. Verified against the installed
 # dist-info directories: asyncpg-0.32.0.dist-info/licenses/LICENSE and
-# python_multipart-0.0.34.dist-info/licenses/LICENSE.txt.
+# python_multipart-0.0.37.dist-info/licenses/LICENSE.txt.
 APACHE_TEXT_PACKAGES = ("asyncpg", "python-multipart")
 APACHE_LICENSE_FILES = {
     "asyncpg": "licenses/LICENSE",

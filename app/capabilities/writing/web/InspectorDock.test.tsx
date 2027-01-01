@@ -55,6 +55,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { deadSignalNovel as novelRow } from "@shell/lib/test/fixtures";
 
 import { InspectorDock } from "./InspectorDock";
 import type { SceneEntry } from "./workspace";
@@ -83,29 +84,6 @@ describe("the dock status notes speak to the reader", () => {
     }
   });
 });
-
-function novelRow(overrides: Partial<Novel> = {}): Novel {
-  return {
-    id: "11111111-1111-1111-1111-111111111111",
-    title: "Dead Signal",
-    genre: "Science Fiction",
-    blurb: null,
-    author: "H. Calder",
-    language: null,
-    chapter_count: 2,
-    word_count: 1855,
-    created_at: "2026-11-01T10:00:00Z",
-    updated_at: "2026-11-14T10:00:00Z",
-    last_exported_at: null,
-    status: "draft",
-    series_title: null,
-    series_volume: null,
-    inherit_series_voice: true,
-    archived_at: null,
-    target_words: 85000,
-    ...overrides,
-  };
-}
 
 function findingRow(overrides: Partial<Finding> = {}): Finding {
   return {

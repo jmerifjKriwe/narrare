@@ -32,41 +32,19 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import type { Novel } from "@shell/lib/api/client";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
 import { apiMock, reply, strictReply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
-import { settings } from "@shell/lib/test/fixtures";
+import { novelRow, settings } from "@shell/lib/test/fixtures";
 import { PageTitleProvider, usePageTitle } from "@shell/lib/pageTitle";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { FOCUS } from "@shell/ui/card";
 import { TopBar } from "./TopBar";
 
 const api = apiMock();
-
-function novelRow(overrides: Partial<Novel> & { id: string; title: string }): Novel {
-  return {
-    genre: null,
-    blurb: null,
-    author: null,
-    language: null,
-    chapter_count: 0,
-    word_count: 0,
-    created_at: "2026-11-01T10:00:00Z",
-    updated_at: "2026-11-10T10:00:00Z",
-    last_exported_at: null,
-    status: null,
-    series_title: null,
-    series_volume: null,
-    inherit_series_voice: true,
-    archived_at: null,
-    target_words: null,
-    ...overrides,
-  };
-}
 
 const DEAD_SIGNAL = novelRow({
   id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",

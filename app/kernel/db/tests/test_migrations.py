@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -1824,6 +1825,7 @@ async def test_unversioned_database_is_stamped_at_the_baseline_revision(
     pending upgrade on a table-bearing database takes the restorable copy
     first.
     """
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     probe_id = "5ea50f00d000"
     probe_config = _probe_history(
@@ -2346,37 +2348,124 @@ async def test_two_version_rows_are_refused(url: str) -> None:
     assert head_revision() in message and "ffff" in message  # both rows, named
 
 
-async def _require_matching_pg_toolchain(database_url: str) -> None:
-    """Require pg_dump/pg_restore on PATH and at the server's major version."""
-    if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
-        pytest.fail("pg_dump/pg_restore missing from PATH — match the server major version")
-
-    # The toolchain must match the server's major version, not merely exist:
-    # a wrong-major pg_dump passes `which()` and dies only at runtime (#491).
-    import re
-
-    pg_dump_path = shutil.which("pg_dump")
-    assert pg_dump_path is not None
-    dump_version = (
-        await asyncio.to_thread(  # fixed argv, resolved path
-            subprocess.run,
-            [pg_dump_path, "--version"],
-            capture_output=True,
-            text=True,
-            check=True,
+def _pg_toolchain_refusal(
+    server_version: str,
+    tool_paths: dict[str, str | None],
+    version_outputs: dict[str, str],
+) -> str | None:
+    """Return the refusal for a missing or wrong-major pg toolchain, else None."""
+    server_major = server_version.split(".")[0]
+    missing = [name for name, path in tool_paths.items() if path is None]
+    if missing:
+        return (
+            f"{' and '.join(missing)} missing from PATH; server is {server_version} "
+            f"(major {server_major}) — install postgresql-client-{server_major} or "
+            "prepend its bin directory to PATH (CI uses /usr/lib/postgresql/19/bin)"
         )
-    ).stdout
+
+    mismatched: list[str] = []
+    for name, path in tool_paths.items():
+        version_output = version_outputs[name]
+        match = re.search(r"(\d+)", version_output)
+        if match is None or int(match.group(1)) != int(server_major):
+            mismatched.append(
+                f"{name} at {path}: {version_output or 'unparsable --version output'}"
+            )
+    if not mismatched:
+        return None
+    return (
+        "pg toolchain does not match server major: "
+        + "; ".join(mismatched)
+        + f"; server_version={server_version} (expected major {server_major}). "
+        f"Install postgresql-client-{server_major} or prepend its bin directory to PATH "
+        "(CI uses /usr/lib/postgresql/19/bin)"
+    )
+
+
+async def _require_matching_pg_toolchain(database_url: str) -> None:
+    """Require pg_dump and pg_restore on PATH at the server's major version.
+
+    Both tools must match the server's major version, not merely exist: a
+    wrong-major pg_dump passes `which()` and dies only at runtime (#491).
+    """
     engine = create_async_engine(database_url)
     try:
         async with engine.connect() as connection:
             server_version = str(await connection.scalar(text("SHOW server_version")))
     finally:
         await engine.dispose()
-    _match = re.search(r"(\d+)", dump_version)
-    assert _match is not None
-    assert int(_match.group(1)) == int(server_version.split(".")[0]), (
-        dump_version,
-        server_version,
+
+    paths = {name: shutil.which(name) for name in ("pg_dump", "pg_restore")}
+    versions: dict[str, str] = {}
+    if all(path is not None for path in paths.values()):
+        for name, path in paths.items():
+            assert path is not None
+            versions[name] = (
+                await asyncio.to_thread(  # fixed argv, resolved path
+                    subprocess.run,
+                    [path, "--version"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+            ).stdout.strip()
+    refusal = _pg_toolchain_refusal(server_version, paths, versions)
+    if refusal is not None:
+        pytest.fail(refusal)
+
+
+def test_wrong_major_toolchain_refusal_names_tools_versions_and_fix() -> None:
+    """A wrong-major toolchain refusal carries paths, versions, server major and fix."""
+    message = _pg_toolchain_refusal(
+        "19.1",
+        {
+            "pg_dump": "/usr/lib/postgresql/17/bin/pg_dump",
+            "pg_restore": "/usr/lib/postgresql/17/bin/pg_restore",
+        },
+        {
+            "pg_dump": "pg_dump (PostgreSQL) 17.10",
+            "pg_restore": "pg_restore (PostgreSQL) 17.10",
+        },
+    )
+    assert message is not None
+    assert "/usr/lib/postgresql/17/bin/pg_dump" in message
+    assert "/usr/lib/postgresql/17/bin/pg_restore" in message
+    assert "17.10" in message
+    assert "server_version=19.1" in message
+    assert "expected major 19" in message
+    assert "postgresql-client-19" in message
+    assert "/usr/lib/postgresql/19/bin" in message
+
+
+def test_missing_toolchain_refusal_names_server_major_and_fix() -> None:
+    """Missing tools fail with the server major and install hint, never a skip."""
+    message = _pg_toolchain_refusal(
+        "19.1",
+        {"pg_dump": None, "pg_restore": None},
+        {},
+    )
+    assert message is not None
+    assert "pg_dump and pg_restore missing from PATH" in message
+    assert "server is 19.1 (major 19)" in message
+    assert "postgresql-client-19" in message
+    assert "/usr/lib/postgresql/19/bin" in message
+
+
+def test_matching_toolchain_has_no_refusal() -> None:
+    """Tools at the server major pass the pure comparison."""
+    assert (
+        _pg_toolchain_refusal(
+            "19.1",
+            {
+                "pg_dump": "/usr/lib/postgresql/19/bin/pg_dump",
+                "pg_restore": "/usr/lib/postgresql/19/bin/pg_restore",
+            },
+            {
+                "pg_dump": "pg_dump (PostgreSQL) 19.1",
+                "pg_restore": "pg_restore (PostgreSQL) 19.1",
+            },
+        )
+        is None
     )
 
 
@@ -3322,6 +3411,7 @@ async def test_pending_revision_writes_a_dump(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run with pending revisions takes the restorable copy first (D5)."""
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     # Premise shift (product owner, 2026-10-31): a dump requires pending
     # revisions AND tables — a replay onto an empty database takes none
@@ -3343,6 +3433,7 @@ async def test_up_to_date_database_writes_no_dump(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The second run has nothing pending: no dump, no DDL, head to head (D5)."""
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     # The first run needs a dump to have something to not repeat: a
     # table-bearing pending database (the first-upgrade shape) — an empty
@@ -3499,6 +3590,7 @@ async def test_truncated_dump_is_refused_and_removed(
     (CodeRabbit round 3). The bytes are a real dump's, truncated to ~60 %
     with the header intact.
     """
+    await _require_matching_pg_toolchain(url)
     kept = tmp_path / "kept"
     dumps = tmp_path / "dumps"
     real = await dump_database(url, kept)
@@ -3539,6 +3631,7 @@ async def test_failed_acceptance_probe_leaves_no_dump(
     dies on the timeout must leave as little behind as a non-zero exit —
     no ``*.dump`` that was never proven restorable.
     """
+    await _require_matching_pg_toolchain(url)
     real_run = cast("Any", subprocess.run)
 
     def _probe_never_runs(command: list[str], *args: Any, **kwargs: Any) -> Any:
@@ -3634,6 +3727,7 @@ async def test_sink_close_failure_is_a_named_refusal(
     nothing to do with running the command, and must be named as the write
     that did not land.
     """
+    await _require_matching_pg_toolchain(url)
     real_open = Path.open
 
     class _CloseFails:
@@ -3735,6 +3829,7 @@ async def test_stdout_that_is_not_a_dump_is_refused(
 
 async def test_dump_retention_keeps_the_newest(url: str, tmp_path: Path) -> None:
     """The newest ``keep`` dumps remain; the dump just written is never its own victim."""
+    await _require_matching_pg_toolchain(url)
     dumps = [await dump_database(url, tmp_path) for _ in range(4)]
     # keep=3: the oldest is gone, the newest three remain.
     assert [path.name for path in await _listed(tmp_path)] == sorted(
@@ -3760,6 +3855,7 @@ async def test_dump_names_ignore_url_query_options(
     the retention group with dumps taken before the option was set. Reusing
     the first dump's bytes keeps the test off the network for the option URLs.
     """
+    await _require_matching_pg_toolchain(url)
     database = make_url(url).database
     assert database
     first = await dump_database(url, tmp_path)
@@ -3824,6 +3920,7 @@ async def test_dump_reads_never_block_the_event_loop(
     ``keep`` retention are asserted beside it: the read is offloaded, not
     dropped.
     """
+    await _require_matching_pg_toolchain(url)
     database = url.rsplit("/", 1)[-1]
     stale = tmp_path / f"{database}-20200101T000000000000.dump"
     stale.write_bytes(b"an older dump")
@@ -4114,6 +4211,7 @@ async def test_retention_counts_only_this_database(url: str, tmp_path: Path) -> 
     filename's prefix carries the database — retention filters to it before
     applying ``keep`` (CodeRabbit round 1, 2026-11-01).
     """
+    await _require_matching_pg_toolchain(url)
     database = url.rsplit("/", 1)[-1]
     ours = [tmp_path / f"{database}-20260101T00000000000{i}.dump" for i in range(3)]
     theirs = [tmp_path / f"other_stack-20260101T00000000000{i}.dump" for i in range(2)]
@@ -4220,6 +4318,7 @@ async def test_dump_name_encodes_database_into_one_safe_component(
     names stay byte-identical, and names that would otherwise conflate stay
     distinct (finding 36 / PR #1536).
     """
+    await _require_matching_pg_toolchain(url)
     seed = await dump_database(url, tmp_path / "seed")
     payload = tmp_path / "payload.bin"
     payload.write_bytes(seed.read_bytes())

@@ -207,18 +207,24 @@ async def repo_version_measures(database: str, scene_ids: dict[str, str]) -> dic
     engine = create_async_engine(testsupport.url_for(database))
     try: return await repo_version_measures_on_engine(engine, scene_ids)
     finally: await engine.dispose()
+def measure_loaded_versions(rows: Any, statements: list[str]) -> dict[str, Any]:
+    loaded = [row for row in rows if "text" not in sa_inspect(row).unloaded]
+    loaded_bytes = sum(len(row.__dict__["text"].encode()) for row in loaded)
+    return {"rows": len(rows), "repository_loaded_text_fields": len(loaded), "repository_loaded_text_bytes": loaded_bytes, "sql_selects_text_column": any("scene_versions.text" in s for s in statements), "repository_sql": statements}
+async def measure_version_read(engine: Any, read: Any) -> dict[str, Any]:
+    maker = async_sessionmaker(engine, expire_on_commit=False); statements: list[str] = []
+    def record(_c: Any, _cur: Any, stmt: str, *_a: Any) -> None: statements.append(stmt)
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        async with maker() as session: rows = await read(session)
+    finally: event.remove(engine.sync_engine, "before_cursor_execute", record)
+    return measure_loaded_versions(rows, statements)
 async def repo_version_measures_on_engine(engine: Any, scene_ids: dict[str, str]) -> dict[str, Any]:
-    maker = async_sessionmaker(engine, expire_on_commit=False); out: dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for key, scene_id in scene_ids.items():
-        statements: list[str] = []
-        def record(_c: Any, _cur: Any, stmt: str, *_a: Any, out: list[str] = statements) -> None: out.append(stmt)
-        event.listen(engine.sync_engine, "before_cursor_execute", record)
-        try:
-            async with maker() as session: rows = await SceneVersionRepository(session, LOCAL_USER_ID).list_for_scene(UUID(scene_id))
-        finally: event.remove(engine.sync_engine, "before_cursor_execute", record)
-        loaded = [row for row in rows if "text" not in sa_inspect(row).unloaded]
-        loaded_bytes = sum(len(row.__dict__["text"].encode()) for row in loaded)
-        out[key] = {"rows": len(rows), "repository_loaded_text_fields": len(loaded), "repository_loaded_text_bytes": loaded_bytes, "sql_selects_text_column": any("scene_versions.text" in s for s in statements), "repository_sql": statements}
+        async def read_list(session: Any, scene_id: str = scene_id) -> Any:
+            return await SceneVersionRepository(session, LOCAL_USER_ID).list_for_scene(UUID(scene_id))
+        out[key] = await measure_version_read(engine, read_list)
     return out
 def open_workspace(page: Page, book: dict[str, Any], capture: Capture, flow: str = "") -> None:
     capture.start()

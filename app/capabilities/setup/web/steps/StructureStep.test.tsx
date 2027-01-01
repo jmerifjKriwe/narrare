@@ -40,6 +40,8 @@ import { routes } from "../routes";
 
 const api = apiMock();
 
+let expectedLocale: "de" | "en" = "en";
+
 function scriptApi() {
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
@@ -50,14 +52,10 @@ function scriptApi() {
     }
     throw new Error(`unexpected request: ${path}`);
   });
-  const refusedDe = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
-    body: { locale: "de" },
-  });
-  const refusedEn = strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
-    body: { locale: "en" },
-  });
-  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string } }) =>
-    init?.body?.locale === "de" ? refusedDe(path, init) : refusedEn(path, init),
+  api.PATCH.mockImplementation((path: string, init?: unknown) =>
+    strictReply(reply.patch("/api/settings", 409, { detail: "setup required" }), {
+      body: { locale: expectedLocale },
+    })(path, init),
   );
 }
 
@@ -93,6 +91,7 @@ function address(router: ReturnType<typeof renderStructure>): Record<string, unk
 }
 
 beforeEach(() => {
+  expectedLocale = "en";
   scriptApi();
   localStorage.clear();
   // The German visitor: the mirror is the pre-setup record, the row holds
@@ -305,6 +304,7 @@ describe("the structure step — the basis banner and the honest status", () => 
 
   it("reads the English display title in English and the archive title in German", async () => {
     storePreSetupLocale("en");
+    expectedLocale = "de";
     renderStructure("/setup/structure?demo=im-stillen-wald");
     await screen.findByRole("heading", {
       level: 2,

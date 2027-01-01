@@ -22,7 +22,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -31,7 +31,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Entity, Novel, SeriesDetail } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { apiMock, reply, strictReply, type ExpectedCall } from "@shell/lib/test/api";
+import { apiMock, reply, returnedStatus, strictReply, type ExpectedCall } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { SeriesCanvasPage } from "./SeriesCanvasPage";
@@ -55,12 +55,6 @@ function settleWrite<T extends object>(
   const expected = expectedWrites[method].shift();
   if (expected === undefined) throw new Error(`unexpected ${method}: ${path}`);
   return strictReply(answer, expected)(path, init);
-}
-
-async function returnedStatus(mock: Mock, index = 0): Promise<number> {
-  const result = mock.mock.results[index];
-  expect(result?.type).toBe("return");
-  return ((await result!.value) as { response: Response }).response.status;
 }
 
 function freshDetail(): SeriesDetail {

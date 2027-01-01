@@ -1021,16 +1021,17 @@ it("a superseded write's refetch does not bring the superseded language back", a
   const strictEn = strictReply(reply.patch("/api/settings", 200, settings({ locale: "en", theme: null })), {
     body: { locale: "en" },
   });
-  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
-    const wanted = init?.body?.locale ?? null;
-    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
+  let calls = 0;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const first = calls++ === 0;
+    const answer = (first ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 200>>>(
       (resolve) => {
         const settle = () => {
-          row = wanted;
+          row = first ? "fr" : "en";
           resolve(answer);
         };
-        if (wanted === "fr") releaseFr = settle;
+        if (first) releaseFr = settle;
         else releaseEn = settle;
       },
     );
@@ -1098,12 +1099,13 @@ it("two failed writes leave the page on the state before the first click", async
     reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
     { body: { locale: "en" } },
   );
-  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
-    const wanted = init?.body?.locale ?? null;
-    const answer = (wanted === "fr" ? strictFr : strictEn)(path, init);
+  let calls = 0;
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const first = calls++ === 0;
+    const answer = (first ? strictFr : strictEn)(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
       const settle = () => resolve(answer);
-      if (wanted === "fr") releaseFr = settle;
+      if (first) releaseFr = settle;
       else releaseDe = settle;
     });
   });
@@ -1152,17 +1154,12 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
     throw new Error(`unexpected request: ${path}`);
   });
   let releaseWrite!: () => void;
-  const strictFr = strictReply(
-    reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
-    { body: { locale: "fr" } },
-  );
   const strictDe = strictReply(
     reply.patch("/api/settings", 422, { detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }] }),
     { body: { locale: "de" } },
   );
-  api.PATCH.mockImplementation((path: string, init?: { body?: { locale?: string | null } }) => {
-    const wanted = init?.body?.locale ?? null;
-    const answer = (wanted === "fr" ? strictFr : strictDe)(path, init);
+  api.PATCH.mockImplementation((path: string, init?: unknown) => {
+    const answer = strictDe(path, init);
     return new Promise<ReturnType<typeof reply.patch<"/api/settings", 422>>>((resolve) => {
       releaseWrite = () => resolve(answer);
     });
