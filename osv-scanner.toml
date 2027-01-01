@@ -26,7 +26,7 @@
 #
 # Removal trigger: delete the entry below (and the nightly
 # --ignore-vuln CVE-2026-137940 flag) once pillow > 13.0.0 is locked.
-# Tracked by the follow-up enhancement issue and Scorecard alert #24.
+# Follow-up bump and removal (this entry plus the nightly flag): issue #1704.
 
 [[IgnoredVulns]]
 id = "GHSA-rr9w-vmjp-9cg9"
