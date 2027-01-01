@@ -164,7 +164,7 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
     assert "needs.changes.outputs.release_pr != 'true'" in str(ci_jobs["video-check"]["if"])
 
     # The review workflow owns the approval-triggered artefact gates.
-    assert release["on"]["pull_request_review"]["types"] == ["submitted"]
+    assert release["on"]["pull_request_review"]["types"] == ["submitted", "dismissed"]
     assert "pull_request" in release["on"]
     version_guard = str(release_jobs["version-bump"]["if"])
     assert "github.event_name == 'pull_request'" in version_guard
@@ -181,6 +181,16 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
     assert changes_job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert changes_job["outputs"]["approved"] == "${{ steps.approval.outputs.approved }}"
     assert changes_job["outputs"]["head_sha"] == "${{ steps.approval.outputs.head_sha }}"
+
+    approval_step = _step(changes_job, "Bind the approval to the current head")
+    assert (
+        approval_step["env"]["REVIEW_ASSOCIATION"]
+        == "${{ github.event.review.author_association }}"
+    )
+    run = str(approval_step["run"])
+    assert run.index('[ "$REVIEW_STATE" != approved ]') < run.index(
+        '[ "$REVIEW_ASSOCIATION" != OWNER ]'
+    )
 
     # Both workflows take the release-PR verdict from the same composite.
     for workflow in (ci, release):
@@ -371,8 +381,20 @@ def test_the_release_pr_action_classifies_the_release_branch(tmp_path: Path) -> 
     assert "non-release diff" in completed.stdout + completed.stderr
 
 
-def _review(login: str, state: str, commit: str = HEAD_SHA, ident: int = 1) -> dict[str, Any]:
-    return {"user": {"login": login}, "state": state, "commit_id": commit, "id": ident}
+def _review(
+    login: str,
+    state: str,
+    commit: str = HEAD_SHA,
+    ident: int = 1,
+    association: str = "OWNER",
+) -> dict[str, Any]:
+    return {
+        "user": {"login": login},
+        "state": state,
+        "commit_id": commit,
+        "id": ident,
+        "author_association": association,
+    }
 
 
 def _gh_step(
@@ -434,6 +456,7 @@ def _run_approval(
     commit: str = HEAD_SHA,
     head: str = HEAD_SHA,
     status: int = 0,
+    association: str = "OWNER",
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     step = _step(
         _load_yaml(RELEASE_GATES)["jobs"]["changes"], "Bind the approval to the current head"
@@ -443,6 +466,7 @@ def _run_approval(
         "EVENT": "pull_request_review",
         "REVIEW_STATE": state,
         "REVIEW_COMMIT": commit,
+        "REVIEW_ASSOCIATION": association,
     }
     return _gh_step(tmp_path, str(step["run"]), head=head, status=status, extra=extra)
 
@@ -453,6 +477,8 @@ def test_approval_binds_the_review_commit_to_the_current_head(tmp_path: Path) ->
         ("comment", {"state": "commented"}, "false", ""),
         ("older-commit", {"commit": HEAD_SHA, "head": NEXT_HEAD_SHA}, "false", NEXT_HEAD_SHA),
         ("read-error", {"status": 1}, "false", ""),
+        ("dismissed", {"state": "dismissed"}, "false", ""),
+        ("non-owner", {"association": "CONTRIBUTOR"}, "false", ""),
     ]
     for name, overrides, approved, head in cases:
         completed, outputs = _run_approval(tmp_path / name, **overrides)
@@ -498,6 +524,22 @@ def test_release_gates_aggregator_judges_the_current_head(tmp_path: Path) -> Non
     assert ordinary.returncode == 0, ordinary.stdout + ordinary.stderr
     positive = _run_aggregator(tmp_path / "positive")
     assert positive.returncode == 0, positive.stdout + positive.stderr
+    after_comment = _run_aggregator(
+        tmp_path / "comment-after-approval",
+        REVIEWS=[_review("alice", "APPROVED"), _review("alice", "COMMENTED", ident=2)],
+    )
+    assert after_comment.returncode == 0, after_comment.stdout + after_comment.stderr
+    dismissed_ordinary = _run_aggregator(
+        tmp_path / "dismissed-ordinary",
+        RELEASE_PR="false",
+        EVENT="pull_request_review",
+        REVIEW_STATE="dismissed",
+        APPROVED="",
+        APPROVED_HEAD="",
+        CONTAINER="skipped",
+        CONTAINER_GATES="skipped",
+    )
+    assert dismissed_ordinary.returncode == 0, dismissed_ordinary.stdout + dismissed_ordinary.stderr
 
     red_cases: list[tuple[str, dict[str, Any]]] = [
         (
@@ -544,6 +586,30 @@ def test_release_gates_aggregator_judges_the_current_head(tmp_path: Path) -> Non
         ("api-read-error", {"API_STATUS": 1}),
         ("changes-failed", {"CHANGES": "failure"}),
         ("release-pr-empty", {"RELEASE_PR": ""}),
+        (
+            "non-owner-approval",
+            {"REVIEWS": [_review("stranger", "APPROVED", association="NONE")]},
+        ),
+        (
+            "review-without-association",
+            {
+                "REVIEWS": [
+                    {
+                        "user": {"login": "alice"},
+                        "state": "APPROVED",
+                        "commit_id": HEAD_SHA,
+                        "id": 1,
+                    }
+                ]
+            },
+        ),
+        (
+            "dismissed-despite-standing-approval",
+            {
+                "REVIEW_STATE": "dismissed",
+                "REVIEWS": [_review("bob", "APPROVED")],
+            },
+        ),
     ]
     for name, overrides in red_cases:
         completed = _run_aggregator(tmp_path / name, **overrides)
@@ -590,11 +656,17 @@ def test_release_gates_checks_out_the_approved_head_and_keeps_comments_apart() -
     assert gates["with"]["checkout-ref"] == "${{ needs.changes.outputs.head_sha }}"
 
     # Concurrency is a static assertion on the grouping expression: an approval
-    # run and a comment run never share a group, while two approvals do.
+    # run and a comment run never share a group, while two approvals do. Only a
+    # `pull_request` run or a newer approval cancels a run: the `always()`
+    # aggregator of a cancelled comment run reports red on the very head it can
+    # no longer judge.
     group = str(workflow["concurrency"]["group"])
     assert "-approved" in group and "'-review'" in group
     assert "github.event.review.state == 'approved'" in group
-    assert workflow["concurrency"]["cancel-in-progress"] == "true"
+    assert workflow["concurrency"]["cancel-in-progress"] == (
+        "${{ github.event_name != 'pull_request_review'"
+        " || github.event.review.state == 'approved' }}"
+    )
 
 
 def test_publish_owns_the_container_gates_and_publishes_the_draft_last() -> None:
