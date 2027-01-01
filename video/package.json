@@ -10,20 +10,20 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/media": "4.0.548",
+    "@remotion/media": "4.0.551",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.548"
+    "remotion": "4.0.551"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
-    "@remotion/cli": "4.0.548",
-    "@remotion/fonts": "4.0.548",
-    "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@biomejs/biome": "2.6.12",
+    "@remotion/cli": "4.0.551",
+    "@remotion/fonts": "4.0.551",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "5.1.1",
-    "typescript": "7.0.2",
-    "vitest": "5.1.1"
+    "@vitest/coverage-v8": "5.1.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }
