@@ -11,7 +11,10 @@ from typing import cast
 import httpx
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from sqlalchemy import text
 
+from app.kernel.db import testsupport
+from app.kernel.db.testsupport import DestructiveTestDatabaseRefused
 from scripts import demo_video_cli
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.shutdown import DEFAULT_SHUTDOWN_TIMEOUT
@@ -483,6 +486,109 @@ def test_isolated_database_drops_after_a_failed_capture(
         raise RuntimeError("capture failed")
 
     assert dropped == ["run-database"]
+
+
+def test_isolated_database_does_not_mask_primary_error_for_unregistered_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mint(_prefix: str) -> str:
+        return "never_registered_0000000000000000"
+
+    monkeypatch.setattr(demo_video_cli, "test_database", mint)
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", lambda: None)
+    primary = RuntimeError("capture failed before ownership")
+
+    with (
+        pytest.raises(RuntimeError, match="capture failed before ownership") as error,
+        demo_video_cli.isolated_database(),
+    ):
+        raise primary
+
+    assert error.value is primary
+
+
+def test_isolated_database_preserves_primary_error_and_reports_active_cleanup_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def mint(_prefix: str) -> str:
+        return "active-run-database"
+
+    def active(_name: str) -> bool:
+        return True
+
+    monkeypatch.setattr(demo_video_cli, "test_database", mint)
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", lambda: None)
+    monkeypatch.setattr(demo_video_cli, "is_run_database", active, raising=False)
+
+    def fail_drop(_name: str) -> None:
+        raise DestructiveTestDatabaseRefused("marker changed on active database")
+
+    monkeypatch.setattr(demo_video_cli, "drop_database", fail_drop)
+    primary = RuntimeError("capture failed after ownership")
+
+    with (
+        pytest.raises(RuntimeError, match="capture failed after ownership") as error,
+        demo_video_cli.isolated_database(),
+    ):
+        raise primary
+
+    assert error.value is primary
+    notes = getattr(error.value, "__notes__", [])
+    assert any("cleanup failed" in note and "marker changed" in note for note in notes), notes
+    assert "marker changed on active database" in capsys.readouterr().err
+
+
+def test_isolated_database_surfaces_active_cleanup_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mint(_prefix: str) -> str:
+        return "active-run-database"
+
+    def active(_name: str) -> bool:
+        return True
+
+    monkeypatch.setattr(demo_video_cli, "test_database", mint)
+    monkeypatch.setattr(demo_video_cli, "stop_shared_web", lambda: None)
+    monkeypatch.setattr(demo_video_cli, "is_run_database", active, raising=False)
+
+    def fail_drop(_name: str) -> None:
+        raise DestructiveTestDatabaseRefused("active cleanup was refused")
+
+    monkeypatch.setattr(demo_video_cli, "drop_database", fail_drop)
+
+    with (
+        pytest.raises(DestructiveTestDatabaseRefused, match="active cleanup was refused"),
+        demo_video_cli.isolated_database(),
+    ):
+        pass
+
+
+async def test_isolated_database_preserves_primary_error_after_failed_ensure() -> None:
+    database = testsupport.test_database(demo_video_cli.DATABASE_PREFIX)
+    async with testsupport.admin_name_lock(database) as connection:
+        await connection.execute(text(f'CREATE DATABASE "{database}"'))
+        oid = await connection.scalar(
+            text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": database}
+        )
+        assert oid is not None
+        observed_oid = int(oid)
+    try:
+        with (
+            pytest.raises(
+                DestructiveTestDatabaseRefused, match="refused existing database"
+            ) as error,
+            demo_video_cli.isolated_database() as name,
+        ):
+            assert name == database
+            testsupport.ensure_database(database)
+        assert "not minted" not in str(error.value)
+    finally:
+        async with testsupport.admin_name_lock(database) as connection:
+            current = await connection.scalar(
+                text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": database}
+            )
+            if current is not None and int(current) == observed_oid:
+                await connection.execute(text(f'DROP DATABASE IF EXISTS "{database}"'))
 
 
 def test_capture_cleanup_stops_only_the_owned_stack_and_database_once(

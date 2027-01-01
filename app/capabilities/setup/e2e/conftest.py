@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.capabilities.setup.e2e.helpers import DATABASE
+from app.kernel.db.testsupport import require_unattached
 from app.kernel.testing.catalog import TEST_CATALOG
 from app.kernel.testing.fixtures import session_model_dir, staged_catalog_vendor
 from app.kernel.testing.stack import ATTACH, acquire_stack
@@ -52,6 +53,7 @@ def stack() -> Iterator[Stack]:
 @pytest.fixture(autouse=True)
 def fresh_instance(stack: Stack) -> None:
     """Every test starts on a database nobody has set up yet."""
+    require_unattached("the setup E2E fresh_instance")
     stack.reset_database()
 
 

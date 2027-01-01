@@ -25,7 +25,8 @@ from secrets import token_hex
 
 import pytest
 
-from app.kernel.db import testsupport
+from app.kernel.db import refusals, testsupport
+from app.kernel.db.refusals import DestructiveTestDatabaseRefused
 from app.kernel.db.testsupport import SERVER
 
 LEGACY = "narrare_v2_test"
@@ -86,6 +87,33 @@ async def _marker(name: str) -> str | None:
         await engine.dispose()
 
 
+async def _create_database(name: str) -> int:
+    """Create a database directly, returning the OID observed at creation."""
+    async with testsupport.admin_name_lock(name) as connection:
+        await connection.execute(testsupport.text(f'CREATE DATABASE "{name}"'))
+        oid = await connection.scalar(
+            testsupport.text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
+        )
+        assert oid is not None
+        return int(oid)
+
+
+async def _drop_raw_database(name: str, expected_oid: int) -> bool:
+    """Drop a raw fixture database only if it is still the observed object."""
+    async with testsupport.admin_name_lock(name) as connection:
+        oid = await connection.scalar(
+            testsupport.text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
+        )
+        if oid is None or int(oid) != expected_oid:
+            return False
+        await connection.execute(testsupport.text(f'DROP DATABASE IF EXISTS "{name}"'))
+        return True
+
+
+def _isolated_prefix(stem: str = LEGACY) -> str:
+    return f"{stem}_{token_hex(4)}"
+
+
 async def _mark(name: str, *, host: str, boot: str, pid: int) -> None:
     """Write the owner marker a run writes onto its own database."""
     engine = testsupport.create_async_engine(f"{SERVER}/postgres", isolation_level="AUTOCOMMIT")
@@ -132,7 +160,8 @@ def test_ensure_database_marks_this_run_exactly_and_a_sweep_keeps_it() -> None:
     what this process would have written. The sweep keeps the same database:
     it is this run's and its owner is alive.
     """
-    name = testsupport.test_database(prefix="narrare_v2_alpha")
+    prefix = _isolated_prefix("narrare_v2_alpha")
+    name = testsupport.test_database(prefix=prefix)
     testsupport.ensure_database(name)
     try:
         assert (
@@ -140,7 +169,7 @@ def test_ensure_database_marks_this_run_exactly_and_a_sweep_keeps_it() -> None:
             == f"narrare-run host={socket.gethostname()} boot={_boot_id()} pid={getpid()}"
         )
 
-        testsupport.sweep("narrare_v2_alpha")
+        testsupport.sweep(prefix)
 
         assert run(_exists(name)) is True
     finally:
@@ -155,19 +184,20 @@ def test_the_sweep_keeps_a_live_owner_on_this_host_and_boot() -> None:
     the dead-owner case cannot tell a live pid from a dead one.
     """
     child = subprocess.Popen(["/bin/sleep", "60"])
-    live = f"{LEGACY}_{_tree()}aaaa0003"
-    testsupport.ensure_database(live)
+    prefix = _isolated_prefix()
+    live = f"{prefix}_{token_hex(8)}"
+    oid = run(_create_database(live))
     try:
         run(_mark(live, host=socket.gethostname(), boot=_boot_id(), pid=child.pid))
         assert run(_exists(live)) is True
 
-        testsupport.sweep()
+        testsupport.sweep(prefix)
 
         assert run(_exists(live)) is True
     finally:
         child.kill()
         child.wait()
-        testsupport.drop_database(live)
+        run(_drop_raw_database(live, oid))
 
 
 def test_a_second_process_names_a_database_of_its_own() -> None:
@@ -213,35 +243,37 @@ def test_the_sweep_drops_a_dead_owners_database_and_keeps_another_hosts() -> Non
     dead.wait()
     this_host = socket.gethostname()
     boot = _boot_id()
-    litter = f"{LEGACY}_{_tree()}aaaa0000"
-    theirs = f"{LEGACY}_{_tree()}aabb0001"
-    testsupport.ensure_database(litter)
-    testsupport.ensure_database(theirs)
+    prefix = _isolated_prefix()
+    litter = f"{prefix}_{token_hex(8)}"
+    theirs = f"{prefix}_{token_hex(8)}"
+    litter_oid = run(_create_database(litter))
+    theirs_oid = run(_create_database(theirs))
     try:
         run(_mark(litter, host=this_host, boot=boot, pid=dead.pid))
         run(_mark(theirs, host="other-host.example", boot=boot, pid=dead.pid))
         assert run(_exists(litter)) is True
         assert run(_exists(theirs)) is True
 
-        testsupport.sweep()
+        testsupport.sweep(prefix)
 
         assert _gone(litter) is True
         assert run(_exists(theirs)) is True
     finally:
-        testsupport.drop_database(litter)
-        testsupport.drop_database(theirs)
+        run(_drop_raw_database(litter, litter_oid))
+        run(_drop_raw_database(theirs, theirs_oid))
 
 
 def test_the_sweep_leaves_a_shape_matching_database_without_a_marker_alone() -> None:
     """A hand-made database in the namespace is not this run's to drop."""
-    handmade = f"{LEGACY}_{_tree()}aaaa0002"
-    testsupport.ensure_database(handmade)
+    prefix = _isolated_prefix()
+    handmade = f"{prefix}_{token_hex(8)}"
+    oid = run(_create_database(handmade))
     try:
-        testsupport.sweep()
+        testsupport.sweep(prefix)
 
         assert run(_exists(handmade)) is True
     finally:
-        testsupport.drop_database(handmade)
+        run(_drop_raw_database(handmade, oid))
 
 
 def test_the_sweep_leaves_the_legacy_name_and_an_unshaped_probe_alone() -> None:
@@ -254,23 +286,21 @@ def test_the_sweep_leaves_the_legacy_name_and_an_unshaped_probe_alone() -> None:
     shaped litter must still leave it: if the shape check were gone, the
     marker alone would hand it over.
     """
-    had_legacy = run(_exists(LEGACY))
     dead = subprocess.Popen(["/bin/sleep", "60"])
     dead.kill()
     dead.wait()
-    probe = f"{LEGACY}_probe_{token_hex(4)}"
-    testsupport.ensure_database(probe)
+    prefix = _isolated_prefix()
+    probe = f"{prefix}_probe_{token_hex(4)}"
+    oid = run(_create_database(probe))
     try:
         run(_mark(probe, host=socket.gethostname(), boot=_boot_id(), pid=dead.pid))
         assert run(_exists(probe)) is True
 
-        testsupport.sweep()
+        testsupport.sweep(prefix)
 
-        if had_legacy:
-            assert run(_exists(LEGACY)) is True
         assert run(_exists(probe)) is True
     finally:
-        testsupport.drop_database(probe)
+        run(_drop_raw_database(probe, oid))
 
 
 async def test_the_sync_helpers_run_inside_a_running_loop() -> None:
@@ -285,12 +315,13 @@ async def test_the_sync_helpers_run_inside_a_running_loop() -> None:
     call for the prefix also drives ``sweep`` from inside the loop.
     """
     name: str | None = None
+    prefix = _isolated_prefix("narrare_v2_loopcheck")
     try:
-        name = testsupport.test_database("narrare_v2_loopcheck")
+        name = testsupport.test_database(prefix)
         testsupport.ensure_database(name)
         assert await _exists(name) is True
 
-        testsupport.sweep("narrare_v2_loopcheck")
+        testsupport.sweep(prefix)
 
         assert await _exists(name) is True
 
@@ -309,7 +340,7 @@ async def test_drop_run_databases_inside_a_running_loop_drops_without_raising() 
     dropping every name the process recorded mid-suite would take the
     suite's own database with it.
     """
-    name = testsupport.test_database("narrare_v2_loopdrop")
+    name = testsupport.test_database(_isolated_prefix("narrare_v2_loopdrop"))
     testsupport.ensure_database(name)
     recorded = list(testsupport._RUN_DATABASES)  # pyright: ignore[reportPrivateUsage]
     try:
@@ -460,3 +491,26 @@ def test_a_reload_keeps_this_runs_names() -> None:
     # The sessionfinish drop reads this list: a reset here strands the run's
     # database on the server for the next run's sweep to reclaim.
     assert before in testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]  the drop list is the unit under test
+
+
+def test_a_reload_keeps_the_refusal_class_identity() -> None:
+    """Cached refusal imports still match after a configuration reload."""
+    refusal = testsupport.DestructiveTestDatabaseRefused
+    direct = DestructiveTestDatabaseRefused
+    carried = environ.get("NARRE_TEST_DATABASE_URL")
+    try:
+        environ["NARRE_TEST_DATABASE_URL"] = OVERRIDE
+        module = reload(testsupport)
+    finally:
+        _restore(carried)
+
+    assert module.DestructiveTestDatabaseRefused is refusal
+    assert testsupport.DestructiveTestDatabaseRefused is refusal
+    assert refusal is refusals.DestructiveTestDatabaseRefused
+    # The real scenario: a function freshly loaded by the reload raises the
+    # one class, and both cached import shapes catch it — the module
+    # attribute held before the reload and the direct from-import.
+    with pytest.raises(refusal):
+        module.require_owned_name("narrare_v2_unowned_reload_probe", "reload probe")
+    with pytest.raises(direct):
+        testsupport.require_owned_name("narrare_v2_unowned_reload_probe", "reload probe")

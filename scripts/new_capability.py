@@ -10,6 +10,7 @@ conftest files are what this writes; the code is yours.
 
 import json
 import sys
+from hashlib import blake2s
 from pathlib import Path
 
 from scripts.generate_capabilities import locales
@@ -25,9 +26,9 @@ import os
 from asyncio import run
 
 import pytest
-from sqlalchemy import text
 
 from app.kernel.db.testsupport import test_database, url_for
+from app.kernel.testing.db_fixtures import reset_tables
 
 DATABASE = test_database()
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
@@ -42,11 +43,7 @@ def schema() -> None:
 
 @pytest.fixture(autouse=True)
 async def empty_tables() -> None:
-    from app.kernel.db.session import Session
-
-    async with Session() as session:
-        await session.execute(text("TRUNCATE users CASCADE"))
-        await session.commit()
+    await reset_tables()
 '''
 
 E2E_FIXTURE = '''"""Full stack for the {name} E2E: own database, real API, real web app.
@@ -58,12 +55,15 @@ same ports.
 from collections.abc import Iterator  # noqa: TC003
 
 import pytest
+from app.kernel.db.testsupport import test_database
 from app.kernel.testing.stack import run_stack
+
+DATABASE = test_database("{database_prefix}")
 
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[None]:
-    with run_stack(database="narrare_v2_{name}_e2e", seed_user=True):
+    with run_stack(database=DATABASE, seed_user=True):
         yield
 '''
 
@@ -76,6 +76,22 @@ path: /{name}
 needs: []
 nav: false
 """
+
+
+_MAX_PREFIX_BYTES = 46
+"""test_database adds an underscore and 16 hex characters (63-byte limit)."""
+
+
+def _e2e_database_prefix(name: str) -> str:
+    """The E2E database prefix, unchanged while it fits, bounded by a hash after."""
+    full = f"narrare_v2_{name}_e2e"
+    if len(full.encode("utf-8")) <= _MAX_PREFIX_BYTES:
+        return full
+    digest = blake2s(name.encode("utf-8"), digest_size=6).hexdigest()
+    stem = name
+    while stem and len(f"narrare_v2_{stem}_{digest}_e2e".encode()) > _MAX_PREFIX_BYTES:
+        stem = stem[:-1]
+    return f"narrare_v2_{stem}_{digest}_e2e"
 
 
 def main() -> None:
@@ -102,7 +118,10 @@ def main() -> None:
     (root / "tests" / "conftest.py").write_text(
         INTEGRATION_FIXTURE.format(name=name), encoding="utf-8"
     )
-    (root / "e2e" / "conftest.py").write_text(E2E_FIXTURE.format(name=name), encoding="utf-8")
+    (root / "e2e" / "conftest.py").write_text(
+        E2E_FIXTURE.format(name=name, database_prefix=_e2e_database_prefix(name)),
+        encoding="utf-8",
+    )
     # Every catalog the generator discovers must carry the capability's title:
     # the scaffold writes one file per language the registry declares — with the
     # English label as the placeholder, so the first `just generate` is green

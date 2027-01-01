@@ -10,9 +10,11 @@ from typing import cast
 from unittest.mock import Mock
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from app.capabilities.writing.e2e import conftest
 from app.kernel.db import testsupport
+from app.kernel.db.testsupport import DestructiveTestDatabaseRefused
 from app.kernel.testing import db_rows
 from app.kernel.testing import fixtures as fixtures_support
 from app.kernel.testing import stack as stack_support
@@ -191,15 +193,21 @@ def test_writing_propagates_a_non_lock_reset_error_without_stopping_the_api(
     assert events == []
 
 
-def test_writing_keeps_the_attached_fixture_path(
+def test_writing_refuses_the_attached_fixture_path(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run, owned, events = writing_reset
     owned.api = None
     monkeypatch.setattr(stack_support, "ATTACH", True)
-    assert run("installed") is owned
-    assert events == ["legacy reset", "setup", "delete"]
+    monkeypatch.setattr(
+        testsupport,
+        "_ATTACH",
+        make_url("postgresql+asyncpg://sentinel:sentinel@sentinel.invalid:1/sentinel"),
+    )
+    with pytest.raises(DestructiveTestDatabaseRefused):
+        run("uninstalled")
+    assert events == []
 
 
 def test_writing_does_not_reset_if_the_api_group_survives(

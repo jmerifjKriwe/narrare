@@ -72,7 +72,7 @@ if TYPE_CHECKING:
     from alembic.config import Config
     from sqlalchemy import Table
     from sqlalchemy.engine import Connection
-    from sqlalchemy.ext.asyncio import AsyncConnection
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 
 @pytest.fixture(autouse=True)
@@ -2544,35 +2544,35 @@ async def test_dump_and_restore_round_trip(url: str, tmp_path: Path) -> None:
     # test, so they run where no loop is already running.
     scratch = await asyncio.to_thread(testsupport.test_database, "narrare_v2_migrations_roundtrip")
     await asyncio.to_thread(testsupport.ensure_database, scratch)
-    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
+    primary_error: BaseException | None = None
     try:
-        try:
-            # The toolchain under test, fixed argv.
-            restore = await asyncio.to_thread(
-                subprocess.run,
-                ["pg_restore", "--no-owner", "--dbname", f"{server_sync}/{scratch}", str(dump)],
-                capture_output=True,
-                check=False,
-                env={**environ, "PGPASSWORD": parsed_url.password or ""},
-            )
-            assert restore.returncode == 0, restore.stderr.decode(errors="replace")
+        # The toolchain under test, fixed argv.
+        restore = await asyncio.to_thread(
+            subprocess.run,
+            ["pg_restore", "--no-owner", "--dbname", f"{server_sync}/{scratch}", str(dump)],
+            capture_output=True,
+            check=False,
+            env={**environ, "PGPASSWORD": parsed_url.password or ""},
+        )
+        assert restore.returncode == 0, restore.stderr.decode(errors="replace")
 
-            engine = create_async_engine(f"{server}/{scratch}")
-            try:
-                async with engine.connect() as connection:
-                    restored: str | None = await connection.scalar(
-                        text("SELECT title FROM novels WHERE id = :id"), {"id": novel_id}
-                    )
-                    assert restored == title
-            finally:
-                await engine.dispose()
+        engine = create_async_engine(f"{server}/{scratch}")
+        try:
+            async with engine.connect() as connection:
+                restored: str | None = await connection.scalar(
+                    text("SELECT title FROM novels WHERE id = :id"), {"id": novel_id}
+                )
+                assert restored == title
         finally:
-            # Whatever went wrong above, the scratch database does not outlive
-            # the test.
-            async with admin.connect() as connection:
-                await connection.execute(text(f"DROP DATABASE IF EXISTS {scratch} WITH (FORCE)"))
+            await engine.dispose()
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
-        await admin.dispose()
+        # Whatever went wrong above, the scratch database does not outlive the
+        # test; drop through the guarded owner primitive and keep the primary
+        # error visible if cleanup also fails.
+        _finish_cleanup(await _cleanup_run_databases([scratch]), primary_error)
 
 
 REFERENCE_PREVIOUS = "ff57b3d53f67"
@@ -2675,6 +2675,92 @@ def _run_verify_restore(
 async def _fresh_database(name: str) -> None:
     await asyncio.to_thread(testsupport.drop_database, name)
     await asyncio.to_thread(testsupport.ensure_database, name)
+
+
+async def _cleanup_run_databases(names: list[str]) -> list[Exception]:
+    """Drop active run databases, skipping names no longer actively registered."""
+    cleanup_errors: list[Exception] = []
+    for name in names:
+        if not testsupport.is_run_database(name):
+            continue
+        try:
+            await asyncio.to_thread(testsupport.drop_database, name)
+        except Exception as error:
+            cleanup_errors.append(error)
+    return cleanup_errors
+
+
+def _finish_cleanup(cleanup_errors: list[Exception], primary_error: BaseException | None) -> None:
+    """Keep a primary failure visible and still surface every cleanup failure."""
+    if not cleanup_errors:
+        return
+    if primary_error is not None:
+        for cleanup_error in cleanup_errors:
+            primary_error.add_note(f"cleanup failed: {cleanup_error!r}")
+        return
+    if len(cleanup_errors) == 1:
+        raise cleanup_errors[0]
+    raise ExceptionGroup("migration test cleanup failed", cleanup_errors)
+
+
+async def test_cleanup_run_databases_skips_inactive_and_preserves_primary_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inactive = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_cleanup_inactive_{uuid4().hex[:8]}"
+    )
+    await asyncio.to_thread(testsupport.ensure_database, inactive)
+    active: str | None = None
+    try:
+        await asyncio.to_thread(testsupport.drop_database, inactive)
+        assert testsupport.is_run_database(inactive) is False
+
+        active = await asyncio.to_thread(
+            testsupport.test_database, f"narrare_v2_cleanup_active_{uuid4().hex[:8]}"
+        )
+        await asyncio.to_thread(testsupport.ensure_database, active)
+        primary = RuntimeError("recreate failed after drop")
+        cleanup_errors = await _cleanup_run_databases([inactive, active])
+        assert cleanup_errors == []
+        assert testsupport.is_run_database(active) is False
+        _finish_cleanup(cleanup_errors, primary)
+        assert getattr(primary, "__notes__", []) == []
+    finally:
+        for name in (inactive, active):
+            if name is not None and testsupport.is_run_database(name):
+                await asyncio.to_thread(testsupport.drop_database, name)
+
+    first = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_cleanup_first_{uuid4().hex[:8]}"
+    )
+    second = await asyncio.to_thread(
+        testsupport.test_database, f"narrare_v2_cleanup_second_{uuid4().hex[:8]}"
+    )
+    original = testsupport.drop_database
+    await asyncio.to_thread(testsupport.ensure_database, first)
+    try:
+        await asyncio.to_thread(testsupport.ensure_database, second)
+
+        def fail_first(name: str) -> None:
+            if name == first:
+                raise RuntimeError("drop failed for first")
+            original(name)
+
+        monkeypatch.setattr(testsupport, "drop_database", fail_first)
+        errors = await _cleanup_run_databases([first, second])
+        assert len(errors) == 1
+        assert "drop failed for first" in str(errors[0])
+        assert testsupport.is_run_database(second) is False
+        assert testsupport.is_run_database(first) is True
+        primary_with_cleanup = RuntimeError("primary cleanup failure")
+        _finish_cleanup(errors, primary_with_cleanup)
+        notes = getattr(primary_with_cleanup, "__notes__", [])
+        assert any("cleanup failed" in note and "drop failed for first" in note for note in notes)
+    finally:
+        monkeypatch.setattr(testsupport, "drop_database", original)
+        for name in (first, second):
+            if testsupport.is_run_database(name):
+                await asyncio.to_thread(testsupport.drop_database, name)
 
 
 async def _prove_upgrade_dump_restore(
@@ -2786,89 +2872,89 @@ async def _prove_upgrade_dump_restore(
 
     server = url.rsplit("/", 1)[0]
     await asyncio.to_thread(testsupport.ensure_database, target_name)
-    await asyncio.to_thread(testsupport.ensure_database, corrupt_name)
-    target_url = f"{server}/{target_name}"
-    synthetic_key_file = tmp_path / f"synthetic-key-{label}.txt"
-    synthetic_key_file.write_text(synthetic_plaintext, encoding="utf-8")
+    primary_error: BaseException | None = None
+    try:
+        await asyncio.to_thread(testsupport.ensure_database, corrupt_name)
+        target_url = f"{server}/{target_name}"
+        synthetic_key_file = tmp_path / f"synthetic-key-{label}.txt"
+        synthetic_key_file.write_text(synthetic_plaintext, encoding="utf-8")
 
-    key_args = [
-        "verify-key",
-        "--database",
-        source_database,
-        "--provider",
-        str(provider_id),
-        "--snapshot",
-        str(snapshot_path),
-        "--synthetic-key-file",
-        str(synthetic_key_file),
-    ]
-    key_check = await asyncio.to_thread(
-        _run_verify_restore,
-        key_args,
-        database_url=url,
-        secret_key=synthetic_secret_key,
-    )
-    assert key_check.returncode == 0, key_check.stderr
-    assert "provider key decrypted" in key_check.stdout
-    assert "provider key verified against pre-upgrade snapshot" in key_check.stdout
-
-    changed_snapshot = tmp_path / f"changed-snapshot-{label}.json"
-    changed_snapshot.write_text(
-        json.dumps({"revision": REFERENCE_PREVIOUS, "api_key": "tampered-ciphertext"}),
-        encoding="utf-8",
-    )
-    changed_snapshot.chmod(0o600)
-    changed_key_args = list(key_args)
-    changed_key_args[changed_key_args.index("--snapshot") + 1] = str(changed_snapshot)
-    changed_key = await asyncio.to_thread(
-        _run_verify_restore,
-        changed_key_args,
-        database_url=url,
-        secret_key=synthetic_secret_key,
-    )
-    assert changed_key.returncode != 0
-    assert "differs from the pre-upgrade snapshot" in changed_key.stderr
-
-    wrong_secret_key = await asyncio.to_thread(
-        _run_verify_restore,
-        key_args,
-        database_url=url,
-        secret_key=Fernet.generate_key().decode(),
-    )
-    assert wrong_secret_key.returncode != 0
-    assert "did not decrypt with the test key" in wrong_secret_key.stderr
-
-    def verify_args(target_database: str, dump_path: Path) -> list[str]:
-        return [
-            "verify-restore",
-            "--source-db",
+        key_args = [
+            "verify-key",
+            "--database",
             source_database,
-            "--target-db",
-            target_database,
-            "--expected-target-revision",
-            target,
+            "--provider",
+            str(provider_id),
             "--snapshot",
             str(snapshot_path),
-            "--dump",
-            str(dump_path),
-            "--novel-id",
-            str(novel_id),
-            "--novel-title",
-            title,
-            "--chapter-id",
-            str(chapter_id),
-            "--chapter-title",
-            title,
-            "--prose",
-            body,
-            "--provider-id",
-            str(provider_id),
             "--synthetic-key-file",
             str(synthetic_key_file),
         ]
+        key_check = await asyncio.to_thread(
+            _run_verify_restore,
+            key_args,
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert key_check.returncode == 0, key_check.stderr
+        assert "provider key decrypted" in key_check.stdout
+        assert "provider key verified against pre-upgrade snapshot" in key_check.stdout
 
-    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
-    try:
+        changed_snapshot = tmp_path / f"changed-snapshot-{label}.json"
+        changed_snapshot.write_text(
+            json.dumps({"revision": REFERENCE_PREVIOUS, "api_key": "tampered-ciphertext"}),
+            encoding="utf-8",
+        )
+        changed_snapshot.chmod(0o600)
+        changed_key_args = list(key_args)
+        changed_key_args[changed_key_args.index("--snapshot") + 1] = str(changed_snapshot)
+        changed_key = await asyncio.to_thread(
+            _run_verify_restore,
+            changed_key_args,
+            database_url=url,
+            secret_key=synthetic_secret_key,
+        )
+        assert changed_key.returncode != 0
+        assert "differs from the pre-upgrade snapshot" in changed_key.stderr
+
+        wrong_secret_key = await asyncio.to_thread(
+            _run_verify_restore,
+            key_args,
+            database_url=url,
+            secret_key=Fernet.generate_key().decode(),
+        )
+        assert wrong_secret_key.returncode != 0
+        assert "did not decrypt with the test key" in wrong_secret_key.stderr
+
+        def verify_args(target_database: str, dump_path: Path) -> list[str]:
+            return [
+                "verify-restore",
+                "--source-db",
+                source_database,
+                "--target-db",
+                target_database,
+                "--expected-target-revision",
+                target,
+                "--snapshot",
+                str(snapshot_path),
+                "--dump",
+                str(dump_path),
+                "--novel-id",
+                str(novel_id),
+                "--novel-title",
+                title,
+                "--chapter-id",
+                str(chapter_id),
+                "--chapter-title",
+                title,
+                "--prose",
+                body,
+                "--provider-id",
+                str(provider_id),
+                "--synthetic-key-file",
+                str(synthetic_key_file),
+            ]
+
         missing = tmp_path / f"expected-missing-{label}.dump"
         missing_result = await asyncio.to_thread(
             _run_verify_restore,
@@ -3002,13 +3088,14 @@ async def _prove_upgrade_dump_restore(
         monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
         with pytest.raises(KeyUnavailableError):
             load_key(provider_id, restored["api_key"])
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
-        try:
-            for name in (target_name, corrupt_name):
-                async with admin.connect() as connection:
-                    await connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-        finally:
-            await admin.dispose()
+        _finish_cleanup(
+            await _cleanup_run_databases([target_name, corrupt_name]),
+            primary_error,
+        )
 
 
 async def _create_guard_sentinel(url: str) -> None:
@@ -3151,8 +3238,10 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
     target_name = await asyncio.to_thread(testsupport.test_database, "narrare_v2_migrations_owner")
     role = f"nr_restore_owner_{uuid4().hex[:8]}"
     await _fresh_database(target_name)
-    admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
+    admin: AsyncEngine | None = None
+    primary_error: BaseException | None = None
     try:
+        admin = create_async_engine(f"{server}/postgres", isolation_level="AUTOCOMMIT")
         async with admin.connect() as connection:
             await connection.execute(text(f'CREATE ROLE "{role}" NOLOGIN'))
         engine = create_async_engine(f"{server}/{target_name}")
@@ -3174,15 +3263,23 @@ async def test_verify_restore_owner_check_refuses_a_table_owned_by_another_role(
         with pytest.raises(verify_restore.VerificationFailedError) as failed:
             await verify_restore.require_restored_owner(target_name)
         assert "owned by a role other than PGUSER" in str(failed.value)
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
-        try:
-            async with admin.connect() as connection:
-                await connection.execute(
-                    text(f'DROP DATABASE IF EXISTS "{target_name}" WITH (FORCE)')
-                )
-                await connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
-        finally:
-            await admin.dispose()
+        cleanup_errors = await _cleanup_run_databases([target_name])
+        if admin is not None:
+            try:
+                async with admin.connect() as connection:
+                    await connection.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
+            except Exception as error:
+                cleanup_errors.append(error)
+            finally:
+                try:
+                    await admin.dispose()
+                except Exception as error:
+                    cleanup_errors.append(error)
+        _finish_cleanup(cleanup_errors, primary_error)
 
 
 @pytest.fixture

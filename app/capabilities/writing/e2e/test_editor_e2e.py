@@ -25,6 +25,7 @@ from playwright.sync_api import (
     BrowserContext,
     BrowserType,
     Dialog,
+    Error,
     FloatRect,
     Locator,
     Page,
@@ -1485,13 +1486,24 @@ def _canonical(typed: str) -> str:
 
 def _kill(page: Page) -> None:
     """The tab dies without running its leave guards, as a crashed renderer
-    would: the close skips beforeunload and the profile — the drafts
-    database and the worker generation — survives for the relaunch. The raw
-    CDP „Page.crash" kills the renderer just as dead, but its protocol
-    answer never arrives in this Playwright, so a sync test cannot await
-    it (measured 2026-12-20: the send hangs forever, the target reports
-    „crashed" on the next call)."""
-    page.close()
+    would: a real renderer crash fires no beforeunload, pagehide or
+    visibilitychange, and the profile — the drafts database and the worker
+    generation — survives for the relaunch. Playwright's page.close() is not a
+    crash: Chromium hides the page and fires pagehide/visibilitychange, the
+    autosave's hidden-tab flush sends the pending PUT, and while the target
+    tears down that request can escape offline emulation (or a route) and land
+    on the real API (#1707). chrome://crash kills the renderer dead in a few
+    milliseconds; Playwright reports the aborted navigation and the target
+    reports „Target crashed" on any later call. The raw CDP „Page.crash"
+    kills the renderer just as dead, but its protocol answer never arrives in
+    this Playwright, so a sync test cannot await it (measured 2026-12-20: the
+    send hangs forever, the target reports „crashed" on the next call)."""
+    with suppress(Error):
+        page.goto("chrome://crash")
+    with pytest.raises(Error, match="Target crashed"):
+        page.evaluate("1")
+    with suppress(Error):
+        page.close()
 
 
 def _recovery_ready(page: Page) -> None:

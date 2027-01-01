@@ -90,6 +90,58 @@ def test_scaffolder_prints_the_source_language_first_not_the_registry_order(
     assert printed == "next: translate web/i18n/{en, de, fr}.json, then"
 
 
+def test_scaffolder_generates_guarded_reset_and_minted_database_fixtures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _consistent_root(tmp_path)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(sys, "argv", ["new_capability", "notes"])
+
+    new_capability.main()
+
+    integration = (root / "app" / "capabilities" / "notes" / "tests" / "conftest.py").read_text(
+        encoding="utf-8"
+    )
+    e2e = (root / "app" / "capabilities" / "notes" / "e2e" / "conftest.py").read_text(
+        encoding="utf-8"
+    )
+    assert "reset_tables()" in integration
+    assert "TRUNCATE" not in integration
+    assert "test_database(" in e2e
+    assert "database=DATABASE" in e2e
+    assert 'database="narrare_v2_notes_e2e"' not in e2e
+    compile(integration, "tests/conftest.py", "exec")
+    compile(e2e, "e2e/conftest.py", "exec")
+
+
+def test_scaffolder_keeps_generated_database_prefix_within_the_name_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _consistent_root(tmp_path)
+    monkeypatch.chdir(root)
+    long_names = ("a" * 18 + "x" * 14, "a" * 18 + "y" * 14)
+    prefixes: list[str] = []
+    for name in long_names:
+        monkeypatch.setattr(sys, "argv", ["new_capability", name])
+        new_capability.main()
+        e2e = (root / "app" / "capabilities" / name / "e2e" / "conftest.py").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(r'DATABASE = test_database\("([^"]+)"\)', e2e)
+        assert match is not None
+        prefix = match.group(1)
+        assert len((prefix + "_" + "0" * 16).encode("utf-8")) <= 63
+        prefixes.append(prefix)
+    assert len(set(prefixes)) == 2
+
+    monkeypatch.setattr(sys, "argv", ["new_capability", "notes"])
+    new_capability.main()
+    notes_e2e = (root / "app" / "capabilities" / "notes" / "e2e" / "conftest.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'test_database("narrare_v2_notes_e2e")' in notes_e2e
+
+
 def test_scaffolder_uses_the_registry_not_the_filenames(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

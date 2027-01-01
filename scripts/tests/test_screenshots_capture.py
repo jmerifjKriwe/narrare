@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 import pytest
 
+from app.kernel.db import testsupport
 from scripts import screenshots
 from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
     _capture_setup_basis,  # pyright: ignore[reportPrivateUsage]  the walk is the unit under test
@@ -421,6 +422,292 @@ def test_publish_subset_rejects_an_extra_staged_png(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit, match=r"extra=\['extra\.png'\]"):
         publish_subset(masters, index, staged, staged_index, ["27-causality"])
+
+
+def test_capture_refuses_an_attached_stack_before_creating_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(screenshots, "ATTACH", True, raising=False)
+    started: list[str] = []
+
+    def fail_vendor() -> object:
+        started.append("vendor")
+        raise AssertionError("vendor must not start for an attached capture")
+
+    monkeypatch.setattr(screenshots, "chat_vendor", fail_vendor)
+    out = tmp_path / "out"
+
+    with pytest.raises(SystemExit, match="isolated stack"):
+        screenshots.capture(out)
+
+    assert not out.exists()
+    assert started == []
+
+
+def test_main_refuses_an_attached_stack_before_creating_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(screenshots, "ATTACH", True, raising=False)
+    calls: list[object] = []
+
+    def fail_capture(*_args: object, **_kwargs: object) -> list[Path]:
+        calls.append("capture")
+        raise AssertionError("capture must not run for an attached stack")
+
+    monkeypatch.setattr(screenshots, "capture", fail_capture)
+    out = tmp_path / "assets" / "screenshots"
+    index = tmp_path / "docs" / "README.md"
+
+    with pytest.raises(SystemExit, match="isolated stack"):
+        screenshots.main(["--out", str(out), "--index", str(index)])
+
+    assert not out.parent.exists()
+    assert not index.parent.exists()
+    assert calls == []
+
+
+def test_capture_skips_database_cleanup_when_attached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(screenshots, "ATTACH", True, raising=False)
+    monkeypatch.setattr(screenshots, "ensure_isolated_stack", lambda: None, raising=False)
+    dropped: list[str] = []
+
+    def stop_vendor() -> None:
+        raise RuntimeError("stop capture in vendor setup")
+
+    monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
+    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+    monkeypatch.setattr(screenshots, "drop_database", dropped.append)
+
+    with pytest.raises(RuntimeError, match="stop capture in vendor setup"):
+        screenshots.capture(tmp_path / "out")
+
+    assert dropped == []
+
+
+def test_capture_preserves_the_primary_error_when_web_stop_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing shared-web stop neither blocks the drop nor replaces the capture error."""
+    monkeypatch.setattr(screenshots, "ensure_isolated_stack", lambda: None, raising=False)
+    calls: list[str] = []
+
+    def stop_web() -> None:
+        calls.append("stop")
+        raise RuntimeError("web stop failed")
+
+    monkeypatch.setattr(screenshots, "stop_shared_web", stop_web)
+    monkeypatch.setattr(screenshots, "drop_database", calls.append)
+
+    def stop_vendor() -> None:
+        raise RuntimeError("capture failed in vendor setup")
+
+    monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
+
+    with pytest.raises(RuntimeError, match="capture failed in vendor setup") as failed:
+        screenshots.capture(tmp_path / "out")
+
+    assert calls == ["stop", screenshots.DATABASE]
+    assert any("web stop failed" in note for note in getattr(failed.value, "__notes__", []))
+
+
+def test_capture_preserves_the_primary_error_when_the_database_drop_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An individual ownership refusal is visible on the original error."""
+    invalid = "malformed_screenshot"
+    monkeypatch.setattr(screenshots, "DATABASE", invalid)
+    monkeypatch.setattr(testsupport, "_RUN_DATABASES", [invalid])
+    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+    primary = RuntimeError("capture failed in vendor setup")
+
+    def stop_vendor() -> None:
+        raise primary
+
+    monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
+    with pytest.raises(RuntimeError) as failed:
+        screenshots.capture(tmp_path / "out")
+
+    assert failed.value is primary
+    assert any(invalid in note for note in getattr(primary, "__notes__", []))
+
+
+async def test_capture_drops_only_its_own_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pending = testsupport._RUN_DATABASES  # pyright: ignore[reportPrivateUsage]
+    recorded = pending.copy()
+    own = testsupport.test_database("capture_own")
+    other = testsupport.test_database("capture_other")
+    monkeypatch.setattr(screenshots, "DATABASE", own)
+    monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+
+    def stop_vendor() -> None:
+        raise RuntimeError("stop before opening a browser")
+
+    monkeypatch.setattr(screenshots, "chat_vendor", stop_vendor)
+    try:
+        testsupport.ensure_database(own)
+        testsupport.ensure_database(other)
+        async with testsupport.admin_name_lock(other) as conn:
+            before = await testsupport._database_identity(conn, other)  # pyright: ignore[reportPrivateUsage]
+        assert before is not None
+        # Isolate the bystander check from other tests' session databases.
+        pending[:] = [own, other]
+        try:
+            with pytest.raises(RuntimeError, match="stop before opening a browser"):
+                screenshots.capture(tmp_path / "out")
+        finally:
+            pending[:0] = recorded
+        assert not testsupport.is_run_database(own)
+        assert testsupport.is_run_database(other)
+        async with testsupport.admin_name_lock(other) as conn:
+            assert await testsupport._database_identity(conn, other) == before  # pyright: ignore[reportPrivateUsage]
+            assert await testsupport._database_identity(conn, own) is None  # pyright: ignore[reportPrivateUsage]
+    finally:
+        for name in (own, other):
+            if testsupport.is_run_database(name):
+                testsupport.drop_database(name)
+
+
+class _CleanupProbeClock:
+    def install(self, *, time: Any) -> None:
+        pass
+
+
+class _CleanupProbePage:
+    """Just enough page for capture()'s opening statements on faked frames."""
+
+    def __init__(self) -> None:
+        self.handlers: dict[str, Any] = {}
+        self.clock = _CleanupProbeClock()
+
+    def on(self, event: str, handler: Any) -> None:
+        self.handlers[event] = handler
+
+    def add_init_script(self, _script: str) -> None:
+        pass
+
+    def goto(self, _url: str) -> None:
+        pass
+
+    def get_by_role(self, *_args: Any, **_kwargs: Any) -> object:
+        return object()
+
+
+class _CleanupProbeContext:
+    def __enter__(self) -> _CleanupProbeContext:
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+    def new_page(self) -> _CleanupProbePage:
+        return _CleanupProbePage()
+
+
+class _CleanupProbeBrowser:
+    def __enter__(self) -> _CleanupProbeBrowser:
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        return False
+
+    def new_context(self, **_kwargs: Any) -> _CleanupProbeContext:
+        return _CleanupProbeContext()
+
+
+class _CleanupProbeChromium:
+    def launch(self, **_kwargs: Any) -> _CleanupProbeBrowser:
+        return _CleanupProbeBrowser()
+
+
+class _CleanupProbePlaywright:
+    def __init__(self) -> None:
+        self.chromium = _CleanupProbeChromium()
+
+
+@pytest.mark.parametrize("failure", ["web", "database"])
+def test_capture_surfaces_cleanup_errors_without_a_primary_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """A green capture whose cleanup fails must not succeed silently."""
+    from contextlib import contextmanager
+
+    monkeypatch.setattr(screenshots, "ensure_isolated_stack", lambda: None, raising=False)
+    dropped: list[str] = []
+
+    def stop_web() -> None:
+        raise RuntimeError("web stop failed")
+
+    if failure == "web":
+        monkeypatch.setattr(screenshots, "stop_shared_web", stop_web)
+        monkeypatch.setattr(screenshots, "drop_database", dropped.append)
+    else:
+        monkeypatch.setattr(screenshots, "stop_shared_web", lambda: None)
+        monkeypatch.setattr(screenshots, "DATABASE", "malformed_screenshot")
+        monkeypatch.setattr(testsupport, "_RUN_DATABASES", ["malformed_screenshot"])
+
+    @contextmanager
+    def fake_vendor():
+        yield _FakeVendor()
+
+    @contextmanager
+    def fake_stack(**_kwargs: Any):
+        yield None
+
+    @contextmanager
+    def fake_api():
+        yield object()
+
+    @contextmanager
+    def fake_sync_playwright():
+        yield _CleanupProbePlaywright()
+
+    monkeypatch.setattr(screenshots, "chat_vendor", fake_vendor)
+    monkeypatch.setattr(screenshots, "run_stack", fake_stack)
+    monkeypatch.setattr(screenshots, "_api", fake_api)
+    monkeypatch.setattr(screenshots, "sync_playwright", fake_sync_playwright)
+
+    def fake_expect(_locator: Any) -> _WalkExpectation:
+        return _WalkExpectation()
+
+    def fake_shot(_page: Any, out: Path, name: str, only: Any = None) -> Path:
+        return out / f"{name}.png"
+
+    def fake_setup_basis(*_args: Any, **_kwargs: Any) -> None:
+        pass
+
+    def fake_seed(_api: Any) -> tuple[str, list[str]]:
+        return ("novel", ["a", "b", "c"])
+
+    def fake_plant(*_args: Any) -> None:
+        pass
+
+    def fake_route(_api: Any, _vendor: Any) -> tuple[str, str]:
+        return ("pid", "mid")
+
+    def fake_capture(*_args: Any, **_kwargs: Any) -> list[Path]:
+        return []
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+    monkeypatch.setattr(screenshots, "_shot", fake_shot)
+    monkeypatch.setattr(screenshots, "_capture_setup_basis", fake_setup_basis)
+    monkeypatch.setattr(screenshots, "_seed", fake_seed)
+    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_plant)
+    monkeypatch.setattr(screenshots, "_route_model", fake_route)
+    monkeypatch.setattr(screenshots, "_capture", fake_capture)
+
+    if failure == "web":
+        with pytest.raises(RuntimeError, match="web stop failed"):
+            screenshots.capture(tmp_path / "out")
+        assert dropped == [screenshots.DATABASE]
+    else:
+        with pytest.raises(
+            testsupport.DestructiveTestDatabaseRefused, match="malformed_screenshot"
+        ):
+            screenshots.capture(tmp_path / "out")
 
 
 def test_main_rejects_an_empty_shots_value(

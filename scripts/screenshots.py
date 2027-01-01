@@ -59,8 +59,9 @@ from uuid import uuid4
 import httpx
 from playwright.sync_api import ConsoleMessage, Locator, expect, sync_playwright
 
+from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.testing.jobs import wait_for_job
-from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
+from app.kernel.testing.stack import API_PORT, ATTACH, WEB_PORT, run_stack, stop_shared_web
 from app.kernel.testing.vendor import chat_vendor
 from scripts.capture_clock import clock_init_script
 from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
@@ -78,7 +79,7 @@ API = f"http://127.0.0.1:{API_PORT}"
 WEB = f"http://127.0.0.1:{WEB_PORT}"
 """The ports ``run_stack`` binds — it reads ``NARRE_E2E_API_PORT`` and
 ``NARRE_E2E_WEB_PORT``, so a second stack on this machine needs no code edit."""
-DATABASE = "narrare_v2_screenshots"
+DATABASE = test_database("narrare_v2_screenshots")
 DEMO = "dead-signal"
 """The bundled English demo: seven chapters, knowledge entries and relations."""
 
@@ -1351,6 +1352,12 @@ def _report_browser_errors_on_failure(errors: list[str]) -> None:
         _report_browser_errors(errors)
 
 
+def ensure_isolated_stack() -> None:
+    """Refuse an attached instance: screenshot capture needs its own seedable stack."""
+    if ATTACH:
+        raise SystemExit("screenshot capture needs a fresh isolated stack; unset NARRE_E2E_ATTACH")
+
+
 def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """Boot the stack, seed a writer's novel, and write every frame.
 
@@ -1358,6 +1365,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     the directory it is given, and a failure leaves whatever stood there
     untouched. With shots given, only those frames are written.
     """
+    ensure_isolated_stack()
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     browser_errors: list[str] = []
@@ -1434,9 +1442,30 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
     finally:
         _report_browser_errors_on_failure(browser_errors)
+        primary_error = sys.exc_info()[1]
+        cleanup_errors: list[Exception] = []
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
-        stop_shared_web()
+        try:
+            stop_shared_web()
+        except Exception as error:
+            cleanup_errors.append(error)
+        # Drop only the recipe's database. Session teardown would suppress failures.
+        if not ATTACH:
+            try:
+                drop_database(DATABASE)
+            except Exception as error:
+                cleanup_errors.append(error)
+        # A cleanup failure never replaces the capture's own error; without
+        # one it surfaces instead of a silently green run.
+        if cleanup_errors:
+            if primary_error is not None:
+                for cleanup_error in cleanup_errors:
+                    primary_error.add_note(f"cleanup failed: {cleanup_error}")
+            elif len(cleanup_errors) == 1:
+                raise cleanup_errors[0]
+            else:
+                raise ExceptionGroup("screenshot cleanup failed", cleanup_errors)
     return written
 
 
@@ -1446,6 +1475,7 @@ def main(argv: list[str] | None = None) -> int:
     --shots names the frames to capture into the existing set; the other
     masters survive untouched and the index is rendered whole.
     """
+    ensure_isolated_stack()
     validate_shots(SHOTS)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

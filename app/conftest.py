@@ -24,7 +24,13 @@ from typing import TYPE_CHECKING
 import pytest
 from hypothesis import settings
 
-from app.kernel.db.testsupport import drop_run_databases, ensure_database, test_database, url_for
+from app.kernel.db.testsupport import (
+    attached,
+    drop_run_databases,
+    ensure_database,
+    test_database,
+    url_for,
+)
 
 if TYPE_CHECKING:
     from asyncio import Runner
@@ -59,6 +65,8 @@ def _database_created() -> None:
     conftest ensures per module fixture for the same reason.
     """
     global _created
+    if attached():
+        return
     ensure_database(DATABASE)
     _created = True
 
