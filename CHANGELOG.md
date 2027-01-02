@@ -20,6 +20,44 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.11.0](https://github.com/jmerifjKriwe/narrare/compare/v0.10.2...v0.11.0) (2027-01-02)
+
+
+### ✨ Features
+
+* **kernel:** name the stream event version on the response ([@jmerifj](https://github.com/jmerifj)Kriwe) ([a2e4897](https://github.com/jmerifjKriwe/narrare/commit/a2e489794d6c7579f9812052c2f0107279ad5574))
+* **knowledge:** explain a refused confirmation after the plan changed ([@jmerifj](https://github.com/jmerifj)Kriwe) ([80327ee](https://github.com/jmerifjKriwe/narrare/commit/80327eec8784558d6b16d9911dc2fc3f0c3abea8))
+
+
+### 🐛 Bug Fixes
+
+* **chat:** declare coded stream refusals in the 422 union ([@jmerifj](https://github.com/jmerifj)Kriwe) ([174184c](https://github.com/jmerifjKriwe/narrare/commit/174184c4b25151521faffb8fb16584c1c36d843f))
+* **chat:** keep the booking of an interview cancelled while its turn is written ([@jmerifj](https://github.com/jmerifj)Kriwe) ([bc6aeb5](https://github.com/jmerifjKriwe/narrare/commit/bc6aeb5a5e85bd0ce2939b4bd55eac22889b7337))
+* **eval:** forward test database overrides to the ai-eval worker ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5064ad7](https://github.com/jmerifjKriwe/narrare/commit/5064ad72b0830dc30aa36973b25567d025acf5c0))
+* **eval:** keep database credentials out of subprocess arguments ([@jmerifj](https://github.com/jmerifj)Kriwe) ([9ee6bed](https://github.com/jmerifjKriwe/narrare/commit/9ee6bed49b44de03f521661a6d492eee1a8e3dff))
+* **eval:** keep the ai-eval core free of app imports ([@jmerifj](https://github.com/jmerifj)Kriwe) ([1e93726](https://github.com/jmerifjKriwe/narrare/commit/1e937266b86cf0d5f3c008af58fbc77acdaa4116))
+* **eval:** scope worker stderr diagnostics to the current pipe ([@jmerifj](https://github.com/jmerifj)Kriwe) ([2ffba9f](https://github.com/jmerifjKriwe/narrare/commit/2ffba9fad411122ce6f167d48e95542f3ba2ba9c))
+* **interchange:** reject duplicate ids in one archive ([@jmerifj](https://github.com/jmerifj)Kriwe) ([ecda672](https://github.com/jmerifjKriwe/narrare/commit/ecda672a474c9a39db7c1b933a489e00f549eac9))
+* **kernel:** book aggregate-overflowing counts as unknown instead of rolling back ([@jmerifj](https://github.com/jmerifj)Kriwe) ([f5bb44c](https://github.com/jmerifjKriwe/narrare/commit/f5bb44c5c08841d686c8248fddd3fb5620fb37fa))
+* **kernel:** book attempts with absurd counts as unknown instead of losing them ([@jmerifj](https://github.com/jmerifj)Kriwe) ([41aa15e](https://github.com/jmerifjKriwe/narrare/commit/41aa15ecf1bcb5afb1a823818aa20c79d4450dab))
+* **kernel:** cap oversized JSON integers in anthropic frames instead of failing the call ([@jmerifj](https://github.com/jmerifj)Kriwe) ([eb6fe3e](https://github.com/jmerifjKriwe/narrare/commit/eb6fe3ea153e5fe586bb7609d6fc6072f84c871e))
+* **kernel:** discard absurd adapter token counts as unknown, with a warning ([@jmerifj](https://github.com/jmerifj)Kriwe) ([852bb68](https://github.com/jmerifjKriwe/narrare/commit/852bb6896e9e4843e5c14166e74aa29d1353fdaf))
+* **kernel:** keep the usage of cancelled interviews and bind each dispatch to its audited attempt ([@jmerifj](https://github.com/jmerifj)Kriwe) ([28c77f7](https://github.com/jmerifjKriwe/narrare/commit/28c77f76aca924de3a981bc577896aa5673702fd))
+* **kernel:** price absurd token counts as unknown, never overflow ([@jmerifj](https://github.com/jmerifj)Kriwe) ([098f6ec](https://github.com/jmerifjKriwe/narrare/commit/098f6ec99c6518907fd0e87058d0a401c47378ef))
+* **knowledge:** announce the refreshed-plan note to screen readers ([@jmerifj](https://github.com/jmerifj)Kriwe) ([d2c1cd5](https://github.com/jmerifjKriwe/narrare/commit/d2c1cd519544ce02f7a1ecd96eb4ce18241b2551))
+* **knowledge:** sanitize reported counts before the run accumulator ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5d6a6fd](https://github.com/jmerifjKriwe/narrare/commit/5d6a6fd8a462daf922fcaaffdc4cef9624557aaf))
+* **settings:** capture the previous key under the row lock ([@jmerifj](https://github.com/jmerifj)Kriwe) ([bf40ebf](https://github.com/jmerifjKriwe/narrare/commit/bf40ebfaf7d02abe6cdfc1b39518a29342e0a00e))
+* **settings:** lock profiles through the scoped repository ([@jmerifj](https://github.com/jmerifj)Kriwe) ([22d6083](https://github.com/jmerifjKriwe/narrare/commit/22d6083330e2135ef0ca785ab0696b62e0db8e2d))
+* **settings:** name the embedding activation race as a conflict ([@jmerifj](https://github.com/jmerifj)Kriwe) ([fa08455](https://github.com/jmerifjKriwe/narrare/commit/fa08455a93b9d45551de7c216c1297f616717c5c))
+* **settings:** show embedding activation conflicts in the ui ([@jmerifj](https://github.com/jmerifj)Kriwe) ([cc7a0ee](https://github.com/jmerifjKriwe/narrare/commit/cc7a0ee865babf286b70aab33b474823fe61b176))
+* **setup:** handle a not-ready catalogue entry in the provisioning step ([@jmerifj](https://github.com/jmerifj)Kriwe) ([83c1603](https://github.com/jmerifjKriwe/narrare/commit/83c1603c8af94ead378c7d1d8c87ffd33acb8b84))
+* **shell:** keep a chosen theme when boot hydration finishes late ([@jmerifj](https://github.com/jmerifj)Kriwe) ([104e107](https://github.com/jmerifjKriwe/narrare/commit/104e1071765c3d2daac7ffe60dff568dd3898cfd))
+* **shell:** preserve the current theme across a language rollback ([@jmerifj](https://github.com/jmerifj)Kriwe) ([824a8db](https://github.com/jmerifjKriwe/narrare/commit/824a8dbe43fe0c39df6d98e5afbe8612b2d1f6c6))
+* **shell:** serialize theme writes and guard stale settings reads ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3a75fd8](https://github.com/jmerifjKriwe/narrare/commit/3a75fd8679564af886bbb81b12adb3a625784157))
+* **writing:** invalidate the saved scene cache after a late autosave ([@jmerifj](https://github.com/jmerifj)Kriwe) ([f4c793c](https://github.com/jmerifjKriwe/narrare/commit/f4c793c244f9a2c92fff1ca569c292fef8cdbd20))
+* **writing:** refresh version history after creating a comment ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3a118f3](https://github.com/jmerifjKriwe/narrare/commit/3a118f3c3990626ff862cf64cab112042295c603))
+* **writing:** write landed rows back into the inactive scene cache ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3660a2e](https://github.com/jmerifjKriwe/narrare/commit/3660a2e9bf7a18447b728b09acbacb74ae452b01))
+
 ## [0.10.2](https://github.com/jmerifjKriwe/narrare/compare/v0.10.1...v0.10.2) (2026-12-15)
 
 
