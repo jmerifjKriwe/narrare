@@ -24,11 +24,13 @@ from app.kernel.llm import anthropic_messages, streaming
 from app.kernel.llm.anthropic_messages import (
     DEFAULT_MAX_TOKENS,
     AnthropicMessagesProvider,
+    _parse_event,  # pyright: ignore[reportPrivateUsage]  the frame parser is the unit under claim
     _stream_error,  # pyright: ignore[reportPrivateUsage]  the body guard is the unit under claim
 )
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import (
     DONE,
+    MAX_TOKEN_COUNT,
     CompletionReason,
     CompletionRequest,
     Delta,
@@ -599,6 +601,17 @@ async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_su
     assert summary.totals.calls == 1
     assert summary.totals.input_tokens is None
     assert summary.totals.output_tokens == MESSAGES_USAGE[1]
+
+
+def test_parse_event_caps_an_oversized_integer_instead_of_raising() -> None:
+    """A 4301-digit usage integer survives parsing as a capped absurd int."""
+    huge = "9" * 4301
+    event = _parse_event('data: {"type":"message_delta","usage":{"output_tokens":' + huge + "}}")
+    assert event["usage"]["output_tokens"] == MAX_TOKEN_COUNT + 1
+    negative = _parse_event('data: {"usage":{"input_tokens":-' + huge + "}}")
+    assert negative["usage"]["input_tokens"] == -(MAX_TOKEN_COUNT + 1)
+    ordinary = _parse_event('data: {"usage":{"output_tokens":42}}')
+    assert ordinary["usage"]["output_tokens"] == 42
 
 
 async def test_absurd_reported_counts_stay_unknown_and_are_logged(

@@ -33,6 +33,7 @@ from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
     DEFAULT_REQUEST_TIMEOUT,
     DONE,
+    MAX_TOKEN_COUNT,
     CompletionEvent,
     CompletionRequest,
     Delta,
@@ -99,6 +100,22 @@ def _refusal(model: str, status: int) -> RuntimeError:
     return SafeRuntimeError(f"the endpoint answered {status}")
 
 
+def _bounded_int(digits: str) -> int:
+    """One JSON integer, capped just past the storable bound when oversized.
+
+    Python refuses int<->str conversions beyond 4300 digits, so a usage
+    frame carrying a 4301-digit count would raise before the count could
+    degrade to unknown and fail the whole call. Every storable count fits
+    in 19 digits and parses exactly; anything longer caps at
+    ``MAX_TOKEN_COUNT + 1`` (sign preserved), which the sanitizer still
+    discards as absurd.
+    """
+    significant = digits.lstrip("+-").lstrip("0")
+    if len(significant) > 19:
+        return -(MAX_TOKEN_COUNT + 1) if digits.startswith("-") else MAX_TOKEN_COUNT + 1
+    return int(digits)
+
+
 def _parse_event(line: str) -> dict[str, Any]:
     """One ``data:`` line as the wire's event object.
 
@@ -108,7 +125,7 @@ def _parse_event(line: str) -> dict[str, Any]:
     parsed: Any = None
     failure: Exception | None = None
     try:
-        parsed = json.loads(line.removeprefix("data:").strip())
+        parsed = json.loads(line.removeprefix("data:").strip(), parse_int=_bounded_int)
     except ValueError as caught:
         failure = caught
     if failure is not None or not isinstance(parsed, dict):
