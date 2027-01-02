@@ -5200,6 +5200,36 @@ def test_the_upgrade_seeds_prose_as_a_scene_on_a_newer_previous_image(
     assert completed.returncode == 0, _upgrade_failure(completed)
 
 
+def test_the_upgrade_keeps_the_snapshot_private_and_pipes_it_to_the_verifiers(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(tmp_path, previous_api="new", run_id="private-snapshot")
+
+    assert completed.returncode == 0, _upgrade_failure(completed)
+    snapshot = next(tmp_path.glob("upgrade-*/snapshot.json"))
+    assert (snapshot.stat().st_mode & 0o777) == 0o600
+    assert json.loads(snapshot.read_text(encoding="utf-8"))["revision"] == "ff57b3d53f67"
+    calls = [
+        json.loads(line)
+        for line in (tmp_path / "docker-calls").read_text(encoding="utf-8").splitlines()
+    ]
+    for name in ("verify-key", "verify-restore"):
+        matching = [call for call in calls if name in call]
+        assert matching, name
+        for call in matching:
+            assert "-i" in call, call
+            snapshot_at = call.index("--snapshot")
+            assert call[snapshot_at + 1] == "-", call
+            assert not any("snapshot.json" in argument for argument in call), call
+    script = _upgrade_step_script(UPGRADE_SEED_STEP)
+    assert 'chmod 644 "$workdir/snapshot.json"' not in script
+    assert 'snapshot_tmp="$workdir/snapshot.json.tmp"' in script
+    assert 'rm -f "$snapshot_tmp"' in script
+    assert 'echo "::error::could not snapshot the pre-upgrade database"' in script
+    assert 'mv "$snapshot_tmp" "$workdir/snapshot.json"' in script
+    assert script.count('--snapshot - < "$workdir/snapshot.json"') == 2
+
+
 def test_the_upgrade_migrates_a_split_previous_image_before_seeding_it(
     tmp_path: Path,
 ) -> None:
