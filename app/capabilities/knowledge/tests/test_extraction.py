@@ -37,6 +37,7 @@ from app.kernel.llm.contract import (
     CompletionRequest,
     Delta,
     TextProvider,
+    Usage,
 )
 from app.kernel.llm.execution.policy import RETRY_POLICY
 from app.kernel.llm.models import LLMProvider, ProviderProfile
@@ -2889,3 +2890,45 @@ async def test_four_attempts_with_a_domain_rollback_stay_four(
     assert len(ids) == len(set(ids)) == 4
     assert after.keys - before.keys == set(ids)
     assert after.usage_since(before) == (4, 2, 0, 0, 4, 4)
+
+
+@pytest.mark.usefixtures("pinned_booking_day")
+async def test_an_absurd_usage_books_once_without_a_second_dispatch(
+    bookings: BookingSpy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Absurd reported counts book as unknown: one dispatch, one booking, empty snapshot."""
+
+    class _AbsurdUsageAnswers(ScriptedAnswers):
+        async def stream(
+            self, request: CompletionRequest, *, observer: AttemptObserver | None = None
+        ) -> AsyncIterator[CompletionEvent]:
+            self.requests.append(request)
+            self.observers.append(observer)
+            yield Delta(text='{"items": []}')
+            yield Usage(input_tokens=10**400, output_tokens=2**63)
+            yield DONE
+
+    provider = _AbsurdUsageAnswers('{"items": []}')
+
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    key = {"task_key": "knowledge.extract-entities"}
+    before = await account(LOCAL_USER_ID, **key)
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        assert await _run_lane_once() is False  # nothing queued: no retry dispatch
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert done["status"] == "done"
+    assert len(provider.requests) == 1
+    after = await account(LOCAL_USER_ID, **key)
+    ids = bookings.ids
+    assert len(ids) == 1
+    assert after.keys - before.keys == set(ids)
+    assert after.usage_since(before) == (1, 0, 0, 0, 1, 1)
+    assert rows(
+        "SELECT usage_input_tokens, usage_output_tokens, usage_cost_usd FROM analysis_runs"
+    ) == [(None, None, 0.0)]

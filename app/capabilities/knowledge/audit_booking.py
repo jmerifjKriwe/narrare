@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from app.capabilities.knowledge.usage_snapshot import AttemptUsage
 from app.kernel.errors import ErrorCode
 from app.kernel.llm.audit import book_attempt
-from app.kernel.llm.contract import error_code
+from app.kernel.llm.contract import error_code, sane_token_count
 from app.kernel.llm.usage import attempt_cost
 
 if TYPE_CHECKING:
@@ -48,8 +48,8 @@ async def book_audited_call(
         code = str(ErrorCode.EXTRACTION_FAILED)
     else:
         code = None
-    input_tokens = call.usage.input_tokens if call.usage else None
-    output_tokens = call.usage.output_tokens if call.usage else None
+    input_tokens = sane_token_count(call.usage.input_tokens if call.usage else None)
+    output_tokens = sane_token_count(call.usage.output_tokens if call.usage else None)
     cost = attempt_cost(resolved, input_tokens, output_tokens)
     accumulator.add(
         AttemptUsage(
