@@ -20,6 +20,7 @@ closed instead of resetting a database whose lifetime nobody manages.
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 
 from app.kernel.db.testsupport import (
     admin_name_lock,
@@ -28,6 +29,15 @@ from app.kernel.db.testsupport import (
     url_for,
     verify_registered_target,
 )
+
+_LOCK_CONFLICT_SQLSTATES = frozenset({"55P03", "40P01"})
+"""lock_not_available and deadlock_detected: the reset must retry, not fail."""
+
+
+def _is_lock_conflict(error: Exception) -> bool:
+    orig = getattr(error, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return sqlstate in _LOCK_CONFLICT_SQLSTATES
 
 
 class SchemaOwnerNotLoaded(RuntimeError):  # noqa: N818  the name is the plan interface
@@ -112,9 +122,20 @@ async def reset_tables() -> None:
             )
         )
         tables = [row[0] for row in result]
-        if tables:
-            await session.execute(
-                text("TRUNCATE " + ", ".join(f'"{table}"' for table in tables) + " CASCADE")
-            )
-        session.add(User(id=LOCAL_USER_ID))
-        await session.commit()
+        for attempt in range(5):
+            try:
+                # A concurrent test transaction can deadlock the truncate's
+                # lock sweep; bounded lock waits plus a retry after rollback
+                # keep one victim from failing the whole setup.
+                await session.execute(text("SELECT set_config('lock_timeout', '500ms', true)"))
+                if tables:
+                    await session.execute(
+                        text("TRUNCATE " + ", ".join(f'"{table}"' for table in tables) + " CASCADE")
+                    )
+                session.add(User(id=LOCAL_USER_ID))
+                await session.commit()
+                break
+            except DBAPIError as error:
+                await session.rollback()
+                if attempt == 4 or not _is_lock_conflict(error):
+                    raise
