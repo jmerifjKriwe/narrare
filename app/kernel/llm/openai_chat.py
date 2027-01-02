@@ -24,6 +24,7 @@ typed budget failure. Errors propagate without DONE.
 """
 
 from collections.abc import AsyncIterator, Mapping  # noqa: TC003
+from logging import getLogger
 from os import environ
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -54,11 +55,32 @@ from app.kernel.llm.contract import (
     ProviderTimeoutError,
     StreamTimeBudgetError,
     Usage,
+    sane_token_count,
 )
 from app.kernel.llm.discovery import fetch_model_ids
 from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 from app.kernel.llm.streaming import attempt_budget
 from app.kernel.vendor import needs_api_key
+
+logger = getLogger("narrare")
+
+
+def _sanitize_reported(value: object, model: str, field: str) -> int | None:
+    """A reported count the storage can hold, else unknown — absurd values log once.
+
+    The magnitude rides along as a bit length (or the type name), never the
+    raw value, so a hostile frame cannot flood the log with digits.
+    """
+    clean = sane_token_count(value)
+    if clean is None and value is not None:
+        magnitude = (
+            f"{abs(value).bit_length()} bits"
+            if isinstance(value, int) and not isinstance(value, bool)
+            else type(value).__name__
+        )
+        logger.warning("%s: absurd reported %s token count (%s) discarded", model, field, magnitude)
+    return clean
+
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam  # nosemgrep
@@ -276,11 +298,16 @@ class OpenAIChatProvider:
                         if chunk.usage is not None:
                             # A usage frame yields its counts; the same frame's
                             # text deltas still follow below — both events yield,
-                            # neither takes precedence. The counts arrive
-                            # validated by the SDK.
+                            # neither takes precedence. The SDK validates the
+                            # types; an absurd magnitude still degrades to
+                            # unknown here, with a warning.
                             yield Usage(
-                                input_tokens=chunk.usage.prompt_tokens,
-                                output_tokens=chunk.usage.completion_tokens,
+                                input_tokens=_sanitize_reported(
+                                    chunk.usage.prompt_tokens, self.model, "input_tokens"
+                                ),
+                                output_tokens=_sanitize_reported(
+                                    chunk.usage.completion_tokens, self.model, "output_tokens"
+                                ),
                             )
                         for choice in chunk.choices:
                             content = choice.delta.content

@@ -601,6 +601,34 @@ async def test_a_response_without_input_tokens_stays_unknown_in_the_audit_and_su
     assert summary.totals.output_tokens == MESSAGES_USAGE[1]
 
 
+async def test_absurd_reported_counts_stay_unknown_and_are_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Absurd wire counts degrade to unknown at the adapter, each with a warning."""
+    monkeypatch.setattr("app.kernel.testing.vendor.MESSAGES_USAGE", (10**400, 2**63))
+    with caplog.at_level("WARNING", logger="narrare"), messages_vendor() as vendor:
+        events = [
+            event async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
+        ]
+    assert Usage(input_tokens=None, output_tokens=None) in events
+    assert "absurd reported input_tokens" in caplog.text
+    assert "absurd reported output_tokens" in caplog.text
+
+
+async def test_a_non_integer_reported_count_stays_unknown_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A float count on the wire is not a count: unknown, warned, output untouched."""
+    monkeypatch.setattr("app.kernel.testing.vendor.MESSAGES_USAGE", (1.5, 7))
+    with caplog.at_level("WARNING", logger="narrare"), messages_vendor() as vendor:
+        events = [
+            event async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
+        ]
+    assert Usage(input_tokens=None, output_tokens=7) in events
+    assert "absurd reported input_tokens" in caplog.text
+    assert "absurd reported output_tokens" not in caplog.text
+
+
 @pytest.mark.usefixtures("schema", "empty_tables")
 async def test_a_failed_stream_books_reported_input_tokens_with_output_unknown() -> None:
     """An in-stream failure keeps the message_start input count and leaves output NULL."""

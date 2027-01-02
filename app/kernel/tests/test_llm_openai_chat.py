@@ -103,6 +103,19 @@ async def test_the_adapter_streams_the_events_in_order() -> None:
     assert events == EXPECTED_EVENTS
 
 
+async def test_absurd_reported_counts_stay_unknown_and_are_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verify an absurd SDK usage count degrades to unknown with a warning."""
+    monkeypatch.setattr("app.kernel.testing.vendor.CHAT_USAGE", (10**400, 7))
+    with caplog.at_level("WARNING", logger="narrare"), chat_vendor() as vendor:
+        events = [
+            event async for event in _provider(vendor.base_url).stream(CompletionRequest.user("Hi"))
+        ]
+    assert Usage(input_tokens=None, output_tokens=7) in events
+    assert "absurd reported input_tokens" in caplog.text
+
+
 async def test_a_stored_request_timeout_reaches_the_socket() -> None:
     """The profile's ``request_timeout`` bounds the wait: a slow vendor loses.
 
