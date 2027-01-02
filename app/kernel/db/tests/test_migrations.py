@@ -3521,10 +3521,11 @@ async def test_capture_snapshot_failed_write_keeps_the_previous_content(
     def broken_fdopen(descriptor: int, *args: Any, **kwargs: Any) -> Any:
         # Only the snapshot's own temporary file fails; every other descriptor
         # passes through untouched.
-        opened = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
+        opened = os.fstat(descriptor)
         handle = cast("IO[str]", real_fdopen(descriptor, *args, **kwargs))
-        if opened.parent == target.parent and opened.name.startswith(f".{target.name}."):
-            return _WriteFails(handle)
+        for candidate in target.parent.glob(f".{target.name}.*.tmp"):
+            if os.path.samestat(opened, candidate.stat()):
+                return _WriteFails(handle)
         return handle
 
     monkeypatch.setattr(os, "fdopen", broken_fdopen)
