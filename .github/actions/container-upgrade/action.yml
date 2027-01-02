@@ -291,13 +291,16 @@ runs:
           echo "::error::could not capture the seeded book, chapter or provider"
           exit 1
         fi
-        if ! helper --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py \
-          snapshot --database narrare --provider "$provider" --out - \
-          > "$workdir/snapshot.json"; then
+        snapshot_tmp="$workdir/snapshot.json.tmp"
+        if ! (umask 077
+              helper --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py \
+                snapshot --database narrare --provider "$provider" --out - \
+                > "$snapshot_tmp"); then
+          rm -f "$snapshot_tmp"
           echo "::error::could not snapshot the pre-upgrade database"
           exit 1
         fi
-        chmod 644 "$workdir/snapshot.json"
+        mv "$snapshot_tmp" "$workdir/snapshot.json"
         before_revision=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["revision"])' \
           "$workdir/snapshot.json")
         head_revision=$(docker run --rm --entrypoint .venv/bin/python "$candidate" \
@@ -348,11 +351,11 @@ runs:
         # snapshot and decrypt it with the test key before any rollback/retire.
         printf '%s' "$synthetic_key" > "$workdir/upgrade-synthetic-key"
         chmod 644 "$workdir/upgrade-synthetic-key"
-        if ! helper -v "$workdir:/upgrade-work:ro" \
+        if ! helper -i -v "$workdir:/upgrade-work:ro" \
           --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-key \
           --database narrare --provider "$provider" \
-          --snapshot /upgrade-work/snapshot.json \
-          --synthetic-key-file /upgrade-work/upgrade-synthetic-key; then
+          --synthetic-key-file /upgrade-work/upgrade-synthetic-key \
+          --snapshot - < "$workdir/snapshot.json"; then
           echo "::error::the stored provider key verification failed after the upgrade"
           exit 1
         fi
@@ -369,16 +372,16 @@ runs:
           fi
           dump_name=$(basename "$dump")
           psql_privileged postgres -c "CREATE DATABASE \"$target_db\"" >/dev/null
-          if ! helper -v "$workdir:/upgrade-work:ro" \
+          if ! helper -i -v "$workdir:/upgrade-work:ro" \
             --entrypoint .venv/bin/python "$candidate" /action/verify_restore.py verify-restore \
             --source-db narrare --target-db "$target_db" \
             --expected-target-revision "$head_revision" \
-            --snapshot /upgrade-work/snapshot.json \
             --dump "/upgrade-work/upgrade-backups/$dump_name" \
             --novel-id "$novel" --novel-title "$novel_title" \
             --chapter-id "$chapter" --chapter-title "$chapter_title" \
             --prose "$prose" --provider-id "$provider" \
-            --synthetic-key-file /upgrade-work/upgrade-synthetic-key; then
+            --synthetic-key-file /upgrade-work/upgrade-synthetic-key \
+            --snapshot - < "$workdir/snapshot.json"; then
             echo "::error::the pre-migration dump restore verification failed"
             exit 1
           fi
