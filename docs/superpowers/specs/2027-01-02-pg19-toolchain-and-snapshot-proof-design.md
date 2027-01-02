@@ -179,7 +179,10 @@ of these needs the Owner's separate decision.
 
 - **N1 wrong major, real path.** The server reports a major that differs from
   the real tools': the check fails with the diagnosis naming the real paths and
-  versions, and no dump is attempted (the dump directory stays empty).
+  versions, and no dump is attempted (the dump directory stays empty). The
+  fake major is derived from the real probes' majors — one above the higher
+  of the two installed clients — so the refusal is deterministic whatever
+  pair is installed.
 - **N2 the real 17.10 pair.** With this machine's default pair first on PATH
   (`~/.local/bin` → `~/.local/pg17-client/bin`,
   `17.10 (Debian 17.10-1.pgdg12+1)`) against the PG-19 sandbox, both plan

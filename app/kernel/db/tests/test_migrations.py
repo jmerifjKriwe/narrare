@@ -2520,19 +2520,27 @@ async def test_real_wrong_major_toolchain_is_refused_before_the_dump(
 
     Only the version response varies: the tools, their --version output and
     the dump step are real (the mixed-major precedent in test_roles.py). The
-    check must refuse here — a dump after it would prove the refusal dead.
+    fake major is derived from the real probes' majors — one above the higher
+    of the two installed clients — so no installed pair can ever match it and
+    the refusal fires whatever is on PATH. The check must refuse here — a
+    dump after it would prove the refusal dead.
     """
     dumps = tmp_path / "dumps"
     dumps.mkdir()
+    tool_majors: list[int] = []
+    for name in ("pg_dump", "pg_restore"):
+        match = re.search(r"(\d+)", await _tool_version(name))
+        assert match is not None  # the same first-number parse the refusal applies
+        tool_majors.append(int(match.group(1)))
+    fake_major = max(tool_majors) + 1
+    fake_server_version = f"{fake_major}.4"
     original_scalar = AsyncConnection.scalar
 
     async def report_wrong_major(
         connection: AsyncConnection, statement: Any, *args: Any, **kwargs: Any
     ) -> Any:
         if str(statement) == "SHOW server_version":
-            # A major neither real pair carries, so the refusal fires on the
-            # real path whatever pair the environment holds.
-            return "18.4"
+            return fake_server_version
         return await original_scalar(connection, statement, *args, **kwargs)
 
     monkeypatch.setattr(AsyncConnection, "scalar", report_wrong_major)
@@ -2547,7 +2555,7 @@ async def test_real_wrong_major_toolchain_is_refused_before_the_dump(
         await check_then_dump()
     message = str(refused.value)
     assert "pg toolchain does not match server major" in message
-    assert "server_version=18.4 (expected major 18)" in message
+    assert f"server_version={fake_server_version} (expected major {fake_major})" in message
     for name in ("pg_dump", "pg_restore"):
         assert f"{name} at {shutil.which(name)}: {await _tool_version(name)}" in message
     assert dumped == []  # the refusal stands before the dump
@@ -4053,6 +4061,7 @@ async def test_failed_file_form_leaves_no_dump(
     an unresolvable host) exits leaving a zero-byte ``*.dump``. That file must
     not survive as a dump, and must not evict a restorable one from retention.
     """
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     monkeypatch.setenv(
         "NARRE_BACKUP_COMMAND",
@@ -4077,6 +4086,7 @@ async def test_fake_dump_file_is_refused_and_removed(
     stdout: the acceptance probe must refuse it, and the artifact must not
     survive as a dump (the same class of leftover a failed --file run leaves).
     """
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     monkeypatch.setenv("NARRE_BACKUP_COMMAND", "touch {file}")
     await reset_schema(url)  # tables: since 2026-10-31 an empty database attempts no dump
@@ -4099,6 +4109,7 @@ async def test_garbage_dump_file_is_refused_and_removed(
     the one artifact shape acceptance let through; the ``PGDMP`` magic is
     required on whichever file the run left, and nothing survives.
     """
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     monkeypatch.setenv(
         "NARRE_BACKUP_COMMAND",
@@ -4358,6 +4369,7 @@ async def test_stdout_that_is_not_a_dump_is_refused(
     url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Output that no pg_restore could read is refused — no valid-looking dump left."""
+    await _require_matching_pg_toolchain(url)
     monkeypatch.setenv("NARRE_MIGRATION_BACKUP", "pg_dump")
     monkeypatch.setenv("NARRE_BACKUP_COMMAND", "printf 'not a dump'")
     await reset_schema(url)  # tables: since 2026-10-31 an empty database attempts no dump
