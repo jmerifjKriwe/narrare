@@ -199,6 +199,34 @@ describe("the AI-rules step — selection and the address", () => {
     await waitFor(() => expect(address(router).canon).toBe(5));
   });
 
+  it("keeps both answers when role and canon change back-to-back — the address stands before activation", async () => {
+    const router = renderAiRules("/setup/ai-rules?canon=3");
+    await screen.findByRole("heading", { level: 1 });
+
+    // The rapid pair, deliberately unserialized: no wait between the two
+    // refinements — the second must compose onto the first (the wizard hook's
+    // contract: two refinements in one tick share one address), not clobber it.
+    fireEvent.click(roleRadio("lektor"));
+    fireEvent.change(canonSlider(), { target: { value: "4" } });
+
+    // Only now wait for both observable target values: both stand in the
+    // address before activation counts. A lost role times out on the first
+    // wait, a lost canon on the second — the address never reaches the
+    // target value (vitest aborts at its 5s test timeout, before the wait's
+    // own deadline, so the failure names the test, not the wait or the values).
+    await waitFor(() => expect(address(router).role).toBe("lektor"));
+    await waitFor(() => expect(address(router).canon).toBe(4));
+    expect(isChecked(roleRadio("lektor"))).toBe(true);
+    expect(canonValue()).toBe("4");
+    expect(continueButton().hasAttribute("disabled")).toBe(false);
+
+    // Activation is not a substitute for stored state: the step-to-step push
+    // carries exactly the composed address.
+    fireEvent.click(continueButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/connection"));
+    expect(router.state.location.search).toMatchObject({ role: "lektor", canon: 4 });
+  });
+
   it("restores both answers from the address — the refresh shape", async () => {
     renderAiRules("/setup/ai-rules?role=coautor&canon=5");
     await screen.findByRole("heading", { level: 1 });
