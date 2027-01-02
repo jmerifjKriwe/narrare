@@ -31,7 +31,7 @@ RELEASE = {
 
 
 @pytest.fixture(scope="session", autouse=True)
-def schema() -> None:
+def schema(schema_owner: None) -> None:
     """Rebuild the schema from the models: what the tests see is the source."""
     from app.kernel.db.init import reset_schema
 

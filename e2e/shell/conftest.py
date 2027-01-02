@@ -42,10 +42,11 @@ def _stop_the_shared_web(_session_scoped_runner: Runner) -> Iterator[None]:
     the next run cannot bind them. Both stops are idempotent, so a mixed run
     (capability suites beside this one, where ``app/conftest.py`` also
     loads) ends everything exactly once. The run's recorded databases drop
-    here too, after the stacks stop: ``app/conftest.py``'s
-    ``pytest_sessionfinish`` does the same for its trees, and it never loads
-    for this one — without it a standalone shell run leaves its test
-    database behind. ``drop_run_databases`` drops only the names
+    here too, after the stacks stop: the repo-root conftest's
+    ``pytest_sessionfinish`` does the same for its trees and runs after this
+    finalizer, so a standalone shell run drops here and the session finish
+    finds an empty registration — a second drop is a no-op.
+    ``drop_run_databases`` drops only the names
     ``test_database`` recorded this run, so an attached instance's database
     (never recorded) is untouched.
 

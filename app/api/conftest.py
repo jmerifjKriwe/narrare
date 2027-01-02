@@ -106,7 +106,7 @@ async def ensure_database_head() -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def schema() -> None:
+def schema(schema_owner: None) -> None:
     """Bring the shared test database to the history's head."""
     run(ensure_database_head())
 

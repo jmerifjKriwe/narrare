@@ -210,6 +210,7 @@ also_copy = [
   # folders inside a copied sandbox and read what fails to import or open.
   ".github/",                    # test_ci_contracts, test_check_pins, test_release_pipeline: workflows and composite actions
   "justfile",                    # test_justfile_contracts, test_ci_contracts; test_stack_ports scans it for global process kills
+  "conftest.py",                 # the repo-root conftest: the schema_owner fixture the kernel tests' schema depends on, and the session-finish drop
   "alembic.ini",                 # test_migrations: %(here)s then resolves inside the sandbox
   "deploy/",                     # test_unraid_template (deploy/unraid/narrare.xml), test_check_pins
   "docker-compose.dev.yml",      # test_check_pins: reads every file pin in the tree

@@ -633,30 +633,24 @@ def test_dataset_snapshot_hashes_order_word_counts_and_version_details(
 
 
 @pytest.fixture(scope="session")
-def measure_writing_schema() -> Iterator[None]:
-    """Ensure, rebuild and drop this run's Postgres test database.
+def measure_writing_schema(schema_owner: None) -> Iterator[None]:
+    """The run's Postgres test database, ensured and rebuilt from the models.
 
-    ``scripts/tests`` has no conftest of its own. This module names the
-    per-run database with ``testsupport.test_database()`` and seeds it through
-    its own real engine; it neither reads ``app.kernel.db.session`` nor sets
-    ``NARRE_DATABASE_URL``. Attached runs refuse before touching the database,
-    because the live instance's one database is never reset. Teardown always
-    drops the run's recorded databases (idempotent under ``IF EXISTS``), so a
-    mixed selection that loaded app/conftest without its session fixture
-    cannot leave the database behind; app/conftest's own session finish may
-    drop it again harmlessly.
+    The repo-root conftest's ``schema_owner`` fixture creates the database on
+    demand — also when ``app/conftest.py`` was never imported — and the root
+    session finish drops it at the end of the run, so this fixture owns no
+    drop and carries no lifetime of its own. The module names the per-run
+    database with ``testsupport.test_database()`` and seeds it through its own
+    real engine; it neither reads ``app.kernel.db.session`` nor sets
+    ``NARRE_DATABASE_URL``. Attached runs refuse in the owner before touching
+    the database, because the live instance's one database is never reset.
     """
     from asyncio import run
 
-    from app.kernel.db.init import reset_schema
+    from app.kernel.testing.db_fixtures import rebuild_schema
 
-    testsupport.require_unattached("the measure writing repository test")
-    testsupport.ensure_database(DATABASE)
-    try:
-        run(reset_schema(testsupport.url_for(DATABASE)))
-        yield
-    finally:
-        testsupport.drop_run_databases()
+    run(rebuild_schema(DATABASE))
+    yield
 
 
 @pytest.fixture

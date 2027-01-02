@@ -179,6 +179,19 @@ def is_run_database(name: str) -> bool:
     return registered and _SHAPED_NAME.fullmatch(name) is not None
 
 
+def ensured_prefixes() -> frozenset[str]:
+    """The prefixes this process has reached the server for, via ``ensure_database``.
+
+    The repo-root conftest's ``pytest_sessionfinish`` reads this to decide
+    whether this run ever created a database: a process that only minted names
+    — collection-only sessions, idle xdist workers — has ensured nothing and
+    must not open a connection just to drop names nobody created. Read-only:
+    the once-per-prefix sweep bookkeeping never shrinks, so this stays the
+    creation signal a drop cannot undo.
+    """
+    return frozenset(_SWEPT)
+
+
 def _was_minted(name: str) -> bool:
     return name in _MINTED and _SHAPED_NAME.fullmatch(name) is not None
 
@@ -484,8 +497,8 @@ def drop_database(name: str) -> None:
 def drop_run_databases() -> None:
     """Drop every name ``test_database`` handed out this run.
 
-    ``app/conftest.py``'s ``pytest_sessionfinish`` calls it once the last test
-    is done; a drop failing here must not bury pytest's real result under an
+    The repo-root conftest's ``pytest_sessionfinish`` calls it once the last
+    test is done; a drop failing here must not bury pytest's real result under an
     INTERNALERROR, so each name is tried on its own and a failure is reported
     to stderr instead of raised — the running-loop error included, as that
     is the teardown shape #1294 hit. Each run drops only the names it

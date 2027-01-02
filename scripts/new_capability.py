@@ -28,17 +28,15 @@ from asyncio import run
 import pytest
 
 from app.kernel.db.testsupport import test_database, url_for
-from app.kernel.testing.db_fixtures import reset_tables
+from app.kernel.testing.db_fixtures import rebuild_schema, reset_tables
 
 DATABASE = test_database()
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
 
 
 @pytest.fixture(scope="session", autouse=True)
-def schema() -> None:
-    from app.kernel.db.init import reset_schema
-
-    run(reset_schema(url_for(DATABASE)))
+def schema(schema_owner: None) -> None:
+    run(rebuild_schema(DATABASE))
 
 
 @pytest.fixture(autouse=True)

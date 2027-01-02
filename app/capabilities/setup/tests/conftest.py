@@ -7,13 +7,13 @@ from sqlalchemy import text
 
 from app.kernel.db.testsupport import test_database, url_for
 
-# app/conftest.py names the database and the app binds it; this file says what
-# to rebuild and what a test starts from.
+# The repo-root conftest's schema_owner fixture creates the database this
+# process shares; this file says what to rebuild and what a test starts from.
 DATABASE = test_database()
 
 
 @pytest.fixture(scope="session", autouse=True)
-def schema() -> None:
+def schema(schema_owner: None) -> None:
     """Rebuild the schema from the models: what the tests see is the source."""
     from app.kernel.db.init import reset_schema
 
