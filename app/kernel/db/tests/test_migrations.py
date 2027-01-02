@@ -2771,6 +2771,7 @@ def _run_verify_restore(
     secret_key: str,
     extra_env: dict[str, str] | None = None,
     cwd: Path | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = _helper_env(database_url, secret_key)
     if extra_env:
@@ -2778,6 +2779,7 @@ def _run_verify_restore(
     return subprocess.run(  # noqa: S603  fixed argv, trusted helper script
         [sys.executable, str(VERIFY_RESTORE), *arguments],
         capture_output=True,
+        input=stdin,
         text=True,
         check=False,
         env=env,
@@ -2886,6 +2888,7 @@ async def _prove_upgrade_dump_restore(
     target: str,
     label: str,
     snapshot_file: bool = False,
+    snapshot_stdin: bool = False,
 ) -> None:
     """Seed at the pre-upgrade revision, migrate with a dump, restore it.
 
@@ -2899,6 +2902,16 @@ async def _prove_upgrade_dump_restore(
     untouched by the restore. Missing, corrupted, wrong-key and source-mutation
     probes run against the real PostgreSQL and the real dump archive.
     """
+
+    async def run_verify(arguments: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if snapshot_stdin and "--snapshot" in arguments:
+            arguments = list(arguments)
+            snapshot_index = arguments.index("--snapshot") + 1
+            snapshot_source = Path(arguments[snapshot_index])
+            arguments[snapshot_index] = "-"
+            kwargs["stdin"] = await asyncio.to_thread(snapshot_source.read_text, encoding="utf-8")
+        return await asyncio.to_thread(_run_verify_restore, arguments, **kwargs)
+
     target_name = await asyncio.to_thread(
         testsupport.test_database, f"narrare_v2_migrations_restore_{label}"
     )
@@ -3011,8 +3024,7 @@ async def _prove_upgrade_dump_restore(
             "--synthetic-key-file",
             str(synthetic_key_file),
         ]
-        key_check = await asyncio.to_thread(
-            _run_verify_restore,
+        key_check = await run_verify(
             key_args,
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3029,8 +3041,7 @@ async def _prove_upgrade_dump_restore(
         changed_snapshot.chmod(0o600)
         changed_key_args = list(key_args)
         changed_key_args[changed_key_args.index("--snapshot") + 1] = str(changed_snapshot)
-        changed_key = await asyncio.to_thread(
-            _run_verify_restore,
+        changed_key = await run_verify(
             changed_key_args,
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3038,8 +3049,7 @@ async def _prove_upgrade_dump_restore(
         assert changed_key.returncode != 0
         assert "differs from the pre-upgrade snapshot" in changed_key.stderr
 
-        wrong_secret_key = await asyncio.to_thread(
-            _run_verify_restore,
+        wrong_secret_key = await run_verify(
             key_args,
             database_url=url,
             secret_key=Fernet.generate_key().decode(),
@@ -3077,8 +3087,7 @@ async def _prove_upgrade_dump_restore(
             ]
 
         missing = tmp_path / f"expected-missing-{label}.dump"
-        missing_result = await asyncio.to_thread(
-            _run_verify_restore,
+        missing_result = await run_verify(
             verify_args(target_name, missing),
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3086,8 +3095,7 @@ async def _prove_upgrade_dump_restore(
         assert missing_result.returncode != 0
         assert "expected dump is missing" in missing_result.stderr, missing_result.stderr
 
-        positive = await asyncio.to_thread(
-            _run_verify_restore,
+        positive = await run_verify(
             verify_args(target_name, dump),
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3125,8 +3133,7 @@ async def _prove_upgrade_dump_restore(
 
         corrupt = tmp_path / f"corrupt-{label}.dump"
         corrupt.write_bytes(dump.read_bytes()[: int(dump.stat().st_size * 0.6)])
-        corrupt_result = await asyncio.to_thread(
-            _run_verify_restore,
+        corrupt_result = await run_verify(
             verify_args(corrupt_name, corrupt),
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3136,8 +3143,7 @@ async def _prove_upgrade_dump_restore(
 
         await _fresh_database(corrupt_name)
         wrong_key = Fernet.generate_key().decode()
-        wrong_key_result = await asyncio.to_thread(
-            _run_verify_restore,
+        wrong_key_result = await run_verify(
             verify_args(corrupt_name, dump),
             database_url=url,
             secret_key=wrong_key,
@@ -3181,8 +3187,7 @@ async def _prove_upgrade_dump_restore(
             encoding="utf-8",
         )
         wrapper.chmod(0o755)
-        mutation_result = await asyncio.to_thread(
-            _run_verify_restore,
+        mutation_result = await run_verify(
             verify_args(corrupt_name, dump),
             database_url=url,
             secret_key=synthetic_secret_key,
@@ -3376,13 +3381,13 @@ async def test_capture_snapshot_stdout_dash_writes_only_json_and_no_file(
     assert await _listed(tmp_path) == []
 
 
-async def test_capture_snapshot_replaces_an_existing_file_in_place_keeping_its_mode(
+async def test_capture_snapshot_replaces_an_existing_file_atomically_with_mode_0600(
     url: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     synthetic_secret_key: str,
 ) -> None:
-    """An existing file is truncated in place: same inode, no tail bytes, mode kept (P4)."""
+    """An existing file is replaced atomically: new inode, mode 0600, no tail bytes (P4)."""
     source_database, revision_value, provider_id, encrypted = await _snapshot_source(
         url, monkeypatch, synthetic_secret_key
     )
@@ -3394,11 +3399,12 @@ async def test_capture_snapshot_replaces_an_existing_file_in_place_keeping_its_m
         url, source_database, provider_id, str(target), synthetic_secret_key
     )
     assert result.returncode == 0, result.stderr
-    payload = {"revision": revision_value, "api_key": encrypted}
-    assert target.read_text(encoding="utf-8") == json.dumps(payload)  # replaced, no tail bytes
-    assert target.stat().st_ino == inode_before  # truncated in place
-    # The creation mode applies at creation only: a 0644 file stays 0644.
-    assert (target.stat().st_mode & 0o777) == 0o644
+    expected = json.dumps({"revision": revision_value, "api_key": encrypted})
+    assert target.read_text(encoding="utf-8") == expected  # replaced, no tail bytes
+    assert target.stat().st_ino != inode_before  # replaced atomically, not truncated
+    # The new file is private regardless of the mode the old file carried.
+    assert (target.stat().st_mode & 0o777) == 0o600
+    assert await _listed(tmp_path, ".existing.json.*.tmp") == []
     assert result.stdout.strip() == revision_value
 
 
@@ -3423,13 +3429,13 @@ async def test_capture_snapshot_unknown_provider_is_an_error_line_and_creates_no
     assert not target.exists()
 
 
-async def test_capture_snapshot_path_error_is_an_uncaught_traceback_and_creates_nothing(
+async def test_capture_snapshot_path_errors_are_error_lines_and_create_nothing(
     url: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     synthetic_secret_key: str,
 ) -> None:
-    """A path error at the file is an uncaught traceback; the database was read already (P4)."""
+    """A path error at the file becomes one `error: ...` line; nothing is created (P4)."""
     source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
         url, monkeypatch, synthetic_secret_key
     )
@@ -3440,9 +3446,12 @@ async def test_capture_snapshot_path_error_is_an_uncaught_traceback_and_creates_
         url, source_database, provider_id, str(blocked), synthetic_secret_key
     )
     assert result.returncode == 1
-    assert "Traceback" in result.stderr
-    assert "FileExistsError" in result.stderr  # a parent component is a file
-    assert not blocked.exists()
+    assert result.stderr.startswith("error: ")
+    assert "Traceback" not in result.stderr
+    assert "could not write snapshot" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert not blocked.is_file()  # a parent component is a file, nothing created
+    assert await _listed(tmp_path, ".*.tmp") == []
 
     as_directory = tmp_path / "folder.json"
     as_directory.mkdir()
@@ -3450,22 +3459,27 @@ async def test_capture_snapshot_path_error_is_an_uncaught_traceback_and_creates_
         url, source_database, provider_id, str(as_directory), synthetic_secret_key
     )
     assert result.returncode == 1
-    assert "IsADirectoryError" in result.stderr  # the target is a directory
+    assert result.stderr.startswith("error: ")
+    assert "Traceback" not in result.stderr
+    assert "could not write snapshot" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert not as_directory.is_file()  # the target is a directory, still no file
+    assert await _listed(tmp_path, ".*.tmp") == []
 
 
-async def test_capture_snapshot_failed_write_truncates_and_loses_the_previous_content(
+async def test_capture_snapshot_failed_write_keeps_the_previous_content(
     url: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     synthetic_secret_key: str,
 ) -> None:
-    """A write that fails after open loses the previous content — pinned pending the Owner.
+    """A write that fails on the temp file leaves the target untouched (P4).
 
-    Characterisation of today's behaviour: ``os.open`` has already applied
-    ``O_TRUNC`` when the write fails, so the previous content is gone and a raw
-    OSError escapes (``main`` catches only ``VerificationFailedError``). Any
-    change waits for the Owner's separate decision; the fault injection
-    follows the sink-failure precedent (handle only, no sleep, no marker).
+    The fault injection wraps the snapshot's temporary handle and raises
+    ``OSError(28, "No space left on device")`` on write — the handle only, no
+    sleep, no marker. The permanent target was never opened, so its previous
+    content and mode survive, the temporary file is removed, and the failure
+    becomes the script's single ``error: ...`` line.
     """
     source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
         url, monkeypatch, synthetic_secret_key
@@ -3485,7 +3499,6 @@ async def test_capture_snapshot_failed_write_truncates_and_loses_the_previous_co
     capture_snapshot = cast("Any", module).capture_snapshot
 
     real_fdopen = os.fdopen
-    target_identity = (target.stat().st_dev, target.stat().st_ino)
 
     class _WriteFails:
         """Delegates everything to the real handle; write() fails, as a full disk would."""
@@ -3506,11 +3519,11 @@ async def test_capture_snapshot_failed_write_truncates_and_loses_the_previous_co
             self._handle.close()
 
     def broken_fdopen(descriptor: int, *args: Any, **kwargs: Any) -> Any:
-        # Only the target's own handle fails; every other descriptor passes
-        # through untouched.
-        opened = (os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino)
+        # Only the snapshot's own temporary file fails; every other descriptor
+        # passes through untouched.
+        opened = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
         handle = cast("IO[str]", real_fdopen(descriptor, *args, **kwargs))
-        if opened == target_identity:
+        if opened.parent == target.parent and opened.name.startswith(f".{target.name}."):
             return _WriteFails(handle)
         return handle
 
@@ -3518,12 +3531,14 @@ async def test_capture_snapshot_failed_write_truncates_and_loses_the_previous_co
     arguments = SimpleNamespace(
         database=source_database, provider=str(provider_id), out=str(target)
     )
-    with pytest.raises(OSError) as failed:
+    with pytest.raises(module.VerificationFailedError) as failed:
         await capture_snapshot(arguments)
-    assert failed.value.errno == 28
-    # O_TRUNC already lost the previous content before the write failed.
-    assert target.read_text(encoding="utf-8") == ""
-    assert (target.stat().st_mode & 0o777) == 0o644  # the mode applies at creation only
+    assert "could not write snapshot" in str(failed.value)
+    assert "No space left on device" in str(failed.value)
+    # Neither content nor mode changed: the target was never opened for writing.
+    assert target.read_text(encoding="utf-8") == "previous content"
+    assert (target.stat().st_mode & 0o777) == 0o644
+    assert await _listed(tmp_path, ".before.json.*.tmp") == []
 
 
 async def test_verify_key_verifies_the_file_capture_snapshot_wrote(
@@ -3558,6 +3573,45 @@ async def test_verify_key_verifies_the_file_capture_snapshot_wrote(
         ],
         database_url=url,
         secret_key=synthetic_secret_key,
+    )
+    assert verified.returncode == 0, verified.stderr
+    assert "provider key decrypted" in verified.stdout
+    assert "provider key verified against pre-upgrade snapshot" in verified.stdout
+
+
+async def test_verify_key_reads_snapshot_from_stdin(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """`verify-key --snapshot -` reads the same JSON from stdin (P5)."""
+    source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    target = tmp_path / "snapshot.json"
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(target), synthetic_secret_key
+    )
+    assert result.returncode == 0, result.stderr
+    key_file = tmp_path / "synthetic-key.txt"
+    key_file.write_text(SYNTHETIC_PROVIDER_PLAINTEXT, encoding="utf-8")
+    verified = await asyncio.to_thread(
+        _run_verify_restore,
+        [
+            "verify-key",
+            "--database",
+            source_database,
+            "--provider",
+            str(provider_id),
+            "--snapshot",
+            "-",
+            "--synthetic-key-file",
+            str(key_file),
+        ],
+        database_url=url,
+        secret_key=synthetic_secret_key,
+        stdin=target.read_text(encoding="utf-8"),
     )
     assert verified.returncode == 0, verified.stderr
     assert "provider key decrypted" in verified.stdout
@@ -3657,6 +3711,26 @@ async def test_upgrade_dump_restores_reference_pair_into_fresh_target(
         config=fixed_config,
         target=REFERENCE_TARGET,
         label="ref",
+    )
+
+
+async def test_upgrade_dump_restores_with_snapshot_on_stdin(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """The reference pair proves verify-key and verify-restore with `--snapshot -`."""
+    fixed_config = _history_config_through(tmp_path, REFERENCE_TARGET)
+    await _prove_upgrade_dump_restore(
+        url,
+        tmp_path,
+        monkeypatch,
+        synthetic_secret_key,
+        config=fixed_config,
+        target=REFERENCE_TARGET,
+        label="stdin",
+        snapshot_stdin=True,
     )
 
 

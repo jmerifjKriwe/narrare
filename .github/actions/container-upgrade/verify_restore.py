@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import shutil
 import subprocess  # nosec B404
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, NoReturn
 from uuid import UUID
@@ -39,6 +41,47 @@ class VerificationFailedError(RuntimeError):
 
 def fail(message: str) -> NoReturn:
     raise VerificationFailedError(message)
+
+
+def read_snapshot_text(source: str) -> str:
+    """The snapshot JSON text, from stdin for `-` or from a file path."""
+    if source == "-":
+        return sys.stdin.read()
+    return Path(source).read_text(encoding="utf-8")
+
+
+def write_snapshot(target: Path, snapshot: dict[str, Any]) -> None:
+    """Write the snapshot atomically and privately, or fail without touching target.
+
+    The JSON lands in a same-directory temporary file created at mode 0600,
+    is flushed and fsynced, and only then replaces the target. Any OSError in
+    that path removes the temporary file and becomes one VerificationFailedError;
+    the target's previous content and mode survive.
+    """
+    temporary: str | None = None
+    descriptor: int | None = None
+    try:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            descriptor, temporary = tempfile.mkstemp(
+                dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
+            )
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                descriptor = None
+                json.dump(snapshot, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+            temporary = None
+        except BaseException:
+            if descriptor is not None:
+                os.close(descriptor)
+            if temporary is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temporary)
+            raise
+    except OSError as exc:
+        fail(f"could not write snapshot {target}: {exc}")
 
 
 def binary(name: str) -> str:
@@ -197,10 +240,7 @@ async def capture_snapshot(args: argparse.Namespace) -> int:
         print(json.dumps(snapshot))
         return 0
     target = Path(args.out)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(snapshot, handle)
+    write_snapshot(target, snapshot)
     print(revision_value)
     return 0
 
@@ -211,14 +251,16 @@ async def verify_key(args: argparse.Namespace) -> int:
     This check runs for every upgrade, including a role-only upgrade with no
     pending revision and therefore no pre-migration dump to restore.
     """
-    snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    snapshot: dict[str, Any] = json.loads(read_snapshot_text(args.snapshot))
     snapshot_key = snapshot.get("api_key")
     if not isinstance(snapshot_key, str) or not snapshot_key:
         fail("pre-upgrade snapshot has no provider key")
     actual_key = await provider_key(args.database, args.provider)
     if actual_key != snapshot_key:
         fail("stored provider key differs from the pre-upgrade snapshot")
-    expected_value = Path(args.synthetic_key_file).read_text(encoding="utf-8")
+    expected_value = await asyncio.to_thread(
+        Path(args.synthetic_key_file).read_text, encoding="utf-8"
+    )
     secret = os.environ.get("NARRE_SECRET_KEY")
     if not secret:
         fail("NARRE_SECRET_KEY is not set; cannot decrypt the synthetic provider key")
@@ -234,7 +276,7 @@ async def verify_key(args: argparse.Namespace) -> int:
 
 
 async def verify_restore(args: argparse.Namespace) -> int:
-    snapshot: dict[str, Any] = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    snapshot: dict[str, Any] = json.loads(read_snapshot_text(args.snapshot))
     pre_revision = snapshot.get("revision")
     snapshot_key = snapshot.get("api_key")
     if not isinstance(pre_revision, str) or not pre_revision:
@@ -243,7 +285,7 @@ async def verify_restore(args: argparse.Namespace) -> int:
         fail("pre-upgrade snapshot has no provider key")
 
     dump = Path(args.dump)
-    if not dump.is_file():
+    if not await asyncio.to_thread(dump.is_file):
         fail(f"expected dump is missing: {dump}")
     await require_fresh_target(args.target_db)
 
@@ -281,7 +323,9 @@ async def verify_restore(args: argparse.Namespace) -> int:
     if restored_key != snapshot_key:
         fail("the restored provider ciphertext differs from the pre-upgrade value")
 
-    expected_value = Path(args.synthetic_key_file).read_text(encoding="utf-8")
+    expected_value = await asyncio.to_thread(
+        Path(args.synthetic_key_file).read_text, encoding="utf-8"
+    )
     secret = os.environ.get("NARRE_SECRET_KEY")
     if not secret:
         fail("NARRE_SECRET_KEY is not set; cannot decrypt the synthetic provider key")
