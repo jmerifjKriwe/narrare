@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -113,28 +112,22 @@ def test_the_cli_is_a_dry_run_unless_write_is_given() -> None:
 
 
 @pytest.fixture(scope="session")
-def normalizer_schema() -> Iterator[None]:
+def normalizer_schema(schema_owner: None) -> Iterator[None]:
     """The run's test database, rebuilt from the models for the write tests.
 
-    ``scripts/tests`` has no conftest of its own; app/conftest.py names the
-    same per-run database in a full run, while ``just test-file`` collects this
-    module alone. The module names it before the session module reads its URL
-    at import, then ensures and rebuilds it here like the suites under ``app/``.
-    Attached runs refuse before touching the database, because the live
-    instance's one database is never reset. A standalone run drops the database
-    it created on teardown; in a full run app/conftest.py's session finish owns
-    the drop.
+    The repo-root conftest's ``schema_owner`` fixture creates the database on
+    demand — also when ``app/conftest.py`` is only collected and its autouse
+    session fixture never ran, which is exactly the selection that used to
+    leak the database — and the root session finish drops it at the end of the
+    run. Attached runs refuse in the owner before touching the database,
+    because the live instance's one database is never reset.
     """
     from asyncio import run
 
-    from app.kernel.db.init import reset_schema
+    from app.kernel.testing.db_fixtures import rebuild_schema
 
-    testsupport.require_unattached("the normalizer write tests")
-    testsupport.ensure_database(DATABASE)
-    run(reset_schema(testsupport.url_for(DATABASE)))
+    run(rebuild_schema(DATABASE))
     yield
-    if "app.conftest" not in sys.modules:
-        testsupport.drop_run_databases()
 
 
 @pytest.fixture

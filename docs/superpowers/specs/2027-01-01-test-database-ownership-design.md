@@ -147,7 +147,8 @@ relabeling ownership.
 T1 stops at this guard and the listed test updates. The existing
 `app/conftest.py` fixture cleanup stays unchanged. The root `conftest.py`,
 the session schema owner and fixture-lifetime rewrite belong to T2 and must not
-be introduced here.
+be introduced here — T2 carries them out in
+`docs/superpowers/specs/2027-01-02-test-session-schema-owner-design.md`.
 
 ### Proof obligations
 
@@ -179,7 +180,8 @@ be introduced here.
 
 ## Out of scope
 
-- T2's root session owner and fixture lifetime rewrite.
+- T2's root session owner and fixture lifetime rewrite — carried out in
+  `docs/superpowers/specs/2027-01-02-test-session-schema-owner-design.md`.
 - Any product change needed to make chat attach work; attach already uses the
   non-resetting path.
 - Protection from an external superuser outside the test protocol; the target

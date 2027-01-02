@@ -107,6 +107,12 @@ def test_scaffolder_generates_guarded_reset_and_minted_database_fixtures(
     )
     assert "reset_tables()" in integration
     assert "TRUNCATE" not in integration
+    # The scaffolded schema depends on the repo-root conftest's schema_owner
+    # and resets through rebuild_schema: without the owner the reset fails
+    # closed with SchemaOwnerNotLoaded (T2), like every other suite.
+    assert "schema_owner: None" in integration
+    assert "rebuild_schema(DATABASE)" in integration
+    assert "reset_schema" not in integration
     assert "test_database(" in e2e
     assert "database=DATABASE" in e2e
     assert 'database="narrare_v2_notes_e2e"' not in e2e

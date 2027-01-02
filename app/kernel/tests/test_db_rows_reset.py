@@ -16,7 +16,8 @@ async def test_guarded_reset_fails_closed_on_its_own_db_and_ignores_other_databa
 ) -> None:
     if stack_support.ATTACH:
         pytest.skip("the reset proof requires disposable databases")
-    # Each database is minted by testsupport and cleaned by app/conftest.py.
+    # Each database is minted by testsupport and cleaned by the repo-root
+    # conftest's session finish.
     owned = testsupport.test_database("narrare_test_reset_owned")
     neighbor = testsupport.test_database("narrare_test_reset_neighbor")
     for database in (owned, neighbor):

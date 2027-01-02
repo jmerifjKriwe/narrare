@@ -679,7 +679,12 @@ async def test_mapping_between_owned_and_unregistered_databases(
 
 async def test_reset_tables_resets_owned_database_and_seeds_local_user(
     unregistered_scratch_db: str,
+    schema_owner: None,
 ) -> None:
+    """The parent asks the repo-root owner for its own shared database first:
+    the child must reset its own ``reset_tables``-prefix database, and the
+    parent's default database is the observation target the check reads (T2
+    made creation on demand)."""
     script = """
 import asyncio
 import json
@@ -700,6 +705,11 @@ try:
     from app.kernel.db import init as db_init
     from app.kernel.db import session as db_session
     from app.kernel.testing import db_fixtures
+
+    # The child proves the positive reset against its own owned database, so
+    # it plays the repo-root schema_owner's part and activates the owner the
+    # reset requires (T2).
+    db_fixtures.activate_schema_owner()
 
     async def run():
         await db_init.reset_schema(url)
@@ -1468,6 +1478,11 @@ try:
     from app.kernel.db.base import Base
     from app.kernel.db.migrate import ensure_extensions, register_models
     from app.kernel.testing import db_fixtures
+
+    # The child proves the lock binding of the positive reset against its own
+    # owned database, so it plays the repo-root schema_owner's part and
+    # activates the owner the reset requires (T2).
+    db_fixtures.activate_schema_owner()
 
     async def run():
         await ensure_extensions(target_url)

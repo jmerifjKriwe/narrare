@@ -20,8 +20,13 @@ if TYPE_CHECKING:
 
 def test_the_root_conftest_disposes_the_shared_engine_at_session_end(
     _session_scoped_runner: Runner,
+    schema_owner: None,
 ) -> None:
     """The safety net disposes the shared engine, not just decorates it.
+
+    The shared database exists because this test asks the repo-root owner for
+    it: no suite fixture rebuilds a schema here, but the engine's URL must
+    name an existing database (T2 made creation on demand).
 
     Driven on the real session runner, idle between phases: the fixture's
     teardown disposes from a worker thread onto that loop (#1296), which
@@ -55,8 +60,15 @@ def test_the_root_conftest_disposes_the_shared_engine_at_session_end(
     assert checkedin_after == 0
 
 
-async def test_a_used_engine_leaves_no_checked_out_connections_after_dispose() -> None:
-    """Disposing a used engine drains the pool — the mechanism #966 relies on."""
+async def test_a_used_engine_leaves_no_checked_out_connections_after_dispose(
+    schema_owner: None,
+) -> None:
+    """Disposing a used engine drains the pool — the mechanism #966 relies on.
+
+    The shared database exists because this test asks the repo-root owner for
+    it: no suite fixture rebuilds a schema here, but the engine's URL must
+    name an existing database (T2 made creation on demand).
+    """
     engine = create_async_engine(resolve().url.render_as_string(hide_password=False))
     try:
         async with engine.connect() as connection:

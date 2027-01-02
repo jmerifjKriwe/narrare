@@ -9,6 +9,13 @@ model adds a table. Capability suites rebuild the schema from the models, so
 ``alembic_version`` normally does not exist; the exception only keeps the
 migration bookkeeping table from ever being truncated if a database still has
 it. One cascade handles the foreign keys, so table order does not matter.
+
+The suites never create the database themselves: the repo-root conftest's
+``schema_owner`` fixture does, once per process, on demand — and the suites'
+``schema`` fixtures depend on it explicitly. ``rebuild_schema`` and
+``reset_tables`` refuse to run without that owner (``SchemaOwnerNotLoaded``)
+before any connection, so a suite whose wiring forgot the dependency fails
+closed instead of resetting a database whose lifetime nobody manages.
 """
 
 from sqlalchemy import text
@@ -18,8 +25,59 @@ from app.kernel.db.testsupport import (
     admin_name_lock,
     require_owned_name,
     require_unattached,
+    url_for,
     verify_registered_target,
 )
+
+
+class SchemaOwnerNotLoaded(RuntimeError):  # noqa: N818  the name is the plan interface
+    """A shared-schema reset ran without the repo-root session owner.
+
+    The repo-root conftest's ``schema_owner`` fixture creates the process's
+    shared test database before the first reset fixture runs. A suite whose
+    ``schema`` fixture forgot that dependency would reset a database whose
+    lifetime nobody manages — the reset fails closed here instead. The owner
+    is on demand, so this is a test wiring error, not a server error.
+    """
+
+
+_owner_loaded = False
+
+
+def activate_schema_owner() -> None:
+    """Record that this process's schema owner has created the shared database.
+
+    The repo-root ``schema_owner`` fixture calls this once ``ensure_database``
+    succeeded and before control returns to the requesting fixture, so the
+    first reset finds the owner standing. Synthetic child processes that prove
+    a reset against their own owned database call it too. Test infrastructure,
+    not a product API.
+    """
+    global _owner_loaded
+    _owner_loaded = True
+
+
+def require_schema_owner(context: str) -> None:
+    """Refuse a shared-schema reset whose owner this process never loaded."""
+    if not _owner_loaded:
+        raise SchemaOwnerNotLoaded(
+            f"{context} refused: this process has not loaded the schema owner "
+            "(the repo-root conftest's schema_owner fixture)"
+        )
+
+
+async def rebuild_schema(database: str) -> None:
+    """Rebuild the owned shared database's schema from the models.
+
+    The owner must have created ``database`` first (``schema_owner`` ->
+    ``activate_schema_owner``); without it the reset fails closed before any
+    connection. This is the suites' path instead of a direct ``reset_schema``
+    call, so a suite cannot rebuild a database the session does not own.
+    """
+    require_schema_owner("rebuild_schema")
+    from app.kernel.db.init import reset_schema
+
+    await reset_schema(url_for(database))
 
 
 async def reset_tables() -> None:
@@ -37,6 +95,10 @@ async def reset_tables() -> None:
 
     name = make_url(db_session.DATABASE_URL).database or ""
     require_owned_name(name, "reset_tables")
+    # The owner check stands behind the guard's own refusals (attach,
+    # unregistered name) and before any connection: the lock below is the
+    # first one this helper opens.
+    require_schema_owner("reset_tables")
     async with (
         admin_name_lock(name, server_url=db_session.DATABASE_URL),
         db_session.Session() as session,
