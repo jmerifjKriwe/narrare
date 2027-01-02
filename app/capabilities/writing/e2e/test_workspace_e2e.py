@@ -14,12 +14,13 @@ answer per the states sheet; a deleted book degrades to the shelf with the
 note; the dark face clears the same axe WCAG A/AA floor the shelf rides.
 """
 
+import math
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Page, Response, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
@@ -80,13 +81,58 @@ def _seed_klang() -> dict[str, object]:
     return novel
 
 
-def _goto_workspace(page: Page, novel_id: str) -> None:
-    page.goto(f"{BASE}/novels/{novel_id}")
+def _is_activity_response(response: Response) -> bool:
+    """The daily aggregate's one read: the ring's and banner's source."""
+    return response.request.method == "GET" and response.url.split("?", 1)[0].endswith(
+        "/api/writing/activity"
+    )
+
+
+def _activity_payload(response: Response) -> dict[str, Any]:
+    assert response.status == 200, f"activity answered {response.status}"
+    activity: dict[str, Any] = response.json()
+    return activity
+
+
+def _grouped(value: int) -> str:
+    """The UI's German grouped integer (Intl de-AT in formatNumber)."""
+    return f"{value:,}".replace(",", ".")
+
+
+def _expected_ring(activity: dict[str, Any]) -> tuple[str, str, str]:
+    """The ring's visible texts from the aggregate the page received: the
+    today/goal pair, the floored clamped percent and the remaining/met line.
+    Mirrors DailyRing + progress() so a UTC-midnight crossing between seed
+    and read reads the server's zero day without failing the assertion."""
+    today = int(activity["today_words"])
+    goal = activity["daily_goal_words"]
+    today_text = _grouped(today)
+    if goal is None:
+        pair = today_text + t("writing.workspace.ring.todaySuffix")
+        percent = "—"
+        note = t("writing.workspace.ring.noGoal")
+        return pair, percent, note
+    goal_value = int(goal)
+    pair = f"{today_text} / {_grouped(goal_value)} W."
+    percent = f"{math.floor(min(100, max(0, today / goal_value * 100)))} %"
+    if activity["goal_met"]:
+        note = t("writing.workspace.ring.met")
+    else:
+        remaining = _grouped(int(activity["goal_remaining"]))
+        note = f"Noch {remaining} Wörter bis zum Etappenziel"
+    return pair, percent, note
+
+
+def _goto_workspace(page: Page, novel_id: str) -> dict[str, Any]:
+    with page.expect_response(_is_activity_response) as answer:
+        page.goto(f"{BASE}/novels/{novel_id}")
+    activity = _activity_payload(answer.value)
     # The ready-state surface, not any h1 — the loading skeleton carries an
     # sr-only heading Playwright counts as visible (a 1x1 box).
     expect(
         page.get_by_test_id("explorer-tree").or_(page.get_by_test_id("explorer-empty-book"))
     ).to_be_visible()
+    return activity
 
 
 def test_the_prose_carries_the_manuscripts_language(page: Page, installed: Stack) -> None:
@@ -103,7 +149,12 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     novel_id = str(novel["id"])
 
     # The shelf hero's door names the last-edited chapter + scene (row 3).
-    page.goto(BASE + "/")
+    # The shelf's aggregate read is cached under ["activity", {days: 30}]
+    # (staleTime 30 s) and the workspace ring reads the same cache, so this
+    # load's response is what the ring shows after the door click.
+    with page.expect_response(_is_activity_response) as answer:
+        page.goto(BASE + "/")
+    activity = _activity_payload(answer.value)
     door = page.get_by_role("link", name="Weiterschreiben — Kapitel 1 · Szene 2")
     expect(door).to_have_attribute("href", f"/novels/{novel_id}")
     door.click()
@@ -132,12 +183,15 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     active = page.get_by_role("button", name=re.compile("Szene 2 · Das Signal im Permafrost"))
     expect(active).to_have_attribute("aria-current", "true")
 
-    # The ring reads the aggregate (1.855 today over the 2.000 goal), the
+    # The ring reads the aggregate the page received (1.855 today over the
+    # 2.000 goal when the day did not turn between seed and read), the
     # tension card the storyboard's own stage label (chapter 1 sits at the
     # three-act structure's setup — „Exposition"), the codes the rows' own.
-    expect(page.get_by_text("1.855 / 2.000 W.")).to_be_visible()
-    expect(page.get_by_text("92 %")).to_be_visible()
-    expect(page.get_by_text("Noch 145 Wörter bis zum Etappenziel")).to_be_visible()
+    ring = page.get_by_test_id("explorer-ring")
+    pair, percent, note = _expected_ring(activity)
+    expect(ring.get_by_text(pair)).to_be_visible()
+    expect(ring.get_by_text(percent)).to_be_visible()
+    expect(ring.get_by_text(note)).to_be_visible()
     expect(page.get_by_text(t("storyboard.stage.setup"))).to_be_visible()
     expect(page.get_by_text("K1-S1")).to_be_visible()
     expect(page.get_by_text("K2-S1")).to_be_visible()
@@ -587,11 +641,12 @@ def test_the_dark_workspace_face_clears_the_axe_floor(page: Page, installed: Sta
     workspace renders on the tokens' dark halves and clears the axe floor."""
     set_theme("dark")
     novel = _seed_klang()
-    _goto_workspace(page, str(novel["id"]))
+    activity = _goto_workspace(page, str(novel["id"]))
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(22, 20, 15)"
     expect(page.get_by_role("heading", name="Das Signal im Permafrost", exact=True)).to_be_visible()
-    expect(page.get_by_text("1.855 / 2.000 W.")).to_be_visible()
+    pair, _, _ = _expected_ring(activity)
+    expect(page.get_by_test_id("explorer-ring").get_by_text(pair)).to_be_visible()
     assert_accessible(page)
 
 
@@ -671,9 +726,15 @@ def test_the_inline_goal_setters_write_the_real_rows(page: Page, installed: Stac
         "2.000"
     )
     goal.get_by_label(t("writing.workspace.goal.dailyLabel"), exact=True).fill("2500")
-    goal.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
+    # The settings write invalidates ["activity"], so the ring's own refetch
+    # answers with the new goal — derive the pair from that answer.
+    with page.expect_response(_is_activity_response) as answer:
+        goal.get_by_role("button", name=t("writing.workspace.crud.save"), exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(page.get_by_text("1.855 / 2.500 W.")).to_be_visible()
+    saved = _activity_payload(answer.value)
+    assert saved["daily_goal_words"] == 2500
+    pair, _, _ = _expected_ring(saved)
+    expect(ring.get_by_text(pair)).to_be_visible()
 
     # The chapter goal: the neutral „—" becomes the real pair and fill.
     ribbon = page.get_by_test_id("workspace-ribbon")
