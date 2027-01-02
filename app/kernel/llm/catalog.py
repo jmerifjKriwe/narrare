@@ -19,12 +19,14 @@ a second read of the file.
 from collections.abc import Mapping  # noqa: TC003
 from dataclasses import dataclass, replace
 from json import loads
+from math import isfinite
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, cast
 
 import httpx
 
+from app.kernel.llm.contract import sane_token_count
 from app.kernel.vendor import LOCAL_HOSTS
 
 SNAPSHOT = Path(__file__).parent / "data" / "models.json"
@@ -246,13 +248,19 @@ def compute_cost(
         return None
     if info.input_price_per_mtok is None or info.output_price_per_mtok is None:
         return None
-    if input_tokens is None or output_tokens is None:
+    clean_input = sane_token_count(input_tokens)
+    clean_output = sane_token_count(output_tokens)
+    if clean_input is None or clean_output is None:
         return None
-    return round(
-        input_tokens / 1e6 * info.input_price_per_mtok
-        + output_tokens / 1e6 * info.output_price_per_mtok,
-        6,
-    )
+    try:
+        cost = round(
+            clean_input / 1e6 * info.input_price_per_mtok
+            + clean_output / 1e6 * info.output_price_per_mtok,
+            6,
+        )
+    except OverflowError:
+        return None
+    return cost if isfinite(cost) else None
 
 
 def _bare(model_id: str) -> str:
