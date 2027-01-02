@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+from secrets import token_hex
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import text
@@ -34,6 +35,7 @@ from app.kernel.db import testsupport
 from app.kernel.testing.ownership import (
     INTERCEPT_PREAMBLE,
     ROOT,
+    drop_observed_database,
     run_child,
     synthetic_child_env,
 )
@@ -134,6 +136,27 @@ def created_names(tmp_path: Path) -> set[str]:
     return names
 
 
+async def _create_live_owner_database(name: str) -> int:
+    """Create `name` with this process's marker, under the admin name lock.
+
+    The keeper mimics a live foreign process's database in the swept prefix
+    without minting through ``test_database()``: its prefix-cached name is
+    this process's own shared database, which the oracle must never touch.
+    """
+    async with testsupport.admin_name_lock(name) as connection:
+        # nosemgrep
+        await connection.execute(text(f'CREATE DATABASE "{name}"'))
+        await connection.execute(
+            text(f"COMMENT ON DATABASE \"{name}\" IS '{testsupport._process_marker()}'")  # pyright: ignore[reportPrivateUsage]
+        )
+        oid = await connection.scalar(
+            text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
+        )
+        if oid is None:
+            raise AssertionError(f"missing OID after CREATE DATABASE {name!r}")
+        return int(oid)
+
+
 def _child_payload(completed: subprocess.CompletedProcess[str], marker: str) -> object:
     for line in completed.stdout.splitlines():
         if line.startswith(marker):
@@ -169,20 +192,22 @@ def test_session_owner_cleans_when_app_conftest_is_not_loaded(tmp_path: Path) ->
     ``app/conftest.py`` is only collected — its autouse session fixture does
     not apply outside ``app/`` — and the script fixture owns no drop any more:
     the root session finish does. The child's created names are disjoint from
-    ``pg_database`` after the process ended and before any sweep; the parent's
-    own live-owner database in the swept prefix keeps its OID, because a live
-    owner is never swept and foreign processes keep their databases.
+    ``pg_database`` after the process ended and before any sweep; a live-owner
+    database in the swept prefix keeps its OID. The keeper is created raw with
+    this process's marker under a name of its own: ``test_database()``'s
+    prefix-cached name is this process's own shared database, which the oracle
+    must never touch — dropping it mid-session unregisters the name and
+    removes the database under the session's feet (the regression test pins
+    that).
     """
-    keeper = testsupport.test_database()
-    testsupport.ensure_database(keeper)
-    keeper_oid = asyncio.run(_database_oid(keeper))
-    assert keeper_oid is not None
+    keeper = f"narrare_v2_test_{token_hex(8)}"
+    keeper_oid = asyncio.run(_create_live_owner_database(keeper))
     try:
         result = run_pytest(tmp_path, ORACLE_SELECTION)
         created = created_names(tmp_path)
         admin = asyncio.run(_database_oids())
     finally:
-        testsupport.drop_database(keeper)
+        asyncio.run(drop_observed_database(keeper, keeper_oid))
     assert result.returncode == 0, result.stdout + result.stderr
     assert created, "the child recorded no created database name"
     assert set(created) & set(admin) == set()
@@ -332,19 +357,25 @@ testsupport.drop_database(name)
 print(
     "T2_SWEPT "
     + json.dumps(
-        {"before": before, "prefix": "narrare_v2_schema_owner_probe", "after": after}
+        {
+            "before": before,
+            "prefix": "narrare_v2_schema_owner_probe",
+            "after": after,
+            "name": name,
+        }
     )
 )
 """
     completed = run_child(script, {**os.environ, "NARRE_E2E_ATTACH": ""})
     payload = cast("dict[str, object]", _child_payload(completed, "T2_SWEPT"))
-    assert payload == {
-        "before": [],
-        "prefix": "narrare_v2_schema_owner_probe",
-        "after": ["narrare_v2_schema_owner_probe"],
-    }
-    admin = asyncio.run(_database_oids())
-    assert not [name for name in admin if name.startswith("narrare_v2_schema_owner_probe_")]
+    assert payload["before"] == []
+    assert payload["after"] == ["narrare_v2_schema_owner_probe"]
+    # The child dropped its own database; the assertion is limited to that
+    # exact name — another process's database under the same probe prefix is
+    # none of this run's business (live owners keep their databases).
+    child_name = cast("str", payload["name"])
+    assert child_name.startswith("narrare_v2_schema_owner_probe_")
+    assert child_name not in asyncio.run(_database_oids())
 
 
 def test_the_owner_refuses_attach_before_any_connection() -> None:
@@ -388,3 +419,25 @@ print("T2_ENSURED " + json.dumps(sorted(testsupport.ensured_prefixes())))
     assert result == {"type": "DestructiveTestDatabaseRefused", "attach": True}
     assert _child_payload(completed, "T2_NOIO") == []
     assert _child_payload(completed, "T2_ENSURED") == []
+
+
+def test_the_cleanup_oracle_keeps_this_process_database(tmp_path: Path) -> None:
+    """The cleanup oracle's keeper must be a name of its own, never the
+    prefix-cached name this process's schema owner created and registered:
+    the old keeper reused ``test_database()``'s cached name, so its finally
+    dropped and unregistered the session's own shared database mid-run — and
+    every later reset in that process refused or found no database (CI job
+    164851389758, gw1: 150 errors after the oracle ran). Running the cleanup
+    oracle in this process must leave this process's database intact."""
+    shared = testsupport.test_database()  # what app/conftest minted for this process
+    testsupport.ensure_database(shared)  # what the session schema owner did
+    oid_before = asyncio.run(_database_oid(shared))
+    assert oid_before is not None
+    test_session_owner_cleans_when_app_conftest_is_not_loaded(tmp_path)
+    # The oracle cleaned only its own child's database; this process's shared
+    # database must still exist and stay registered for reset_tables. This
+    # test drops nothing: in a mixed worker the shared database belongs to the
+    # session (the root session finish removes it at the end), and a drop here
+    # would recreate exactly the leak this test pins.
+    assert testsupport.is_run_database(shared)
+    assert asyncio.run(_database_oid(shared)) == oid_before
