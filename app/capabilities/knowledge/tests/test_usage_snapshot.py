@@ -5,6 +5,7 @@ from app.capabilities.knowledge.usage_snapshot import (
     RunUsageAccumulator,
     RunUsageSnapshot,
 )
+from app.kernel.llm.contract import MAX_TOKEN_COUNT
 
 
 def test_run_usage_accumulator_sums_strictly_and_counts_failures() -> None:
@@ -59,3 +60,22 @@ def test_run_usage_accumulator_sums_strictly_and_counts_failures() -> None:
         cost_usd=None,
         latency_ms=5,
     )
+
+
+def test_run_usage_accumulator_marks_an_overflowing_sum_unknown() -> None:
+    """Two individually storable counts whose sum overflows store as unknown."""
+    accumulator = RunUsageAccumulator()
+    for _ in range(2):
+        accumulator.add(
+            AttemptUsage(
+                input_tokens=MAX_TOKEN_COUNT,
+                output_tokens=MAX_TOKEN_COUNT,
+                cost_usd=None,
+                latency_ms=1,
+                failed=False,
+            )
+        )
+    snapshot = accumulator.snapshot()
+    assert snapshot.calls == 2
+    assert snapshot.input_tokens is None
+    assert snapshot.output_tokens is None

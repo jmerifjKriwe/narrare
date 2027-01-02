@@ -10,6 +10,8 @@ way the anonymous daily bucket does.
 
 from dataclasses import dataclass
 
+from app.kernel.llm.contract import MAX_TOKEN_COUNT
+
 
 @dataclass(frozen=True)
 class AttemptUsage:
@@ -57,11 +59,14 @@ class RunUsageAccumulator:
         self._calls += 1
         if attempt.failed:
             self._errors += 1
-        if attempt.input_tokens is None:
+        if attempt.input_tokens is None or self._input_sum + attempt.input_tokens > MAX_TOKEN_COUNT:
             self._input_known = False
         else:
             self._input_sum += attempt.input_tokens
-        if attempt.output_tokens is None:
+        if (
+            attempt.output_tokens is None
+            or self._output_sum + attempt.output_tokens > MAX_TOKEN_COUNT
+        ):
             self._output_known = False
         else:
             self._output_sum += attempt.output_tokens

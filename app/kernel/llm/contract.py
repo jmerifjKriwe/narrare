@@ -164,6 +164,29 @@ class Usage:
     output_tokens: int | None
 
 
+MAX_TOKEN_COUNT: Final = 2**63 - 1
+"""The largest token count the usage storage can hold.
+
+Every column that stores a reported count is a ``BigInteger``, so a count
+above this bound cannot be booked anywhere it lands. The bound sits far
+above any real per-call count; a reported value beyond it is provider
+garbage, never a measurement to store or price.
+"""
+
+
+def sane_token_count(value: object) -> int | None:
+    """The reported count when storage can hold it, else unknown (``None``).
+
+    ``None`` — the provider reported nothing — stays ``None``. A bool is
+    not a count, and neither is a negative or out-of-range int: those
+    degrade to unknown exactly like an unreported count, so no consumer
+    downstream has to re-derive the bound.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_TOKEN_COUNT:
+        return value
+    return None
+
+
 @dataclass(frozen=True)
 class Done:
     """The terminal event: nothing follows it, whatever the wire said."""

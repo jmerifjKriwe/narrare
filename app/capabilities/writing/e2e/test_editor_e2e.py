@@ -2460,15 +2460,21 @@ def test_recovery_covers_typing_while_the_save_hangs(
         }"""
     )
     assert rows and rows[0]["text"] == "Der hängende Anfang. Und der Nachsatz.", rows
-    # Release: the saved prefix lands on the server, its acknowledgement
-    # retires exactly that generation — the newer local text survives it.
-    released[0] = True
+    # Release only the held prefix save: the saved prefix lands on the
+    # server, its acknowledgement retires exactly that generation, and the
+    # newer local text survives it. The gate keeps holding the suffix's own
+    # save, which the flush loop fires as soon as the first ack lands —
+    # letting it through here would retire the draft before the assertion
+    # below can observe it survived.
     held[0].continue_()
     await_stored_body(scene, "Der hängende Anfang.")
     rows = call("listDrafts")
     assert rows and rows[0]["text"] == "Der hängende Anfang. Und der Nachsatz.", rows
     # The suffix's own save fires now that the wire is free, lands, and the
     # chain of acknowledgements retires every local copy.
+    released[0] = True
+    for route in held[1:]:
+        route.continue_()
     deadline = time.monotonic() + 10
     while call("listDrafts") and time.monotonic() < deadline:
         page.wait_for_timeout(200)

@@ -32,6 +32,7 @@ from app.kernel.llm.contract import (
     StreamTimeBudgetError,
     Usage,
     error_code,
+    sane_token_count,
 )
 from app.kernel.llm.models import ERROR, OK
 from app.kernel.llm.repositories import ProfileRepository, UsageAccountingRepository
@@ -74,6 +75,8 @@ async def book_attempt(
     the booking timestamp guard, then prunes expired ledger rows. Any failure
     is logged under ``task_key`` and swallowed; rollback removes all changes.
     """
+    input_tokens = sane_token_count(input_tokens)
+    output_tokens = sane_token_count(output_tokens)
     created_at = datetime.now(UTC)
     day = created_at.date()
     cost = compute_cost(

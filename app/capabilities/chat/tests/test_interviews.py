@@ -2627,7 +2627,7 @@ async def test_interview_attempt_counts_only_proven_sends(
 async def test_failed_interview_booking_preserves_the_original_cancellation(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cancel_again: bool
 ) -> None:
-    """An unpriceable usage report must not replace the cancelled turn's outcome."""
+    """An absurd usage report books as unknown and must not replace the cancelled outcome."""
     session_id = await _seed_session(await _seed_novel())
     ready = asyncio.Event()
 
@@ -2687,10 +2687,12 @@ async def test_failed_interview_booking_preserves_the_original_cancellation(
     assert len(provider.requests) == len(calls) == 1
     assert raised.value is calls[0].failure
     assert [payload["attempt_id"] for payload in _CAPTURED_BOOKINGS] == [calls[0].attempt_id]
-    assert await account(LOCAL_USER_ID, **key) == before
+    after = await account(LOCAL_USER_ID, **key)
+    assert after.usage_since(before) == (1, 1, 1, 0, 0, 1)
+    assert after.keys - before.keys == {calls[0].attempt_id}
     assert await _stored_turns(session_id) == []
     failures = [r for r in caplog.records if r.getMessage() == "chat.ask audit failed"]
-    assert len(failures) == 1 and failures[0].exc_info is None
+    assert failures == []
     assert "private turn" not in caplog.text
     assert "original disconnect" not in caplog.text
     assert "OverflowError" not in caplog.text

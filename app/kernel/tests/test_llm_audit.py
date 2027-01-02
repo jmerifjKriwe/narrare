@@ -27,6 +27,7 @@ from app.kernel.llm.audit import ATTEMPT_KEY_RETENTION_DAYS, audited_stream, boo
 from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.contract import (
     DONE,
+    MAX_TOKEN_COUNT,
     CompletionEvent,
     CompletionReason,
     CompletionRequest,
@@ -46,6 +47,7 @@ from app.kernel.llm.repositories import UsageAccountingRepository
 from app.kernel.llm.resolution import ResolvedProvider
 from app.kernel.llm.streaming import DONE_FRAME, answer_events, failure_frame
 from app.kernel.llm.structured import AttemptEvidence, AuditedCall, ask_structured
+from app.kernel.llm.usage import summarise
 from app.kernel.testing.attempts import BeginAttempts, BookingSpy, ScriptedAnswers, account
 from app.kernel.testing.attempts import pinned_booking_day as pinned_booking_day
 from app.kernel.testing.vendor import CHAT_USAGE, chat_vendor, messages_vendor
@@ -293,6 +295,93 @@ async def test_priced_remote_attempt_accumulates_cost_and_coverage() -> None:
     assert bucket.cost_usd == pytest.approx(0.033)
     assert bucket.priced_calls == 1
     assert bucket.input_tokens_unknown == 0
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_book_attempt_books_absurd_counts_as_unknown() -> None:
+    """Verify absurd counts book as unknown: the key lands, the cost stays null."""
+    attempt = uuid4()
+    await book_attempt(
+        attempt_id=attempt,
+        user_id=OWNER,
+        task_key="chat.ask",
+        provider_kind="openai-chat",
+        model="acme/turbo-3",
+        latency_ms=10,
+        status="ok",
+        input_tokens=10**400,
+        output_tokens=2**63,
+        base_url=REMOTE_URL,
+        kind="openai-chat",
+        info=ACME_TURBO,
+    )
+    bucket = await _bucket(task_key="chat.ask", provider_kind="openai-chat", model="acme/turbo-3")
+    assert bucket.calls == 1
+    assert bucket.input_tokens == 0
+    assert bucket.input_tokens_unknown == 1
+    assert bucket.output_tokens == 0
+    assert bucket.output_tokens_unknown == 1
+    assert bucket.cost_usd == 0.0
+    assert bucket.priced_calls == 0
+    assert await _count("llm_attempt_keys") == 1
+    async with Session() as session:
+        summary = await summarise(session, OWNER, days=30)
+    assert summary.totals.calls == 1
+    assert summary.totals.cost_usd is None
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_two_max_count_attempts_book_without_bucket_overflow() -> None:
+    """Verify the aggregate guard: two MAX counts book, the second stores unknown."""
+    for _ in range(2):
+        await book_attempt(
+            attempt_id=uuid4(),
+            user_id=OWNER,
+            task_key="chat.ask",
+            provider_kind="openai-chat",
+            model="acme/turbo-3",
+            latency_ms=10,
+            status="ok",
+            input_tokens=MAX_TOKEN_COUNT,
+            output_tokens=MAX_TOKEN_COUNT,
+            base_url=REMOTE_URL,
+            kind="openai-chat",
+            info=ACME_TURBO,
+        )
+    bucket = await _bucket(task_key="chat.ask", provider_kind="openai-chat", model="acme/turbo-3")
+    assert bucket.calls == 2
+    assert await _count("llm_attempt_keys") == 2
+    assert bucket.input_tokens == MAX_TOKEN_COUNT
+    assert bucket.input_tokens_unknown == 1
+    assert bucket.output_tokens == MAX_TOKEN_COUNT
+    assert bucket.output_tokens_unknown == 1
+    assert bucket.priced_calls == 1
+    assert bucket.cost_usd == pytest.approx(MAX_TOKEN_COUNT / 1e6 * 18.0)
+
+
+@pytest.mark.usefixtures("a_user")
+async def test_add_daily_bucket_discards_the_cost_with_an_absurd_count() -> None:
+    """Verify the repository guard: absurd input stores unknown and drops the cost."""
+    async with Session() as session:
+        await UsageAccountingRepository(session, OWNER).add_daily_bucket(
+            day=datetime.now(UTC).date(),
+            task_key="chat.ask",
+            provider_kind="openai-chat",
+            model="acme/turbo-3",
+            errors=0,
+            input_tokens=-1,
+            output_tokens=5,
+            cost=12.5,
+        )
+        await session.commit()
+    bucket = await _bucket(task_key="chat.ask", provider_kind="openai-chat", model="acme/turbo-3")
+    assert bucket.calls == 1
+    assert bucket.input_tokens == 0
+    assert bucket.input_tokens_unknown == 1
+    assert bucket.output_tokens == 5
+    assert bucket.output_tokens_unknown == 0
+    assert bucket.cost_usd == 0.0
+    assert bucket.priced_calls == 0
 
 
 @pytest.mark.usefixtures("a_user")

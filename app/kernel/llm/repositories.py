@@ -11,10 +11,11 @@ from datetime import datetime  # noqa: TC003
 from typing import Any
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.kernel.db.base import ScopedRepository
+from app.kernel.llm.contract import MAX_TOKEN_COUNT, sane_token_count
 from app.kernel.llm.models import (
     DEFAULT_OUTPUT_PROFILE,
     LlmAttemptKey,
@@ -195,7 +196,19 @@ class UsageAccountingRepository(ScopedRepository[LlmAttemptKey]):
         output_tokens: int | None,
         cost: float | None,
     ) -> None:
-        """Upsert one additive day/task/provider/model bucket for this user."""
+        """Upsert one additive day/task/provider/model bucket for this user.
+
+        Last-line guard: an absurd count stores as unknown and discards the
+        row's cost, so no caller can roll the bucket back with a value its
+        columns cannot hold.
+        """
+        clean_input = sane_token_count(input_tokens)
+        clean_output = sane_token_count(output_tokens)
+        if (clean_input is None and input_tokens is not None) or (
+            clean_output is None and output_tokens is not None
+        ):
+            cost = None
+        input_tokens, output_tokens = clean_input, clean_output
         insert_bucket = pg_insert(LlmUsageDaily).values(
             user_id=self.user_id,
             day=day,
@@ -212,6 +225,11 @@ class UsageAccountingRepository(ScopedRepository[LlmAttemptKey]):
             priced_calls=1 if cost is not None else 0,
         )
         excluded = insert_bucket.excluded
+        # Aggregate guard: an increment that would overflow the BigInteger
+        # totals stores as unknown instead of rolling the booking back.
+        input_overflow = LlmUsageDaily.input_tokens > MAX_TOKEN_COUNT - excluded.input_tokens
+        output_overflow = LlmUsageDaily.output_tokens > MAX_TOKEN_COUNT - excluded.output_tokens
+        priced_overflow = input_overflow | output_overflow
         await self.session.execute(
             insert_bucket.on_conflict_do_update(
                 index_elements=[
@@ -224,16 +242,38 @@ class UsageAccountingRepository(ScopedRepository[LlmAttemptKey]):
                 set_={
                     "calls": LlmUsageDaily.calls + excluded.calls,
                     "errors": LlmUsageDaily.errors + excluded.errors,
-                    "input_tokens": LlmUsageDaily.input_tokens + excluded.input_tokens,
-                    "input_tokens_unknown": (
-                        LlmUsageDaily.input_tokens_unknown + excluded.input_tokens_unknown
+                    "input_tokens": case(
+                        (input_overflow, LlmUsageDaily.input_tokens),
+                        else_=LlmUsageDaily.input_tokens + excluded.input_tokens,
                     ),
-                    "output_tokens": LlmUsageDaily.output_tokens + excluded.output_tokens,
-                    "output_tokens_unknown": (
-                        LlmUsageDaily.output_tokens_unknown + excluded.output_tokens_unknown
+                    "input_tokens_unknown": case(
+                        (
+                            input_overflow,
+                            LlmUsageDaily.input_tokens_unknown + excluded.input_tokens_unknown + 1,
+                        ),
+                        else_=LlmUsageDaily.input_tokens_unknown + excluded.input_tokens_unknown,
                     ),
-                    "cost_usd": LlmUsageDaily.cost_usd + excluded.cost_usd,
-                    "priced_calls": LlmUsageDaily.priced_calls + excluded.priced_calls,
+                    "output_tokens": case(
+                        (output_overflow, LlmUsageDaily.output_tokens),
+                        else_=LlmUsageDaily.output_tokens + excluded.output_tokens,
+                    ),
+                    "output_tokens_unknown": case(
+                        (
+                            output_overflow,
+                            LlmUsageDaily.output_tokens_unknown
+                            + excluded.output_tokens_unknown
+                            + 1,
+                        ),
+                        else_=LlmUsageDaily.output_tokens_unknown + excluded.output_tokens_unknown,
+                    ),
+                    "cost_usd": case(
+                        (priced_overflow, LlmUsageDaily.cost_usd),
+                        else_=LlmUsageDaily.cost_usd + excluded.cost_usd,
+                    ),
+                    "priced_calls": case(
+                        (priced_overflow, LlmUsageDaily.priced_calls),
+                        else_=LlmUsageDaily.priced_calls + excluded.priced_calls,
+                    ),
                 },
             )
         )
