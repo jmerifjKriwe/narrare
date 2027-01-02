@@ -137,7 +137,7 @@ def created_names(tmp_path: Path) -> set[str]:
 
 
 async def _create_live_owner_database(name: str) -> int:
-    """Create `name` with this process's marker, under the admin name lock.
+    """Create ``name`` with this process's marker, under the admin name lock.
 
     The keeper mimics a live foreign process's database in the swept prefix
     without minting through ``test_database()``: its prefix-cached name is
@@ -146,9 +146,8 @@ async def _create_live_owner_database(name: str) -> int:
     async with testsupport.admin_name_lock(name) as connection:
         # nosemgrep
         await connection.execute(text(f'CREATE DATABASE "{name}"'))
-        await connection.execute(
-            text(f"COMMENT ON DATABASE \"{name}\" IS '{testsupport._process_marker()}'")  # pyright: ignore[reportPrivateUsage]
-        )
+        marker = testsupport._process_marker()  # pyright: ignore[reportPrivateUsage]
+        await connection.execute(text(f"COMMENT ON DATABASE \"{name}\" IS '{marker}'"))
         oid = await connection.scalar(
             text("SELECT oid FROM pg_database WHERE datname = :name"), {"name": name}
         )
@@ -202,12 +201,17 @@ def test_session_owner_cleans_when_app_conftest_is_not_loaded(tmp_path: Path) ->
     """
     keeper = f"narrare_v2_test_{token_hex(8)}"
     keeper_oid = asyncio.run(_create_live_owner_database(keeper))
+    keeper_removed = False
     try:
         result = run_pytest(tmp_path, ORACLE_SELECTION)
         created = created_names(tmp_path)
         admin = asyncio.run(_database_oids())
     finally:
-        asyncio.run(drop_observed_database(keeper, keeper_oid))
+        # Held in the finally, asserted after the block: a primary error from
+        # the oracle stays primary, and a changed-OID leftover keeper becomes
+        # this test's own failure instead of waiting for a later sweep.
+        keeper_removed = asyncio.run(drop_observed_database(keeper, keeper_oid))
+    assert keeper_removed, "keeper cleanup failed: drop_observed_database saw a different OID"
     assert result.returncode == 0, result.stdout + result.stderr
     assert created, "the child recorded no created database name"
     assert set(created) & set(admin) == set()
@@ -429,7 +433,9 @@ def test_the_cleanup_oracle_keeps_this_process_database(tmp_path: Path) -> None:
     every later reset in that process refused or found no database (CI job
     164851389758, gw1: 150 errors after the oracle ran). Running the cleanup
     oracle in this process must leave this process's database intact."""
-    shared = testsupport.test_database()  # what app/conftest minted for this process
+    # The prefix-cached shared database of this process: ``app/conftest.py`` minted
+    # it when it loads; in a scripts-only worker this call mints it here.
+    shared = testsupport.test_database()
     testsupport.ensure_database(shared)  # what the session schema owner did
     oid_before = asyncio.run(_database_oid(shared))
     assert oid_before is not None
