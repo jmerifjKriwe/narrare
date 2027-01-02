@@ -128,6 +128,10 @@ async def reset_tables() -> None:
                 # lock sweep; bounded lock waits plus a retry after rollback
                 # keep one victim from failing the whole setup.
                 await session.execute(text("SELECT set_config('lock_timeout', '500ms', true)"))
+                # Rollback released the verified connection; the next
+                # transaction may hold a different pooled one, so the
+                # ownership check repeats on this attempt's connection.
+                await verify_registered_target(await session.connection(), name, "reset_tables")
                 if tables:
                     await session.execute(
                         text("TRUNCATE " + ", ".join(f'"{table}"' for table in tables) + " CASCADE")
