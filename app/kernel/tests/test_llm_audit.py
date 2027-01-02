@@ -27,6 +27,7 @@ from app.kernel.llm.audit import ATTEMPT_KEY_RETENTION_DAYS, audited_stream, boo
 from app.kernel.llm.catalog import ModelInfo
 from app.kernel.llm.contract import (
     DONE,
+    MAX_TOKEN_COUNT,
     CompletionEvent,
     CompletionReason,
     CompletionRequest,
@@ -331,6 +332,35 @@ async def test_book_attempt_books_absurd_counts_as_unknown() -> None:
 
 
 @pytest.mark.usefixtures("a_user")
+@pytest.mark.usefixtures("a_user")
+async def test_two_max_count_attempts_book_without_bucket_overflow() -> None:
+    """Verify the aggregate guard: two MAX counts book, the second stores unknown."""
+    for _ in range(2):
+        await book_attempt(
+            attempt_id=uuid4(),
+            user_id=OWNER,
+            task_key="chat.ask",
+            provider_kind="openai-chat",
+            model="acme/turbo-3",
+            latency_ms=10,
+            status="ok",
+            input_tokens=MAX_TOKEN_COUNT,
+            output_tokens=MAX_TOKEN_COUNT,
+            base_url=REMOTE_URL,
+            kind="openai-chat",
+            info=ACME_TURBO,
+        )
+    bucket = await _bucket(task_key="chat.ask", provider_kind="openai-chat", model="acme/turbo-3")
+    assert bucket.calls == 2
+    assert await _count("llm_attempt_keys") == 2
+    assert bucket.input_tokens == MAX_TOKEN_COUNT
+    assert bucket.input_tokens_unknown == 1
+    assert bucket.output_tokens == MAX_TOKEN_COUNT
+    assert bucket.output_tokens_unknown == 1
+    assert bucket.priced_calls == 1
+    assert bucket.cost_usd == pytest.approx(MAX_TOKEN_COUNT / 1e6 * 18.0)
+
+
 async def test_add_daily_bucket_discards_the_cost_with_an_absurd_count() -> None:
     """Verify the repository guard: absurd input stores unknown and drops the cost."""
     async with Session() as session:
