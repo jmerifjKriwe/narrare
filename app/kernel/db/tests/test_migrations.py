@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
@@ -29,6 +30,7 @@ from datetime import UTC, datetime
 from os import environ, pathsep, utime
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
@@ -39,7 +41,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import ForeignKeyConstraint, UniqueConstraint, Uuid, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, ProgrammingError
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db import backup as backup_module
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
     from alembic.config import Config
     from sqlalchemy import Table
     from sqlalchemy.engine import Connection
-    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+    from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 @pytest.fixture(autouse=True)
@@ -2382,11 +2384,34 @@ def _pg_toolchain_refusal(
     )
 
 
+async def _tool_version(name: str) -> str:
+    """The real tool's own ``--version`` output, read off the loop.
+
+    The file's one ``--version`` probe: the check's versions dict and the
+    tests' independent expectations both read it, so a probe-shape change
+    happens in one place.
+    """
+    path = shutil.which(name)
+    assert path is not None
+    return (
+        await asyncio.to_thread(  # fixed argv, resolved path
+            subprocess.run,
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    ).stdout.strip()
+
+
 async def _require_matching_pg_toolchain(database_url: str) -> None:
     """Require pg_dump and pg_restore on PATH at the server's major version.
 
     Both tools must match the server's major version, not merely exist: a
-    wrong-major pg_dump passes `which()` and dies only at runtime (#491).
+    wrong-major pg_dump passes `which()` and dies only at runtime (#491). On
+    the green path it prints one provenance line — server version and major,
+    each tool's resolved path and version — so a red dump test names the pair
+    that ran.
     """
     engine = create_async_engine(database_url)
     try:
@@ -2398,20 +2423,16 @@ async def _require_matching_pg_toolchain(database_url: str) -> None:
     paths = {name: shutil.which(name) for name in ("pg_dump", "pg_restore")}
     versions: dict[str, str] = {}
     if all(path is not None for path in paths.values()):
-        for name, path in paths.items():
-            assert path is not None
-            versions[name] = (
-                await asyncio.to_thread(  # fixed argv, resolved path
-                    subprocess.run,
-                    [path, "--version"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-            ).stdout.strip()
+        for name in paths:
+            versions[name] = await _tool_version(name)
     refusal = _pg_toolchain_refusal(server_version, paths, versions)
     if refusal is not None:
         pytest.fail(refusal)
+    # One provenance line on the green path: which server and which pair ran.
+    print(
+        f"pg toolchain: server_version={server_version} (major {server_version.split('.')[0]})"
+        + "".join(f"; {name} at {path}: {versions[name]}" for name, path in paths.items())
+    )
 
 
 def test_wrong_major_toolchain_refusal_names_tools_versions_and_fix() -> None:
@@ -2467,6 +2488,88 @@ def test_matching_toolchain_has_no_refusal() -> None:
         )
         is None
     )
+
+
+async def test_toolchain_provenance_names_the_real_server_and_pair(
+    url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The green path prints one line naming the real server and the real pair (P1)."""
+    await _require_matching_pg_toolchain(url)
+    line = capsys.readouterr().out.strip()
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            server_version = str(await connection.scalar(text("SHOW server_version")))
+    finally:
+        await engine.dispose()
+    assert "\n" not in line  # one line
+    assert f"server_version={server_version} (major {server_version.split('.')[0]})" in line
+    for name in ("pg_dump", "pg_restore"):
+        assert f"{name} at {shutil.which(name)}: {await _tool_version(name)}" in line
+    with capsys.disabled():
+        # The helper's print above is captured and consumed by the
+        # assertions, so this single re-print is what the -rA evidence run
+        # reads: the provenance line appears in its log exactly once.
+        print(line)
+
+
+async def test_real_wrong_major_toolchain_is_refused_before_the_dump(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server reporting another major is refused before any dump runs (N1).
+
+    Only the version response varies: the tools, their --version output and
+    the dump step are real (the mixed-major precedent in test_roles.py). The
+    check must refuse here — a dump after it would prove the refusal dead.
+    """
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    original_scalar = AsyncConnection.scalar
+
+    async def report_wrong_major(
+        connection: AsyncConnection, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        if str(statement) == "SHOW server_version":
+            # A major neither real pair carries, so the refusal fires on the
+            # real path whatever pair the environment holds.
+            return "18.4"
+        return await original_scalar(connection, statement, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncConnection, "scalar", report_wrong_major)
+    dumped: list[str] = []
+
+    async def check_then_dump() -> None:
+        await _require_matching_pg_toolchain(url)
+        dump = await dump_database(url, dumps)
+        dumped.append(str(dump))
+
+    with pytest.raises(pytest.fail.Exception) as refused:
+        await check_then_dump()
+    message = str(refused.value)
+    assert "pg toolchain does not match server major" in message
+    assert "server_version=18.4 (expected major 18)" in message
+    for name in ("pg_dump", "pg_restore"):
+        assert f"{name} at {shutil.which(name)}: {await _tool_version(name)}" in message
+    assert dumped == []  # the refusal stands before the dump
+    assert await _listed(dumps) == []  # no PGDMP artefact
+
+
+async def test_missing_toolchain_pair_on_the_real_path_refuses_with_server_major(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No pg tools on PATH refuses with the server major before any tool run (N3)."""
+    real_which = shutil.which
+
+    def which_without_pg(name: str) -> str | None:
+        return None if name in ("pg_dump", "pg_restore") else real_which(name)
+
+    monkeypatch.setattr(shutil, "which", which_without_pg)
+    with pytest.raises(pytest.fail.Exception) as refused:
+        await _require_matching_pg_toolchain(url)
+    message = str(refused.value)
+    assert "pg_dump and pg_restore missing from PATH" in message
+    assert "major 19" in message  # the real server's major, never a skip
+    assert "postgresql-client-19" in message
 
 
 async def _restore_proof(
@@ -2659,6 +2762,7 @@ def _run_verify_restore(
     database_url: str,
     secret_key: str,
     extra_env: dict[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = _helper_env(database_url, secret_key)
     if extra_env:
@@ -2669,6 +2773,7 @@ def _run_verify_restore(
         text=True,
         check=False,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -2772,6 +2877,7 @@ async def _prove_upgrade_dump_restore(
     config: Config | None,
     target: str,
     label: str,
+    snapshot_file: bool = False,
 ) -> None:
     """Seed at the pre-upgrade revision, migrate with a dump, restore it.
 
@@ -2840,18 +2946,25 @@ async def _prove_upgrade_dump_restore(
             "--provider",
             str(provider_id),
             "--out",
-            "-",
+            str(snapshot_path) if snapshot_file else "-",
         ],
         database_url=url,
         secret_key=synthetic_secret_key,
     )
     assert snapshot.returncode == 0, snapshot.stderr
-    assert json.loads(snapshot.stdout) == {
+    if snapshot_file:
+        # The file branch: the helper wrote the snapshot itself; the stdout
+        # carries the revision only.
+        assert snapshot.stdout.strip() == REFERENCE_PREVIOUS
+        snapshot_payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    else:
+        snapshot_payload = json.loads(snapshot.stdout)
+        snapshot_path.write_text(snapshot.stdout, encoding="utf-8")
+        snapshot_path.chmod(0o600)
+    assert snapshot_payload == {
         "revision": REFERENCE_PREVIOUS,
         "api_key": encrypted,
     }
-    snapshot_path.write_text(snapshot.stdout, encoding="utf-8")
-    snapshot_path.chmod(0o600)
 
     backup_dir = tmp_path / f"dumps-{label}"
     outcome = await prepare_database(url, backup=True, backup_dir=backup_dir, config=config)
@@ -3128,6 +3241,342 @@ async def _drop_guard_sentinel(url: str) -> None:
             await connection.execute(text("DROP TABLE IF EXISTS a5_guard_sentinel"))
     finally:
         await engine.dispose()
+
+
+SYNTHETIC_PROVIDER_PLAINTEXT = "sk-a5-synthetic-test-key"
+"""One synthetic provider value for the snapshot contract tests; never a real secret."""
+
+
+async def _snapshot_source(
+    url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+    *,
+    with_provider: bool = True,
+) -> tuple[str, str, UUID, str]:
+    """Bring the gate's database to the real head with one synthetic provider.
+
+    Returns (source database name, revision, provider id, encrypted value) —
+    the facts a snapshot of this database must carry. The revision and the
+    provider key come from real migrations and a real row: a snapshot test
+    never fakes the database read. With ``with_provider=False`` the row is
+    left out, so the provider id names a provider the database does not know.
+    """
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", synthetic_secret_key)
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), head_revision())
+    revision_value = await _version_row(url)
+    assert revision_value is not None  # the replay stamps exactly one head row
+    provider_id = uuid4()
+    encrypted = save_key(provider_id, SYNTHETIC_PROVIDER_PLAINTEXT)
+    assert encrypted and encrypted != SYNTHETIC_PROVIDER_PLAINTEXT
+    if with_provider:
+        engine = create_async_engine(url)
+        try:
+            async with engine.begin() as connection:
+                # The provider row's owner: the replay seeds no users, the
+                # prose seed does (the precedent this follows).
+                await connection.execute(
+                    text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                    {"id": LOCAL_USER_ID},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO llm_providers (id, user_id, name, kind, base_url, "
+                        "models_url, vendor, api_key, api_key_hint, created_at, updated_at) "
+                        "VALUES (:id, :user_id, 'Synthetic', 'openai-chat', "
+                        "'https://example.test/v1', NULL, NULL, :api_key, :hint, now(), now())"
+                    ),
+                    {
+                        "id": provider_id,
+                        "user_id": LOCAL_USER_ID,
+                        "api_key": encrypted,
+                        "hint": SYNTHETIC_PROVIDER_PLAINTEXT[-4:],
+                    },
+                )
+        finally:
+            await engine.dispose()
+    source_database = make_url(url).database
+    assert source_database is not None
+    return source_database, revision_value, provider_id, encrypted
+
+
+def _snapshot_arguments(source_database: str, provider_id: UUID, out: str) -> list[str]:
+    return ["snapshot", "--database", source_database, "--provider", str(provider_id), "--out", out]
+
+
+async def _run_snapshot(
+    url: str,
+    source_database: str,
+    provider_id: UUID,
+    out: str,
+    synthetic_secret_key: str,
+    *,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return await asyncio.to_thread(
+        _run_verify_restore,
+        _snapshot_arguments(source_database, provider_id, out),
+        database_url=url,
+        secret_key=synthetic_secret_key,
+        cwd=cwd,
+    )
+
+
+async def test_capture_snapshot_creates_parent_and_mode_0600(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """`--out <file>` creates a missing parent and the file at mode 0600 (P4)."""
+    source_database, revision_value, provider_id, encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    target = tmp_path / "missing" / "before.json"
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(target), synthetic_secret_key
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload == {"revision": revision_value, "api_key": encrypted}
+    assert target.parent.is_dir()
+    assert (target.stat().st_mode & 0o777) == 0o600
+    assert result.stdout.strip() == revision_value  # stdout carries the revision only
+    assert result.stderr == ""
+
+
+async def test_capture_snapshot_stdout_dash_writes_only_json_and_no_file(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """`--out -` writes one JSON document to stdout and touches no file (P4)."""
+    source_database, revision_value, provider_id, encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    result = await _run_snapshot(
+        url, source_database, provider_id, "-", synthetic_secret_key, cwd=tmp_path
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout.count("\n") == 1  # one document, one line
+    assert json.loads(result.stdout) == {"revision": revision_value, "api_key": encrypted}
+    # No file anywhere in the process's working directory.
+    assert await _listed(tmp_path) == []
+
+
+async def test_capture_snapshot_replaces_an_existing_file_in_place_keeping_its_mode(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """An existing file is truncated in place: same inode, no tail bytes, mode kept (P4)."""
+    source_database, revision_value, provider_id, encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    target = tmp_path / "existing.json"
+    target.write_text("S" * 512, encoding="utf-8")  # longer than any snapshot JSON
+    target.chmod(0o644)
+    inode_before = target.stat().st_ino
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(target), synthetic_secret_key
+    )
+    assert result.returncode == 0, result.stderr
+    payload = {"revision": revision_value, "api_key": encrypted}
+    assert target.read_text(encoding="utf-8") == json.dumps(payload)  # replaced, no tail bytes
+    assert target.stat().st_ino == inode_before  # truncated in place
+    # The creation mode applies at creation only: a 0644 file stays 0644.
+    assert (target.stat().st_mode & 0o777) == 0o644
+    assert result.stdout.strip() == revision_value
+
+
+async def test_capture_snapshot_unknown_provider_is_an_error_line_and_creates_nothing(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """A failed database read is `error: ...` with exit 1; no folder, no file (P4)."""
+    source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key, with_provider=False
+    )
+    target = tmp_path / "missing" / "never.json"
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(target), synthetic_secret_key
+    )
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: ")
+    assert "no encrypted provider key" in result.stderr
+    assert not target.parent.exists()  # the failure came before any folder
+    assert not target.exists()
+
+
+async def test_capture_snapshot_path_error_is_an_uncaught_traceback_and_creates_nothing(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """A path error at the file is an uncaught traceback; the database was read already (P4)."""
+    source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a folder", encoding="utf-8")
+    blocked = blocker / "before.json"
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(blocked), synthetic_secret_key
+    )
+    assert result.returncode == 1
+    assert "Traceback" in result.stderr
+    assert "FileExistsError" in result.stderr  # a parent component is a file
+    assert not blocked.exists()
+
+    as_directory = tmp_path / "folder.json"
+    as_directory.mkdir()
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(as_directory), synthetic_secret_key
+    )
+    assert result.returncode == 1
+    assert "IsADirectoryError" in result.stderr  # the target is a directory
+
+
+async def test_capture_snapshot_failed_write_truncates_and_loses_the_previous_content(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """A write that fails after open loses the previous content — pinned pending the Owner.
+
+    Characterisation of today's behaviour: ``os.open`` has already applied
+    ``O_TRUNC`` when the write fails, so the previous content is gone and a raw
+    OSError escapes (``main`` catches only ``VerificationFailedError``). Any
+    change waits for the Owner's separate decision; the fault injection
+    follows the sink-failure precedent (handle only, no sleep, no marker).
+    """
+    source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    parsed = make_url(url)
+    monkeypatch.setenv("PGHOST", parsed.host or "")
+    monkeypatch.setenv("PGPORT", str(parsed.port or 5432))
+    monkeypatch.setenv("PGUSER", parsed.username or "")
+    monkeypatch.setenv("PGPASSWORD", parsed.password or "")
+    target = tmp_path / "before.json"
+    target.write_text("previous content", encoding="utf-8")
+    target.chmod(0o644)
+    spec = importlib.util.spec_from_file_location("verify_restore", VERIFY_RESTORE)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    capture_snapshot = cast("Any", module).capture_snapshot
+
+    real_fdopen = os.fdopen
+    target_identity = (target.stat().st_dev, target.stat().st_ino)
+
+    class _WriteFails:
+        """Delegates everything to the real handle; write() fails, as a full disk would."""
+
+        def __init__(self, handle: IO[str]) -> None:
+            self._handle = handle
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._handle, name)
+
+        def write(self, _data: str) -> int:
+            raise OSError(28, "No space left on device")
+
+        def __enter__(self) -> _WriteFails:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            self._handle.close()
+
+    def broken_fdopen(descriptor: int, *args: Any, **kwargs: Any) -> Any:
+        # Only the target's own handle fails; every other descriptor passes
+        # through untouched.
+        opened = (os.fstat(descriptor).st_dev, os.fstat(descriptor).st_ino)
+        handle = cast("IO[str]", real_fdopen(descriptor, *args, **kwargs))
+        if opened == target_identity:
+            return _WriteFails(handle)
+        return handle
+
+    monkeypatch.setattr(os, "fdopen", broken_fdopen)
+    arguments = SimpleNamespace(
+        database=source_database, provider=str(provider_id), out=str(target)
+    )
+    with pytest.raises(OSError) as failed:
+        await capture_snapshot(arguments)
+    assert failed.value.errno == 28
+    # O_TRUNC already lost the previous content before the write failed.
+    assert target.read_text(encoding="utf-8") == ""
+    assert (target.stat().st_mode & 0o777) == 0o644  # the mode applies at creation only
+
+
+async def test_verify_key_verifies_the_file_capture_snapshot_wrote(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """The snapshot file feeds verify-key: same stored key, decryptable value (P5)."""
+    source_database, _revision_value, provider_id, _encrypted = await _snapshot_source(
+        url, monkeypatch, synthetic_secret_key
+    )
+    target = tmp_path / "snapshot.json"
+    result = await _run_snapshot(
+        url, source_database, provider_id, str(target), synthetic_secret_key
+    )
+    assert result.returncode == 0, result.stderr
+    key_file = tmp_path / "synthetic-key.txt"
+    key_file.write_text(SYNTHETIC_PROVIDER_PLAINTEXT, encoding="utf-8")
+    verified = await asyncio.to_thread(
+        _run_verify_restore,
+        [
+            "verify-key",
+            "--database",
+            source_database,
+            "--provider",
+            str(provider_id),
+            "--snapshot",
+            str(target),
+            "--synthetic-key-file",
+            str(key_file),
+        ],
+        database_url=url,
+        secret_key=synthetic_secret_key,
+    )
+    assert verified.returncode == 0, verified.stderr
+    assert "provider key decrypted" in verified.stdout
+    assert "provider key verified against pre-upgrade snapshot" in verified.stdout
+
+
+async def test_upgrade_dump_restores_the_snapshot_file_capture_snapshot_wrote(
+    url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    synthetic_secret_key: str,
+) -> None:
+    """verify-restore consumes the file the helper wrote itself (P5, file branch)."""
+    snapshot_file = tmp_path / "snapshot-file.json"
+    await _prove_upgrade_dump_restore(
+        url,
+        tmp_path,
+        monkeypatch,
+        synthetic_secret_key,
+        config=None,
+        target=head_revision(),
+        label="file",
+        snapshot_file=True,
+    )
+    payload = json.loads(snapshot_file.read_text(encoding="utf-8"))
+    assert payload["revision"] == REFERENCE_PREVIOUS
+    assert (snapshot_file.stat().st_mode & 0o777) == 0o600  # the helper's own creation mode
 
 
 async def test_restore_proof_refuses_attached_mode_before_dropping_anything(
