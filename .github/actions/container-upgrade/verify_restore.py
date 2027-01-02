@@ -75,9 +75,10 @@ def write_snapshot(target: Path, snapshot: dict[str, Any]) -> None:
             temporary = None
         except BaseException:
             if descriptor is not None:
-                os.close(descriptor)
+                with contextlib.suppress(OSError):
+                    os.close(descriptor)
             if temporary is not None:
-                with contextlib.suppress(FileNotFoundError):
+                with contextlib.suppress(OSError):
                     os.unlink(temporary)
             raise
     except OSError as exc:

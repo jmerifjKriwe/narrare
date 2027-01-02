@@ -4535,6 +4535,11 @@ def ephemeral(arguments, state):
         if argument.endswith("/verify_restore.py"):
             subcommand = arguments[index + 1] if index + 1 < len(arguments) else ""
             if subcommand == "snapshot":
+                if os.environ.get("FAKE_SNAPSHOT_FAIL") == "1":
+                    sys.stderr.write(
+                        "error: could not write snapshot snapshot.json: simulated failure\\n"
+                    )
+                    return 1
                 revision = os.environ.get("FAKE_PREVIOUS_REVISION", "ff57b3d53f67")
                 print(json.dumps({"revision": revision, "api_key": "fake-encrypted-provider-key"}))
                 return 0
@@ -5029,6 +5034,7 @@ def _upgrade_env(
     key_verify_fail: bool = False,
     previous_split: bool = False,
     previous_migrate_fail: bool = False,
+    snapshot_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -5058,6 +5064,7 @@ def _upgrade_env(
         "FAKE_KEY_VERIFY_FAIL": "1" if key_verify_fail else "0",
         "FAKE_PREVIOUS_SPLIT": "1" if previous_split else "0",
         "FAKE_PREVIOUS_MIGRATE_FAIL": "1" if previous_migrate_fail else "0",
+        "FAKE_SNAPSHOT_FAIL": "1" if snapshot_fail else "0",
         "FAKE_PREVIOUS_REVISION": "dd4b8de714ac" if not migration_pending else "ff57b3d53f67",
         "FAKE_CANDIDATE_HEAD": "dd4b8de714ac",
     }
@@ -5150,6 +5157,7 @@ def _run_upgrade_seed(
     key_verify_fail: bool = False,
     previous_split: bool = False,
     previous_migrate_fail: bool = False,
+    snapshot_fail: bool = False,
     migration_pending: bool = True,
     run_id: str | None = "upgrade-test",
     github_env: Path | None = None,
@@ -5164,6 +5172,7 @@ def _run_upgrade_seed(
         key_verify_fail=key_verify_fail,
         previous_split=previous_split,
         previous_migrate_fail=previous_migrate_fail,
+        snapshot_fail=snapshot_fail,
         migration_pending=migration_pending,
         run_id=run_id,
         github_env=github_env,
@@ -5207,6 +5216,7 @@ def test_the_upgrade_keeps_the_snapshot_private_and_pipes_it_to_the_verifiers(
 
     assert completed.returncode == 0, _upgrade_failure(completed)
     snapshot = next(tmp_path.glob("upgrade-*/snapshot.json"))
+    assert (snapshot.parent / "snapshot.json.tmp").exists() is False
     assert (snapshot.stat().st_mode & 0o777) == 0o600
     assert json.loads(snapshot.read_text(encoding="utf-8"))["revision"] == "ff57b3d53f67"
     calls = [
@@ -5228,6 +5238,24 @@ def test_the_upgrade_keeps_the_snapshot_private_and_pipes_it_to_the_verifiers(
     assert 'echo "::error::could not snapshot the pre-upgrade database"' in script
     assert 'mv "$snapshot_tmp" "$workdir/snapshot.json"' in script
     assert script.count('--snapshot - < "$workdir/snapshot.json"') == 2
+
+
+def test_the_upgrade_fails_without_a_snapshot_when_the_capture_fails(
+    tmp_path: Path,
+) -> None:
+    completed = _run_upgrade_seed(
+        tmp_path, previous_api="new", snapshot_fail=True, run_id="failed-snapshot"
+    )
+
+    assert completed.returncode != 0, _upgrade_failure(completed)
+    output = completed.stdout + completed.stderr
+    assert "could not snapshot the pre-upgrade database" in output
+    assert "::error::could not snapshot" in output
+    workdirs = list(tmp_path.glob("upgrade-*"))
+    assert workdirs, _upgrade_failure(completed)
+    for workdir in workdirs:
+        assert list(workdir.rglob("snapshot.json")) == []
+        assert list(workdir.rglob("snapshot.json.tmp")) == []
 
 
 def test_the_upgrade_migrates_a_split_previous_image_before_seeding_it(
