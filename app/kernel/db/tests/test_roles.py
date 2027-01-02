@@ -49,6 +49,9 @@ from app.kernel.db.roles import (
     retire_former_role,
     verify_database_ready,
 )
+from app.kernel.db.tests.test_migrations import (
+    _require_matching_pg_toolchain,  # pyright: ignore[reportPrivateUsage]
+)
 from app.kernel.db.url import MigrationConfigurationError, resolve_migration_url
 
 if TYPE_CHECKING:
@@ -1144,6 +1147,9 @@ async def test_dump_and_restore_with_roles_keeps_password_out_of_argv_and_logs(
     caplog.set_level(logging.INFO)
     try:
         async with _isolated_database(prefix="roles_dump") as (source_database, database_url):
+            # The toolchain check runs before the dump and before any
+            # subprocess.run is recorded, so `calls` keeps only the dump steps.
+            await _require_matching_pg_toolchain(database_url)
             roles.append(runtime)
             await migrate_database(
                 resolve_migration_settings(_migration_env(database_url, runtime, password)),
