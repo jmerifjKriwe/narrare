@@ -167,6 +167,21 @@ def test_the_fake_kind_is_free_whatever_the_catalog_knows() -> None:
     assert (fake_on_paper, fake_with_nothing) == (0.0, 0.0)
 
 
+def test_absurd_token_counts_leave_the_cost_null() -> None:
+    """Verify absurd counts cost null, while the fake kind stays free."""
+    info = priced()
+    for absurd in (10**400, 2**63, -1):
+        assert compute_cost(info, input_tokens=absurd, output_tokens=1, base_url=REMOTE) is None
+        assert compute_cost(info, input_tokens=1, output_tokens=absurd, base_url=REMOTE) is None
+    # The fake kind stays free whatever the counts say (truth table unchanged).
+    assert (
+        compute_cost(
+            info, input_tokens=10**400, output_tokens=10**400, base_url=REMOTE, kind="fake"
+        )
+        == 0.0
+    )
+
+
 def test_a_real_kind_leaves_the_truth_table_untouched() -> None:
     """Only ``fake`` short-circuits; every other kind prices by the tiers below."""
     unknown_remote = compute_cost(

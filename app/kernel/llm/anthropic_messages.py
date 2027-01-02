@@ -22,6 +22,7 @@ exception; the error frames (plan Task 8) are where codes become messages.
 import asyncio
 import json
 from collections.abc import AsyncIterator  # noqa: TC003
+from logging import getLogger
 from time import monotonic
 from typing import Any, cast
 
@@ -32,6 +33,7 @@ from app.kernel.errors import SafeRuntimeError
 from app.kernel.llm.contract import (
     DEFAULT_REQUEST_TIMEOUT,
     DONE,
+    MAX_TOKEN_COUNT,
     CompletionEvent,
     CompletionRequest,
     Delta,
@@ -40,11 +42,32 @@ from app.kernel.llm.contract import (
     ProviderAuthError,
     ProviderTimeoutError,
     Usage,
+    sane_token_count,
 )
 from app.kernel.llm.discovery import fetch_model_ids
 from app.kernel.llm.execution.policy import AttemptObserver  # noqa: TC001  runtime: inspect.signature(provider.stream) reads the annotation
 from app.kernel.llm.models import DEFAULT_MAX_TOKENS
 from app.kernel.llm.streaming import attempt_budget
+
+logger = getLogger("narrare")
+
+
+def _sanitize_reported(value: object, model: str, field: str) -> int | None:
+    """A reported count the storage can hold, else unknown — absurd values log once.
+
+    The magnitude rides along as a bit length (or the type name), never the
+    raw value, so a hostile frame cannot flood the log with digits.
+    """
+    clean = sane_token_count(value)
+    if clean is None and value is not None:
+        magnitude = (
+            f"{abs(value).bit_length()} bits"
+            if isinstance(value, int) and not isinstance(value, bool)
+            else type(value).__name__
+        )
+        logger.warning("%s: absurd reported %s token count (%s) discarded", model, field, magnitude)
+    return clean
+
 
 ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com/v1"
 """Where the Messages wire lives when a provider row names no endpoint of its own."""
@@ -77,6 +100,22 @@ def _refusal(model: str, status: int) -> RuntimeError:
     return SafeRuntimeError(f"the endpoint answered {status}")
 
 
+def _bounded_int(digits: str) -> int:
+    """One JSON integer, capped just past the storable bound when oversized.
+
+    Python refuses int<->str conversions beyond 4300 digits, so a usage
+    frame carrying a 4301-digit count would raise before the count could
+    degrade to unknown and fail the whole call. Every storable count fits
+    in 19 digits and parses exactly; anything longer caps at
+    ``MAX_TOKEN_COUNT + 1`` (sign preserved), which the sanitizer still
+    discards as absurd.
+    """
+    significant = digits.lstrip("+-").lstrip("0")
+    if len(significant) > 19:
+        return -(MAX_TOKEN_COUNT + 1) if digits.startswith("-") else MAX_TOKEN_COUNT + 1
+    return int(digits)
+
+
 def _parse_event(line: str) -> dict[str, Any]:
     """One ``data:`` line as the wire's event object.
 
@@ -86,7 +125,7 @@ def _parse_event(line: str) -> dict[str, Any]:
     parsed: Any = None
     failure: Exception | None = None
     try:
-        parsed = json.loads(line.removeprefix("data:").strip())
+        parsed = json.loads(line.removeprefix("data:").strip(), parse_int=_bounded_int)
     except ValueError as caught:
         failure = caught
     if failure is not None or not isinstance(parsed, dict):
@@ -219,13 +258,14 @@ class AnthropicMessagesProvider:
             headers["anthropic-beta"] = STRUCTURED_OUTPUTS_BETA
 
         input_tokens: int | None = None
+        input_reported = False
         usage_yielded = False
         marker_seen = False
 
         def pending_usage() -> Usage | None:
             """The reported input count still owed before DONE or the raise."""
             nonlocal usage_yielded
-            if usage_yielded or input_tokens is None:
+            if usage_yielded or not input_reported:
                 return None
             usage_yielded = True
             return Usage(input_tokens=input_tokens, output_tokens=None)
@@ -265,7 +305,11 @@ class AnthropicMessagesProvider:
                         if kind == "message_start":
                             start: dict[str, Any] = event.get("message") or {}
                             reported_start: dict[str, Any] = start.get("usage") or {}
-                            input_tokens = reported_start.get("input_tokens")
+                            reported_input = reported_start.get("input_tokens")
+                            input_reported = reported_input is not None
+                            input_tokens = _sanitize_reported(
+                                reported_input, self.model, "input_tokens"
+                            )
                         elif kind == "content_block_delta":
                             delta: dict[str, Any] = event.get("delta") or {}
                             text = delta.get("text")
@@ -273,8 +317,11 @@ class AnthropicMessagesProvider:
                                 yield Delta(text=text)
                         elif kind == "message_delta":
                             reported_delta: dict[str, Any] = event.get("usage") or {}
-                            output = reported_delta.get("output_tokens")
-                            if output is not None and not usage_yielded:
+                            reported_output = reported_delta.get("output_tokens")
+                            output = _sanitize_reported(
+                                reported_output, self.model, "output_tokens"
+                            )
+                            if reported_output is not None and not usage_yielded:
                                 usage_yielded = True
                                 yield Usage(
                                     input_tokens=input_tokens,
